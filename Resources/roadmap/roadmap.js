@@ -749,8 +749,8 @@ function viewChanged() { clearTimeout(viewTimer); viewTimer = setTimeout(() => {
 const GUTTER_X = 28;
 function fitNow(animate) { const t = fitTransform(); S.fitted = t; if (animate) go(t); else { svg.interrupt(); svg.call(zoom.transform, toZoom(t)); } }
 const isFitted = () => !!S.fitted && Math.abs(S.fitted.k - S.t.k) < 1e-6 && Math.abs(S.fitted.x - S.t.x) < 0.5 && Math.abs(S.fitted.y - S.t.y) < 0.5;
-function rescaled(t, from, to) {
-  const [lo, hi] = zoom.scaleExtent(), k = Math.min(hi, Math.max(lo, t.k * to.w / from.w)), r = k / t.k;
+function rescaled(t, from, to, scale = true) {
+  const [lo, hi] = zoom.scaleExtent(), k = scale ? Math.min(hi, Math.max(lo, t.k * to.w / from.w)) : t.k, r = k / t.k;
   let x = t.x * r; const y = to.h / 2 - (from.h / 2 - t.y) * r, left = x + S.layout.bounds.x * k;
   if (left > -80 && left < GUTTER_X) x += GUTTER_X - left;
   return d3.zoomIdentity.translate(x, y).scale(k);
@@ -760,9 +760,10 @@ function adapt() {
   const size = viewport(), open = app.classList.contains('panel-open') && docked(), before = lastView;
   lastView = { ...size, open, docked: docked() };
   if (!before || compact() || before.open !== open || before.docked !== docked() || (before.w === size.w && before.h === size.h)) return;
-  const fitted = isFitted();
-  if (fitted) { fitNow(false); return; }
-  svg.interrupt(); svg.call(zoom.transform, toZoom(rescaled(S.t, before, size)));
+  const grip = app.classList.contains('resizing');
+  if (isFitted()) { nudge(); fitNow(false); return; }
+  if (grip) nudge();
+  svg.interrupt(); svg.call(zoom.transform, toZoom(rescaled(S.t, before, grip ? size : { ...size, h: before.h }, grip)));
 }
 svg.call(zoom).on('dblclick.zoom', null);
 $('canvas').addEventListener('wheel', event => {
@@ -1025,14 +1026,15 @@ $('panel-grip').addEventListener('pointerdown', event => {
   grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up);
 });
 $('panel-grip').addEventListener('dblclick', () => { S.panel = 0.5; sizePanel(); post({ type: 'panelWidth', fraction: S.panel }); });
-new ResizeObserver(() => { if (S.loaded) { adapt(); syncRaster(); drawViewport(); repaint(); } }).observe($('scroller'));
+function resized() { if (app.classList.contains('raster') !== rasterOn()) syncRaster(); else if (!frame) frame = requestAnimationFrame(paint); drawViewport(); }
+new ResizeObserver(() => { if (S.loaded) { adapt(); resized(); } }).observe($('scroller'));
 addEventListener('resize', () => {
   sizePanel();
   if (!docked() && app.classList.contains('reading')) setReading(false);
   app.classList.toggle('compact', compact()); app.classList.toggle('sheet', sheet()); app.classList.toggle('wide', wide());
   if (!S.loaded) return;
   if (S.loaded && compact() !== wasCompact) { wasCompact = compact(); layout(); zoomLimits(); draw(); if (compact()) settle(fitTransform().k, false); else { unsettle(); fitNow(false); } lastView = null; adapt(); }
-  syncRaster(); drawViewport();
+  resized();
 });
 
 // ---------- editing ----------
