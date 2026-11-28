@@ -252,8 +252,11 @@ struct ModuleDockTile: View {
     let edit: (ModuleEditorTarget) -> Void
     @State private var hovering = false
     @State private var dropTargeted = false
+    @State private var dropBelow: Bool?
+    @State private var rowHeight: CGFloat = 28
     var body: some View {
         let active = model.activeModuleID == module.id
+        let reordering = model.draggingPath == nil && dragging.wrappedValue != nil
         Button { withAnimation(.easeInOut(duration:0.15)) { model.enterModule(active ? nil : module.id) } } label: {
             HStack(spacing:8) {
                 Image(systemName:ModuleStyle.symbol(module.icon)).font(.system(size:11.5,weight:.medium)).foregroundStyle(ModuleStyle.tile(module.color)).frame(width:16)
@@ -261,8 +264,9 @@ struct ModuleDockTile: View {
                 Spacer(minLength:0)
             }
             .foregroundStyle(active ? Color.primary : Color.secondary)
-            .modifier(FacetRowBackground(selected:active,hovering:hovering || dropTargeted))
+            .modifier(FacetRowBackground(selected:active,hovering:hovering || (dropTargeted && !reordering)))
             .contentShape(Rectangle())
+            .background(GeometryReader { proxy in Color.clear.onAppear { rowHeight = proxy.size.height }.onChange(of:proxy.size.height) { rowHeight = $1 } })
         }
         .buttonStyle(.plain).help(module.name)
         .accessibilityLabel(module.name)
@@ -279,16 +283,49 @@ struct ModuleDockTile: View {
         }
         // A module tile dragged onto another moves before it; a page or folder
         // dropped on a tile moves into that module, and files from Finder are copied there.
-        .onDrop(of:SidebarDrops.types,isTargeted:$dropTargeted) { providers in
-            if model.draggingPath == nil, let moving = dragging.wrappedValue {
-                dragging.wrappedValue = nil
-                if moving != module.id { withAnimation(.easeInOut(duration:0.15)) { model.moveModule(moving,before:module.id) } }
-                return true
+        .overlay(alignment:dropBelow == true ? .bottom : .top) {
+            if let below = dropBelow {
+                HStack(spacing:0) {
+                    Circle().strokeBorder(Color.acPink,lineWidth:1.5).frame(width:7,height:7)
+                    Rectangle().fill(Color.acPink).frame(height:2)
+                }
+                .padding(.leading,4).offset(y:below ? 1.5 : -1.5).allowsHitTesting(false)
             }
-            let target = PageDropTarget(folder:module.folder)
-            return SidebarDrops.perform(providers,target:target,model:model) { model.movePage($0,to:target) }
         }
+        .onDrop(of:SidebarDrops.types,delegate:ModuleDropDelegate(module:module,model:model,dragging:dragging,height:rowHeight,targeted:$dropTargeted,below:$dropBelow))
         .accessibilityIdentifier("sidebar-module-\(module.folder)")
+    }
+}
+
+private struct ModuleDropDelegate: DropDelegate {
+    let module: PageModule
+    let model: AppModel
+    let dragging: Binding<String?>
+    let height: CGFloat
+    @Binding var targeted: Bool
+    @Binding var below: Bool?
+    private var moving: String? { model.draggingPath == nil ? dragging.wrappedValue : nil }
+    private func place(_ info: DropInfo) {
+        guard let moving else { below = nil; return }
+        let lower = info.location.y > height / 2
+        let order = model.presentModules.filter { !$0.hidden }.map(\.id)
+        guard let from = order.firstIndex(of:moving), let at = order.firstIndex(of:module.id) else { below = nil; return }
+        let slot = at + (lower ? 1 : 0)
+        below = slot == from || slot == from + 1 ? nil : lower
+    }
+    func dropEntered(info: DropInfo) { targeted = true; place(info) }
+    func dropUpdated(info: DropInfo) -> DropProposal? { place(info); return DropProposal(operation:moving != nil ? .move : .copy) }
+    func dropExited(info: DropInfo) { targeted = false; below = nil }
+    func performDrop(info: DropInfo) -> Bool {
+        let lower = below
+        targeted = false; below = nil
+        if let moving {
+            dragging.wrappedValue = nil
+            if let lower { withAnimation(.easeInOut(duration:0.15)) { lower ? model.moveModule(moving,after:module.id) : model.moveModule(moving,before:module.id) } }
+            return true
+        }
+        let target = PageDropTarget(folder:module.folder)
+        return SidebarDrops.perform(info.itemProviders(for:SidebarDrops.types),target:target,model:model) { model.movePage($0,to:target) }
     }
 }
 

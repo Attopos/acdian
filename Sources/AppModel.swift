@@ -1529,6 +1529,12 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         modules.insert(module,at:modules.firstIndex(where: { $0.id == target }) ?? modules.endIndex)
         saveModules()
     }
+    func moveModule(_ id: String, after target: String) {
+        guard id != target, let from = modules.firstIndex(where: { $0.id == id }) else { return }
+        let module = modules.remove(at:from)
+        modules.insert(module,at:modules.firstIndex(where: { $0.id == target }).map { $0 + 1 } ?? modules.endIndex)
+        saveModules()
+    }
     private func moduleFolderMoved(from old: String, to new: String) {
         guard old != new, modules.contains(where: { $0.folder == old || $0.folder.hasPrefix(old + "/") }) else { return }
         let wasActive = activeModuleID
