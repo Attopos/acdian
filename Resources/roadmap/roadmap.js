@@ -1265,7 +1265,7 @@ kit.mount('roadmap', {
   attach: message => attach(nodeAtClient(message.x, message.y)?.id, message.key),
   flush,
 }, {
-  state: () => (frame && (cancelAnimationFrame(frame), paint()), { focus: S.focus, zoom: S.zoom, k: S.t.k, highlighted: [...S.highlighted].sort(), chain: [...S.chain].sort(), matches: [...S.matches], editing: S.editing, nodes: S.nodes.map(n => ({ id: n.id, x: n.x, y: n.y, w: n.w, h: NODE_H, draft: !!n.d.draft })), bounds: S.layout?.bounds }),
+  state: () => (frame && (cancelAnimationFrame(frame), paint()), { focus: S.focus, zoom: S.zoom, k: S.t.k, highlighted: [...S.highlighted].sort(), chain: [...S.chain].sort(), matches: [...S.matches], editing: S.editing, t: { x: S.t.x, y: S.t.y }, nodes: S.nodes.map(n => ({ id: n.id, x: n.x, y: n.y, w: n.w, h: NODE_H, draft: !!n.d.draft })), bounds: S.layout?.bounds }),
   focus, fit: () => compact() ? settle(fitTransform().k, false) : fitNow(false), reading: () => app.classList.contains('reading'), setReading, setZoom: k => { const { w, h } = viewport(); svg.call(zoom.scaleTo, k, [w / 2 + margin(), h / 2 + margin()]); }, search: text => { input.value = text; S.query = text; app.classList.toggle('searching', !!text); applyState(); }, flush, undo, setEditing, connect: (a, b, kind) => !!connect(S.byId.get(a), S.byId.get(b), kind), attach,
 });
 svg.attr('data-zoom', 'mid');
