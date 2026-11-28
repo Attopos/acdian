@@ -123,13 +123,17 @@ struct RoadmapScreen: View {
                     router.push(page.relativePath,fragment:value["heading"] as? String ?? "")
                 }
                 if type == "viewChanged", let x = value["x"] as? Double, let y = value["y"] as? Double, let k = value["k"] as? Double {
-                    UserDefaults.standard.set([x,y,k],forKey:"roadmapView2:" + file.relativePath)
+                    var saved = [x,y,k]
+                    if let w = value["w"] as? Double, let h = value["h"] as? Double, w > 0, h > 0 { saved += [w,h] }
+                    UserDefaults.standard.set(saved,forKey:"roadmapView2:" + file.relativePath)
                 }
                 return false
             }
             host.savedView = {
-                guard let saved = UserDefaults.standard.array(forKey:"roadmapView2:" + file.relativePath) as? [Double], saved.count == 3 else { return nil }
-                return ["x":saved[0],"y":saved[1],"k":saved[2]]
+                guard let saved = UserDefaults.standard.array(forKey:"roadmapView2:" + file.relativePath) as? [Double], saved.count == 3 || saved.count == 5 else { return nil }
+                var view = ["x":saved[0],"y":saved[1],"k":saved[2]]
+                if saved.count == 5 { view["w"] = saved[3]; view["h"] = saved[4] }
+                return view
             }
             host.resolve = { [weak store] target,from in store?.index?.resolve(target,from:from) }
         },stateKey:"\(store.changeTick)")

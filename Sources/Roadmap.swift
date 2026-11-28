@@ -427,12 +427,16 @@ extension AppModel {
         if type == "newPage", let id = value["id"] as? String { return newRoadmapPage(file,node:id,title:value["title"] as? String ?? "") != nil }
         if type == "panelWidth", let fraction = value["fraction"] as? Double { UserDefaults.standard.set(fraction,forKey:"roadmapPanel") }
         if type == "viewChanged", let x = value["x"] as? Double, let y = value["y"] as? Double, let k = value["k"] as? Double {
-            UserDefaults.standard.set([x,y,k],forKey:"roadmapView2:" + file.relativePath)
+            var saved = [x,y,k]
+            if let w = value["w"] as? Double, let h = value["h"] as? Double, w > 0, h > 0 { saved += [w,h] }
+            UserDefaults.standard.set(saved,forKey:"roadmapView2:" + file.relativePath)
         }
         return false
     }
     func roadmapView(_ file: VaultEntry) -> [String: Double]? {
-        guard let saved = UserDefaults.standard.array(forKey:"roadmapView2:" + file.relativePath) as? [Double], saved.count == 3 else { return nil }
-        return ["x":saved[0],"y":saved[1],"k":saved[2]]
+        guard let saved = UserDefaults.standard.array(forKey:"roadmapView2:" + file.relativePath) as? [Double], saved.count == 3 || saved.count == 5 else { return nil }
+        var view = ["x":saved[0],"y":saved[1],"k":saved[2]]
+        if saved.count == 5 { view["w"] = saved[3]; view["h"] = saved[4] }
+        return view
     }
 }

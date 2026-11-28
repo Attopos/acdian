@@ -26,7 +26,7 @@ const COLORS = ['pink', 'black', 'rose', 'plum', 'amber', 'teal', 'sky', 'graphi
 const STRINGS = {
   en: { '入门': 'Intro', '基础': 'Basics', '进阶': 'Advanced', '实战': 'In practice', '依赖': 'Depends on', '被依赖': 'Depended on by', '用到': 'Uses', '用在': 'Used in', '相关': 'Related', '节点': 'Nodes', '要点里提到': 'In key points', '搜索节点、要点或页面': 'Search nodes, key points or pages',
     
-    '要点': 'Key points', '页面': 'Pages', '关系': 'Connections', '原理图': 'Figure', '页面互链': 'Page links', '适合窗口': 'Fit window', '放大': 'Zoom in', '缩小': 'Zoom out', '编辑': 'Edit', '完成': 'Done', '完成编辑': 'Done editing',
+    '要点': 'Key points', '页面': 'Pages', '关系': 'Connections', '原理图': 'Figure', '页面互链': 'Page links', '适合窗口': 'Fit window', '全屏阅读': 'Full screen', '退出全屏': 'Exit full screen', '放大': 'Zoom in', '缩小': 'Zoom out', '编辑': 'Edit', '完成': 'Done', '完成编辑': 'Done editing',
     '这个节点还没有页面，摘要是通用常识。': 'This node has no page yet; the summary is general knowledge.', '页面不存在': 'Page not found', 
     '这张路线图还是空的': 'This roadmap is empty', '打开「编辑」，双击空白处新建节点。': 'Turn on Edit and double-click the canvas to add a node.', '这样连会成环：%1 已经排在 %2 后面。': 'That would make a loop: %1 already comes after %2.', '未挂靠的页面': 'Unattached pages', '所有页面都已挂上': 'Every page is attached', '新节点': 'New node', '为什么有这条关系？一句话。': 'Why does this relation exist? One sentence.', '删除': 'Delete', '节点标题': 'Node title', '新建页面': 'New page', '已撤销': 'Undone', '没有可撤销的操作': 'Nothing to undo', '这两个节点之间已经有关系了。': 'These two nodes are already related.', '把页面拖到节点上挂靠': 'Drag a page onto a node to attach it', '目标': 'Goal', '移除节点': 'Remove node', '取消挂靠': 'Detach' },
   es: { '入门': 'Inicio', '基础': 'Bases', '进阶': 'Avanzado', '实战': 'En práctica', '依赖': 'Depende de', '被依赖': 'Lo usan', '用到': 'Usa', '用在': 'Se usa en', '相关': 'Relacionado', '节点': 'Nodos', '要点里提到': 'En puntos clave', '搜索节点、要点或页面': 'Buscar nodos, puntos clave o páginas',
@@ -722,7 +722,25 @@ function flyTo(node, scale) {
   go(d3.zoomIdentity.translate(tx, ty).scale(k), 320);
 }
 let viewTimer;
-function viewChanged() { clearTimeout(viewTimer); viewTimer = setTimeout(() => post({ type: 'viewChanged', x: S.t.x, y: S.t.y, k: S.t.k }), 400); }
+function viewChanged() { clearTimeout(viewTimer); viewTimer = setTimeout(() => { const { w, h } = viewport(); post({ type: 'viewChanged', x: S.t.x, y: S.t.y, k: S.t.k, w, h }); }, 400); }
+const GUTTER_X = 28;
+function fitNow(animate) { const t = fitTransform(); S.fitted = t; if (animate) go(t); else { svg.interrupt(); svg.call(zoom.transform, toZoom(t)); } }
+const isFitted = () => !!S.fitted && Math.abs(S.fitted.k - S.t.k) < 1e-6 && Math.abs(S.fitted.x - S.t.x) < 0.5 && Math.abs(S.fitted.y - S.t.y) < 0.5;
+function rescaled(t, from, to) {
+  const [lo, hi] = zoom.scaleExtent(), k = Math.min(hi, Math.max(lo, t.k * to.w / from.w)), r = k / t.k;
+  let x = t.x * r; const y = to.h / 2 - (from.h / 2 - t.y) * r, left = x + S.layout.bounds.x * k;
+  if (left > -80 && left < GUTTER_X) x += GUTTER_X - left;
+  return d3.zoomIdentity.translate(x, y).scale(k);
+}
+let lastView = null;
+function adapt() {
+  const size = viewport(), open = app.classList.contains('panel-open') && docked(), before = lastView;
+  lastView = { ...size, open, docked: docked() };
+  if (!before || compact() || before.open !== open || before.docked !== docked() || (before.w === size.w && before.h === size.h)) return;
+  const fitted = isFitted();
+  if (fitted) { fitNow(false); return; }
+  svg.interrupt(); svg.call(zoom.transform, toZoom(rescaled(S.t, before, size)));
+}
 svg.call(zoom).on('dblclick.zoom', null);
 $('canvas').addEventListener('wheel', event => {
   if (compact() && !(event.ctrlKey || event.metaKey)) return;
@@ -844,6 +862,7 @@ function focus(id, options = {}) {
   S.focus = node ? node.id : null;
   closePopover();
   app.classList.toggle('panel-open', !!node);
+  if (!node) app.classList.remove('reading');
   $('panel').setAttribute('aria-hidden', node ? 'false' : 'true');
   applyState();
   if (node) { renderPanel(); if (options.fly !== false) flyTo(node, options.scale); }
@@ -854,7 +873,7 @@ function renderPanel() {
   const pages = (node.d.pages || []).map(key => ({ key, info: S.pages.get(key) }));
   const pageIcon = ic('file-text'), goIcon = ic('chevron-right', 'go');
   const h3 = (name, text) => `<h3>${ic(name)}<span>${esc(T(text))}</span></h3>`;
-  const top = `<div class="top"><div class="crumb" style="--tint:${tint(domain?.color)}">${glyphSVG(domain?.glyph)}<span>${esc(domain?.title || '')}</span><button class="close" data-close aria-label="Close">${ic('x')}</button></div>`
+  const top = `<div class="top"><div class="crumb" style="--tint:${tint(domain?.color)}">${glyphSVG(domain?.glyph)}<span>${esc(domain?.title || '')}</span>${docked() ? `<button class="close full" data-reading title="${esc(T(app.classList.contains('reading') ? '退出全屏' : '全屏阅读'))}">${ic(app.classList.contains('reading') ? 'shrink' : 'maximize')}</button>` : ''}<button class="close" data-close aria-label="Close">${ic('x')}</button></div>`
     + `<h2>${tagged(node.d.title)}</h2>${node.d.subtitle ? `<p class="sub">${esc(node.d.subtitle)}</p>` : ''}<p class="lead">${esc(node.d.summary || '')}</p></div>`;
   let main = '', side = '';
   const block = (name, text, body, extra = '') => `<section class="block${extra}">${h3(name, text)}${body}</section>`;
@@ -874,11 +893,19 @@ function renderPanel() {
   panel.dataset.node = node.id; panel.innerHTML = html;
   if (keep) panel.querySelector('.scroll').scrollTop = keep;
 }
+function setReading(on) {
+  if (on && (!S.focus || !docked())) return;
+  app.classList.toggle('reading', on);
+  const scroll = $('panel').querySelector('.scroll'), at = scroll ? scroll.scrollTop / Math.max(1, scroll.scrollHeight - scroll.clientHeight) : 0;
+  renderPanel();
+  const next = $('panel').querySelector('.scroll'); if (next && at) next.scrollTop = at * (next.scrollHeight - next.clientHeight);
+}
 function openPage(key, newTab, heading) { if (!key) return; post({ type: 'openPage', key, newTab: !!newTab, ...(heading ? { heading } : {}) }); }
 $('panel').addEventListener('click', event => {
   const target = event.target.closest('button'); if (!target) return;
   const node = S.byId.get(S.focus);
   if ('close' in target.dataset) focus(null);
+  else if ('reading' in target.dataset) setReading(!app.classList.contains('reading'));
   else if (target.dataset.focus) focus(target.dataset.focus);
   else if (target.dataset.figure) lightbox(figuresOf(node), 0);
   else if ('newPage' in target.dataset) post({ type: 'newPage', id: node.id, title: node.d.title });
@@ -913,7 +940,7 @@ function drawChrome() {
 $('legend').addEventListener('click', event => { if (event.target.closest('.toggle')) { S.legendClosed = !S.legendClosed; drawChrome(); } });
 $('tools').addEventListener('click', event => {
   const tool = event.target.closest('button')?.dataset.tool;
-  if (tool === 'fit') go(fitTransform());
+  if (tool === 'fit') fitNow(true);
   else if (tool === 'in') zoomBy(1.3);
   else if (tool === 'out') zoomBy(1 / 1.3);
   else if (tool === 'mentions') { S.showMentions = !S.showMentions; drawChrome(); applyState(); }
@@ -955,10 +982,10 @@ document.addEventListener('keydown', event => {
   if (command && event.key.toLowerCase() === 'f') { event.preventDefault(); openSearch(); }
   else if (command && (event.key === '=' || event.key === '+')) { event.preventDefault(); zoomBy(1.3); }
   else if (command && event.key === '-') { event.preventDefault(); zoomBy(1 / 1.3); }
-  else if (command && event.key === '0') { event.preventDefault(); go(fitTransform()); }
+  else if (command && event.key === '0') { event.preventDefault(); fitNow(true); }
   else if (command && event.key.toLowerCase() === 'z' && S.editing) { event.preventDefault(); undo(); }
   else if (command && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'e' && canEdit()) { event.preventDefault(); setEditing(!S.editing); }
-  else if (event.key === 'Escape') { if (app.classList.contains('searching')) closeSearch(); else if (!$('lightbox').hidden) $('lightbox').hidden = true; else if (popoverOpen()) closePopover(); else if (S.focus) focus(null); else if (S.editing) setEditing(false); }
+  else if (event.key === 'Escape') { if (app.classList.contains('reading') && $('lightbox').hidden && !popoverOpen()) setReading(false); else if (app.classList.contains('searching')) closeSearch(); else if (!$('lightbox').hidden) $('lightbox').hidden = true; else if (popoverOpen()) closePopover(); else if (S.focus) focus(null); else if (S.editing) setEditing(false); }
   else if (S.editing && S.focus && (event.key === 'Backspace' || event.key === 'Delete')) removeNode(S.byId.get(S.focus));
 });
 let wasCompact = compact();
@@ -975,12 +1002,13 @@ $('panel-grip').addEventListener('pointerdown', event => {
   grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up);
 });
 $('panel-grip').addEventListener('dblclick', () => { S.panel = 0.5; sizePanel(); post({ type: 'panelWidth', fraction: S.panel }); });
-new ResizeObserver(() => { if (S.loaded) { syncRaster(); drawViewport(); repaint(); } }).observe($('scroller'));
+new ResizeObserver(() => { if (S.loaded) { adapt(); syncRaster(); drawViewport(); repaint(); } }).observe($('scroller'));
 addEventListener('resize', () => {
   sizePanel();
+  if (!docked() && app.classList.contains('reading')) setReading(false);
   app.classList.toggle('compact', compact()); app.classList.toggle('sheet', sheet()); app.classList.toggle('wide', wide());
   if (!S.loaded) return;
-  if (S.loaded && compact() !== wasCompact) { wasCompact = compact(); layout(); zoomLimits(); draw(); if (compact()) settle(fitTransform().k, false); else { unsettle(); svg.call(zoom.transform, toZoom(fitTransform())); } }
+  if (S.loaded && compact() !== wasCompact) { wasCompact = compact(); layout(); zoomLimits(); draw(); if (compact()) settle(fitTransform().k, false); else { unsettle(); fitNow(false); } lastView = null; adapt(); }
   syncRaster(); drawViewport();
 });
 
@@ -1196,7 +1224,10 @@ function load(message, update) {
   if (S.focus && !S.byId.has(S.focus)) focus(null); else if (S.focus) { renderPanel(); applyState(); }
   if (first) {
     const view = message.view || S.doc.view, saved = view && Number.isFinite(view.k) && !(view.x === 0 && view.y === 0 && view.k === 1);
-    if (compact()) settle(fitTransform().k, false); else svg.call(zoom.transform, toZoom(saved ? d3.zoomIdentity.translate(view.x, view.y).scale(view.k) : startTransform()));
+    if (compact()) settle(fitTransform().k, false);
+    else if (!saved) { const t = startTransform(); S.fitted = t; svg.call(zoom.transform, toZoom(t)); }
+    else { const t = d3.zoomIdentity.translate(view.x, view.y).scale(view.k), now = viewport(); svg.call(zoom.transform, toZoom(view.w > 0 && view.h > 0 ? rescaled(t, { w: view.w, h: view.h }, now) : rescaled(t, now, now))); }
+    lastView = { ...viewport(), open: app.classList.contains('panel-open') && docked(), docked: docked() };
     S.loaded = true; app.classList.add('ready'); app.setAttribute('aria-busy', 'false');
     if (message.focus) focus(message.focus, { scale: 1 });
   } else if (message.focus && S.byId.has(message.focus)) focus(message.focus, { scale: 1 });
@@ -1210,7 +1241,7 @@ kit.mount('roadmap', {
   flush,
 }, {
   state: () => (frame && (cancelAnimationFrame(frame), paint()), { focus: S.focus, zoom: S.zoom, k: S.t.k, highlighted: [...S.highlighted].sort(), chain: [...S.chain].sort(), matches: [...S.matches], editing: S.editing, nodes: S.nodes.map(n => ({ id: n.id, x: n.x, y: n.y, w: n.w, h: NODE_H, draft: !!n.d.draft })), bounds: S.layout?.bounds }),
-  focus, fit: () => compact() ? settle(fitTransform().k, false) : svg.call(zoom.transform, toZoom(fitTransform())), setZoom: k => { const { w, h } = viewport(); svg.call(zoom.scaleTo, k, [w / 2 + margin(), h / 2 + margin()]); }, search: text => { input.value = text; S.query = text; app.classList.toggle('searching', !!text); applyState(); }, flush, undo, setEditing, connect: (a, b, kind) => !!connect(S.byId.get(a), S.byId.get(b), kind), attach,
+  focus, fit: () => compact() ? settle(fitTransform().k, false) : fitNow(false), reading: () => app.classList.contains('reading'), setReading, setZoom: k => { const { w, h } = viewport(); svg.call(zoom.scaleTo, k, [w / 2 + margin(), h / 2 + margin()]); }, search: text => { input.value = text; S.query = text; app.classList.toggle('searching', !!text); applyState(); }, flush, undo, setEditing, connect: (a, b, kind) => !!connect(S.byId.get(a), S.byId.get(b), kind), attach,
 });
 svg.attr('data-zoom', 'mid');
 kit.ready();

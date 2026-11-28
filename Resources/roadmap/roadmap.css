@@ -207,6 +207,13 @@ svg text { font-family: var(--acd-font); }
   #panel .cols:not(.solo) { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 0 36px; align-items: start; }
   #panel .cols.solo { max-width: 46em; }
 }
+#panel .cols.solo { display: block; }
+@container (min-width: 760px) {
+  #panel .cols.solo:has(> .main) { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(220px, 1fr); gap: 0 36px; align-items: start; max-width: none; }
+  #panel .cols.solo > .side { order: 2; margin-top: 0; }
+  #panel .cols.solo > .main { order: 1; }
+  #panel .cols.solo > .main > .points:first-child h3 { margin-top: 0; padding-top: 0; box-shadow: none; }
+}
 @container (max-width: 599px) { #panel .cols .side { margin-top: 26px; } }
 #panel .figure { position: relative; display: block; width: 100%; margin-top: 0; border-radius: 10px; overflow: hidden; background: var(--rm-faint); cursor: zoom-in; box-shadow: inset 0 0 0 1px var(--rm-hair); }
 #panel .figure img { display: block; width: 100%; }
@@ -344,7 +351,6 @@ svg text { font-family: var(--acd-font); }
 #results button small { display: block; color: var(--rm-muted); font-size: 11px; }
 #results button.page { color: var(--rm-accent-ink); }
 #results mark { background: color-mix(in srgb, var(--rm-accent) 22%, transparent); color: inherit; border-radius: 2px; }
-#panel .cols { display: block; }
 
 #app.panel-open:not(.compact):not(.sheet):not(.touch) #results { left: calc((100% - var(--panel-w) - 24px) / 2); }
 #app.compact #results, #app.touch #results { margin-left: 0; top: 56px; }
@@ -399,3 +405,9 @@ tspan.ttag { font-size: 11px; font-weight: 500; fill: var(--rm-muted); }
 .tokens:not(.editing) .edge { opacity: 0 !important; visibility: hidden; pointer-events: none; }
 .tokens .node.rel .card { stroke: color-mix(in srgb, var(--rm-accent) 55%, transparent); stroke-width: 1.2; }
 .tokens .node.dim { opacity: .16; }
+#app #panel .close.full + .close { margin-left: 0; }
+#app #panel .close.full svg { width: 14px; height: 14px; }
+#app.reading:not(.compact):not(.sheet) #panel { left: 0; width: auto; border-left: none; z-index: 6; }
+#app.reading #panel-grip { display: none !important; }
+#app.reading #panel .scroll { padding: 28px 48px 48px; }
+#app.reading #panel .scroll > * { max-width: 1080px; margin-left: auto; margin-right: auto; }
