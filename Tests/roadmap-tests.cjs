@@ -9,7 +9,7 @@ const roadmap = {
   flows: [{ id: 'call', title: 'Call', arrows: true }, { id: 'ship', title: 'Ship', arrows: true }],
   domains: [{ id: 'net', title: '网络', color: 'sky', order: 0, flow: 'call', diagram: { slots: { http: [0, 1], proxy: [1, 1], gfw: [2, 1], nat: [0, 0], chain: [1, 0] }, wires: [['in', 'http'], ['http', 'proxy'], ['proxy', 'gfw'], ['gfw', 'out'], ['nat', 'chain', 'd']] } }, { id: 'ai', title: 'AI', color: 'plum', order: 1, flow: 'call' }, { id: 'work', title: '实战', color: 'black', order: 2, flow: 'ship' }],
   nodes: [node('http', 'net', 0, 'learned', { title: 'HTTP 请求' }), node('nat', 'net', 0), node('proxy', 'net', 1, 'new', { title: '反向代理', summary: '站在网站那一边的代理' }), node('chain', 'net', 1), node('gfw', 'net', 2),
-    node('key', 'ai', 0), node('switch', 'ai', 1), node('gateway', 'ai', 2, 'new', { summary: '带账号池的反向代理' }), node('alb', 'work', 3), node('lonely', 'ai', 1)],
+    node('key', 'ai', 0), node('switch', 'ai', 1), node('gateway', 'ai', 2, 'new', { summary: '带账号池的反向代理' }), node('alb', 'work', 3), node('lonely', 'ai', 1, 'new', { glyph: '<circle cx="12" cy="12" r="4" class="solid"/><image href="x.png" onerror="window.__hit=1"/><path d="M4 4h16" onclick="window.__hit=1"/>' })],
   edges: [edge('http', 'proxy'), edge('proxy', 'gfw'), edge('chain', 'gfw'), edge('proxy', 'gateway'), edge('key', 'switch'), edge('key', 'gateway'), edge('switch', 'gateway'), edge('gateway', 'alb', 'applies'), edge('proxy', 'chain', 'related'), edge('nat', 'chain')],
 };
 
@@ -127,6 +127,9 @@ const roadmap = {
   check(!(await page.evaluate(() => document.getElementById('app').classList.contains('moving') || document.getElementById('canvas').style.transform)), 'The canvas is redrawn once the gesture ends');
   same(await where(), during, 'Nodes stay where they were when the canvas is redrawn');
 
+  const drawn = await page.$eval('g.node[data-id="lonely"] .icon', g => g.innerHTML).catch(() => page.evaluate(() => [...document.querySelectorAll('g.node .icon')].map(g => g.innerHTML).find(h => h.includes('r="4"')) || ''));
+  check(/<circle[^>]*class="solid"/.test(drawn) && /<path d="M4 4h16"/.test(drawn), 'A glyph drawn in the roadmap file is used as the node icon');
+  check(!/image|onerror|onclick/.test(drawn) && !(await page.evaluate(() => window.__hit)), 'A drawn glyph keeps only plain shapes');
   same(errors, [], 'No script errors');
   await browser.close();
   console.log(`Roadmap page tests passed: ${checks} checks`);

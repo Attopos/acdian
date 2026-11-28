@@ -96,6 +96,8 @@ svg text { font-family: var(--acd-font); }
 .node.draft .title { fill: var(--rm-muted); font-weight: 500; }
 .node .icon { fill: none; stroke: var(--tint); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .node.draft .icon { stroke: var(--rm-muted); opacity: .75; }
+.node .icon .solid { fill: var(--tint); stroke: none; }
+.node.draft .icon .solid { fill: var(--rm-muted); }
 #minimap .mm-node.draft { opacity: .3; }
 .node .halo { fill: none; stroke: var(--rm-accent); stroke-width: 2; opacity: 0; transition: opacity .18s ease-out; }
 .node.selected .halo { opacity: .9; }
@@ -390,6 +392,9 @@ tspan.ttag { font-size: 11px; font-weight: 500; fill: var(--rm-muted); }
 .tokens .node.hover .card, .tokens .node.draft.hover .card { fill: var(--rm-faint); stroke: none; }
 .tokens .node.selected .card { fill: color-mix(in srgb, var(--rm-accent) 16%, var(--rm-bg)); stroke: var(--rm-accent); }
 .tokens .node.selected .icon { stroke: var(--rm-accent-ink); opacity: 1; }
+.tokens .node .icon .solid { fill: var(--rm-ink); }
+.tokens .node.draft .icon .solid { fill: var(--rm-muted); }
+.tokens .node.selected .icon .solid { fill: var(--rm-accent-ink); }
 .tokens .node.match .card, .tokens .node.target .card { stroke: var(--rm-accent); }
 .tokens .node .summary { paint-order: stroke; stroke: var(--rm-bg); stroke-width: 3px; stroke-linejoin: round; text-anchor: middle; font-size: 8px; font-weight: 500; fill: var(--rm-muted); }
 .tokens .node.draft .summary { fill: var(--rm-muted); }
