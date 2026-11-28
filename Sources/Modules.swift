@@ -55,11 +55,22 @@ enum ModuleStore {
     private struct File: Codable { var modules: [PageModule] }
 
     static let icons = [
-        "point.topleft.down.to.point.bottomright.curvepath", "sparkles", "lightbulb", "brain.head.profile", "book.closed", "books.vertical",
-        "character.bubble", "globe", "graduationcap", "function", "atom", "flask",
-        "photo.on.rectangle.angled", "film", "music.note", "paintpalette", "camera", "map",
-        "briefcase", "chart.line.uptrend.xyaxis", "hammer", "terminal", "cup.and.saucer", "leaf",
-        "heart", "star", "airplane", "house", "calendar", "tray.full",
+        "point.topleft.down.to.point.bottomright.curvepath", "sparkles", "lightbulb", "brain.head.profile", "brain", "quote.bubble",
+        "text.bubble", "pencil.and.outline", "pencil.line", "highlighter", "signature", "book.closed",
+        "books.vertical", "text.book.closed", "bookmark", "newspaper", "magazine", "doc.text",
+        "note.text", "list.bullet.rectangle", "archivebox", "tray.full", "character.bubble", "character.book.closed",
+        "globe", "globe.asia.australia", "graduationcap", "studentdesk", "function", "sum",
+        "x.squareroot", "atom", "flask", "testtube.2", "leaf", "tree",
+        "mountain.2", "pawprint", "terminal", "chevron.left.forwardslash.chevron.right", "curlybraces", "cpu",
+        "memorychip", "server.rack", "network", "externaldrive", "cloud", "antenna.radiowaves.left.and.right",
+        "gearshape.2", "wrench.and.screwdriver", "hammer", "cube", "shippingbox", "square.stack.3d.up",
+        "point.3.connected.trianglepath.dotted", "lock.shield", "key", "paintpalette", "paintbrush.pointed", "pencil.and.ruler",
+        "ruler", "swatchpalette", "square.on.circle", "circle.hexagongrid", "photo.on.rectangle.angled", "camera",
+        "film", "music.note", "headphones", "mic", "theatermasks", "gamecontroller",
+        "briefcase", "chart.line.uptrend.xyaxis", "chart.pie", "chart.bar.xaxis", "dollarsign.circle", "building.columns",
+        "person.2", "figure.run", "dumbbell", "fork.knife", "cup.and.saucer", "heart",
+        "star", "flag", "target", "trophy", "checklist", "calendar",
+        "clock", "map", "airplane", "car", "house", "gift",
     ]
     static let colors = ["pink","black","rose","plum","amber","teal","sky","graphite"]
 

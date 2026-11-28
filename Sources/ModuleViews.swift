@@ -155,15 +155,17 @@ struct ModuleEditor: View {
             }
             TextField(model.localized("模块名称"),text:$name).textFieldStyle(.roundedBorder).onSubmit(commit)
             Text(model.localized("图标")).font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary)
-            LazyVGrid(columns:Array(repeating:GridItem(.fixed(34),spacing:6),count:10),spacing:6) {
-                ForEach(ModuleStore.icons.filter { NSImage(systemSymbolName:$0,accessibilityDescription:nil) != nil },id:\.self) { symbol in
-                    Button { icon = symbol } label: {
-                        Image(systemName:symbol).font(.system(size:15)).frame(width:34,height:30)
-                            .background(icon == symbol ? Color.acPink.opacity(0.18) : Color.wash,in:RoundedRectangle(cornerRadius:7))
-                            .overlay(RoundedRectangle(cornerRadius:7).strokeBorder(icon == symbol ? Color.acPink : .clear,lineWidth:1.5))
-                    }.buttonStyle(.plain)
-                }
-            }
+            ScrollView {
+                LazyVGrid(columns:Array(repeating:GridItem(.fixed(34),spacing:6),count:10),spacing:6) {
+                    ForEach(ModuleStore.icons.filter { NSImage(systemSymbolName:$0,accessibilityDescription:nil) != nil },id:\.self) { symbol in
+                        Button { icon = symbol } label: {
+                            Image(systemName:symbol).font(.system(size:15)).frame(width:34,height:30)
+                                .background(icon == symbol ? Color.acPink.opacity(0.18) : Color.wash,in:RoundedRectangle(cornerRadius:7))
+                                .overlay(RoundedRectangle(cornerRadius:7).strokeBorder(icon == symbol ? Color.acPink : .clear,lineWidth:1.5))
+                        }.buttonStyle(.plain)
+                    }
+                }.padding(1)
+            }.frame(height:180).scrollIndicators(.hidden)
             Text(model.localized("颜色")).font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary)
             HStack(spacing:10) {
                 ForEach(ModuleStore.colors,id:\.self) { option in
@@ -254,7 +256,7 @@ struct ModuleDockTile: View {
         let active = model.activeModuleID == module.id
         Button { withAnimation(.easeInOut(duration:0.15)) { model.enterModule(active ? nil : module.id) } } label: {
             HStack(spacing:8) {
-                Rectangle().fill(ModuleStyle.tile(module.color)).frame(width:9,height:9)
+                Image(systemName:ModuleStyle.symbol(module.icon)).font(.system(size:11.5,weight:.medium)).foregroundStyle(ModuleStyle.tile(module.color)).frame(width:16)
                 Text(module.name).font(.system(size:12.5,weight:active ? .semibold : .regular)).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength:0)
             }
