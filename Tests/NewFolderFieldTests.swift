@@ -1,9 +1,6 @@
 import AppKit
 import SwiftUI
 
-// The sidebar's new-folder row in an off-screen window, with a temporary
-// pages folder and isolated preferences. Build with every source except
-// AcdianApp.swift; see README.
 @main
 struct NewFolderFieldTests {
     static func main() {
@@ -59,7 +56,6 @@ private struct TestSidebar: View {
         func box() -> VaultEntry { AppModel.entry("Box",in:model.index!.entries)! }
         func editor() -> NSTextView? { window.firstResponder as? NSTextView }
 
-        // Made on a folder: the row shows inside it with the whole name selected.
         model.newFolder(near:box())
         try await eventually("The name field takes the keyboard") { editor()?.string == "新建文件夹" }
         try check(editor()!.selectedRange() == NSRange(location:0,length:("新建文件夹" as NSString).length),"The whole default name is selected, ready to type over")
@@ -73,7 +69,6 @@ private struct TestSidebar: View {
         try await eventually("Return renames the folder") { model.renamingPath == nil && self.fm.fileExists(atPath:self.root.appendingPathComponent("Box/第一章").path) }
         try check(!fm.fileExists(atPath:root.appendingPathComponent("Box/新建文件夹").path) && AppModel.entry("Box/第一章",in:model.index!.entries) != nil,"Only the typed name remains, on disk and in the sidebar")
 
-        // Made on a file: Escape keeps the default name.
         model.newFolder(near:AppModel.entry("Box/Page.md",in:model.index!.entries)!)
         try await eventually("A second name field takes the keyboard") { editor()?.string == "新建文件夹" }
         editor()!.insertText("不要",replacementRange:editor()!.selectedRange())
@@ -81,7 +76,6 @@ private struct TestSidebar: View {
         try await eventually("Escape ends editing") { model.renamingPath == nil }
         try check(fm.fileExists(atPath:root.appendingPathComponent("Box/新建文件夹").path) && !fm.fileExists(atPath:root.appendingPathComponent("Box/不要").path),"Escape keeps the name the folder was made with")
 
-        // Clicking elsewhere keeps what was typed.
         model.newFolder(near:box())
         try await eventually("A third name field takes the keyboard") { editor()?.string == "新建文件夹 2" }
         editor()!.insertText("资料",replacementRange:editor()!.selectedRange())
@@ -89,7 +83,6 @@ private struct TestSidebar: View {
         try await eventually("Leaving the field renames the folder") { model.renamingPath == nil && self.fm.fileExists(atPath:self.root.appendingPathComponent("Box/资料").path) }
         try await eventually("No name field is left in the sidebar") { editor() == nil }
 
-        // A mouse click elsewhere in the sidebar ends editing, as in Finder.
         model.newFolder(near:box())
         try await eventually("A fourth name field takes the keyboard") { editor()?.string == "新建文件夹 2" }
         editor()!.insertText("练习",replacementRange:editor()!.selectedRange())
@@ -100,7 +93,6 @@ private struct TestSidebar: View {
         try await eventually("Clicking elsewhere renames the folder") { model.renamingPath == nil && self.fm.fileExists(atPath:self.root.appendingPathComponent("Box/练习").path) }
         window.close()
 
-        // Double-clicking a file starts renaming it, with its extension unselected.
         let solo = root.appendingPathComponent("solo",isDirectory:true)
         try fm.createDirectory(at:solo,withIntermediateDirectories:true)
         try Data("pdf".utf8).write(to:solo.appendingPathComponent("Solo.pdf"))

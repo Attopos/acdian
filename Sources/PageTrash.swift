@@ -1,9 +1,6 @@
 import Foundation
 import Darwin
 
-/// Page deletion is an in-place rename into an app-owned, hidden directory.
-/// All paths below the page root are accessed through no-follow directory
-/// descriptors. In particular, recursive expiry never follows a stored link.
 final class PageTrash {
     static let retentionInterval: TimeInterval = 15 * 24 * 60 * 60
 
@@ -52,7 +49,6 @@ final class PageTrash {
     private let metadataName = "metadata.json"
     private let pendingName = "pending.json"
     private let payloadName = "payload"
-    // A trashed page's comments, kept with it and restored beside it.
     private let commentsName = "comments.json"
 
     init(root: URL, nowDate: @escaping () -> Date = Date.init, isSettled: @escaping (URL) -> Bool = CloudFiles.isSettled) throws {
@@ -68,8 +64,6 @@ final class PageTrash {
 
     private var storageURL: URL { root.appendingPathComponent(storageName, isDirectory: true) }
 
-    /// The directory-descriptor work below keeps its no-follow guarantees; the
-    /// coordination only tells the sync daemon which items are being changed.
     @discardableResult func moveToTrash(relativePath: String) throws -> Entry {
         lock.lock(); defer { lock.unlock() }
         _ = try checkedComponents(relativePath)
@@ -93,8 +87,6 @@ final class PageTrash {
         let pending = Pending(id: id, originalRelativePath: relativePath, name: name, isDirectory: Self.isDirectory(source))
         do {
             try writeJSON(pending, to: pendingName, in: directory.fd)
-            // EXDEV is deliberately not converted to copy/delete. A failed
-            // same-volume rename leaves the original bytes at their old path.
             try move(parent.fd, name, directory.fd, payloadName)
         } catch {
             removeRecords(in: directory.fd)
@@ -102,7 +94,6 @@ final class PageTrash {
             throw error
         }
 
-        // The retention clock starts only after the payload has moved.
         let deletedAt = nowDate()
         let entry = Entry(id: id, originalRelativePath: relativePath, name: name,
                           isDirectory: pending.isDirectory, deletedAt: deletedAt,
@@ -118,9 +109,6 @@ final class PageTrash {
             _ = fsync(storage.fd)
             return entry
         } catch {
-            // Never overwrite a file that appeared at the original location
-            // while the metadata was being committed. If rollback cannot run,
-            // the pending record lets listing recover the retained payload.
             do {
                 try move(directory.fd, payloadName, parent.fd, name)
                 removeRecords(in: directory.fd)
@@ -146,8 +134,6 @@ final class PageTrash {
         }
     }
 
-    /// Restores the original path, adding a numeric suffix to its filename if
-    /// occupied. Missing parents are recreated without traversing symlinks.
     @discardableResult func restore(_ id: UUID) throws -> URL {
         lock.lock(); defer { lock.unlock() }
         var items: [(url: URL, options: NSFileCoordinator.WritingOptions)] = [(storageURL.appendingPathComponent(id.uuidString, isDirectory: true), .forMoving)]
@@ -172,7 +158,6 @@ final class PageTrash {
             do {
                 try move(directory.fd, payloadName, parent.fd, name)
                 if !entry.isDirectory, renameatx_np(directory.fd, commentsName, parent.fd, PageComments.sidecarName(name), UInt32(RENAME_EXCL)) != 0, errno == EEXIST {
-                    // Comments already wait under the restored name: both are kept.
                     let waiting = PageComments.sidecar(of: root.appendingPathComponent((components.dropLast() + [name]).joined(separator: "/")))
                     let kept = storageURL.appendingPathComponent(id.uuidString).appendingPathComponent(commentsName)
                     let read = { (url: URL) in (try? Data(contentsOf: url)).flatMap { String(data: $0, encoding: .utf8) } }
@@ -181,8 +166,6 @@ final class PageTrash {
                         try? Data(merged.utf8).write(to: waiting, options: .atomic)
                     }
                 }
-                // The data is restored already. Cleanup cannot turn this into
-                // a failed restore or cause a second copy on a later retry.
                 removeRecords(in: directory.fd)
                 _ = unlinkat(storage.fd, id.uuidString, AT_REMOVEDIR)
                 _ = fsync(parent.fd)
@@ -195,17 +178,11 @@ final class PageTrash {
         }
     }
 
-    /// Malformed or incomplete entries are retained. Only a validated record
-    /// with its exact 15-day deadline, or Empty Trash, may authorize permanent
-    /// payload removal.
     @discardableResult func purgeExpired() throws -> [UUID] {
         let now = nowDate()
         return try purge { $0.expiresAt <= now }
     }
 
-    /// Empty Trash: every validated entry is removed for good, under the same
-    /// rules as expiry. Entries iCloud is still syncing stay in `entries()`
-    /// and are removed by a later purge once they have settled.
     @discardableResult func emptyTrash() throws -> [UUID] {
         try purge { _ in true }
     }
@@ -219,14 +196,11 @@ final class PageTrash {
                   let directory = try? openDirectory(storage.fd, name),
                   let entry = try? validatedEntry(id, in: directory.fd),
                   shouldRemove(entry) else { continue }
-            // Something iCloud is still moving, for example a restore made on
-            // another device, is left alone and looked at again next time.
             let entryURL = storageURL.appendingPathComponent(name, isDirectory: true)
             guard isSettled(entryURL) else { continue }
             try FileCoordination.writing(storageURL.appendingPathComponent(name, isDirectory: true), options: .forDeleting) {
                 try removeNode(directory.fd, payloadName)
                 removeRecords(in: directory.fd)
-                // Unexpected files in an entry directory are left untouched.
                 _ = unlinkat(storage.fd, name, AT_REMOVEDIR)
             }
             removed.append(id)
@@ -273,8 +247,6 @@ final class PageTrash {
         if try node(directory, metadataName) != nil {
             entry = try readJSON(Entry.self, from: metadataName, in: directory)
         } else {
-            // A crash after moving the payload, but before committing its
-            // timestamp, gives it a full retention period when recovered.
             let pending = try readJSON(Pending.self, from: pendingName, in: directory)
             guard pending.id == id, validPath(pending.originalRelativePath, name: pending.name),
                   try validPayload(directory, isDirectory: pending.isDirectory) else { throw TrashError.invalidEntry }
@@ -316,9 +288,6 @@ final class PageTrash {
         let ext = isDirectory ? "" : original.pathExtension
         var stem = ext.isEmpty ? name : original.deletingPathExtension
         var ending = " \(number)" + (ext.isEmpty ? "" : "." + ext)
-        // Keep a maximal-length filename restorable even when its original
-        // name is occupied. If its extension is exceptionally long, treat the
-        // complete name as a stem instead of dropping most of the basename.
         if ending.utf8.count >= Int(MAXNAMLEN) {
             stem = name; ending = " \(number)"
         }
@@ -422,7 +391,6 @@ final class PageTrash {
             for child in try names(in: directory.fd) { try removeNode(directory.fd, child) }
             guard unlinkat(parent, name, AT_REMOVEDIR) == 0 else { throw Self.systemError() }
         } else {
-            // Includes symlinks: unlinkat removes the link itself.
             guard unlinkat(parent, name, 0) == 0 else { throw Self.systemError() }
         }
     }

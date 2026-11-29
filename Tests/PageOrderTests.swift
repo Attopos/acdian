@@ -29,7 +29,6 @@ struct PageOrderTests {
         }
         func names(_ entries: [VaultEntry]) -> [String] { entries.map(\.name) }
 
-        // Reordering within a folder is stored and survives a rescan; new names follow.
         let ordering = try vault("ordering",["A.md":"a","B.md":"b","C.md":"c","Notes/":""])
         try check(names(try VaultIndex(root:ordering).entries) == ["Notes","A.md","B.md","C.md"],"Default order lists folders first, then names")
         let organizer = PageOrganizer(root:ordering)
@@ -42,7 +41,6 @@ struct PageOrderTests {
         try check(fm.fileExists(atPath:ordering.appendingPathComponent(PageOrganizer.orderFileName).path),"Order is stored in the hidden order file")
         try check(!(try VaultIndex(root:ordering).files.contains { $0.name == PageOrganizer.orderFileName }),"The order file is not listed as a page")
 
-        // Moving into a folder is a real move that never overwrites.
         let moving = try vault("moving",["Page.md":"outer","Folder/Page.md":"inner","Folder/Sub/":""])
         let mover = PageOrganizer(root:moving)
         let moved = try mover.move("Page.md",to:PageDropTarget(folder:"Folder"))
@@ -62,7 +60,6 @@ struct PageOrderTests {
         try check(refused,"Paths outside the vault are refused")
         try check(try mover.move("Folder/Page.md",to:PageDropTarget(folder:"")) == "Page.md","Moving back to the root works")
 
-        // The open page stays open at its new path, with unsaved edits saved first.
         let modelRoot = try vault("model",["Open.md":"# Saved","Box/":""])
         let suite = "acdian-page-order-tests-\(UUID().uuidString)"; suites.append(suite)
         guard let preferences = UserDefaults(suiteName:suite) else { fatalError("Could not create isolated preferences") }
@@ -77,7 +74,6 @@ struct PageOrderTests {
         try check(model.selected?.relativePath == "Box/Open.md","The open page is selected at its new path")
         try check(try String(contentsOf:modelRoot.appendingPathComponent("Box/Open.md"),encoding:.utf8) == "# Saved\n\nEdited","Unsaved edits are saved before the move")
 
-        // New folders go right below the clicked item, then are named in place.
         let folders = try vault("folders",["Top.md":"t","Box/A.md":"a","Box/B.md":"b","Box/Z/":"","Box/新建文件夹/":"","Box/资料/":""])
         let foldersModel = AppModel(loadInitialVault:false,preferences:preferences,pagesRoot:folders,trashNow:{ Date() })
         foldersModel.language = .simplifiedChinese
@@ -102,7 +98,6 @@ struct PageOrderTests {
         try check(found("新建文件夹") != nil,"Only the item being named can be renamed")
         try check(tree(foldersModel.index!.entries) == tree(try VaultIndex(root:folders).entries),"The sidebar lists new folders where a rescan would")
 
-        // Renaming existing files and folders.
         foldersModel.startRenaming(found("Box/B.md")!)
         try check(AppModel.editableName(found("Box/B.md")!) == "B","A page is renamed without its .md ending")
         foldersModel.finishRenaming("Box/B.md",to:"笔记")
@@ -125,7 +120,6 @@ struct PageOrderTests {
             try check(foldersModel.error != nil && found("Box/Zed") != nil,"An invalid name is refused: \(bad)")
         }
 
-        // Renaming the open page, or a folder holding it, keeps it open with its edits.
         foldersModel.open(found("Box/A.md")!,skipConfirmation:true)
         for _ in 0..<200 where foldersModel.loading || foldersModel.selected?.relativePath != "Box/A.md" { try await Task.sleep(nanoseconds:10_000_000) }
         foldersModel.text = "a edited"

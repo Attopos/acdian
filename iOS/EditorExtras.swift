@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Names a module and picks its icon and colour, as on the Mac.
 struct ModuleSheet: View {
     @ObservedObject var model: AppModel
     let module: PageModule?
@@ -43,7 +42,6 @@ struct ModuleSheet: View {
     }
 }
 
-/// Adds a Card Index showing a folder, placed beside it.
 struct CardIndexSheet: View {
     @ObservedObject var model: AppModel
     let folder: VaultEntry
@@ -70,7 +68,6 @@ struct CardIndexSheet: View {
     }
 }
 
-/// The Card Index with its controls: star cards, change cards per row.
 struct EditableCardIndex: View {
     @ObservedObject var model: AppModel
     let file: VaultEntry
@@ -134,7 +131,6 @@ struct EditableCardIndex: View {
             ProgressView().task(id:file.id) { instance = try? JSONDecoder().decode(ComponentInstance.self,from:await ReaderFiles.data(file.url)) }
         }
     }
-    /// Applies a change to the component and writes it back through the shared model.
     private func change(_ edit: @escaping (inout ComponentInstance, Int) -> Void) -> (Int) -> Void {
         { value in
             guard var updated = instance else { return }
@@ -144,7 +140,6 @@ struct EditableCardIndex: View {
     }
 }
 
-/// Every picture and video in the Attachments module, with how many pages use it.
 struct AttachmentsGrid: View {
     @ObservedObject var model: AppModel
     let module: PageModule
@@ -162,7 +157,6 @@ struct AttachmentsGrid: View {
                             VStack(alignment:.leading,spacing:6) {
                                 Thumbnail(file:file).frame(height:120).frame(maxWidth:.infinity).clipped().background(Color.wash).clipShape(RoundedRectangle(cornerRadius:10,style:.continuous))
                                 Text(file.name).font(.caption).lineLimit(1).foregroundStyle(Color.ink)
-                                // As on the Mac: no counts, only a mark on pictures no page uses.
                                 Text(model.allPagesSearched && usage[file.relativePath] == nil ? model.localized("未被引用") : " ").font(.caption2).foregroundStyle(Color.acPink)
                             }
                         }.buttonStyle(.plain)
@@ -193,7 +187,6 @@ private struct Thumbnail: View {
     }
 }
 
-/// The page's headings; tapping one scrolls the editor there.
 struct OutlineList: View {
     @ObservedObject var model: AppModel
     let done: () -> Void
@@ -208,7 +201,6 @@ struct OutlineList: View {
     }
 }
 
-/// Language, appearance, icon, and where the pages are kept.
 struct SettingsSheet: View {
     @ObservedObject var model: AppModel
     @Environment(\.dismiss) private var dismiss

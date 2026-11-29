@@ -5,10 +5,6 @@ import { uiMessages } from './ui-language.js';
 import { blockCommands } from './slash-commands.js';
 import { setBlock, currentBlock } from './format-toolbar.js';
 
-// Feishu-style blocks: every paragraph, heading, code block, quote or callout,
-// divider, table and top-level list item gets a ⋮⋮ handle on its left while the
-// pointer is at its height. Dragging the handle moves the block; clicking it
-// opens a menu to turn it into another kind, add a block below, copy or delete.
 const TOP=new Set(['Paragraph','FencedCode','CodeBlock','Blockquote','HorizontalRule','Table','HTMLBlock','SetextHeading1','SetextHeading2','CommentBlock','ProcessingInstructionBlock','LinkReference']);
 const TEXTUAL=new Set(['Paragraph','Blockquote','ListItem','ATXHeading1','ATXHeading2','ATXHeading3','ATXHeading4','ATXHeading5','ATXHeading6']);
 const frontMatter=/^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/;
@@ -32,27 +28,20 @@ export function blocksOf(state) {
   }
   cache.set(state,list);return list;
 }
-// The last block starting at or before `pos`, if `pos` is inside it.
 function blockIndexAt(blocks,pos) {
   let lo=0,hi=blocks.length-1,found=-1;
   while(lo<=hi){const mid=(lo+hi)>>1;if(blocks[mid].from<=pos){found=mid;lo=mid+1;}else hi=mid-1;}
   return found>=0&&pos<=blocks[found].to?found:-1;
 }
 const listPair=(a,b)=>a?.kind==='ListItem'&&b?.kind==='ListItem';
-// What sits between a block and the next: the text after the first and before the second.
 const gap=(state,a,b)=>state.doc.sliceString(a.to,b.from);
 const blank=text=>/\n[ \t]*\n/.test(text);
-// What taking a block out removes: the block and one of the gaps beside it,
-// keeping the wider gap, so a list followed by a blank line keeps that line.
 function removal(state,blocks,index) {
   const block=blocks[index],next=blocks[index+1],previous=blocks[index-1];
   if(previous&&(!next||(blank(gap(state,block,next))&&!blank(gap(state,previous,block)))))return {from:previous.to,to:block.to};
   return next?{from:block.from,to:next.from}:{from:block.from,to:block.to};
 }
 
-// Moves block `index` to sit before block `to` (to may equal the block count:
-// the end). The blank line a block leaves is taken with it; where it lands it
-// gets one, except between list items, which stay one per line.
 export function moveBlock(view,index,to,keepCaret=false) {
   const {state}=view,blocks=blocksOf(state),block=blocks[index];
   if(!block||state.readOnly||to===index||to===index+1||to<0||to>blocks.length)return false;
@@ -60,8 +49,6 @@ export function moveBlock(view,index,to,keepCaret=false) {
   let at,insert,offset;
   if(to<blocks.length) {
     const target=blocks[to],before=blocks[to-1];
-    // A paragraph dropped just under a list item needs a blank line, or it would
-    // join that item as a continuation line.
     const lead=before&&before!==block&&!listPair(before,block)&&!blank(gap(state,before,target))?'\n':'';
     at=target.from;insert=lead+text+(listPair(block,target)?'\n':'\n\n');offset=lead.length;
   } else {
@@ -74,7 +61,6 @@ export function moveBlock(view,index,to,keepCaret=false) {
   view.dispatch({changes,selection:EditorSelection.cursor(anchor),scrollIntoView:true,userEvent:'move.block'});
   view.focus();return true;
 }
-// ⌥⇧↑ / ⌥⇧↓ move the block with the caret up or down past its neighbour.
 export function moveCurrentBlock(view,direction) {
   const {state}=view;if(state.readOnly||state.selection.ranges.length!==1)return false;
   const blocks=blocksOf(state),index=blockIndexAt(blocks,state.selection.main.head);
@@ -131,12 +117,10 @@ export const blockHandles=ViewPlugin.fromClass(class {
   }
   usable() {return globalThis.acdianTouch!==true&&this.view.state.facet(EditorView.editable)&&!this.view.state.readOnly;}
   textLeft() {const content=this.view.contentDOM,rect=content.getBoundingClientRect();return rect.left+parseFloat(getComputedStyle(content).paddingLeft||'0');}
-  // The block at a height in the window, or -1.
   indexAtY(y) {
     const view=this.view,line=view.lineBlockAtHeight(y-view.documentTop);
     return blockIndexAt(blocksOf(view.state),line.from);
   }
-  // The block's first line of text, in window coordinates, for placing its handle.
   firstLine(block) {
     const view=this.view,line=view.state.doc.lineAt(block.from),start=line.from+(syntaxPrefix.exec(line.text)?.[0].length||0);
     const coords=start<=line.to?view.coordsAtPos(start,1):null;
@@ -158,7 +142,6 @@ export const blockHandles=ViewPlugin.fromClass(class {
     const strings=uiMessages(this.view.state).blockUI;this.handle.title=strings.handle;this.handle.setAttribute('aria-label',strings.handle);
     this.handle.hidden=false;
   }
-  // An empty line gets a + in the handle's place, which opens the insert menu there, as in Feishu.
   trackEmpty(event) {
     const view=this.view,line=view.lineBlockAtHeight(event.clientY-view.documentTop),text=view.state.doc.lineAt(line.from);
     if(text.text.trim()||line.height<12||line.from!==text.from){this.leave();return;}
@@ -176,7 +159,6 @@ export const blockHandles=ViewPlugin.fromClass(class {
     view.dispatch({changes:{from:at,insert:'/'},selection:EditorSelection.cursor(at+1),userEvent:'input.type'});
   }
   hide() {if(this.dragging)return;clearTimeout(this.hideTimer);this.handle.hidden=this.menu.hidden=this.indicator.hidden=true;}
-  // Where a drop at this height would go: before block `to`, and the line's place.
   dropAt(y,blocks) {
     const view=this.view,line=view.lineBlockAtHeight(y-view.documentTop);
     let index=blockIndexAt(blocks,line.from);

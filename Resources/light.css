@@ -1,8 +1,3 @@
-/* Light appearance. reader.css defines the dark palette as variables on :root
-   and live-editor.css and reader.css colour their rules with them; html.light
-   redefines the variables here. The rules after the variables are the few
-   colours that differ between the appearances in a way one variable cannot
-   carry (pseudo-elements, syntax tokens, one-off controls). */
 html.light {
   color-scheme: light;
   --background: #ffffff;
@@ -77,7 +72,6 @@ html.light .cm-editor ::selection { background: var(--editor-selection); }
 html.light .cm-editor .cm-content ::selection { background: transparent; }
 html.light .empty-note h1 { color: var(--text-strong); }
 
-/* Editor controls */
 html.light .cm-editor .cm-callout-icon:hover { background:#0000001a; }
 html.light .cm-callout-picker-colors { border-bottom-color:#00000014; }
 html.light .cm-callout-picker-colors .cm-callout-picker-on { box-shadow:0 0 0 2px #fff,0 0 0 4px #17161b; }
@@ -94,7 +88,6 @@ html.light .cm-image-menu .cm-image-menu-danger { color:#c9302c; }
 html.light .cm-format-swatch { border-color:#00000024; color:#17161b; }
 html.light .cm-format-swatch:hover { border-color:#17161b; }
 
-/* Code tokens */
 html.light .cm-editor .cm-tok-keyword { color:#c4206f; }
 html.light .cm-editor .cm-tok-string { color:#1f7a3f; }
 html.light .cm-editor .cm-tok-comment { color:#8a8491; }
@@ -104,13 +97,11 @@ html.light .cm-editor .cm-tok-type { color:#6f42c1; }
 html.light .cm-editor .cm-tok-property { color:#0f7c8a; }
 html.light .cm-editor .cm-tok-tag { color:#1f7a3f; }
 
-/* Rendered blocks */
 html.light .pdf-name { color: #2a2830; }
 html.light .pdf-frame { background: #eeedf1; }
 html.light .math-placeholder, html.light .katex { color: #2a2830; }
 html.light .properties, html.light .properties dt, html.light .properties dd { color: #5f5966; }
 
-/* Comments */
 html.light .cm-comment-meta { color: #77727e; }
 html.light .cm-comment-input { background: #f6f5f8; }
 html.light .cm-comment-badge.active { border-color: var(--comment-badge-border); color: #2a2830; }

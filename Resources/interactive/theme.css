@@ -1,5 +1,3 @@
-/* Colors for interactive blocks. They follow ACdian's light and dark
-   appearance; blocks use the variables instead of fixed colors. */
 :root, :root[data-theme="dark"] {
   color-scheme: dark;
   --acd-bg: #19191e;

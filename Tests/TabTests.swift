@@ -101,7 +101,6 @@ struct TabTests {
             try check(model.tabs.isEmpty && model.selected == nil, "A page removed while the app was closed is not restored")
         }
 
-        // Kept tab text: switching back needs no disk read, and the file is checked after.
         for (name,body) in [("Keep.md","# Keep page\n\nKept body\n"),("Next.md","# Next page\n")] { try Data(body.utf8).write(to:root.appendingPathComponent(name)) }
         do {
             let model = try await launch()
@@ -134,7 +133,6 @@ struct TabTests {
             model.reload()
             try await eventually("Reloading reads the file again") { model.text == "# Keep page\n\nChanged again, elsewhere\n" && !model.dirty && !model.loading }
 
-            // The editor's place is remembered per tab and kept for a relaunch.
             var answer: ((Result<EditorSnapshot,Error>) -> Void)?
             model.editorSnapshot = { answer = $0 }
             var leftKeep = false
@@ -158,7 +156,6 @@ struct TabTests {
             try check(views["Keep.md"] == nil, "A closed tab's place is forgotten")
         }
 
-        // Background tabs close after half an hour unused; the front tab stays.
         do {
             let model = try await launch()
             try await open(model,"A.md")
@@ -171,7 +168,6 @@ struct TabTests {
             try check(paths(model) == ["Folder/C.md"] && model.selected?.relativePath == "Folder/C.md", "The front tab never closes")
         }
 
-        // Search reuses the text of files whose stamp did not change.
         do {
             let model = try await launch()
             let find = root.appendingPathComponent("Find.md")

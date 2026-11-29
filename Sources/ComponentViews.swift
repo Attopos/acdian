@@ -1,16 +1,11 @@
 import SwiftUI
 import AppKit
 
-/// The Card Index and its rail are drawn this much larger than the base sizes below.
 private let zoom: CGFloat = 1.15
 
-/// A vertical letter index like the one in Contacts. Click a letter, or press
-/// and drag along the rail to run through them. Reusable: it only knows the
-/// group names and the selection.
 struct IndexRail: View {
     let groups: [String]
     @Binding var selection: String?
-    /// Text shown for a group, when it differs from the group's name.
     var labels: [String:String] = [:]
     private let rowHeight: CGFloat = 20*zoom
     var body: some View {
@@ -39,7 +34,6 @@ struct IndexRail: View {
     }
 }
 
-/// Opens a component file: reads which component it is and draws it.
 struct ComponentPage: View {
     @EnvironmentObject var model: AppModel
     let file: VaultEntry
@@ -61,43 +55,34 @@ struct ComponentPage: View {
     }
 }
 
-/// The Card Index component: every page in a folder as a card with a short
-/// note, split by first letter, with search. Only the visible cards are drawn.
 struct CardIndexView: View {
     @EnvironmentObject var model: AppModel
     let title: String
     let folder: String
     var initialColumns = ComponentInstance.defaultColumns
     var initialSaved: [String] = []
-    /// Writes the cards per row and the starred pages back to the component file.
     var save: (_ columns: Int, _ saved: [String]) -> Void = { _,_ in }
     @State private var columnCount: Int?
     @State private var savedList: [String]?
     @State private var group: String?
     @State private var query = ""
     @State private var notes: [String:String] = [:]
-    /// `key` is the page's path inside the folder without ".md", as kept in the saved list.
     private struct Card: Identifiable { let page: VaultEntry; let name: String; let key: String; let group: String; var id: String { page.relativePath } }
     private var perRow: Int { columnCount ?? initialColumns }
     private var saved: [String] { savedList ?? initialSaved }
-    /// The rail entries that show every card and the starred cards; letters never take these names.
     static let all = "\u{2217}all", starred = "\u{2217}saved"
     var body: some View {
         let prefix = folder + "/"
-        // Built once per scan of the pages folder, not on every redraw.
         let cards: [Card] = model.memo("cards:" + folder) {
             (model.index?.files ?? []).filter { $0.relativePath.hasPrefix(prefix) && $0.ext == "md" }.map { page in
                 let name = String(page.name.dropLast(3)), first = name.prefix(1).uppercased()
                 return Card(page:page,name:name,key:String(page.relativePath.dropFirst(prefix.count).dropLast(3)),group:first.range(of:"^[A-Z]$",options:.regularExpression) != nil ? first : "#")
             }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         }
-        // "All" and "Saved" first, then each first letter present.
         let groups = [Self.all,Self.starred] + Array(Set(cards.map(\.group))).sorted()
         let needle = AppModel.searchFold(query.trimmingCharacters(in:.whitespaces))
-        // A newly opened Card Index starts on the saved cards; its tab remembers the view picked after that.
         let current = (group ?? model.frontTabCardGroup).flatMap { groups.contains($0) ? $0 : nil } ?? Self.starred
         let savedKeys = Set(saved)
-        // Saved cards in the order they were starred; pages since deleted are skipped.
         let byKey: [String:Card] = current == Self.starred ? Dictionary(cards.map { ($0.key,$0) },uniquingKeysWith: { first,_ in first }) : [:]
         let starredCards: [Card] = saved.compactMap { byKey[$0] }
         let shown: [Card] = needle.isEmpty ? (current == Self.all ? cards : current == Self.starred ? starredCards : cards.filter { $0.group == current }) : Array(cards.filter { AppModel.searchFold($0.name).contains(needle) || AppModel.searchFold(notes[$0.id] ?? "").contains(needle) }
@@ -111,7 +96,6 @@ struct CardIndexView: View {
                 HStack(alignment:.firstTextBaseline,spacing:10*zoom) {
                     Text(title).font(.system(size:28*zoom,weight:.bold))
                     Spacer()
-                    // Cards per row; the cards stay square, so more per row means smaller cards.
                     HStack(spacing:2*zoom) {
                         Button { setColumns(perRow - 1) } label: { Image(systemName:"minus").frame(width:22*zoom,height:20*zoom).contentShape(Rectangle()) }
                             .disabled(perRow <= ComponentInstance.columnRange.lowerBound)
@@ -175,7 +159,6 @@ struct IndexCard: View {
         let compact = perRow >= 7
         ZStack(alignment:.topTrailing) {
             card
-            // The star sits over the card, not inside its button, so it gets its own clicks.
             Button(action:toggleSaved) {
                 Image(systemName:saved ? "star.fill" : "star").font(.system(size:(compact ? 11 : 13)*zoom,weight:.semibold))
                     .foregroundStyle(saved ? Color.acPink : Color.secondary.opacity(hovering ? 0.9 : 0.35))
@@ -189,13 +172,10 @@ struct IndexCard: View {
     }
     private var card: some View {
         Button(action:open) {
-            // A square card: the name on top, the note filling the rest.
-            // Text and padding shrink with the card, so small cards stay readable.
             let compact = perRow >= 7, roomy = perRow <= 4
             VStack(alignment:.leading,spacing:(compact ? 4 : 8)*zoom) {
                 Text(name).font(.system(size:(roomy ? 23 : compact ? 16 : 19)*zoom,weight:.bold)).foregroundStyle(Color.acPink).lineLimit(2).minimumScaleFactor(0.7)
                     .padding(.trailing,(compact ? 16 : 20)*zoom)
-                // The note fills the rest of the square and is cut off with "…" only where it runs out of room.
                 Text(note).font(.system(size:(compact ? 10.5 : 12)*zoom)).foregroundStyle(.secondary).lineLimit(nil).multilineTextAlignment(.leading)
                     .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
             }
@@ -208,7 +188,6 @@ struct IndexCard: View {
     }
 }
 
-/// Lists the components the app offers and the ones placed in pages.
 struct ComponentMarketView: View {
     @EnvironmentObject var model: AppModel
     @State private var adding: ComponentKind?
@@ -264,7 +243,6 @@ struct ComponentMarketView: View {
     }
 }
 
-/// Names a new component and picks where it goes and which folder it shows.
 struct AddComponentSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss

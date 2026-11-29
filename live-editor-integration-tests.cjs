@@ -1,5 +1,3 @@
-// Run: ACDIAN_BROWSER_EXECUTABLE='/path/to/chromium' node --test live-editor-integration-tests.cjs
-// This launches an isolated HEADLESS browser only. No user vault or browser profile is accessed.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -108,7 +106,6 @@ test('typing in rendered prose preserves caret, raw text and document identity',
 test('initial document renders inactive syntax and reading layout without any click', async t => {
   const source = '# Initial heading\n\nAn inactive **bold phrase** and [[Notes/Hello|Alias]].\n\nLast paragraph.\n';
   const r = await editor(t, source, { fontSize: 16 });
-  // Let initial parsing and layout settle without dispatching selection or input.
   await r.page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const initial = await r.page.evaluate(() => {
     const content = document.querySelector('.cm-content');
@@ -224,8 +221,6 @@ test('formatting syntax can be typed without losing input or focus', async t => 
   await r.position(0);
   const source = '# A heading\n\n**Bold text** and [[Note|alias]].\n\n```js\nconst n = 1;\n```\n';
   await r.page.keyboard.type(source);
-  // Two Enters leave an empty line, so the text typed after each pair gets
-  // the extra separator that keeps that line visible.
   assert.equal((await r.get()).text, source.replace(/\n\n/g, '\n\n\n'));
   assert.equal(await r.page.evaluate(() => window.acdianEditor.hasFocus), true);
 });
@@ -244,7 +239,6 @@ test('task list Enter continues the list and an empty item exits cleanly', async
 test('synthetic composition event smoke check retains Unicode without duplication', async t => {
   const r = await editor(t, 'Start \n');
   await r.position(6);
-  // Real macOS candidate selection must be tested in WKWebView separately.
   await r.page.evaluate(() => document.querySelector('.cm-content').dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' })));
   await r.page.keyboard.insertText('输入法🌸');
   await r.page.evaluate(() => document.querySelector('.cm-content').dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '输入法🌸' })));
@@ -1204,10 +1198,8 @@ test('changing language refreshes an open slash menu without resetting its query
 
 test('wrapped list lines start under the item text, at every indent and marker', async t => {
   const long = '这是一段足够长的文字，用来观察换行以后续行是否和第一行文字的开头对齐。'.repeat(4);
-  // Leading tabs are left out: Chromium places their stops about 2px off, WebKit (the app) does not.
   const source = [`- ${long}`, `  - ${long}`, `    - ${long}`, '', `1. ${long}`, `10. ${long}`, '', `- [ ] ${long}`, `  - [x] ${long}`, '', `> - ${long}`, '', '> [!note] 提示', `> 2. ${long}`, ''].join('\n');
   const r = await editor(t, source);
-  // Only lines near the viewport are drawn, so make room for all of them.
   await r.page.setViewportSize({ width: 1100, height: 3000 });
   await r.page.waitForFunction(() => document.querySelectorAll('.cm-list-line, .cm-quote-list-line').length === 9);
   const rows = await r.page.locator('.cm-list-line, .cm-quote-list-line').evaluateAll(lines => lines.map(line => {
@@ -1447,7 +1439,6 @@ test('clicks below rendered blocks land on the clicked line', async t => {
   const lines = source.split('\n').map((text, index) => ({ text, number: index + 1 })).filter(line => /short \d/.test(line.text));
   assert.equal(lines.length, 9);
   for (const line of lines) {
-    // Where the line really is on screen, read from the DOM rather than from CodeMirror's height map.
     const target = await page.evaluate(async number => {
       const view = window.acdianEditor, from = view.state.doc.line(number).from;
       const lineElement = () => { let element = view.domAtPos(from + 3).node; while (element && !element.classList?.contains('cm-line')) element = element.parentNode; return element; };
@@ -1515,7 +1506,6 @@ test('a page changed on disk is patched in place, keeping the caret, scroll and 
   const lines = Array.from({ length: 200 }, (_, i) => `Line ${i + 1} of the page.`);
   const source = '# Fixture\n\n' + lines.join('\n\n') + '\n';
   const { page, get } = await editor(t, source, { documentID: 'disk-doc' });
-  // Type something, so the page has its own undo history before the refresh.
   const typedAt = source.indexOf('Line 150 of') + 'Line 150'.length;
   await page.evaluate(at => { window.acdianEditor.dispatch({ selection: { anchor: at } }); window.acdianEditor.focus(); }, typedAt);
   await page.keyboard.insertText('!');
@@ -1523,7 +1513,6 @@ test('a page changed on disk is patched in place, keeping the caret, scroll and 
   await page.evaluate(() => { const s = window.acdianEditor.scrollDOM; s.scrollTop = s.scrollHeight * 0.7; });
   await page.waitForTimeout(100);
   const before = await page.evaluate(() => ({ scroll: window.acdianEditor.scrollDOM.scrollTop, head: window.acdianEditor.state.selection.main.head, seen: (() => { const view = window.acdianEditor; for (let y = 200; y < 600; y += 4) { const pos = view.posAtCoords({ x: 500, y }); const line = pos === null ? null : view.state.doc.lineAt(pos); if (line && line.text) return { text: line.text, top: view.coordsAtPos(line.from).top }; } return null; })() }));
-  // Another app adds a paragraph near the top and rewrites one far below.
   const disk = typed.replace('Line 3 of the page.', 'Line 3 of the page.\n\nAdded by another app.').replace('Line 180 of the page.', 'Line 180 changed.');
   await page.evaluate(({ disk, typed }) => window.acdianSetDocument({ text: disk, currentPath: 'a page changed on disk is patched in place, keeping the caret, scroll and undo.md', documentID: 'disk-doc', refresh: { base: typed } }), { disk, typed });
   await page.waitForTimeout(100);
@@ -1536,7 +1525,6 @@ test('a page changed on disk is patched in place, keeping the caret, scroll and 
   assert.equal(seen?.text, before.seen.text, 'the same text is on screen');
   assert.ok(Math.abs(seen.top - before.seen.top) <= 2, `the text on screen stays where it was: ${before.seen.top} → ${seen.top}`);
   assert.ok(!after.messages.some(m => m.type === 'change' && m.text === disk), 'the refresh is not echoed back as an edit');
-  // Undo takes back the typed mark, not the other app's change.
   await page.keyboard.press('Meta+z');
   const undone = (await get()).text;
   assert.ok(undone.includes('Added by another app.') && undone.includes('Line 180 changed.'));

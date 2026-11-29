@@ -1,15 +1,11 @@
 import Foundation
 import CryptoKit
 
-/// Resolves one page location automatically. Existing folders are adopted in
-/// place; their files are never copied, renamed, or removed during adoption.
 enum PagesStorage {
     struct Location {
         let root: URL
-        /// Ownership of an opened security scope passes to the caller.
         let securityScopedURL: URL?
     }
-    // Security-scoped bookmarks exist only on macOS.
     #if os(macOS)
     private static let bookmarkCreation: URL.BookmarkCreationOptions = .withSecurityScope
     private static let bookmarkResolution: URL.BookmarkResolutionOptions = [.withSecurityScope]
@@ -22,7 +18,6 @@ enum PagesStorage {
 
     static func resolve(preferences: UserDefaults = .standard, override: URL? = nil, adjacentRoot: URL? = nil, fallbackRoot: URL? = nil) throws -> Location {
         if let override {
-            // An explicit test/launch location must not replace saved settings.
             return Location(root:try createRoot(override),securityScopedURL:nil)
         }
         func remember(_ location: Location, originalBookmark: Data? = nil) -> Location {
@@ -42,7 +37,6 @@ enum PagesStorage {
         }
         let adjacent = adjacentRoot ?? Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("资料库",isDirectory:true)
         if let root = existingRoot(adjacent) {
-            // A legacy bookmark can retain access to a folder beside the app.
             if let data = preferences.data(forKey:"vaultBookmark"), let location = bookmarkedRoot(data) {
                 if location.root == root { return remember(location,originalBookmark:data) }
                 location.securityScopedURL?.stopAccessingSecurityScopedResource()
@@ -61,9 +55,7 @@ enum PagesStorage {
         return remember(Location(root:try createRoot(fallback),securityScopedURL:nil))
     }
 
-    // MARK: Moving the pages to iCloud
 
-    /// The Documents folder of ACdian's iCloud container, as macOS shows it.
     static var iCloudDocuments: URL {
         homeDirectory.appendingPathComponent("Library/Mobile Documents/iCloud~com~acdian~reader/Documents",isDirectory:true)
     }
@@ -77,10 +69,6 @@ enum PagesStorage {
             }
         }
     }
-    /// Copies everything in `source`, hidden files included, into the empty
-    /// folder `target` and checks every file's SHA-256 against its original.
-    /// `source` is only read. On failure nothing copied stays behind. Returns
-    /// the number of files copied.
     @discardableResult static func copyPages(from source: URL, to target: URL) throws -> Int {
         let manager = FileManager.default
         let existing = (try manager.contentsOfDirectory(at:target,includingPropertiesForKeys:nil,options:[])).filter { $0.lastPathComponent != ".DS_Store" }
@@ -115,12 +103,10 @@ enum PagesStorage {
             throw error
         }
     }
-    /// Every item below `root`, hidden ones included, as relative paths.
     private static func listing(of root: URL) throws -> [String] {
         var result: [String] = []
         func walk(_ directory: URL, _ prefix: String) throws {
             for child in try FileManager.default.contentsOfDirectory(at:directory,includingPropertiesForKeys:[.isDirectoryKey,.isSymbolicLinkKey],options:[]) {
-                // Finder's own file, which iCloud may remove at any moment.
                 guard child.lastPathComponent != ".DS_Store" else { continue }
                 let path = prefix + child.lastPathComponent, values = try child.resourceValues(forKeys:[.isDirectoryKey,.isSymbolicLinkKey])
                 result.append(path.precomposedStringWithCanonicalMapping)
@@ -137,7 +123,6 @@ enum PagesStorage {
         while let chunk = try file.read(upToCount:1 << 20), !chunk.isEmpty { hasher.update(data:chunk) }
         return hasher.finalize()
     }
-    /// Makes `root` the saved pages location.
     static func adopt(_ root: URL, preferences: UserDefaults = .standard) {
         preferences.set(root.path,forKey:"pagesPath")
         if let bookmark = try? root.bookmarkData(options:bookmarkCreation,includingResourceValuesForKeys:nil,relativeTo:nil) { preferences.set(bookmark,forKey:"pagesBookmark") }

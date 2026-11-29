@@ -3,9 +3,7 @@ import AppKit
 import UniformTypeIdentifiers
 
 extension Color {
-    // Reference screenshot accent converted from Display P3 to sRGB: #D93B86.
     static let acPink = Color(.sRGB,red:217.0/255,green:59.0/255,blue:134.0/255,opacity:1)
-    // Each surface has a dark and a light value that follows the window's appearance.
     static func adaptive(dark: NSColor, light: NSColor) -> Color { Color(nsColor:NSColor(name:nil) { $0.bestMatch(from:[.darkAqua,.aqua]) == .aqua ? light : dark }) }
     static let canvas = adaptive(dark:NSColor(red:0.065,green:0.065,blue:0.078,alpha:1),light:.white)
     static let rail = adaptive(dark:NSColor(red:0.088,green:0.088,blue:0.104,alpha:1),light:NSColor(red:0.965,green:0.961,blue:0.973,alpha:1))
@@ -13,8 +11,6 @@ extension Color {
     static let ink = adaptive(dark:NSColor(red:0.96,green:0.95,blue:0.97,alpha:1),light:NSColor(red:0.09,green:0.086,blue:0.106,alpha:1))
     static let wash = adaptive(dark:NSColor.white.withAlphaComponent(0.045),light:NSColor.black.withAlphaComponent(0.04))
 }
-// The A and C strokes of the app icon (IconGenerator.swift), in its 1024 canvas
-// whose 914-point tile starts at 55, scaled so the tile fills the given rect.
 struct ACdianGlyph: Shape {
     func path(in rect: CGRect) -> Path {
         var strokes = Path()
@@ -26,7 +22,6 @@ struct ACdianGlyph: Shape {
         strokes.move(to:CGPoint(x:856,y:352))
         strokes.addCurve(to:CGPoint(x:672,y:246),control1:CGPoint(x:826,y:290),control2:CGPoint(x:762,y:246))
         strokes.addCurve(to:CGPoint(x:540,y:296),control1:CGPoint(x:618,y:246),control2:CGPoint(x:574,y:264))
-        // translate(512 512) scale(.88) translate(-512 -512) translate(22 -4) skewX(-5), innermost first.
         let mark = CGAffineTransform(a:1,b:0,c:tan(-5 * .pi / 180),d:1,tx:0,ty:0)
             .concatenating(CGAffineTransform(translationX:22,y:-4))
             .concatenating(CGAffineTransform(translationX:-512,y:-512))
@@ -67,9 +62,6 @@ struct ContentView: View {
                 Rectangle().fill(Color.faint).frame(width:1)
             }
             VStack(spacing:0) {
-                // No top bar: open pages sit as tabs in a transparent strip that
-                // keeps clear of the window controls and still drags the window.
-                // A hidden sidebar comes back with Control-Command-S or View > Show or hide sidebar.
                 if model.selected != nil, !model.showingTrash, !model.showingMarket { pageColumns }
                 else {
                     TabStrip().frame(height:TabStrip.height)
@@ -81,8 +73,6 @@ struct ContentView: View {
                 Rectangle().fill(Color.faint).frame(height:1)
                 statusBar
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
-            // The tabs sit in the title bar's row, beside the window controls,
-            // with no blank band above them.
             .ignoresSafeArea(.container,edges:.top)
         }
         .overlay { if model.showingJump { QuickJumpView() } else if model.showingSearch { VaultSearchView() } }
@@ -107,19 +97,12 @@ struct ContentView: View {
             Button { model.pdfZoomAction += 1 } label:{ Image(systemName:"plus.magnifyingglass") }.help(model.localized("放大"))
         }
     }
-    // The open page and the split page side by side, as two equal columns
-    // that each start with their own row of tabs. The divider drags, and a
-    // double click on it evens the two out again.
-    // Without a split page the open page's column takes the whole width.
     private var pageColumns: some View {
         GeometryReader { geometry in
             let available = geometry.size.width
             let split = model.splitEntry
-            // Each column keeps a usable width; a window too small for that shares evenly.
             let least = min(320,available / 2)
             let leftWidth = split == nil ? available : min(max(available * model.splitFraction,least),available - least)
-            // The columns keep their identity when the split opens, closes or
-            // swaps sides, so neither editor is rebuilt.
             let order = split == nil ? ["main"] : model.splitOnLeft ? ["split","main"] : ["main","split"]
             HStack(spacing:0) {
                 ForEach(order,id:\.self) { side in
@@ -142,9 +125,6 @@ struct ContentView: View {
         if let file = model.selected {
             VStack(spacing:0) {
                 if file.ext == "md" {
-                    // The text column always stays centred. The outline is a rail of
-                    // short lines in the margin just left of the text; pointing at it
-                    // opens the headings over the page, so the text never moves for it.
                     GeometryReader { geometry in
                         let layout = Self.outlineLayout(geometry.size.width,shift:centerShift,showOutline:model.showOutline)
                         let width = geometry.size.width
@@ -165,23 +145,15 @@ struct ContentView: View {
                 else if AppModel.videos.contains(file.ext) { VideoPane(url:file.url).id(file.id) }
                 else if !model.text.isEmpty { ScrollView { Text(model.text).font(.system(size:13,design:.monospaced)).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).padding(28) } }
                 else { unsupported(file) }
-            // Markdown pages share one editor, which swaps documents in place.
             }.id(file.ext == "md" ? "markdown" : file.id)
         }
     }
-    /// How the page lays out beside the outline. The outline never takes room from
-    /// the text any more, so `reserve` is 0 and `outline` nil; `edge` is where text
-    /// may start in the editor when the comment column moves it.
     struct OutlineLayout { var reserve: CGFloat = 0; var shift: CGFloat; var outline: CGFloat?; var edge: CGFloat = 0 }
     static func outlineLayout(_ width: CGFloat, shift: CGFloat, showOutline: Bool, push: Bool = true) -> OutlineLayout {
         OutlineLayout(shift:shift,outline:nil,edge:pageSide(width))
     }
-    // As in Feishu, the text column sits in the middle of the page area beside
-    // the sidebar, not of the whole window; outline and comments move it from there.
     private var centerShift: CGFloat { 0 }
-    // Where the 840-wide column starts in a page of this width, as --page-left in live-editor.css.
     static func pageLeft(_ width: CGFloat, shift: CGFloat) -> CGFloat { max(0,((width - 840) / 2 - shift).rounded(.down)) }
-    // The empty space beside the text, by the page's width, as in live-editor.css.
     static func pageSide(_ width: CGFloat) -> CGFloat { width > 700 ? 58 : width > 450 ? 28 : 19 }
     private func unsupported(_ file: VaultEntry) -> some View { VStack(spacing:18) { Image(systemName:"doc").font(.system(size:48,weight:.ultraLight)).foregroundStyle(Color.acPink); Text(file.name).font(.title2); Text(model.localized("此类文件可在系统默认应用中打开。")).foregroundStyle(.secondary); Button(model.localized("打开文件")) { NSWorkspace.shared.open(file.url) }.buttonStyle(.bordered) }.frame(maxWidth:.infinity,maxHeight:.infinity) }
     private var statusBar: some View {
@@ -197,12 +169,8 @@ struct ContentView: View {
     }
 }
 
-// Tabs look and size like Chrome's: they sit on the bottom of a strip in the
-// sidebar's colour, share its width evenly up to a comfortable maximum, and
-// the front tab takes the page's colour so it runs on into the page below.
 struct TabStrip: View {
     @EnvironmentObject var model: AppModel
-    /// The strip starts at the window's left edge, under the window controls when the sidebar is hidden.
     var atWindowEdge = true
     @State private var hoveredID: UUID?
     static let height: CGFloat = 52
@@ -211,7 +179,6 @@ struct TabStrip: View {
         GeometryReader { geometry in
             let leading: CGFloat = model.showSidebar || !atWindowEdge || model.fullScreen ? 8 : 76
             let count = CGFloat(model.tabs.count)
-            // Neighbouring tabs overlap by their flares, so each tab gets back what it shares.
             let room = geometry.size.width - leading - 8 - ChromeTab.newTabWidth
             let width = model.tabs.isEmpty ? 0 : min(ChromeTab.maxWidth,max(ChromeTab.minWidth,(room + (count - 1) * ChromeTab.overlap) / count))
             let activeID: UUID? = model.selected != nil && !model.showingTrash && !model.showingMarket ? model.activeTabID : nil
@@ -219,7 +186,6 @@ struct TabStrip: View {
                 HStack(alignment:.bottom,spacing:-ChromeTab.overlap) {
                     ForEach(Array(model.tabs.enumerated()),id:\.element.id) { i, tab in
                         let previous: UUID? = i > 0 ? model.tabs[i-1].id : nil
-                        // Like Chrome, a thin line parts two plain tabs and gives way next to the front or a hovered tab.
                         let separator = i > 0 && tab.id != activeID && tab.id != hoveredID && previous != activeID && previous != hoveredID
                         TabButton(tab:tab,active:tab.id == activeID,dimmed:model.splitEntry != nil && model.splitFocused,separator:separator,width:width,hovered:$hoveredID)
                             .zIndex(tab.id == activeID ? 2 : tab.id == hoveredID ? 1 : 0)
@@ -234,7 +200,6 @@ struct TabButton: View {
     @EnvironmentObject var model: AppModel
     let tab: PageTab
     let active: Bool
-    /// The front tab of the column that is not in use keeps its shape but greys its text.
     var dimmed = false
     var separator = false
     var width: CGFloat = ChromeTab.maxWidth
@@ -247,8 +212,6 @@ struct TabButton: View {
             .help(tab.path ?? "")
     }
 }
-/// One Chrome-style tab: an icon, the title and a round close button, on a
-/// shape with rounded top corners and outward flares at the bottom.
 struct ChromeTab: View {
     static let height: CGFloat = 40
     static let flare: CGFloat = 8
@@ -267,7 +230,6 @@ struct ChromeTab: View {
     let close: () -> Void
     @State private var closeHovering = false
     var body: some View {
-        // Narrow tabs keep the close button for the front and the hovered tab only, like Chrome.
         let showClose = active || hovering || width >= 120
         HStack(spacing:8) {
             Image(systemName:symbol).font(.system(size:12)).frame(width:16,height:16)
@@ -289,7 +251,6 @@ struct ChromeTab: View {
         .contentShape(ChromeTabShape(flare:Self.flare))
     }
 }
-/// Rounded top corners, and bottom corners that curve outwards into the strip.
 struct ChromeTabShape: Shape {
     var flare: CGFloat = 8
     var radius: CGFloat = 8
@@ -308,7 +269,6 @@ struct ChromeTabShape: Shape {
         return p
     }
 }
-/// The + after the last tab opens a new page in a new tab.
 struct NewTabButton: View {
     @EnvironmentObject var model: AppModel
     @State private var hovering = false
@@ -322,9 +282,6 @@ struct NewTabButton: View {
     }
 }
 
-/// The sidebar's right edge. Dragging it sets the sidebar's width; a double
-/// click puts the width back to where it started. It is an AppKit view: the
-/// window moves by its background, which took drags on a SwiftUI handle.
 struct SidebarResizer: NSViewRepresentable {
     @EnvironmentObject var model: AppModel
     func makeNSView(context: Context) -> SidebarResizeHandle {
@@ -451,15 +408,12 @@ struct SidebarView: View {
         }
     }
 }
-/// The folder tree as one flat, lazily drawn list, so folders with thousands
-/// of pages open without drawing every row.
 struct SidebarTree: View {
     @EnvironmentObject var model: AppModel
     let entries: [VaultEntry]
     private struct Row: Identifiable { let entry: VaultEntry; let depth: Int; var id: String { entry.relativePath } }
     private func rows() -> [Row] {
         var list: [Row] = []
-        // A folder shown by a component is left out; the component stands for it.
         let hidden = model.componentHiddenFolders.union(model.moduleHomes)
         func add(_ entries: [VaultEntry], _ depth: Int) {
             for entry in entries where !hidden.contains(entry.relativePath) {
@@ -501,7 +455,6 @@ struct TreeRow: View {
         } else { FileRow(entry:entry,indent:depth) }
     }
 }
-/// The main area with no page open: the module launcher, or the open module's home.
 struct HomeArea: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
@@ -512,8 +465,6 @@ struct HomeArea: View {
         } else { LauncherView() }
     }
 }
-/// A sidebar row whose name is being edited in place. Return or clicking
-/// anywhere else keeps the typed name; Escape keeps the old one.
 struct RenameRow: View {
     @EnvironmentObject var model: AppModel
     let entry: VaultEntry
@@ -523,7 +474,6 @@ struct RenameRow: View {
     let tint: Color
     var body: some View {
         let name = AppModel.editableName(entry)
-        // Like Finder, a file's extension starts unselected.
         let stem = folder || name != entry.name ? name : (name as NSString).deletingPathExtension
         HStack(spacing:folder ? 6 : 8) {
             if folder { Image(systemName:"chevron.right").font(.system(size:8,weight:.semibold)).frame(width:8).foregroundStyle(.secondary) }
@@ -550,7 +500,6 @@ private struct NameEditor: NSViewRepresentable {
         context.coordinator.watch(field)
         return field
     }
-    /// Takes the keyboard, with its name selected, once it is on screen.
     final class FocusingField: NSTextField {
         var selected = NSRange(location:0,length:0)
         private var focused = false
@@ -573,7 +522,6 @@ private struct NameEditor: NSViewRepresentable {
         private var monitor: Any?
         private var cancelled = false, done = false
         init(_ finish: @escaping (String?) -> Void) { self.finish = finish }
-        /// Like Finder, a click anywhere else in the window ends editing.
         func watch(_ field: NSTextField) {
             self.field = field
             monitor = NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown,.otherMouseDown]) { [weak self] event in
@@ -629,9 +577,6 @@ struct FileRow: View {
         .onDrop(of:SidebarDrops.types,delegate:SidebarDropDelegate(model:model,entry:entry,height:nil))
     }
 }
-/// "Move to" in a sidebar row's menu: every module and the folders inside it,
-/// plus the top level. A folder with subfolders opens a submenu that starts
-/// with "Move here".
 struct MoveToMenu: View {
     @EnvironmentObject var model: AppModel
     let entry: VaultEntry
@@ -670,8 +615,6 @@ struct MoveFolderMenu: View {
         }
     }
 }
-// Dragging a sidebar row: the top or bottom edge of a row places the item
-// before or after it, and the middle of a folder row moves the item inside.
 struct SidebarDropDelegate: DropDelegate {
     let model: AppModel
     let entry: VaultEntry
@@ -699,14 +642,10 @@ struct SidebarDropDelegate: DropDelegate {
         }
     }
 }
-/// What the sidebar accepts: rows dragged within it, which move, and files
-/// from Finder or other apps, which are copied in.
 enum SidebarDrops {
     static let types: [UTType] = [.fileURL,.text]
-    /// A module tile dragged in the module dock; never moved as a page.
     static let modulePrefix = "acdian-module:"
     @MainActor static func perform(_ providers: [NSItemProvider], target: PageDropTarget, model: AppModel, move: @escaping (String) -> Void) -> Bool {
-        // A drag that started in this sidebar is moved at once.
         if let path = model.draggingPath { move(path); return true }
         let files = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
         if !files.isEmpty {
@@ -732,7 +671,6 @@ enum SidebarDrops {
 extension View {
     func sidebarDropIndicator(_ path: String, drag: SidebarDragState) -> some View { modifier(SidebarDropIndicator(row:drag.row(path))) }
 }
-/// The insertion line or folder highlight under a drag.
 struct SidebarDropIndicator: ViewModifier {
     @ObservedObject var row: SidebarRowDrop
     func body(content: Content) -> some View {
@@ -794,8 +732,6 @@ struct TrashView: View {
     }
 }
 
-/// Kept outside the document identity so a language change never reloads edits.
-// The gear at the foot of the sidebar opens icon, language and appearance settings.
 struct SidebarFooterButton: View {
     let symbol: String
     let title: String
@@ -873,7 +809,6 @@ struct SettingsPanel: View {
         }
     }
 }
-// A compact segmented row whose selected segment takes the theme pink.
 struct SettingsSegments<Option: Identifiable & Equatable>: View {
     let options: [Option]
     let selection: Option
@@ -918,9 +853,6 @@ struct LanguageMenu: View {
     }
 }
 
-// The outline: one short line per heading in the margin just left of the text,
-// longer for higher levels and pink for the part being read. Pointing at it opens
-// a list of the headings over the page; leaving closes it. The text never moves.
 struct FloatingOutline: View {
     @ObservedObject var model: AppModel
     let title: String
@@ -1005,20 +937,15 @@ struct OutlineFloat: View {
 struct OutlineRail: View {
     @ObservedObject var model: AppModel
     let title: String
-    /// Where the text starts in the page, so the rail stays in the empty margin.
     let textLeft: CGFloat
     let top: CGFloat
-    /// The page's height, which the open outline stays inside.
     let height: CGFloat
-    /// Opens the list at once, for pictures of it in tests.
     var startsOpen = false
     @State private var open = false
     @State private var hovered: Int?
     @State private var closing: Task<Void,Never>?
     static let railWidth: CGFloat = 20
-    /// The rail's left edge: a little clear of the text, never off the page.
     static func railLeft(_ textLeft: CGFloat) -> CGFloat { max(4,textLeft - railWidth - 60) }
-    /// How far below the title's top the rail starts.
     static let railDrop: CGFloat = 24
     private struct Row { let index: Int; let title: String; let level: Int }
     private var rows: [Row] { [Row(index:-1,title:title.isEmpty ? "New Page" : title,level:1)] + model.headings.enumerated().map { Row(index:$0.offset,title:$0.element.title,level:$0.element.level + 1) } }
@@ -1067,8 +994,6 @@ struct OutlineRail: View {
         .background(RoundedRectangle(cornerRadius:12).fill(Color.rail).overlay(RoundedRectangle(cornerRadius:12).strokeBorder(Color.faint,lineWidth:1)).shadow(color:.black.opacity(0.28),radius:16,y:6))
         .onHover(perform:hover)
     }
-    // Moving from the rail onto the panel over it reads as leaving and coming
-    // back, so a close waits a moment for the pointer to arrive.
     private func hover(_ inside: Bool) {
         closing?.cancel()
         if inside { if !open { withAnimation(.easeOut(duration:0.12)) { open = true } } }
@@ -1076,11 +1001,6 @@ struct OutlineRail: View {
     }
 }
 
-// A thin scroll bar for the scroll view it sits in, in place of the system one
-// (whose overlay style still flashed a wide grey bar whenever the sidebar's
-// contents changed). It shows only while the list scrolls or the pointer is over
-// the list, fades a moment later, and its knob can be dragged.
-// The ScrollView itself is given .scrollIndicators(.never).
 struct ThinScrollBar: NSViewRepresentable {
     final class Probe: NSView {
         private weak var bar: Bar?
@@ -1122,7 +1042,6 @@ struct ThinScrollBar: NSViewRepresentable {
             autoresizingMask = [.minXMargin,.height]
             needsDisplay = true
         }
-        /// The knob's rect in this view, nil when everything fits.
         private var knob: NSRect? {
             guard let scroll, let document = scroll.documentView else { return nil }
             let visible = scroll.contentView.bounds.height, total = document.frame.height
@@ -1152,7 +1071,6 @@ struct ThinScrollBar: NSViewRepresentable {
             hideWork = work
             DispatchQueue.main.asyncAfter(deadline:.now() + 0.9,execute:work)
         }
-        // Clicks land only on the knob (or the strip it runs in while showing); the rest goes to the list.
         override func hitTest(_ point: NSPoint) -> NSView? {
             guard alphaValue > 0.5, knob != nil, let local = superview.map({ convert(point,from:$0) }), bounds.contains(local) else { return nil }
             return self

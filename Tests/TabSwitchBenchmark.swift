@@ -2,12 +2,6 @@ import AppKit
 import SwiftUI
 import WebKit
 
-// Times opening and switching pages in the real app views, off screen, on
-// synthetic large pages in a temporary folder with isolated preferences. It
-// uses only API that 1.2.8 also has, so the same file measures both versions;
-// pass -D ACDIAN_HOST when building against 1.2.9 to warm the editor at launch
-// as the app does. A page counts as shown once the editor holds it with its
-// lines laid out, and as painted after the next animation frame.
 @main
 struct TabSwitchBenchmark {
     static func main() {
@@ -38,7 +32,6 @@ struct TabSwitchBenchmark {
         guard let view else { return [] }
         return (view as? WKWebView).map { [$0] } ?? view.subviews.flatMap(webViews)
     }
-    /// The editor that holds `path` with its lines laid out, if any does yet.
     func editorShowing(_ path: String) async -> WKWebView? {
         for web in webViews(window?.contentView) {
             let shown = try? await web.evaluateJavaScript("(()=>{const d=window.acdianGetDocument&&window.acdianGetDocument();return !!(d&&d.currentPath===\(Self.quoted(path))&&document.querySelector('.cm-line')&&window.acdianEditor.contentDOM.offsetHeight>0)})()") as? Bool
@@ -47,7 +40,6 @@ struct TabSwitchBenchmark {
         return nil
     }
     static func quoted(_ text: String) -> String { String(data:try! JSONSerialization.data(withJSONObject:[text]),encoding:.utf8)!.dropFirst().dropLast().description }
-    /// Milliseconds until shown and until painted.
     func time(_ path: String, _ action: () -> Void) async throws -> (shown: Double, painted: Double) {
         let start = Date()
         action()
@@ -64,8 +56,6 @@ struct TabSwitchBenchmark {
     func run() async throws {
         let fm = FileManager.default
         try fm.createDirectory(at:root,withIntermediateDirectories:true)
-        // Five notes of mixed Markdown: 1,500 sections (about 200 KB) each, or
-        // ACDIAN_BENCH_SECTIONS sections.
         let sections = Int(ProcessInfo.processInfo.environment["ACDIAN_BENCH_SECTIONS"] ?? "") ?? 1500
         var sizes: [Int] = []
         for n in 1...5 {
@@ -80,7 +70,7 @@ struct TabSwitchBenchmark {
         window.contentView = NSHostingView(rootView:ContentView().environmentObject(model))
         window.orderFrontRegardless(); self.window = window
         while model.index == nil || model.loading { await pause(0.005) }
-        await pause(1.0) // a reader takes a moment before the first click
+        await pause(1.0)
         func file(_ n: Int) -> VaultEntry { model.index!.files.first { $0.relativePath == "Large \(n).md" }! }
         func tab(_ n: Int) -> UUID { model.tabs.first { $0.path == "Large \(n).md" }!.id }
 

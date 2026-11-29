@@ -3,8 +3,6 @@ import { Decoration, EditorView, ViewPlugin } from '@codemirror/view';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { uiMessages } from './ui-language.js';
 
-// Every cell remains a span in CodeMirror's one editable document. The source
-// pipes and padding stay in the DOM, with permanently hidden syntax marks.
 const syntaxClass='cm-table-syntax cm-format-delimiter';
 const cache=new WeakMap();
 const clamp=(value,min,max)=>Math.max(min,Math.min(value,max));
@@ -50,8 +48,6 @@ function modelFor(state,node) {
   });
   return {from:node.from,to:node.to,rows,separator,columns,alignment,widths:widthsFor(state.doc.sliceString(separator.from,separator.to),columns)};
 }
-// A separator written without spaces, like |----|--------|, sets each column's
-// width from its number of dashes (as Pandoc reads it). Any other keeps equal columns.
 function widthsFor(text,columns) {
   const equal=Array(columns).fill(1/columns);
   if(/\s/.test(text.trim()))return equal;
@@ -99,7 +95,6 @@ function locate(state,pos,preferredColumn=0) {
   return null;
 }
 
-/** Accepts either one Table SyntaxNode or the complete Lezer tree. */
 export function tableDecorations(state,tree) {
   const result=[];
   const hide=(from,to)=>{if(from<to)result.push(Decoration.mark({class:syntaxClass}).range(from,to));};
@@ -112,16 +107,12 @@ export function tableDecorations(state,tree) {
         attributes:{style}}).range(row.line.from));
       for(const cell of row.cells) {
         if(cell.markFrom<cell.rawTo)result.push(Decoration.mark({class:'cm-table-cell',inclusive:true,attributes:{
-          // Keep DOM attributes stable while text changes. Position attributes
-          // would force CM to split an active IME composition into multiple
-          // styled cell spans as the cell's end offset grows.
           'data-table-cell':String(cell.index),
           style:`text-align:${table.alignment[cell.index]||'left'};width:${Math.floor((widths[cell.index]||0)*1e5)/1e3}%`
         }}).range(cell.markFrom,cell.rawTo));
         if(cell.contentFrom===cell.contentTo&&cell.rawFrom<cell.contentFrom){hide(cell.rawFrom,cell.contentFrom-1);result.push(Decoration.mark({class:'cm-table-anchor'}).range(cell.contentFrom-1,cell.contentFrom));}
         else hide(cell.rawFrom,cell.contentFrom);
         hide(cell.contentTo,cell.rawTo);
-        // The selected part of the cell's own text, so a selection highlights text, not rows.
         for(const range of state.selection.ranges) {
           const from=Math.max(range.from,cell.contentFrom),to=Math.min(range.to,cell.contentTo);
           if(!range.empty&&from<to)result.push(Decoration.mark({class:'cm-selected-text'}).range(from,to));
@@ -139,8 +130,6 @@ export function tableDecorations(state,tree) {
   return result;
 }
 
-// A click on an empty cell can map to its invisible pipe or padding. Clamp only
-// an empty caret selection, leaving text ranges, composition and undo native.
 export const tableSelectionFilter=EditorState.transactionFilter.of(transaction=>{
   if(transaction.docChanged||!transaction.selection||transaction.newSelection.ranges.length!==1||!transaction.newSelection.main.empty)return transaction;
   const state=transaction.state,pos=transaction.newSelection.main.head;
@@ -281,8 +270,6 @@ export const tableColumnResize=EditorView.domEventHandlers({
   }
 });
 
-// Adds an empty column at the right of every row. A separator with spaces keeps
-// equal columns; one written with dash counts gives the new column an average share.
 function appendColumn(view,table) {
   if(view.state.readOnly)return false;
   const {state}=view,changes=[];
@@ -296,14 +283,11 @@ function appendColumn(view,table) {
   view.focus();return true;
 }
 
-// The whole table's lines, with the blank line it leaves behind folded away.
 function tableLines(state,table) {
   const first=state.doc.lineAt(table.from);let last=state.doc.lineAt(table.to);
   if(last.number<state.doc.lines&&!state.doc.line(last.number+1).text.trim()&&first.number>1&&!state.doc.line(first.number-1).text.trim())last=state.doc.line(last.number+1);
   return last.number<state.doc.lines?{from:first.from,to:last.to+1}:{from:first.number>1?first.from-1:first.from,to:last.to};
 }
-// Deletes one row. Deleting the header makes the next row the header; deleting
-// the only row deletes the table.
 function deleteRow(view,table,index) {
   if(view.state.readOnly)return false;
   const {state}=view,row=table.rows[index];if(!row)return false;
@@ -321,7 +305,6 @@ function deleteRow(view,table,index) {
   view.dispatch({changes:change,selection:EditorSelection.cursor(Math.min(anchor,state.doc.length-(change.to-change.from)+change.insert.length)),scrollIntoView:true,userEvent:'delete.table-row'});
   view.focus();return true;
 }
-// Deletes one column from every row and the separator; the last column deletes the table.
 function deleteColumn(view,table,index) {
   if(view.state.readOnly)return false;
   const {state}=view;
@@ -338,8 +321,6 @@ function deleteColumn(view,table,index) {
   view.focus();return true;
 }
 
-// Moves body row `from` to sit before row `to` (to may equal the row count, the
-// end). The header stays first, as a Markdown table needs it there.
 function moveRow(view,table,from,to) {
   if(view.state.readOnly||from<1||from>=table.rows.length)return false;
   to=clamp(to,1,table.rows.length);
@@ -352,8 +333,6 @@ function moveRow(view,table,from,to) {
   view.dispatch({changes:{from:start,to:end,insert},selection:EditorSelection.cursor(parsed.cells[0]?.contentFrom??anchor),scrollIntoView:true,userEvent:'move.table-row'});
   view.focus();return true;
 }
-// Moves column `from` to sit before column `to` in every row and the separator,
-// so its text, alignment and width all travel together.
 function moveColumn(view,table,from,to) {
   if(view.state.readOnly)return false;
   to=clamp(to,0,table.columns);
@@ -372,8 +351,6 @@ function moveColumn(view,table,from,to) {
   view.focus();return true;
 }
 
-// Hovering a table shows a + bar under its last row and one right of its last
-// column, as in Feishu; clicking adds a row or a column.
 export const tableAddControls=ViewPlugin.fromClass(class {
   constructor(view) {
     this.view=view;this.table=null;this.hideTimer=null;
@@ -388,13 +365,9 @@ export const tableAddControls=ViewPlugin.fromClass(class {
     };
     this.row=bar('cm-table-add-row','',table=>appendRow(view,{table,row:table.rows.at(-1),cell:{index:0}})&&view.focus());
     this.column=bar('cm-table-add-column','',table=>appendColumn(view,table));
-    // Handles beside the row and above the column under the pointer open a small
-    // menu to delete that row or column, as in Feishu.
     this.rowIndex=0;this.columnIndex=0;
     const handle=(className,kind)=>{
       const element=document.createElement('button');element.type='button';element.tabIndex=-1;element.className='cm-table-handle '+className;element.hidden=true;
-      // A click opens the menu; dragging moves the row or column, with a line
-      // showing where it will land.
       element.addEventListener('mousedown',event=>{event.preventDefault();if(event.button===0)this.startDrag(kind,event);});
       element.addEventListener('click',()=>{if(this.dragged){this.dragged=false;return;}this.openMenu(kind,element);});
       element.addEventListener('mouseenter',()=>clearTimeout(this.hideTimer));

@@ -1,6 +1,3 @@
-// From the source folder: npm install --no-save --no-package-lock jsdom
-// Then run: node --test renderer-tests.cjs
-// Or set ACDIAN_TEST_NODE_MODULES to an existing node_modules directory.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

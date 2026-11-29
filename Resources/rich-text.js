@@ -1,5 +1,3 @@
-// What the editor draws beyond plain Markdown: coloured text and other inline
-// HTML, code highlighting, Mermaid diagrams and folding.
 import { Decoration, EditorView, ViewPlugin, WidgetType } from '@codemirror/view';
 import { StateField, StateEffect } from '@codemirror/state';
 import { LanguageDescription, HighlightStyle, syntaxHighlighting, syntaxTree, foldable, foldedRanges, foldEffect, unfoldEffect, codeFolding } from '@codemirror/language';
@@ -22,7 +20,6 @@ let host={post(){},uiText(){return '';},currentPath(){return '';}};
 const viewOf=dom=>{const content=dom.closest?.('.cm-content');return content?EditorView.findFromDOM(content):null;};
 export const configureRichText=value=>{host=value;};
 
-// Code blocks
 const language=(name,alias,load)=>LanguageDescription.of({name,alias,load:async()=>load()});
 export const codeLanguages=[
   language('JavaScript',['js','jsx','node','mjs','cjs'],()=>javascript({jsx:true})),
@@ -137,9 +134,6 @@ class CodeFoldWidget extends WidgetType {
 export const codeHead=(name,pos,wrap,folded)=>Decoration.widget({widget:new CodeHeadWidget(name,pos,wrap,folded),block:true,side:1});
 export const codeFolded=()=>Decoration.replace({widget:new CodeFoldWidget(),block:true});
 
-// Inline HTML: coloured text, underline, sub- and superscript and so on. Only
-// plain colours and text styling get through; the tags hide unless the caret
-// is right beside one, so a selection never shows them.
 const safeValue=value=>/^[#\w\s.,%()/-]+$/.test(value)&&!/url|expression|javascript/i.test(value);
 export function safeStyle(style,allowed) {
   return style.split(';').map(part=>{
@@ -176,14 +170,12 @@ export function inlineHTML(text,base,touched,skipped,list) {
     if(start.to===from)continue;
     list.push(Decoration.mark({class:'cm-html-'+name,attributes:inlineAttributes(name,start.attrs)}).range(start.from,to));
     if(!touched(start.from,start.to)&&!touched(from,to)) {
-      // Marked, not replaced: an element in place of a tag would offer a place to break the line.
       const hide=(a,b)=>list.push(Decoration.mark({class:'cm-format-delimiter'+(a>base&&b<base+text.length?' cm-hidden-syntax':'')}).range(a,b));
       hide(start.from,start.to);hide(from,to);
     }
   }
 }
 
-// Mermaid loads the first time a page has a diagram.
 let mermaidLibrary,mermaidSerial=0;
 const mermaidImages=new Map();
 function loadMermaid() {
@@ -228,7 +220,6 @@ export class MermaidWidget extends WidgetType {
   ignoreEvent() { return true; }
 }
 
-// Folding: an arrow beside a heading or a callout's first line.
 const foldableLine=/^(?: {0,3}#{1,6}[ \t]+\S|>\s*\[![\w-]+(?:\|[^\]\n]*)?\])/;
 class FoldToggleWidget extends WidgetType {
   constructor(folded) { super(); this.folded=folded; }
@@ -265,7 +256,6 @@ export const folding=[
     update(update) { if(update.docChanged||update.viewportChanged||update.transactions.some(tr=>tr.effects.some(effect=>effect.is(foldEffect)||effect.is(unfoldEffect)))||syntaxTree(update.startState)!==syntaxTree(update.state))this.decorations=foldToggles(update.view); }
   },{decorations:plugin=>plugin.decorations})
 ];
-// Callouts written "[!kind]-" start folded.
 export function startFolded(state) {
   const effects=[],doc=state.doc;
   if(!doc.toString().includes(']-'))return effects;
@@ -279,15 +269,12 @@ export function startFolded(state) {
   return effects;
 }
 
-// Pictures: a frame with handles that change the width kept in the Markdown, a
-// message when the file is missing, and a large view on double click.
 export const imageWidthless=source=>source.replace(/\|\d+(?:x\d+)?(?=\]\]|\]\()/,'');
 export function withImageWidth(source,width) {
   const plain=imageWidthless(source);
   if(/\]\]\s*$/.test(plain))return plain.replace(/\]\](\s*)$/,`|${width}]]$1`);
   return plain.replace(/\]\(/,`|${width}](`);
 }
-// A picture's caption is its alt text: ![caption|300](file) or ![[file|300|caption]].
 export function withImageCaption(source,caption) {
   const clean=caption.replace(/[\[\]|]/g,'').replace(/\s+/g,' ').trim();
   return source.replace(/!\[\[([^\]\n]+)\]\]|!\[([^\]\n]*)\]\(([^)\n]+)\)/,(whole,embed,alt,src)=>{
@@ -296,8 +283,6 @@ export function withImageCaption(source,caption) {
     return '!['+[clean,sized?sized[2]:''].filter(Boolean).join('|')+']('+src+')';
   });
 }
-// Under a picture on its own line: its caption, or a faint "Add a caption" while
-// the pointer is over it. A click edits it in place; Enter keeps it, Esc does not.
 function measure(image) { viewOf(image)?.requestMeasure(); }
 function removeImage(view,image) {
   const at=view.posAtDOM(image),line=view.state.doc.lineAt(at),own=/^\s*(?:!\[\[[^\]]+\]\]|!\[[^\]]*\]\([^)]+\))\s*$/.test(line.text);
@@ -344,7 +329,6 @@ function resize(event,image,side) {
   const view=viewOf(image),block=image.closest('.cm-live-block');
   if(!view||!block)return;
   const startX=event.clientX,startWidth=image.getBoundingClientRect().width,limit=block.clientWidth;
-  // The picture stays centred, so each side moves by the distance dragged.
   const widthAt=x=>Math.round(Math.min(limit,Math.max(40,startWidth+(x-startX)*side*2)));
   const move=moved=>{image.style.width=widthAt(moved.clientX)+'px';};
   const up=moved=>{
@@ -379,8 +363,6 @@ function showLarge(image) {
   });
   window.addEventListener('keydown',key,true);document.body.append(cover);
 }
-// Dragging a picture moves its line in the page. Tables, code, quotes and lists
-// stay whole: a drop on one lands before or after it.
 const wholeBlocks=new Set(['Table','FencedCode','CodeBlock','Blockquote','BulletList','OrderedList','HTMLBlock']);
 function dropPlace(view,clientY) {
   const state=view.state,doc=state.doc,block=view.lineBlockAtHeight(clientY-view.documentTop);
@@ -394,7 +376,6 @@ function dropPlace(view,clientY) {
 function moveLine(view,number,target) {
   const state=view.state,doc=state.doc,line=doc.line(number);
   if(target>=line.from&&target<=Math.min(line.to+1,doc.length))return;
-  // The blank line that set the picture apart goes with it.
   const blank=n=>n>=1&&n<=doc.lines&&!doc.line(n).text.trim();
   let from=line.from,to=line.to;
   if(to<doc.length)to++; else if(from>0)from--;
@@ -418,7 +399,6 @@ function moveImage(event,image) {
     ghost=document.createElement('img');ghost.className='cm-image-ghost';ghost.src=image.src;ghost.style.width=Math.min(220,image.getBoundingClientRect().width)+'px';
     bar=document.createElement('div');bar.className='cm-image-drop';
     document.body.append(ghost,bar);
-    // Near the top or bottom of the page it scrolls by itself.
     scroller=setInterval(()=>{
       const area=view.scrollDOM.getBoundingClientRect(),edge=48;
       const step=lastY<area.top+edge?-14:lastY>area.bottom-edge?14:0;
@@ -461,7 +441,6 @@ const parseEmbed=value=>{
   return {target,width:size?Math.min(3000,parseInt(size,10)):null,caption:rest.find(part=>!/^\d+(?:x\d+)?$/.test(part))||''};
 };
 export {parseEmbed};
-// A picture inside a line of text sits in the line.
 export class InlineImageWidget extends WidgetType {
   constructor(url,target,width) { super(); Object.assign(this,{url,target,width}); }
   eq(other) { return this.url===other.url&&this.width===other.width; }
@@ -473,8 +452,6 @@ export class InlineImageWidget extends WidgetType {
   }
 }
 
-// Callouts: an icon on the first line, which opens a choice of icons and colours.
-// Both are kept in the Markdown as > [!kind|icon], which other editors read as a callout.
 export const calloutHeader=/^>\s*\[!([\w-]+)(?:\|([^\]\n]*))?\][+-]?[ \t]*/;
 const calloutEmoji='💡 📝 📌 ⭐️ 🔥 ✅ ❌ ⚠️ ❗ ❓ ℹ️ 🔔 🎯 🚀 💬 📖 📚 🧠 🔍 🧪 🧮 🔢 📊 📈 🧬 ⚛️ 🌍 🌱 🕒 📅 🎉 🏆 👍 👎 ❤️ 🙂 🤔 😀 😎 🤖 🛠️ 🔒 🔑 📎 🎵 🎨 ✏️ 🗂️'.split(' ');
 const calloutColors=[['note','#d93b86'],['idea','#e0943a'],['tip','#3fae6b'],['info','#4c9be8'],['danger','#e0524d'],['question','#9b6fe0'],['quote','#8d8695']];
@@ -529,7 +506,6 @@ export class CalloutIconWidget extends WidgetType {
   ignoreEvent() { return true; }
 }
 
-// [TOC]: the page's headings, listed where it is written. A click goes to one.
 export class TocWidget extends WidgetType {
   constructor(entries) { super(); this.entries=entries; }
   eq(other) { return JSON.stringify(this.entries)===JSON.stringify(other.entries); }
@@ -554,9 +530,6 @@ export class TocWidget extends WidgetType {
   ignoreEvent() { return true; }
 }
 
-// Chinese has no spaces, so a browser breaks a line between any two characters,
-// even inside a word: 网 at the end of one line, 络 at the start of the next. Each
-// word is kept whole instead, along with the punctuation that has to stay with it.
 const han=/[\u3400-\u9fff\uf900-\ufaff]/;
 const wordFinder=typeof Intl!=='undefined'&&Intl.Segmenter?new Intl.Segmenter('zh',{granularity:'word'}):null;
 const afterWord=/^(?:\*{1,3}|_{1,3}|~~|==|`|\]\([^)\n]*\)|\]\])*[）」』】》〉〕。，、；：！？”’)\]]+/;

@@ -1,14 +1,4 @@
 #!/bin/zsh
-# Builds the iOS app and installs it on every connected, unlocked iPhone and
-# iPad, then releases the memory and disk the build used.
-#   ./ios-build.sh               build, install on the paired devices, clean up
-#   ./ios-build.sh --simulator   build for the simulator instead (no install)
-#   ./ios-build.sh --keep        skip the clean-up, e.g. to run UI tests on the build
-#   ./ios-build.sh clean         only clean up
-# The clean-up runs however the script ends: success, failure or Ctrl-C. It
-# shuts down simulators, quits Simulator, and deletes the build folders, the
-# generated ACdian.xcodeproj and this project's DerivedData. Simulator runtimes
-# and devices, and the pages folder, are never touched.
 set -euo pipefail
 cd "$(dirname "$0")"
 DERIVED="${ACDIAN_IOS_BUILD_DIR:-/private/tmp/acdian-ios-build-$UID}"
@@ -37,7 +27,6 @@ fi
 
 xcodegen generate --quiet
 if (( SIMULATOR )); then
-    # The simulator build runs unsigned, so it reads the app's local Documents folder.
     xcodebuild -quiet -project ACdian.xcodeproj -scheme ACdian -configuration Debug \
         -destination 'generic/platform=iOS Simulator' -derivedDataPath "$DERIVED" CODE_SIGNING_ALLOWED=NO build
     echo "Simulator app: $DERIVED/Build/Products/Debug-iphonesimulator/ACdian.app"

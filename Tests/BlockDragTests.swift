@@ -47,7 +47,6 @@ struct BlockDragTests {
         var ready = false
         for _ in 0..<200 { if (await js("!!document.querySelector('.cm-heading')") as? Bool) == true { ready = true; break }; await pause(0.05) }
         check(ready,"the page renders")
-        // Hover each block at the middle of its first line: the handle shows left of the text, level with that line.
         let hover = await callJS("""
         const v=window.acdianEditor,out=[];
         for(const text of ['第一节','第一段','第二节','乙','引用','结尾']){
@@ -63,7 +62,6 @@ struct BlockDragTests {
         check(rows.count == 6 && rows.allSatisfy { ($0[1] as? Bool) == true },"every block shows a handle")
         check(rows.allSatisfy { (($0[2] as? Int) ?? 0) >= 30 && (($0[2] as? Int) ?? 0) <= 60 },"the handle sits clear left of the text (further for list items and quotes, whose text is indented)")
         check(rows.allSatisfy { abs(($0[3] as? Int) ?? 99) <= 2 },"the handle is level with the block's first line")
-        // Drag the last paragraph to just above the second heading.
         let drag = await callJS("""
         const v=window.acdianEditor,doc=v.state.doc.toString(),at=t=>v.coordsAtPos(doc.indexOf(t),1);
         const c=at('结尾');v.scrollDOM.dispatchEvent(new MouseEvent('mousemove',{bubbles:true,clientX:c.left+10,clientY:(c.top+c.bottom)/2}));

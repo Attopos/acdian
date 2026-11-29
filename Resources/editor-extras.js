@@ -7,7 +7,6 @@ import { autocompletion, completionKeymap, startCompletion } from '@codemirror/a
 import { editorLanguage } from './ui-language.js';
 import { moveCurrentBlock } from './block-drag.js';
 
-// Requests answered by the app: the list of pages, and a web page's title.
 let nextRequest=1;const waiting=new Map();
 globalThis.acdianReply=({id,result})=>{const done=waiting.get(id);if(done){waiting.delete(id);done(result);}};
 function ask(post,message,timeout=8000) {
@@ -18,7 +17,6 @@ function ask(post,message,timeout=8000) {
   });
 }
 
-// Find and replace in the page (⌘F, ⌥⌘F), with ACdian's words for the panel.
 const phrases={
   en:{},
   es:{'Find':'Buscar','Replace':'Reemplazar','next':'siguiente','previous':'anterior','all':'todos','match case':'mayúsculas','regexp':'expresión regular','by word':'palabra completa','replace':'reemplazar','replace all':'reemplazar todo','close':'cerrar','current match':'coincidencia actual','on line':'en la línea','replaced $ matches':'$ reemplazos','replaced match on line $':'reemplazado en la línea $'},
@@ -31,9 +29,6 @@ const words={
   'zh-Hans':{find:'在页面中查找',replace:'替换为',previous:'上一个（⇧↩）',next:'下一个（↩）',caseSensitive:'区分大小写',regexp:'正则表达式',showReplace:'替换',close:'关闭（Esc）',replaceOne:'替换',replaceEvery:'全部替换',none:'无结果'}
 };
 const panels=new WeakMap();
-// A compact find card in ACdian's colours, in place of CodeMirror's grey bar:
-// the query, "3/12", previous and next, match case, regular expression, and a
-// replace row that ⌥⌘F opens.
 class FindPanel {
   constructor(view) {
     this.view=view;const doc=view.dom.ownerDocument,t=words[languageKey(view.state)];
@@ -75,7 +70,6 @@ class FindPanel {
     for(const tr of update.transactions)for(const effect of tr.effects)if(effect.is(setSearchQuery)&&effect.value.search!==this.search.value)this.search.value=effect.value.search;
     if(update.docChanged||update.selectionSet||update.transactions.some(tr=>tr.effects.some(effect=>effect.is(setSearchQuery))))this.refresh();
   }
-  // "current/total", counting up to 999 matches.
   refresh() {
     const query=getSearchQuery(this.view.state),t=words[languageKey(this.view.state)];
     if(!query.search||!query.valid){this.count.textContent='';this.dom.classList.remove('cm-find-empty');return;}
@@ -99,7 +93,6 @@ export function findInPage(view,replace) {
   return true;
 }
 
-// [[ offers the pages to link to; picking one finishes the link.
 let pageCache={at:0,list:null};
 async function pageNames(post) {
   if(pageCache.list&&Date.now()-pageCache.at<20000)return pageCache.list;
@@ -136,9 +129,6 @@ function wikiCompletions(post) {
   };
 }
 
-// A pasted web address goes in at once; when the app has fetched the page's
-// title the address becomes [title](address), as its own undo step, so ⌘Z
-// brings the bare address back. Pasted over selected text, it links that text.
 const trackPaste=StateEffect.define();
 const pastedLinks=StateField.define({
   create:()=>[],

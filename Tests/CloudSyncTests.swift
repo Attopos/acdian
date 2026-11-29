@@ -2,8 +2,6 @@ import Foundation
 import AppKit
 import CryptoKit
 
-/// Pages folders kept in iCloud: files not downloaded yet, cleanup that must
-/// wait, temporary files, and the opt-in move. Runs on temporary folders only.
 @main
 struct CloudSyncTests {
     @MainActor static func main() async throws {
@@ -61,7 +59,6 @@ struct CloudSyncTests {
             return result
         }
 
-        // A file iCloud has not downloaded is listed under its real name.
         let cloud = try vault("placeholders",["Here.md":text("# Here"),".Far.md.icloud":text("stub"),"Sub/.Deep.md.icloud":text("stub"),".Both.md.icloud":text("stub"),"Both.md":text("real"),"..acdian-order.json.icloud":text("stub")])
         var index = try VaultIndex(root:cloud)
         try check(Set(index.files.map(\.relativePath)) == ["Here.md","Far.md","Sub/Deep.md","Both.md"],"Placeholders appear once, under their real names, and hidden ones stay out")
@@ -77,7 +74,6 @@ struct CloudSyncTests {
         try await eventually("Search reads the pages it can") { app.searchedPageCount == 2 }
         try check(try String(contentsOf:cloud.appendingPathComponent(".Far.md.icloud"),encoding:.utf8) == "stub","Search leaves the placeholder alone")
 
-        // Saves keep their temporary file out of the pages folder and still refuse a conflict.
         let saves = try vault("saves",["Page.md":text("old")])
         let page = saves.appendingPathComponent("Page.md")
         try VaultFileIO.saveMarkdown("new",at:page,expectedContent:"old",allowedRoot:saves)
@@ -86,13 +82,11 @@ struct CloudSyncTests {
         do { try VaultFileIO.saveMarkdown("mine",at:page,expectedContent:"new",allowedRoot:saves); try check(false,"A changed file is a conflict") }
         catch VaultCoreError.conflict { checks += 1 }
         try check(try String(contentsOf:page,encoding:.utf8) == "theirs","A conflict keeps the file")
-        // A page moved with its comments still carries them.
         let moves = try vault("moves",["A.md":text("a"),".A.md.comments.json":text("{}"),"F/":Data()].filter { !$0.key.hasSuffix("/") })
         try fm.createDirectory(at:moves.appendingPathComponent("F"),withIntermediateDirectories:true)
         _ = try PageOrganizer(root:moves).move("A.md",to:PageDropTarget(folder:"F"))
         try check(fm.fileExists(atPath:moves.appendingPathComponent("F/A.md").path) && fm.fileExists(atPath:moves.appendingPathComponent("F/.A.md.comments.json").path),"Comments move with their page")
 
-        // An attachment is not unused while any page cannot be read.
         for (name,blocker) in [("unreadable",Data([0xFF,0xFE,0x00,0xD8])),("in-icloud",text("stub"))] {
             let bad = name == "unreadable" ? "Bad.md" : ".Bad.md.icloud"
             let root = try vault("cleanup-\(name)",["P.md":text("![[Attachments/pic.png]]\n"),"Attachments/pic.png":text("png"),bad:blocker])
@@ -117,7 +111,6 @@ struct CloudSyncTests {
             try check(!fm.fileExists(atPath:picture.path) && app.trashEntries.contains { $0.name == "pic.png" },"\(name): once every page reads, the cleanup goes ahead")
         }
 
-        // The trash waits for iCloud to finish with an expired item.
         let trashRoot = try vault("trash",["Old.md":text("old")])
         var settled = false
         var clock = Date(timeIntervalSince1970:1_800_000_000)
@@ -128,7 +121,6 @@ struct CloudSyncTests {
         settled = true
         try check(try trash.purgeExpired() == [entry.id] && trash.entries().isEmpty,"Once settled it is purged")
 
-        // A page changed by sync while open behaves like any outside edit.
         let synced = try vault("synced",["Open.md":text("first")])
         (app,_) = try await model(synced)
         guard let opened = app.index?.files.first else { throw NSError(domain:"CloudSyncTest",code:4) }
@@ -150,7 +142,6 @@ struct CloudSyncTests {
         try check(app.save() && app.error == nil && app.text.contains("my edit") && app.text.contains("third"),"With local edits the save merges both sides")
         try check(try String(contentsOf:synced.appendingPathComponent("Open.md"),encoding:.utf8) == app.text && app.text.contains("[!warning]"),"Overlapping edits are kept in callouts on disk")
 
-        // Three-way merges.
         func merged(_ base: String, _ local: String, _ disk: String) -> PageMerge.Outcome { PageMerge.merge(base:base,local:local,disk:disk,localName:"Mac",diskName:"iPad") }
         let ten = (1...10).map { "line \($0)" }.joined(separator:"\n")
         func edit(_ number: Int, _ value: String) -> String { ten.replacingOccurrences(of:"line \(number)\n",with:value + "\n") }
@@ -179,7 +170,6 @@ struct CloudSyncTests {
         bases.store("kept",root:held,path:"M.md")
         try check(bases.read(root:held,path:"M.md") == "kept" && bases.read(root:held,path:"N.md") == nil,"A page's base is kept outside the folder")
 
-        // Comments, order, modules and saved cards merge item by item.
         func threads(_ json: String?) throws -> [[String:Any]] { (try JSONSerialization.jsonObject(with:Data((json ?? "{}").utf8)) as? [String:Any])?["threads"] as? [[String:Any]] ?? [] }
         func ids(_ list: [[String:Any]]) -> [String] { list.map { $0["id"] as? String ?? "" } }
         func thread(_ id: String, replies: [String], solved: Bool = false) -> String { "{\"id\":\"\(id)\",\"created\":1,\"solved\":\(solved),\"replies\":[\(replies.map { "{\"id\":\"\($0)\",\"text\":\"t\",\"created\":1}" }.joined(separator:","))]}" }
@@ -221,7 +211,6 @@ struct CloudSyncTests {
         let oldCard = try JSONDecoder().decode(ComponentInstance.self,from:text("{\"component\":\"card-index\",\"source\":\"F\",\"saved\":[\"a\"]}"))
         try check(oldCard.saved == ["a"] && oldCard.unsaved.isEmpty && !String(decoding:try ComponentStore.encode(oldCard),as:UTF8.self).contains("unsaved"),"Old card files read and write as before")
 
-        // Moving the pages to iCloud.
         let hidden: [String:Data] = ["Welcome.md":text("# Hi"),".Welcome.md.comments.json":text("{\"t\":1}"),".acdian-order.json":text("{}"),".acdian-modules.json":text("{\"modules\":[]}"),
                                      ".acdian-trash/A1/payload":text("gone"),".acdian-trash/A1/metadata.json":text("{}"),"Notes/粉色 示例.md":text("中文"),"Attachments/pic.png":Data([1,2,3,0,255])]
         let source = try vault("move-source",hidden)

@@ -1,7 +1,5 @@
 import Foundation
 
-/// Chinese source strings are stable keys. Interpolated UI uses printf placeholders
-/// (%@ for localized strings, %d for integers), never interpolated lookup keys.
 enum AppLanguage: String, CaseIterable, Identifiable {
     case english = "en"
     case spanish = "es"

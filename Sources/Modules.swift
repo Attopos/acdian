@@ -1,14 +1,11 @@
 import Foundation
 
-/// Image and video kinds the app shows and the Attachments module manages.
 enum MediaKinds {
     static let images: Set<String> = ["png","jpg","jpeg","gif","webp","svg","heic","tiff","tif","bmp","avif"]
     static let videos: Set<String> = ["mp4","mov","m4v","webm","mkv","avi"]
     static func isMedia(_ ext: String) -> Bool { images.contains(ext) || videos.contains(ext) }
 }
 
-/// A module is a folder of pages shown as an app-like tile in the launcher.
-/// Its sidebar, search and new pages stay inside that folder.
 struct PageModule: Codable, Identifiable, Equatable {
     enum Kind: String, Codable { case pages, attachments }
     var id: String { folder }
@@ -19,7 +16,6 @@ struct PageModule: Codable, Identifiable, Equatable {
     var kind: Kind = .pages
     var hidden = false
     var readOnly = false
-    /// A component file shown as this module's home in place of the page list, as a vault path.
     var home: String?
 
     init(name: String, folder: String, icon: String, color: String, kind: Kind = .pages, hidden: Bool = false, readOnly: Bool = false, home: String? = nil) {
@@ -44,12 +40,9 @@ struct PageModule: Codable, Identifiable, Equatable {
         if readOnly { try values.encode(readOnly,forKey:.readOnly) }
         try values.encodeIfPresent(home,forKey:.home)
     }
-    /// Whether a vault path lies inside this module's folder.
     func contains(_ path: String) -> Bool { path.hasPrefix(folder + "/") }
 }
 
-/// The module list lives in a hidden `.acdian-modules.json` at the vault root.
-/// Without one, every top-level folder becomes a module in sidebar order.
 enum ModuleStore {
     static let fileName = ".acdian-modules.json"
     private struct File: Codable { var modules: [PageModule] }
@@ -77,10 +70,8 @@ enum ModuleStore {
     static func load(root: URL) -> [PageModule] {
         if let data = try? Data(contentsOf:root.appendingPathComponent(fileName)),
            let file = try? JSONDecoder().decode(File.self,from:data) { return file.modules }
-        // Nothing is written until the modules are changed, so opening a folder leaves it as it was.
         return discover(root:root)
     }
-    /// With a `base` (the list as last read) the file is merged with what another device wrote.
     static func save(_ modules: [PageModule], root: URL, base: [PageModule]? = nil) throws {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted,.sortedKeys,.withoutEscapingSlashes]
         if let base, CloudFiles.isSynced(root) {
@@ -93,8 +84,6 @@ enum ModuleStore {
         }
         try FileCoordination.write(encoder.encode(File(modules:modules)),to:root.appendingPathComponent(fileName))
     }
-    /// Two versions of the file, with no known common ancestor: the current one
-    /// wins for a module both have, and modules only the other has are added.
     static func mergedData(_ current: Data, _ other: Data) -> Data? {
         guard let mine = try? JSONDecoder().decode(File.self,from:current), let theirs = try? JSONDecoder().decode(File.self,from:other) else { return nil }
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted,.sortedKeys,.withoutEscapingSlashes]
@@ -107,7 +96,6 @@ enum ModuleStore {
         }
         return folders.enumerated().map { suggested(for:$1,position:$0) }
     }
-    /// A fitting icon and colour for a folder name, falling back to a plain folder.
     static func suggested(for folder: String, position: Int = 0) -> PageModule {
         let name = folder.lowercased()
         func has(_ words: String...) -> Bool { words.contains { name.contains($0) } }
@@ -120,12 +108,10 @@ enum ModuleStore {
     }
 }
 
-/// Finds which pages embed or link which attachments.
 enum AttachmentReferences {
     private static let wiki = try! NSRegularExpression(pattern:#"!?\[\[([^\]\n]+)\]\]"#)
     private static let markdown = try! NSRegularExpression(pattern:#"!?\[[^\]\n]*\]\(([^)\n]+)\)"#)
 
-    /// Link targets written in a page, as typed: `![[x.png|300]]` gives `x.png|300`.
     static func targets(in text: String) -> Set<String> {
         guard text.contains("[") else { return [] }
         let range = NSRange(text.startIndex...,in:text)
@@ -142,14 +128,11 @@ enum AttachmentReferences {
         }
         return result
     }
-    /// The vault path of a resolved link target, if it is an image or video inside `folder`.
     static func media(_ target: String, from page: String, index: VaultIndex, folder: String) -> String? {
         guard let url = index.resolve(target,from:page), let path = relativePath(url,root:index.root),
               path.hasPrefix(folder + "/"), MediaKinds.isMedia(url.pathExtension.lowercased()) else { return nil }
         return path
     }
-    /// A URL's path inside the vault. Both sides are compared in the same
-    /// canonical form, since macOS reports some locations with and without /private.
     static func relativePath(_ url: URL, root: URL) -> String? {
         let rootPath = root.standardizedFileURL.resolvingSymlinksInPath().path + "/"
         let path = url.standardizedFileURL.resolvingSymlinksInPath().path
@@ -158,14 +141,12 @@ enum AttachmentReferences {
     static func media(in targets: Set<String>, from page: String, index: VaultIndex, folder: String) -> Set<String> {
         Set(targets.compactMap { media($0,from:page,index:index,folder:folder) })
     }
-    /// The bare file name a target names, without folders, label or heading.
     static func fileName(_ target: String) -> String {
         var value = target.split(separator:"|",maxSplits:1,omittingEmptySubsequences:false).first.map(String.init) ?? target
         value = value.split(separator:"#",maxSplits:1,omittingEmptySubsequences:false).first.map(String.init) ?? value
         value = value.removingPercentEncoding ?? value
         return (value.trimmingCharacters(in:.whitespaces) as NSString).lastPathComponent
     }
-    /// For each attachment, the pages that link to it.
     static func usage(pages: [(path: String, text: String)], index: VaultIndex, folder: String) -> [String:[String]] {
         var result: [String:[String]] = [:]
         for page in pages {
@@ -173,8 +154,6 @@ enum AttachmentReferences {
         }
         return result
     }
-    /// Whether any page links to the attachment. Pages that never mention its
-    /// file name are skipped without parsing.
     static func isReferenced(_ mediaPath: String, pages: [(path: String, text: String)], index: VaultIndex, folder: String) -> Bool {
         let name = (mediaPath as NSString).lastPathComponent
         let encoded = name.addingPercentEncoding(withAllowedCharacters:.urlPathAllowed) ?? name
@@ -183,10 +162,6 @@ enum AttachmentReferences {
         }
         return false
     }
-    /// The text of every page and canvas in the vault, or nil when any of them
-    /// cannot be read yet. A page that cannot be read may link to anything, so
-    /// no rule may decide from this that something is unused. Pages still in
-    /// iCloud are asked for, so a later try can succeed.
     static func pagesOnDisk(_ index: VaultIndex) -> [(path: String, text: String)]? {
         var pages: [(path: String, text: String)] = []
         var complete = true
@@ -200,8 +175,6 @@ enum AttachmentReferences {
 }
 
 extension MetadataMerge {
-    /// The module list merged by folder: a module changed only on one side
-    /// takes that side, one removed here stays removed, new ones are added.
     static func modules(base: [PageModule], local: [PageModule], disk: [PageModule]) -> [PageModule] {
         let before = Dictionary(base.map { ($0.folder, $0) }, uniquingKeysWith: { first, _ in first })
         let onDisk = Dictionary(disk.map { ($0.folder, $0) }, uniquingKeysWith: { first, _ in first })

@@ -1,8 +1,5 @@
 import Foundation
 
-// Checks that a saved iOS listing loses what was deleted since, including a
-// whole deleted folder, and keeps pages that are only iCloud placeholders.
-// Build as Mac Catalyst (VaultListing is iOS-only): swiftc -target arm64-apple-ios17.0-macabi -sdk $(xcrun --sdk macosx --show-sdk-path) -Fsystem <sdk>/System/iOSSupport/System/Library/Frameworks Sources/VaultCore.swift iOS/ReaderFiles.swift Tests/ReaderSnapshotTests.swift
 @main struct ReaderSnapshotTests {
     static func main() throws {
         let fm = FileManager.default
@@ -15,7 +12,6 @@ import Foundation
         for folder in ["CS","CS/Terms","CS/Kept","Notes"] { scan.listing.append(VaultListing(relativePath:folder,isDirectory:true,modified:nil,size:0)) }
         for file in ["CS/Terms/AMX.md","CS/Terms/ASIC.md","CS/Kept/A.md","CS/Gone.md","Notes/Stay.md","Notes/Cloud.md","CS/Dictionary.acdian"] { scan.listing.append(VaultListing(relativePath:file,isDirectory:false,modified:nil,size:1)) }
         scan.remote = ["Notes/Cloud.md","CS/Terms/AMX.md"]
-        // Deleted on another device: a whole folder, a page and a Card Index.
         try fm.removeItem(at:root.appendingPathComponent("CS/Terms"))
         try fm.removeItem(at:root.appendingPathComponent("CS/Gone.md"))
         try fm.removeItem(at:root.appendingPathComponent("CS/Dictionary.acdian"))

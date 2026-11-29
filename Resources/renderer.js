@@ -1,4 +1,3 @@
-/* ACdian offline reader. The native app owns file access and navigation. */
 (() => {
   'use strict';
 
@@ -76,7 +75,6 @@
     {
       name: 'mathBlock', level: 'block', start: src => src.indexOf('$$'),
       tokenizer(src) {
-        // A formula may be followed directly by the next one: $$a$$$$b$$.
         const match = /^\$\$[ \t]*\n?([\s\S]+?)\n?\$\$(?:[ \t]*\n|$|(?=\$\$))/.exec(src);
         if (match) return { type: 'mathBlock', raw: match[0], text: match[1] };
       }, renderer(token) { return renderMath(token.text, true); }
@@ -116,7 +114,6 @@
     }
   ];
 
-  // KaTeX produces its own vetted HTML/CSS. Insert it only after note HTML is sanitized.
   const mathItems = [];
   function renderMath(text, display) {
     const index = mathItems.push({ text, display }) - 1;
@@ -179,7 +176,6 @@
       const match = /^\[!([\w-]+)\]([+-])?(?:[ \t]+([^\n]*))?(?:\n|$)/.exec(first.textContent);
       if (!match) return;
       const type = match[1].toLowerCase();
-      // Remove the directive by text position while preserving inline markup in the body.
       const walker = document.createTreeWalker(first, NodeFilter.SHOW_TEXT);
       let remaining = match[0].length, node;
       while (remaining && (node = walker.nextNode())) {
@@ -346,7 +342,6 @@
     else if (!/^[a-z][a-z\d+.-]*:/i.test(target)) post({ type: 'navigate', target: state.notes[target] || target, from: state.currentPath });
   });
 
-  // Pure helpers are available to local regression tests, without privileged native access.
   window.acdianReader = Object.freeze({ resourceURL, extractFrontmatter });
   post({ type: 'ready' });
 })();

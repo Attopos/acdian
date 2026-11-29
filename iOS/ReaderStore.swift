@@ -2,7 +2,6 @@ import SwiftUI
 import Network
 
 extension AppLanguage {
-    /// The iOS app has no language setting yet; it follows the device.
     static var forDevice: AppLanguage {
         let first = Locale.preferredLanguages.first ?? "en"
         if first.hasPrefix("zh") { return .simplifiedChinese }
@@ -11,7 +10,6 @@ extension AppLanguage {
     }
 }
 
-/// The pages folder as the reader sees it. Reads only.
 @MainActor final class ReaderStore: ObservableObject {
     @Published private(set) var root: URL?
     @Published private(set) var usesICloud = true
@@ -19,11 +17,8 @@ extension AppLanguage {
     @Published private(set) var modules: [PageModule] = []
     @Published private(set) var components: [String:ComponentInstance] = [:]
     @Published private(set) var remote: Set<String> = []
-    /// Goes up after every rescan, so open pages can check their own file.
     @Published private(set) var changeTick = 0
-    /// Goes up whenever more page text is in the search cache.
     @Published private(set) var textsRevision = 0
-    /// Pages read for search so far, while the search index is being built.
     @Published private(set) var indexing: (done: Int, total: Int)?
     let language = AppLanguage.forDevice
 
@@ -33,20 +28,15 @@ extension AppLanguage {
     private var observers: [NSObjectProtocol] = []
     private var generation = 0
     private var publishedAnything = false
-    /// One rescan at a time, in order; the query's own work happens on another queue.
     nonisolated private let work = DispatchQueue(label:"acdian.reader.index",qos:.userInitiated)
     nonisolated private let texts = DispatchQueue(label:"acdian.reader.texts",qos:.utility)
     nonisolated private let pending = PendingItems()
-    /// The derived page cache: titles, card notes and full text, in SQLite.
     private(set) var db: PageDB?
-    /// The last listing read from the disk, which query changes are added to.
     nonisolated(unsafe) private var diskScan: ReaderFiles.Scan?
-    /// Set once the whole folder has been listed; only then may the cache drop pages.
     nonisolated(unsafe) private var listed = false
 
     func localized(_ source: String, _ arguments: CVarArg...) -> String { language.localized(source,arguments:arguments) }
 
-    /// Shows what was known last time straight away, then catches up with iCloud.
     func start() {
         guard root == nil else { return }
         DispatchQueue.global(qos:.userInitiated).async {
@@ -58,15 +48,10 @@ extension AppLanguage {
                 PerfLog.mark("page cache open: \(self.db?.count ?? 0) pages, full text \(self.db?.fullText ?? false)")
                 let root = found.root, iCloud = found.iCloud
                 self.work.async {
-                    // The saved snapshot, or else just the top-level folders, is enough for the launcher.
                     if let snapshot = IndexSnapshot.load(root:root) {
-                        // Early query batches are partial: until the folder has been listed
-                        // they only add to the snapshot, never replace it.
                         self.diskScan = snapshot.scan
                         let loaded = Self.load(root:root,scan:snapshot.scan)
                         DispatchQueue.main.async { if !self.publishedAnything { self.publish(loaded,final:false,note:"from snapshot") } }
-                        // Pages deleted on another device since the snapshot go at once,
-                        // rather than after the full rescan.
                         let checked = PerfLog.measure("check snapshot") { ReaderFiles.withoutDeleted(snapshot.scan,root:root) }
                         if checked.listing.count != snapshot.scan.listing.count, !self.listed {
                             self.diskScan = checked
@@ -77,7 +62,6 @@ extension AppLanguage {
                         let loaded = Self.load(root:root,scan:ReaderFiles.scanTopLevel(root:root))
                         DispatchQueue.main.async { if !self.publishedAnything { self.publish(loaded,final:false,note:"top level only") } }
                     }
-                    // Then the whole folder, listed in one pass with its attributes prefetched.
                     self.rescanDisk(root:root)
                 }
                 if iCloud { self.startQuery() }
@@ -89,7 +73,6 @@ extension AppLanguage {
         query.searchScopes = [NSMetadataQueryUbiquitousDocumentsScope]
         query.predicate = NSPredicate(value:true)
         query.notificationBatchingInterval = 1
-        // Results are read on the query's own queue, never on the main thread.
         let queue = OperationQueue(); queue.maxConcurrentOperationCount = 1; queue.qualityOfService = .userInitiated
         query.operationQueue = queue
         let root = root!
@@ -116,8 +99,6 @@ extension AppLanguage {
                                          downloaded:status != NSMetadataUbiquitousItemDownloadingStatusNotDownloaded)
         }
     }
-    /// Query results arrive in bursts while iCloud gathers; only the newest
-    /// batch is turned into an index, at most about once a second.
     nonisolated private func submit(_ items: [ReaderFiles.QueryItem], root: URL, final: Bool) {
         guard pending.put(items,final:final) else { return }
         work.asyncAfter(deadline:.now() + 0.8) { [weak self] in
@@ -129,7 +110,6 @@ extension AppLanguage {
             DispatchQueue.main.async { self.publish(loaded,final:final && complete,note:"\(items.count) query items") }
         }
     }
-    /// Lists the folder on the device directly; the query then adds what iCloud knows beyond it.
     nonisolated private func rescanDisk(root: URL) {
         work.async { [weak self] in
             guard let self else { return }
@@ -140,7 +120,6 @@ extension AppLanguage {
             DispatchQueue.main.async { self.publish(loaded,final:true,note:"disk") }
         }
     }
-    /// Rescans the folder: on pull to refresh and when the app comes back.
     func reload() async {
         guard let root else { return }
         if let query, usesICloud {
@@ -172,13 +151,9 @@ extension AppLanguage {
         if !publishedAnything { PerfLog.mark("launcher can show (\(note))") }
         publishedAnything = true
         PerfLog.mark("index published: \(loaded.index.files.count) files (\(note))")
-        // The cache starts filling from the snapshot at once; pages are only dropped
-        // from it once a complete listing says they are gone.
         if final || note == "from snapshot" { readTexts(loaded.index,prune:final) }
     }
-    /// Nothing here is on the main thread, because iCloud can make any read wait.
     nonisolated private static func load(root: URL, scan: ReaderFiles.Scan) -> Loaded {
-        // The two files that shape the lists must be local before they are read.
         for name in [PageOrganizer.orderFileName,ModuleStore.fileName] where scan.rootConfig.contains(name) {
             _ = try? ReaderFiles.coordinatedRead(root.appendingPathComponent(name),timeout:5) { _ in }
         }
@@ -193,9 +168,6 @@ extension AppLanguage {
         return Loaded(index:index,modules:modules,components:components,remote:scan.remote)
     }
 
-    /// Brings the page cache up to date: only pages whose date or size changed
-    /// are read, in batches, and pages that are gone are dropped. Pages not on
-    /// the device are asked for and picked up by a later pass.
     private func readTexts(_ index: VaultIndex, prune: Bool) {
         guard let db else { return }
         generation += 1
@@ -214,7 +186,6 @@ extension AppLanguage {
                 done += 1
                 let mtime = file.modified?.timeIntervalSinceReferenceDate ?? 0
                 if let old = known[file.relativePath], old.size == file.size, abs(old.mtime - mtime) < 0.001 { continue }
-                // Storage is plentiful on the phone: every page is kept downloaded.
                 guard ReaderFiles.isLocal(file.url) else { ReaderFiles.startDownloading(file.url); missing += 1; continue }
                 guard let data = try? Data(contentsOf:file.url) else { continue }
                 let text = VaultDecode.text(data), title = (file.name as NSString).deletingPathExtension
@@ -224,7 +195,6 @@ extension AppLanguage {
             }
             let present = Set(pages.map(\.relativePath))
             db.apply(upserts:batch,deletions:prune ? known.keys.filter { !present.contains($0) } : [])
-            // Pictures and PDFs follow on Wi-Fi; over cellular they load when opened.
             if NetworkWatch.shared.onWiFi { for file in index.files where (MediaKinds.isMedia(file.ext) || file.ext == "pdf") && !ReaderFiles.isLocal(file.url) { ReaderFiles.startDownloading(file.url) } }
             PerfLog.mark("text pass done: \(read) read, \(missing) not on the device yet, \(db.count) in cache")
             DispatchQueue.main.async {
@@ -233,7 +203,6 @@ extension AppLanguage {
             }
         }
     }
-    /// Card notes for the pages under a folder, from the page cache.
     nonisolated func cardNotesAsync(_ folder: String) async -> [String:String] {
         let db = await MainActor.run { self.db }
         return db?.notes(prefix:folder + "/") ?? [:]
@@ -241,9 +210,7 @@ extension AppLanguage {
 
     func file(_ path: String) -> VaultEntry? { files[path] }
     func folder(_ path: String) -> VaultEntry? { folders[path] }
-    /// Modules whose folder exists, in the Mac launcher's order.
     var presentModules: [PageModule] { modules.filter { folders[$0.folder] != nil } }
-    /// Folders a Card Index shows instead of the sidebar, as on the Mac.
     var hiddenSources: Set<String> { Set(components.values.filter(\.hideSource).map(\.source)) }
     func visible(_ entries: [VaultEntry]) -> [VaultEntry] {
         let hidden = hiddenSources.union(modules.compactMap { $0.home })
@@ -252,8 +219,6 @@ extension AppLanguage {
     func module(containing path: String) -> PageModule? { modules.filter { $0.contains(path) }.max { $0.folder.count < $1.folder.count } }
 
     nonisolated static func searchFold(_ text: String) -> String { text.folding(options:[.caseInsensitive,.diacriticInsensitive],locale:nil) }
-    /// Same rule as the Mac: inside a module when one is open, otherwise
-    /// everywhere but hidden modules; a match in the path or the text counts.
     func search(_ text: String, inModule module: String?) -> [VaultEntry] {
         guard let index, !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return [] }
         let folded = Self.searchFold(text.trimmingCharacters(in:.whitespaces)), scope = module.map { $0 + "/" }, hidden = modules.filter(\.hidden).map { $0.folder + "/" }
@@ -261,13 +226,11 @@ extension AppLanguage {
             if let scope { return path.hasPrefix(scope) }
             return !hidden.contains(where:{ path.hasPrefix($0) })
         }
-        // Paths match from the listing; page text matches from the cache's full-text index.
         let byPath = index.files.filter { allowed($0.relativePath) && Self.searchFold($0.relativePath).contains(folded) }
         let seen = Set(byPath.map(\.relativePath))
         let byText = (db?.search(folded,prefix:scope) ?? []).filter { !seen.contains($0) && allowed($0) }.compactMap { files[$0] }
         return byPath + byText
     }
-    /// The page a link points at, or nil when it does not resolve to one file.
     func resolve(_ target: String, from path: String) -> VaultEntry? {
         guard let index, let url = index.resolve(target,from:path) else { return nil }
         return index.files.first { $0.url == url }
@@ -280,8 +243,6 @@ enum Route: Hashable {
     var isFolder: Bool { if case .folder = self { return true }; return false }
 }
 
-/// Folders live in one column and pages in another on iPad; on iPhone the two
-/// lists join into one stack, so a size change keeps the place.
 @MainActor final class ReaderRouter: ObservableObject {
     @Published var sidebar: [Route] = []
     @Published var detail: [Route] = []
@@ -292,18 +253,14 @@ enum Route: Hashable {
             sidebar = Array(folders); detail = Array(newValue.dropFirst(folders.count))
         }
     }
-    /// A file chosen from a list replaces what the page column showed.
     func openFromList(_ path: String) { detail = [.file(path,fragment:"")] }
-    /// A link followed from a page goes on top of it.
     func push(_ path: String, fragment: String) { detail.append(.file(path,fragment:fragment)) }
 }
 
-/// The newest query batch waiting to be indexed; whoever finds it waiting takes it.
 final class PendingItems: @unchecked Sendable {
     private let lock = NSLock()
     private var items: [ReaderFiles.QueryItem]?
     private var final = false
-    /// Returns true when no batch was waiting, so the caller schedules the work.
     func put(_ items: [ReaderFiles.QueryItem], final: Bool) -> Bool {
         lock.lock(); defer { lock.unlock() }
         let wasEmpty = self.items == nil
@@ -318,7 +275,6 @@ final class PendingItems: @unchecked Sendable {
     }
 }
 
-/// The last full listing of the pages folder, saved so the next launch can show it at once.
 struct IndexSnapshot: Codable {
     struct Item: Codable { let path: String; let folder: Bool; let modified: Date?; let size: Int }
     var root: String
@@ -352,7 +308,6 @@ struct IndexSnapshot: Codable {
 }
 
 
-/// Whether the phone is on Wi-Fi, for downloading attachments ahead of time.
 final class NetworkWatch: @unchecked Sendable {
     static let shared = NetworkWatch()
     private let monitor = NWPathMonitor()

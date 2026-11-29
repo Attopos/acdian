@@ -1,12 +1,6 @@
 import SwiftUI
 import AppKit
 
-// Times dropping a sidebar page into another folder, with the whole window on
-// screen offscreen: how soon the sidebar shows the page at its new place, and
-// the longest the main thread stalls while the move settles.
-// Usage: drag-move-benchmark <copy of a pages folder> <module> <page or folder> <folder> [open]
-// (page and folder are relative to the pages folder; the page is moved there
-// and back, so use a copy).
 @main
 struct DragMoveBenchmark {
     @MainActor static func main() async throws {
@@ -26,14 +20,11 @@ struct DragMoveBenchmark {
         window.orderFrontRegardless()
         model.enterModule(module)
         model.setFolderExpanded(folder,true)
-        // "open" as a fifth argument opens the page first, so it moves while open.
         if args.count > 5, args[5] == "open", let file = model.index!.files.first(where: { $0.relativePath == page }) { model.open(file) }
         let pages = model.index!.files.filter { $0.ext == "md" }.count
         for _ in 0..<3000 where model.searchedPageCount < pages { try await wait(0.01) }
         try await wait(2)
 
-        // A background thread asks the main thread to run a tiny block every
-        // few milliseconds and records how long each request waited.
         final class Watchdog: @unchecked Sendable {
             let lock = NSLock(); var worst = 0.0, stalls = 0, running = true
             func start() {

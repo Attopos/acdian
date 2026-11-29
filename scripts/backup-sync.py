@@ -1,15 +1,4 @@
 #!/usr/bin/python3
-"""Keeps the backup folder an exact copy of the iCloud pages folder, deletions included.
-
-    scripts/backup-sync.py            sync now
-    scripts/backup-sync.py --dry-run  only say what would change
-
-Files the backup no longer needs (deleted from iCloud, or about to be
-overwritten by a newer version) are moved to a dated holding folder beside the
-backup and purged after 7 days. A run stops without touching anything if the
-iCloud folder looks empty or not mounted, if a page is still only in iCloud
-after asking for it, or if more than 5% of the backup would be deleted.
-"""
 import datetime, os, shutil, subprocess, sys, time
 
 HOME = os.path.expanduser("~")
@@ -18,7 +7,7 @@ BACKUP = os.path.join(HOME, "Developer/acdian/Backup")
 HOLDING = os.path.join(HOME, "Developer/acdian/Backup-deleted")
 KEEP_DAYS, MAX_DELETE, MIN_FILES = 7, 0.05, 1000
 SKIP = (".DS_Store",)
-DATALESS = 0x40000000  # SF_DATALESS: the file's content is still only in iCloud
+DATALESS = 0x40000000
 
 
 def log(message):
@@ -30,7 +19,6 @@ def skipped(name):
 
 
 def listing(root):
-    """Relative paths of every file and folder under root, and the dataless files."""
     files, folders, dataless = set(), set(), []
     for parent, dirs, names in os.walk(root):
         relative = os.path.relpath(parent, root)
@@ -47,7 +35,6 @@ def listing(root):
 
 
 def download(paths):
-    """Asks iCloud for pages not on this Mac and waits up to ten minutes for them."""
     for path in paths:
         subprocess.run(["brctl", "download", os.path.join(SOURCE, path)], capture_output=True)
     deadline = time.time() + 600
@@ -104,12 +91,10 @@ def main():
         if os.path.exists(target):
             os.remove(target)
         shutil.move(os.path.join(BACKUP, path), target)
-    # Deepest first, so a folder is empty by the time it is removed.
     for path in sorted(gone_folders, key=lambda p: p.count(os.sep), reverse=True):
         full = os.path.join(BACKUP, path)
         if os.path.isdir(full) and not [n for n in os.listdir(full) if not skipped(n)]:
             shutil.rmtree(full, ignore_errors=True)
-    # New and changed files; overwritten versions go to the holding folder too.
     result = subprocess.run(["/usr/bin/rsync", "-a", "--backup", f"--backup-dir={hold}",
                              "--exclude=.DS_Store", "--exclude=*.icloud", SOURCE + "/", BACKUP + "/"],
                             capture_output=True, text=True)

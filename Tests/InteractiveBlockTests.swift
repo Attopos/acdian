@@ -2,10 +2,6 @@ import AppKit
 import SwiftUI
 import WebKit
 
-// Checks acdian-interactive blocks in the real app views, off screen, on a
-// synthetic page in a temporary folder with isolated preferences. The block's
-// script cannot report back except through its size, so it encodes each
-// result as a height step that the editor page then reads from the frame.
 @main
 struct InteractiveBlockTests {
     static func main() {
@@ -97,19 +93,16 @@ struct InteractiveBlockTests {
         check(await frameHeight(1) == 180,"height= keeps a fixed frame height")
         check(await js("document.querySelector('.cm-block-interactive .cm-interactive-bar button')!==null") as? Bool == true,"the block has its toolbar")
 
-        // Theme changes reach the running block without restarting it.
         _ = await js("document.documentElement.classList.add('light')")
         check(await waitFor(5) { await self.frameHeight(0) == height + 100 + 300 },"light appearance reaches the block")
         _ = await js("document.documentElement.classList.remove('light')")
         check(await waitFor(5) { await self.frameHeight(0) == height + 100 },"dark appearance reaches the block")
 
-        // Typing elsewhere keeps the running frame; the frame element is the same one.
         _ = await js("window.__probeFrame=document.querySelector('iframe.cm-interactive-frame')")
         _ = await js("(()=>{const v=window.acdianEditor;const p=v.state.doc.toString().indexOf('Before.')+7;v.dispatch({changes:{from:p,insert:' typed'},selection:{anchor:p+6}});})()")
         await pause(0.3)
         check(await js("window.__probeFrame===document.querySelector('iframe.cm-interactive-frame')&&window.__probeFrame.isConnected") as? Bool == true,"typing above a block does not rebuild it")
 
-        // Edit source: the caret moves inside, the source shows; leaving runs it again.
         _ = await js("document.querySelectorAll('.cm-interactive-bar button')[1].click()")
         await pause(0.3)
         check((await js("document.querySelectorAll('iframe.cm-interactive-frame').length") as? NSNumber)?.intValue == 1,"edit source shows the block's code")
@@ -118,7 +111,6 @@ struct InteractiveBlockTests {
         check(await waitFor(5) { (await self.js("document.querySelectorAll('iframe.cm-interactive-frame').length") as? NSNumber)?.intValue == 2 },"leaving the code shows the frame again")
         check(await waitFor(10) { await self.frameHeight(0) == height + 100 },"the block runs again after editing")
 
-        // A mouse drag from above the blocks to below them leaves both rendered.
         let drag = """
         (async()=>{const v=window.acdianEditor,doc=v.state.doc.toString(),at=(t,o)=>{const r=v.coordsAtPos(doc.indexOf(t)+o);return {x:r.left+1,y:(r.top+r.bottom)/2};};
         const a=at('Before',2),b=at('After.',3),frames=()=>document.querySelectorAll('iframe.cm-interactive-frame').length,next=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
@@ -136,7 +128,6 @@ struct InteractiveBlockTests {
         } else { check(false,"drag script ran") }
         _ = await js("window.acdianEditor.dispatch({selection:{anchor:0}})")
 
-        // ACDIAN_DEMO names a page to show for the snapshot instead of the probe.
         if let demo = ProcessInfo.processInfo.environment["ACDIAN_DEMO"] {
             try String(contentsOfFile:demo,encoding:.utf8).write(to:root.appendingPathComponent("Demo.md"),atomically:true,encoding:.utf8)
             model.refresh()
@@ -155,7 +146,6 @@ struct InteractiveBlockTests {
         let saved = try String(contentsOf:root.appendingPathComponent("Interactive.md"),encoding:.utf8)
         check(saved.contains("```acdian-interactive height=180\n<p>Fixed</p>\n```"),"the page source is unchanged by rendering")
 
-        // A block scrolled out of view and back comes back at its measured height, so the text below does not move.
         _ = await js("(()=>{const v=window.acdianEditor;v.dispatch({changes:{from:v.state.doc.length,insert:'\\n'+Array.from({length:800},(_,i)=>'Filler line '+i+'.').join('\\n\\n')}});window.__probeFrame=document.querySelector('iframe.cm-interactive-frame');v.scrollDOM.scrollTop=1e7;})()")
         await pause(1)
         check(await js("!window.__probeFrame.isConnected") as? Bool == true,"a block far out of view is taken out of the page")

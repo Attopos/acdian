@@ -77,7 +77,6 @@ struct CoreTests {
         let aliasedIndex = try VaultIndex(root: alias)
         try check(aliasedIndex.resolve("首页", from: "Notes/Current.md") != nil, "Symlinked vault roots should work")
 
-        // A symlink changed after indexing must be rechecked before resolution.
         try fm.removeItem(at: root.appendingPathComponent("inside.md"))
         try fm.createSymbolicLink(at: root.appendingPathComponent("inside.md"), withDestinationURL: outside)
         try check(index.resolve("inside.md", from: "首页.md") == nil, "Changed symlink targets must not escape the vault")
@@ -129,8 +128,6 @@ struct CoreTests {
             _ = try VaultFileIO.readMarkdown(at: invalid)
             throw TestFailure("Invalid UTF-8 must be rejected")
         } catch VaultCoreError.invalidUTF8 { }
-        // Indexes updated in memory after a move, rename, removal or new file
-        // list, order and resolve links the same as a fresh scan of the folder.
         let updates = fixture.appendingPathComponent("Updates")
         func write(_ path: String) throws {
             let url = updates.appendingPathComponent(path)
@@ -175,7 +172,6 @@ struct CoreTests {
         try fm.createDirectory(at: updates.appendingPathComponent("Inbox/Empty"), withIntermediateDirectories: false)
         updated = updated.addingFolder("Inbox/Empty"); try matchesScan("Adding a folder")
 
-        // Comments live beside their page and follow it when it is renamed or moved.
         try put("Comments/Page.md", "text")
         try PageComments.write("{\"version\":1}", page: "Comments/Page.md", root: root)
         try check(fm.fileExists(atPath: root.appendingPathComponent("Comments/.Page.md.comments.json").path), "Comments are stored in a hidden file beside the page")

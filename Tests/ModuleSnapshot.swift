@@ -1,8 +1,6 @@
 import SwiftUI
 import AppKit
 
-// Renders the launcher, a module and the Attachments gallery for a pages
-// folder into PNG files. Usage: module-snapshot <pages folder> <output folder>
 @main
 struct ModuleSnapshot {
     @MainActor static func main() async throws {
@@ -37,7 +35,6 @@ struct ModuleSnapshot {
         try await shot("5-attachments-dark",dark:true)
         model.enterModule("Teaching")
         try await shot("6-teaching")
-        // Components: the card index page, a letter picked on its rail, and the market.
         if let page = model.index?.files.first(where: { $0.ext == ComponentStore.fileExtension }) {
             model.open(page,skipConfirmation:true)
             for _ in 0..<500 where model.searchedPageCount < 9000 { try await Task.sleep(nanoseconds:10_000_000) }

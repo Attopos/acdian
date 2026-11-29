@@ -1,13 +1,9 @@
 import Foundation
 
-/// A component is a piece of app UI placed in the pages folder like a page:
-/// a small `.acdian` file says which component it is and which folder it
-/// shows. Opening it draws the component natively, never as page text.
 enum ComponentKind: String, CaseIterable, Identifiable, Codable {
     case cardIndex = "card-index"
     case roadmap
     var id: String { rawValue }
-    /// Chinese source strings, translated through AppLanguage like the rest of the UI.
     var title: String {
         switch self { case .cardIndex: return "卡片索引"; case .roadmap: return "知识路线图" }
     }
@@ -23,23 +19,16 @@ enum ComponentKind: String, CaseIterable, Identifiable, Codable {
     var color: String {
         switch self { case .cardIndex: return "pink"; case .roadmap: return "plum" }
     }
-    /// Whether hiding the source folder from the sidebar is offered, and its default.
     var hidesSourceByDefault: Bool { self == .cardIndex }
 }
 
 struct ComponentInstance: Codable, Equatable {
     var component: ComponentKind
-    /// The folder it shows, as a path inside the pages folder.
     var source: String
-    /// Leave the source folder out of the sidebar; its pages stay searchable.
     var hideSource = false
-    /// Cards per row in a Card Index; the cards stay square.
     var columns = ComponentInstance.defaultColumns
     static let defaultColumns = 6, columnRange = 2...10
-    /// Pages starred in a Card Index, oldest first, as paths inside the source
-    /// folder without ".md", so the list follows the folder when it moves.
     var saved: [String] = []
-    /// Cards un-saved on some device, with when, so a sync cannot bring them back.
     var unsaved: [String: Double] = [:]
 
     private enum CodingKeys: String, CodingKey { case component, source, hideSource, columns, saved, unsaved }
@@ -62,7 +51,6 @@ struct ComponentInstance: Codable, Equatable {
         if !saved.isEmpty { try values.encode(saved,forKey:.saved) }
         if !unsaved.isEmpty { try values.encode(unsaved,forKey:.unsaved) }
     }
-    /// Stars a page that is not saved, adding it at the end; unstars one that is.
     static func toggled(_ key: String, in saved: [String]) -> [String] {
         saved.contains(key) ? saved.filter { $0 != key } : saved + [key]
     }
@@ -78,8 +66,6 @@ enum ComponentStore {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted,.sortedKeys,.withoutEscapingSlashes]
         return try encoder.encode(instance)
     }
-    /// A summary of a page for its card: its definitions under "## Definitions"
-    /// joined together, otherwise its first line of text. Cards cut it to fit.
     static func cardNote(_ text: String) -> String {
         var inDefinitions = false, fallback = "", definitions: [String] = []
         for raw in text.split(separator:"\n",omittingEmptySubsequences:true) {
@@ -96,7 +82,6 @@ enum ComponentStore {
     private static func clean(_ line: String) -> String {
         var text = line
         if text.hasPrefix("- ") { text.removeFirst(2) }
-        // A leading italic part of speech, as in "*noun* a frame…".
         if text.hasPrefix("*"), let end = text.dropFirst().firstIndex(of:"*") { text = String(text[text.index(after:end)...]) }
         text = text.replacingOccurrences(of:"\\",with:"").replacingOccurrences(of:"**",with:"").replacingOccurrences(of:"==",with:"")
         text = text.trimmingCharacters(in:.whitespaces)

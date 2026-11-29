@@ -3,8 +3,6 @@ import PDFKit
 import QuickLook
 import WebKit
 
-/// Loads one file, waiting for iCloud if it has to, and re-reads it when it
-/// changes. A file that has not arrived yet is shown as waiting, never missing.
 @MainActor final class FileLoader: ObservableObject {
     enum State { case loading, waiting, ready(Data?) }
     @Published private(set) var state = State.loading
@@ -34,7 +32,6 @@ import WebKit
             }
         }
     }
-    /// After a rescan: fetch a newer version, retry a failed read, reload what changed.
     func folderChanged() {
         switch state {
         case .loading: break
@@ -46,7 +43,6 @@ import WebKit
     }
 }
 
-/// Opens a file by kind, once its content is on the device.
 struct FileScreen: View {
     @EnvironmentObject private var store: ReaderStore
     let file: VaultEntry
@@ -96,7 +92,6 @@ struct FileScreen: View {
 }
 
 enum VaultDecode {
-    /// UTF-8 with an optional byte-order mark, as the Mac reads it.
     static func text(_ data: Data) -> String {
         let content = data.starts(with:[0xEF,0xBB,0xBF]) ? data.dropFirst(3) : data[...]
         return String(decoding:content,as:UTF8.self)
@@ -121,7 +116,6 @@ struct PDFScreen: UIViewRepresentable {
     final class Coordinator { var shown: Data? }
 }
 
-/// An image filling the screen. Pinch to zoom; a tap hides the bars.
 struct ImageScreen: View {
     let data: Data
     @State private var barsHidden = false
@@ -158,7 +152,6 @@ private struct ZoomableImage: UIViewRepresentable {
     }
 }
 
-/// SVG files, drawn with scripts switched off.
 private struct SVGScreen: UIViewRepresentable {
     let data: Data
     func makeUIView(context: Context) -> WKWebView {
@@ -171,7 +164,6 @@ private struct SVGScreen: UIViewRepresentable {
     }
 }
 
-/// Everything else the system can preview, video included.
 private struct QuickLookScreen: UIViewControllerRepresentable {
     let url: URL
     func makeCoordinator() -> Coordinator { Coordinator(url:url) }

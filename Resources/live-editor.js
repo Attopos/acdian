@@ -17,18 +17,12 @@ import { editorExtras, findInPage, findText } from './editor-extras.js';
 import { configureRichText, codeLanguages, codeHighlight, codeHead, codeFolded, codePrefs, codePrefEffect, inlineHTML, safeBlockStyle, MermaidWidget, folding, startFolded, frameImage, parseEmbed, imageWidthless, InlineImageWidget, CalloutIconWidget, calloutHeader, TocWidget, keepWords, wordRanges } from './rich-text.js';
 
 const metadata = { currentPath: '', documentID: '', tabID: '', title: '', pageTitle: '', editable: true, resetToken: null, language:'en' };
-// Every message names the document it came from, so the native side can drop
-// a late message from a page that has since been swapped out of the editor.
 const post = message => window.webkit?.messageHandlers?.acdian?.postMessage({...message,documentID:metadata.documentID});
 let rawSource = '', lastSource = '', lineBreak = '\n', applyingExternal = false, revision = 0;
 const insertions = new Set();
 let rawSnapshots = new Map();
 const editability = new Compartment();
 const localization = new Compartment();
-// A saved page's title is its file name, in a block of its own above the text.
-// It scrolls with the page but is not part of the document, so a page always
-// has one and the file holds only the text. Return goes on to the text; leaving
-// the block renames the file, and an empty title goes back to the file name.
 const titleBlock=document.createElement('h1');
 titleBlock.className='cm-page-title';titleBlock.spellcheck=false;
 const typedTitle=()=>titleBlock.textContent.replace(/\s+/g,' ').trim();
@@ -82,8 +76,6 @@ function rawOffset(source, pos) {
   return index;
 }
 function applyRawChanges(transaction) {
-  // A note with plain \n line breaks is its own raw text: no offsets to
-  // translate and no snapshots to keep, so typing costs the same in any length.
   if(!rawSource.includes('\r')&&lineBreak==='\n'){
     let result='',end=0;
     transaction.changes.iterChanges((from,to,_newFrom,_newTo,inserted)=>{result+=rawSource.slice(end,from)+inserted.toString();end=to;});
@@ -109,12 +101,6 @@ function resourceURL(target) {
   if (/\.svg$/i.test(path) && !anchor.length) return themedSVG(url);
   return `${url}${anchor.length ? '#' + anchor.join('#') : ''}`;
 }
-// A picture in an <img> follows the Mac's appearance, not ACdian's, so an SVG
-// is told the editor's theme by its URL: #acdian-light or #acdian-dark, which
-// the file can style with :target (e.g. #acdian-dark:target ~ .dark). The
-// query names the theme too, so WebKit keeps a separate drawing for each.
-// Pictures already on the page, or made from an older URL, move to the theme
-// whenever it changes.
 const themedSVG=url=>{const theme=currentAppearance();return `${url.replace(/&appearance=\w+/,'')}&appearance=${theme}#acdian-${theme}`;};
 function themeSVGImages(root=document) {
   const images=root.tagName==='IMG'?[root]:root.querySelectorAll?.('img[src^="acdian-resource://vault/"]')??[];
@@ -132,10 +118,6 @@ function navigate(target) {
   else if (!/^[a-z][a-z\d+.-]*:/i.test(target)) post({type:'navigate',target,from:metadata.currentPath});
 }
 
-// Width of source text in ems of the editor font, where a tab reaches the next
-// stop of four spaces. Line decorations turn this into a hanging indent, so it
-// has to be known before the line is drawn. It is measured at the current size
-// because the system font's spacing changes with size.
 const sourceEms=new Map();
 let measureContext;
 function textEms(text) {
@@ -163,7 +145,6 @@ function listMarkerEms(text,state,tree,pos) {
   const task=/^[-+*]\s+\[[ xX]\]/.exec(text),ordered=/^(\d+)[.)]\s/.exec(text);
   return task?1.55:ordered?(state&&orderedEms(state,tree,pos))||Math.max(1.25,textEms(ordered[1]+'.')+.35):1.25;
 }
-// A nested item starts under its parent's text, as in Notion and Typora, however many spaces the source uses.
 function listNesting(state,tree,pos) {
   let ems=0;
   for(let node=tree.resolveInner(pos,1);node;node=node.parent){
@@ -222,7 +203,6 @@ function fragment(source,state,kind='') {
   }).replace(/\[\[([^\]\n]+)\]\]/g, (_,value) => {
     const [target,alias] = value.split('|'); return `<a data-live-target="${escapeHTML(target)}">${escapeHTML(alias||target)}</a>`;
   });
-  // In an HTML block Markdown and formulas still work inside the tags.
   if(html) prepared = prepared
     .replace(/(?<!\\)\$\$([\s\S]+?)\$\$|(?<![\\$\d])\$(?![\s$])([^$\n]+?)(?<![\s\\])\$(?![$\d])/g,(_,display,inline)=>`<span data-tex="${escapeHTML(display??inline)}"${display===undefined?'':' data-display="1"'}></span>`)
     .replace(/(<\/summary>)[ \t]*\n?/gi,'$1\n\n').replace(/\n?[ \t]*(<\/details>)/gi,'\n\n$1');
@@ -235,7 +215,6 @@ function fragment(source,state,kind='') {
     const target = image.dataset.liveResource || image.getAttribute('src') || '';
     if(/\.pdf(?:#|$)/i.test(target)){const link=document.createElement('a');link.dataset.liveTarget=target;link.textContent='PDF · '+(image.alt||target.split('/').pop())+' ↗';image.replaceWith(link);return;}
     const url = resourceURL(target); image.removeAttribute('src');
-    // ![caption|300](file) gives a width too, as ![[file|300]] does.
     const sized=/^(.*?)\|?(\d+)(?:x\d+)?$/.exec(image.alt);
     if(sized&&!image.getAttribute('width')){image.alt=sized[1];image.width=Math.min(3000,Number(sized[2]));}
     if(!image.dataset.liveResource)image.dataset.liveResource=target;
@@ -254,20 +233,13 @@ function fragment(source,state,kind='') {
   }
   return holder;
 }
-// CodeMirror measures a block widget by its border box, so a margin on it is
-// invisible to the height map and every line below lands lower than CodeMirror
-// thinks: clicks then hit the next line. The space around a block is padding on
-// a plain wrapper instead.
 function spacedBlock(holder) { const wrap=document.createElement('div'); wrap.className='cm-live-block-wrap'; wrap.append(holder); return wrap; }
 class BlockWidget extends WidgetType {
   constructor(source,from,kind,language,selected=false) { super(); Object.assign(this,{source,from,kind,language,selected}); }
-  // The position is read from the DOM when needed, so text typed above the
-  // block moves it without redrawing it.
   eq(other) { return this.source===other.source && this.kind===other.kind && this.language===other.language && this.selected===other.selected; }
   toDOM(view) {
     const holder=document.createElement('div'); holder.className='cm-live-block cm-block-'+this.kind+(this.selected?' cm-block-selected':'');
     if(this.kind==='math') {
-      // Formulas written back to back, $$a$$$$b$$, are separate display formulas.
       for(const tex of this.source.trim().replace(/^\$\$\s*|\s*\$\$$/g,'').split(/\s*\$\$\s*\$\$\s*/)) {
         const math=document.createElement('div'); try { katex.render(tex,math,{displayMode:true,throwOnError:false,trust:false}); } catch {math.textContent=tex;} holder.append(math);
       }
@@ -279,15 +251,11 @@ class BlockWidget extends WidgetType {
       holder.addEventListener('dblclick',event=>{ if(!metadata.editable)return; event.preventDefault(); view.dispatch({selection:{anchor:view.posAtDOM(holder)+1}}); view.focus(); });
     }
     holder.addEventListener('mousedown',event=>{
-      // A link inside the block opens on click instead of selecting the block,
-      // and a folding block keeps its place when opened or closed.
       if(event.metaKey||event.ctrlKey||!metadata.editable||event.target.closest?.('a,details')) return;
       const from=view.posAtDOM(holder);
       event.preventDefault(); view.dispatch({selection:{anchor:from,head:Math.min(from+this.source.length,view.state.doc.length)}}); view.focus();
     }); return spacedBlock(holder);
   }
-  // Being selected, or a new width, changes the block in place, so its picture
-  // does not load again and a drag can go on.
   updateDOM(dom) {
     const holder=dom.querySelector?.('.cm-live-block');
     if(!holder||!holder.classList.contains('cm-block-'+this.kind))return false;
@@ -304,9 +272,6 @@ class BlockWidget extends WidgetType {
   ignoreEvent() { return true; }
 }
 
-// An acdian-interactive block runs its HTML in a sandboxed frame: scripts only,
-// no same origin, and the frame's own policy blocks the network. The frame is
-// rebuilt only when the block's source changes, never as text moves around it.
 const interactiveFrameURL='acdian-resource://interactive/frame.html';
 const currentAppearance=()=>document.documentElement.classList.contains('light')?'light':'dark';
 function interactiveInfo(state,node) {
@@ -335,7 +300,6 @@ class InteractiveWidget extends WidgetType {
     frame.addEventListener('load',()=>frame.contentWindow?.postMessage({type:'acdian-interactive:run',source:this.code,theme:currentAppearance(),language:metadata.language},'*'));
     frame.src=interactiveFrameURL;
     const rerun=button(uiText(view.state,'rerun'),()=>{frame.src='about:blank';requestAnimationFrame(()=>{frame.src=interactiveFrameURL;});});
-    // Editing puts the caret inside the block, which then shows its source.
     const source=button(uiText(view.state,'editSource'),()=>{
       if(!metadata.editable)return;
       const pos=view.posAtDOM(holder),line=view.state.doc.lineAt(pos);
@@ -359,8 +323,6 @@ window.addEventListener('message',event=>{
 });
 new MutationObserver(()=>{const theme=currentAppearance();themeSVGImages();for(const frame of interactiveFrames())frame.contentWindow?.postMessage({type:'acdian-interactive:theme',theme},'*');}).observe(document.documentElement,{attributes:true,attributeFilter:['class']});
 
-// The last line of the HTML block that starts on line n, or 0 if none does. The
-// tags are matched up, so a block may hold blank lines and Markdown.
 function htmlBlockEnd(doc,n) {
   const text=doc.line(n).text;
   if(/^\s*<img\b[^<>]*>\s*$/i.test(text))return n;
@@ -377,10 +339,6 @@ function htmlBlockEnd(doc,n) {
 const calloutGroups={toggle:['toggle'],idea:['idea'],info:['info','todo','abstract','summary','tldr'],tip:['tip','hint','important','success','check','done'],warning:['warning','caution','attention'],danger:['danger','error','bug','failure','fail','missing'],question:['question','help','faq'],quote:['quote','cite','example']};
 const calloutIcons={toggle:'',note:'📝',idea:'💡',info:'ℹ️',tip:'✅',warning:'⚠️',danger:'❗',question:'❓',quote:'💬'};
 const calloutGroup=kind=>Object.keys(calloutGroups).find(group=>calloutGroups[group].includes(kind.toLowerCase()))||'note';
-// The last line of the display formula that starts on line n, or 0 if none does.
-// The closing $$ may share a line with the formula, on either side, and formulas
-// may follow each other on one line. A formula never spans a blank line, so a
-// stray $$ stays plain text instead of swallowing the page down to the next one.
 function mathBlockEnd(doc,n) {
   const marks=text=>[...text.matchAll(/(?<!\\)\$\$/g)].map(match=>match.index);
   const first=doc.line(n).text,at=marks(first);
@@ -429,14 +387,8 @@ class DividerWidget extends WidgetType {
   ignoreEvent() { return true; }
 }
 
-// Stops at the first text, so a long note costs nothing here.
 function blankDocument(doc) { for(const iter=doc.iter();!iter.next().done;)if(iter.value.trim())return false; return true; }
 
-// A long note is decorated only near the screen. Line and inline decorations
-// (lists, headings, bold, links, blank lines) cost time for every line they
-// cover, so they are built for the window around the viewport and around the
-// caret; blocks that change height (formulas, images, interactive blocks) are
-// found in the whole note, so the scroll height and jumps stay right far away.
 const WINDOW_LINES=300, WINDOW_SLACK=100, CARET_LINES=60;
 const setWindow=StateEffect.define();
 const windowField=StateField.define({
@@ -446,9 +398,6 @@ const windowField=StateField.define({
     return tr.docChanged?{from:tr.changes.mapPos(value.from,-1),to:tr.changes.mapPos(value.to,1)}:value;
   }
 });
-// The ranges to decorate: the window, plus the lines around each selection
-// end, each widened to whole top-level blocks so a list, quote or table is
-// never cut in half; overlapping ranges are merged.
 function decorationRanges(state) {
   const doc=state.doc,tree=syntaxTree(state),ranges=[];
   const around=pos=>{const n=doc.lineAt(pos).number;return [doc.line(Math.max(1,n-CARET_LINES)).from,doc.line(Math.min(doc.lines,n+CARET_LINES)).to];};
@@ -462,8 +411,6 @@ function decorationRanges(state) {
   for(const range of ranges){const top=merged.at(-1);if(top&&range[0]<=top[1]+1)top[1]=Math.max(top[1],range[1]);else merged.push([...range]);}
   return merged;
 }
-// After the viewport moves near the edge of the window, a new window is set
-// around it. It goes out in a microtask, before the next paint.
 const windowTracker=ViewPlugin.fromClass(class {
   constructor(view){this.view=view;this.queued=false;this.schedule();}
   update(update){if(update.viewportChanged||update.docChanged)this.schedule();}
@@ -480,8 +427,6 @@ const windowTracker=ViewPlugin.fromClass(class {
 });
 const inRanges=(ranges,from,to=from)=>ranges.some(([a,b])=>from<=b&&to>=a);
 
-// Markdown's separator lines have no visual paragraph of their own. A newly
-// created empty paragraph remains available for typing until the caret leaves.
 const inputBlankField=StateField.define({
   create:state=>blankDocument(state.doc)?state.doc.lineAt(state.selection.main.head).from:null,
   update(value,tr) {
@@ -496,11 +441,6 @@ function editableBlank(state,line) {
   const selection=state.selection.main;
   return state.field(inputBlankField)===line.from||line.number===state.doc.lines&&selection.empty&&selection.head>=line.from;
 }
-// Markdown needs one blank line between blocks, and that separator stays
-// hidden. Every further blank line in a run is an empty line the writer left
-// on purpose, so it keeps the height of a line: in a run, all but the last
-// show. Before the first text the first line of the run is the one hidden;
-// after the last text the file's final empty line stays hidden too.
 const voidLine=line=>line.text===''||line.text==='\r';
 function blankRun(doc,line) {
   let first=line.number,last=line.number;
@@ -512,22 +452,14 @@ function keptBlank(state,line) {
   if(!voidLine(line))return false;
   return line.number!==blankRun(state.doc,line).hidden;
 }
-// Two Enters leave an empty line. When text is typed into a blank line, the
-// blank lines just above it would become Markdown's hidden separator, and a
-// list item, quote or table right above would take the text in as its own.
-// Either way one more newline above keeps what the writer saw: the empty
-// line stays, and the new text starts its own paragraph.
 function needsSeparatorAbove(state,number,typed='') {
   if(number<=1)return false;
   const above=state.doc.line(number-1);
-  // A - or = typed right under a paragraph would turn it into a heading (Setext), so "---" gets its own block and becomes a divider.
   if(above.text.trim()&&/^ {0,3}[-=]/.test(typed)&&!/^\s*(?:#|>|\||```|~~~)/.test(above.text)&&!literalCodeLine(state,above))return true;
   if(above.text.trim())return /^\s*(?:[-+*]\s|\d+[.)]\s|>|\|)/.test(above.text)&&!literalCodeLine(state,above);
   let n=number-1;while(n>=1&&!state.doc.line(n).text.trim())n--;
   return n>=1&&!literalCodeLine(state,state.doc.line(n));
 }
-// The position, in the transaction's new document, where that newline goes:
-// the transaction must type text into a line that was blank.
 function typedIntoBlank(tr) {
   if(!tr.docChanged||tr.startState.selection.ranges.length!==1)return null;
   let found=null,count=0,typed='';
@@ -535,12 +467,9 @@ function typedIntoBlank(tr) {
   if(count!==1||found===null)return null;
   const line=tr.startState.doc.lineAt(found);
   if(line.text.trim()||literalCodeLine(tr.startState,line)||!needsSeparatorAbove(tr.startState,line.number,typed))return null;
-  // A table row typed right under a table row continues the table.
   if(/^\s*\|/.test(tr.newDoc.lineAt(tr.changes.mapPos(line.from,1)).text)&&/^\s*\|/.test(tr.startState.doc.line(line.number-1).text))return null;
   return tr.changes.mapPos(line.from,-1);
 }
-// The newlines that set typed text apart: one above it, and one below it too
-// when the next block follows right away, so the text does not run into it.
 function separatorChanges(doc,pos) {
   const line=doc.lineAt(pos),newline=line.text.includes('\r')?'\r\n':'\n',changes=[{from:pos,insert:newline}];
   if(line.number<doc.lines&&doc.line(line.number+1).text.trim())changes.push({from:line.to-(line.text.endsWith('\r')?1:0),insert:newline});
@@ -551,8 +480,6 @@ const blankTypingFilter=EditorState.transactionFilter.of(tr=>{
   const pos=typedIntoBlank(tr);
   return pos===null?tr:[tr,{changes:separatorChanges(tr.newDoc,pos),sequential:true}];
 });
-// An input method changes the line while it composes, so the newline waits
-// until the composition ends.
 const blankTypingComposition=ViewPlugin.fromClass(class {
   constructor(view){this.view=view;this.pending=null;}
   update(update) {
@@ -586,8 +513,6 @@ function hiddenSourceLine(state,line) {
   });
   return hidden;
 }
-// An empty line typed between two lines of text would become Markdown's hidden
-// separator once the caret leaves it, and vanish. One more newline keeps it.
 const leftBlankFilter=EditorState.transactionFilter.of(tr=>{
   if(tr.docChanged||!tr.selection)return tr;
   const start=tr.startState,from=start.field(inputBlankField);if(from===null)return tr;
@@ -620,8 +545,6 @@ const blankSelectionFilter=EditorState.transactionFilter.of(tr=>{
 });
 
 const containerNodes=new Set(['Document','BulletList','OrderedList','ListItem','Blockquote']);
-// Block widgets of the last build, by position, so a block whose text a
-// change did not touch keeps its widget without reading its text again.
 const blockWidgets=new WeakMap();
 function reusableBlocks(value,tr) {
   const previous=value&&blockWidgets.get(value),reuse=new Map();
@@ -633,8 +556,6 @@ function reusableBlocks(value,tr) {
   }
   return reuse;
 }
-// A drag that only passes over a rendered block leaves it rendered; one that
-// starts in an open block keeps its source, so the layout never shifts mid-selection.
 function showsSource(state,reuse,from,to) {
   if(!metadata.editable)return false;
   const ranges=state.selection.ranges;
@@ -645,20 +566,15 @@ function decorations(state,reuse=new Map(),blocks=[]) {
   const list=[], covered=[],quoteLines=new Set(),codeRanges=[],inlineCodeRanges=[],tableRanges=[];
   const tree=ensureSyntaxTree(state,state.doc.length,40)||syntaxTree(state);
   const interactive=[],ranges=decorationRanges(state);
-  // Code blocks in the whole note: only containers are entered, so this
-  // touches each block once, not every word.
   tree.iterate({enter(node){if(node.name==='FencedCode'||node.name==='CodeBlock'){codeRanges.push([node.from,node.to]);if(node.name==='FencedCode')interactive.push(node.node);return false;}return containerNodes.has(node.name);}});
   for(const [from,to] of ranges)tree.iterate({from,to,enter(node){if(node.name==='FencedCode'||node.name==='CodeBlock')return false;if(node.name==='InlineCode')inlineCodeRanges.push([node.from,node.to]);}});
   const addBlock=(from,to,kind)=>{
     if(from===to) return false;
-    // Formulas and HTML blocks show their source while the caret is inside.
     if(kind!=='image'&&metadata.editable&&state.selection.ranges.some(range=>range.empty&&range.head>from&&range.head<to)) return false;
-    // A block inside a selection is marked, so its content can be highlighted like text.
     const selected=state.selection.ranges.some(range=>!range.empty&&range.from<to&&range.to>from),language=state.facet(editorLanguage),old=reuse.get(from+':'+to);
     const widget=old instanceof BlockWidget&&old.kind===kind&&old.selected===selected&&old.language===language?old:new BlockWidget(state.doc.sliceString(from,to),from,kind,language,selected);
     list.push(Decoration.replace({widget,block:true}).range(from,to)); covered.push([from,to]); blocks.push({from,to,widget}); return true;
   };
-  // A closed interactive block runs unless the caret is inside it, where its source shows.
   for(const node of interactive) {
     const firstLine=state.doc.lineAt(node.from);
     if(/^\s*(?:`{3,}|~{3,})\s*mermaid\s*$/i.test(firstLine.text)) {
@@ -681,9 +597,6 @@ function decorations(state,reuse=new Map(),blocks=[]) {
       new InteractiveWidget(first.number+1<last.number?state.doc.sliceString(state.doc.line(first.number+1).from,state.doc.line(last.number-1).to):'',info.height,language);
     list.push(Decoration.replace({widget,block:true}).range(from,to));covered.push([from,to]);blocks.push({from,to,widget});
   }
-  // Rendering is independent of selection. Textual blocks stay in the main
-  // editor, and non-text widgets remain rendered when selected. Formulas and
-  // images are found in the whole note; callouts only in the decorated ranges.
   let code=0;
   for(let n=1;n<=state.doc.lines;n++) {
     const line=state.doc.line(n);
@@ -693,8 +606,6 @@ function decorations(state,reuse=new Map(),blocks=[]) {
     if(calloutHeader.test(line.text)) {
       let end=n; while(end<state.doc.lines && /^>/.test(state.doc.line(end+1).text)) end++;
       if(!inRanges(ranges,line.from,state.doc.line(end).to)){n=end;continue;}
-      // The icon sits on the first line with text. An empty header line is
-      // hidden unless it carries the arrow of a folding callout.
       const match=calloutHeader.exec(line.text),body=line.text.slice(match[0].length),group=calloutGroup(match[1]);
       const hidden=!body&&end>n&&!/[+-]$/.test(match[0].trimEnd()),top=hidden?n+1:n;
       const titled=!!body&&end>n&&match[2]===undefined;
@@ -722,13 +633,11 @@ function decorations(state,reuse=new Map(),blocks=[]) {
     const name=node.name;
     if(name==='Blockquote') {
       const first=state.doc.lineAt(node.from).number,last=state.doc.lineAt(node.to).number;
-      // Block markers need a following space, so ">" alone stays plain text.
       if(/^ {0,3}>[ \t]/.test(state.doc.line(first).text))for(let n=first;n<=last;n++)quoteLines.add(n);
       else list.push(Decoration.mark({class:'cm-plain-syntax'}).range(state.doc.line(first).from,state.doc.line(first).to));
     }
     if(name==='HorizontalRule'||name==='ThematicBreak') {
       const line=state.doc.lineAt(node.from);
-      // A selected divider fills its whole line, as selected text would.
       const selected=state.selection.ranges.some(range=>range.from<=line.to&&range.to>=line.from);
       list.push(Decoration.line({class:'cm-divider-line'+(selected?' cm-divider-selected':'')}).range(line.from));
       list.push(Decoration.mark({class:'cm-divider-syntax'}).range(line.from,line.to));
@@ -736,7 +645,6 @@ function decorations(state,reuse=new Map(),blocks=[]) {
       covered.push([line.from,line.to]);covered.sort((a,b)=>a[0]-b[0]);return false;
     }
     if(name==='Table') {list.push(...tableDecorations(state,node.node));tableRanges.push([node.from,node.to]);}
-    // Bare web addresses and <autolinks> open on a click, like [text](url) links.
     if(name==='URL'&&!['Link','Image'].includes(node.node.parent?.name)) {
       const text=state.doc.sliceString(node.from,node.to);
       const target=/^www\./i.test(text)?'https://'+text:/^[^\s@:/]+@[^\s@]+\.[^\s@]+$/.test(text)?'mailto:'+text:text;
@@ -744,10 +652,7 @@ function decorations(state,reuse=new Map(),blocks=[]) {
     }
     if(/^ATXHeading[1-6]$/.test(name)) {
       const level=name.slice(-1),line=state.doc.lineAt(node.from);
-      // "#" without a space stays plain text; an empty "# " shows a grey H1 hint.
       if(/^ {0,3}#{1,6}[ \t]/.test(line.text)) {
-        // The hint is drawn by CSS, not a widget: a widget after the hidden "# "
-        // put the caret between elements, where it has no box for the input method.
         const empty=/^ {0,3}#{1,6}[ \t]+$/.test(line.text);
         list.push(Decoration.line({class:'cm-heading cm-heading-'+level+(empty?' cm-heading-empty':''),attributes:empty?{'data-hint':'H'+level}:{}}).range(line.from));
       } else list.push(Decoration.mark({class:'cm-plain-syntax'}).range(line.from,line.to));
@@ -777,7 +682,6 @@ function decorations(state,reuse=new Map(),blocks=[]) {
     if(code)continue;
     if(quoteLines.has(n)) {
       list.push(Decoration.line({class:'cm-quote-line'}).range(line.from));
-      // The quote prefix is hidden and the list marker stays as text here.
       const quoted=/^ {0,3}(?:>[ \t]+)+(\s*(?:[-+*]|\d+[.)])[ \t]+)/.exec(line.text);
       if(quoted)list.push(Decoration.line({class:'cm-quote-list-line',attributes:{style:listLineStyle(textEms(quoted[1]))}}).range(line.from));
     }
@@ -805,8 +709,6 @@ function decorations(state,reuse=new Map(),blocks=[]) {
     }
     const highlights=/==([^=\n]+)==/g;
     while((match=highlights.exec(line.text))) {const from=line.from+match.index,to=from+match[0].length;if(inlineCodeRanges.some(([a,b])=>from>=a&&from<b))continue;list.push(Decoration.mark({class:'cm-live-highlight'}).range(from,to));}
-    // Inline $…$ math shows typeset, and its source while the caret is in it.
-    // A $ next to a digit or space is left alone, so prices stay plain text.
     const inlineMath=/(?<![\\$])\$(?![\s$])((?:\\.|[^$\\\n])+?)(?<![\s\\])\$(?![$\d])/g;
     while((match=inlineMath.exec(line.text))) {
       const from=line.from+match.index,to=from+match[0].length;
@@ -822,7 +724,6 @@ function decorations(state,reuse=new Map(),blocks=[]) {
       list.push(Decoration.replace({widget:new InlineImageWidget(url,parsed.target,parsed.width?Number(parsed.width):null)}).range(from,to));
     }
     if(!tableRanges.some(([a,b])=>line.from>=a&&line.from<b))keepWords(line.text,line.from,inCodeSpan,list);
-    // A footnote mark shows as a small number that goes to its note.
     if(line.text.includes('[^')) {
       const note=/^\[\^[^\]\s]+\]:\s/.exec(line.text);
       if(note)list.push(Decoration.line({class:'cm-footnote-note'}).range(line.from));
@@ -832,7 +733,6 @@ function decorations(state,reuse=new Map(),blocks=[]) {
         list.push(Decoration.replace({widget:new FootnoteWidget(mark[1])}).range(from,to));
       }
     }
-    // $$…$$ inside a line of text is a formula too, set in the line.
     const textMath=/(?<![\\$])\$\$(?![$\s])((?:\\.|[^$\\\n])+?)\$\$(?!\$)/g;
     while((match=textMath.exec(line.text))) {
       const from=line.from+match.index,to=from+match[0].length;
@@ -841,8 +741,6 @@ function decorations(state,reuse=new Map(),blocks=[]) {
       list.push(Decoration.replace({widget:new InlineMathWidget(match[1].trim())}).range(from,to));
     }
     if(voidLine(line)) {
-      // Tables, code blocks, quotes and callouts end without a paragraph gap,
-      // so the blank line after one keeps a gap before whatever follows.
       const prev=n>1?state.doc.line(n-1).text:'',next=n<state.doc.lines?state.doc.line(n+1).text:'';
       const gap=next.trim()&&(/^\s*(?:\||```|~~~|>)/.test(prev)||/^\s*(?:[-+*]|\d+[.)])\s/.test(prev)&&!/^\s/.test(next));
       const shown=editableBlank(state,line)?' cm-input-blank-line':keptBlank(state,line)?' cm-kept-blank-line':'';
@@ -850,8 +748,6 @@ function decorations(state,reuse=new Map(),blocks=[]) {
       list.push(Decoration.line({class:'cm-blank-line'+(gap?' cm-block-gap':'')+shown+(after?' cm-gap-above':'')}).range(line.from));
     }
   }
-  // The selection is shown as a highlight on its text only. Tables mark the
-  // selected text inside each cell themselves (rich-table.js), so they are left out here.
   for(const range of state.selection.ranges) {
     if(range.empty)continue;
     let from=range.from;
@@ -865,7 +761,6 @@ function decorations(state,reuse=new Map(),blocks=[]) {
   const set=Decoration.set(list,true);blockWidgets.set(set,blocks);return set;
 }
 const liveField=StateField.define({create:state=>decorations(state),update(value,tr){if(composing(tr))return value.map(tr.changes);return tr.docChanged||tr.selection||tr.effects.some(effect=>effect.is(codePrefEffect))||tr.startState.field(windowField)!==tr.state.field(windowField)||tr.startState.field(inputBlankField)!==tr.state.field(inputBlankField)||tr.startState.facet(editorLanguage)!==tr.state.facet(editorLanguage)||tr.startState.field(tableWidthField)!==tr.state.field(tableWidthField)||syntaxTree(tr.startState)!==syntaxTree(tr.state)?decorations(tr.state,reusableBlocks(value,tr)):value;},provide:field=>[EditorView.decorations.from(field),EditorView.atomicRanges.of(view=>view.state.field(field).update({filter:(_from,_to,value)=>value.spec.block===true}))]});
-// The caret is hidden while the selection rests on a divider, which shows as selected instead.
 const dividerCaret=EditorView.editorAttributes.compute(['selection',liveField],state=>{
   if(!state.selection.ranges.every(range=>range.empty))return {};
   const line=state.doc.lineAt(state.selection.main.head);let divider=false;
@@ -873,15 +768,10 @@ const dividerCaret=EditorView.editorAttributes.compute(['selection',liveField],s
   return divider?{class:'cm-caret-hidden'}:{};
 });
 
-// Which ranges each set of delimiters covers, so a caret moving within them
-// does not rebuild the set.
 const boldCoverage=new WeakMap();
 function boldDelimiters(state,windows=decorationRanges(state)) {
   const ranges=[],tree=ensureSyntaxTree(state,state.doc.length,40)||syntaxTree(state),code=[],inline=[];
   const add=(from,to,extra={})=>{if(to>from){const line=state.doc.lineAt(from);ranges.push(Decoration.mark({class:'cm-format-delimiter'+(extra.bold?' cm-live-bold-delimiter':'')+(from>line.from&&to<line.to?' cm-hidden-syntax':''),...extra}).range(from,to));
-    // A heading or quote with nothing typed yet is all hidden syntax, which leaves
-    // WebKit no caret box: the input method's candidates then open at the window's
-    // corner. Its last space keeps a real, invisible size so the caret has a place.
     if(extra.kind==='prefix'&&to===line.to)ranges.push(Decoration.mark({class:'cm-caret-anchor'}).range(to-1,to));}};
   for(const [windowFrom,windowTo] of windows)tree.iterate({from:windowFrom,to:windowTo,enter(node){
     if(node.name==='FencedCode'||node.name==='CodeBlock') {
@@ -1001,7 +891,6 @@ const formatSelectionFilter=EditorState.transactionFilter.of(tr=>{
   const pos=tr.newSelection.main.head,end=visiblePrefixEnd(tr.state,pos);
   return end!==null&&pos<end?[tr,{selection:EditorSelection.cursor(end),sequential:true}]:tr;
 });
-// Hidden syntax has no height, so a caret drawn against it shrinks to nothing at the top of the line. At a formatting boundary the caret leans on the visible text instead.
 const boundaryCaretFilter=EditorState.transactionFilter.of(tr=>{
   if((!tr.docChanged&&!tr.selection)||tr.isUserEvent('input.type.compose')||tr.newSelection.ranges.length!==1||!tr.newSelection.main.empty)return tr;
   const state=tr.state,range=tr.newSelection.main;let pos=range.head;
@@ -1018,7 +907,6 @@ const boundaryCaretFilter=EditorState.transactionFilter.of(tr=>{
   const assoc=visiblePrefixEnd(state,pos)===pos&&pos<line.to?1:before&&!after&&pos<line.to?1:after&&!before&&pos>line.from?-1:range.assoc;
   return pos!==range.head||assoc!==range.assoc?[tr,{selection:EditorSelection.create([EditorSelection.cursor(pos,assoc,undefined,range.goalColumn)]),sequential:true}]:tr;
 });
-// A click left of a list item's text, on its indent or bullet, puts the caret at the start of the text, as in Notion.
 const listClickFilter=EditorState.transactionFilter.of(tr=>{
   if(!tr.isUserEvent('select.pointer')||tr.docChanged||tr.newSelection.ranges.length!==1||!tr.newSelection.main.empty)return tr;
   const pos=tr.newSelection.main.head;if(inCode(tr.state,pos))return tr;
@@ -1047,7 +935,6 @@ function deleteAroundBold(view,forward) {
   const {state}=view,range=state.selection.main;
   if(state.readOnly||state.selection.ranges.length!==1||!range.empty)return false;
   const delimiters=state.field(boldDelimiterField);let cursor=range.head,crossed=false;
-  // Hidden syntax is skipped, rather than deleted, at a formatting boundary.
   for(;;) {
     let adjacent=null;
     delimiters.between(Math.max(0,cursor-1),Math.min(state.doc.length,cursor+1),(from,to)=>{
@@ -1090,7 +977,6 @@ function simpleListEnter(view) {
   const range=view.state.selection.main;if(!range.empty)return false;
   if(inCode(view.state,range.head))return false;
   const line=view.state.doc.lineAt(range.head);
-  // Enter on an empty quote or callout line leaves the quote, like a list.
   if(/^\s*(?:>\s?)+$/.test(line.text)&&range.head===line.to)return leaveEmptyBlock(view,line);
   const match=/^(\s*)([-+*]|\d+[.)])\s+(?:\[([ xX])\]\s*)?/.exec(line.text);
   if(!match||range.head<line.from+match[0].length)return false;
@@ -1099,18 +985,11 @@ function simpleListEnter(view) {
   const insert='\n'+match[1]+marker+' '+(match[3]!==undefined?'[ ] ':'');
   view.dispatch(view.state.replaceSelection(insert),{scrollIntoView:true,userEvent:'input'});return true;
 }
-// The second Enter turns the empty item into an empty line. When more of the
-// block follows, a separator after it keeps that line visible once the caret
-// moves on.
 function leaveEmptyBlock(view,line) {
   const doc=view.state.doc,next=line.number<doc.lines?doc.line(line.number+1):null;
   view.dispatch({changes:{from:line.from,to:line.to,insert:next&&next.text.trim()?'\n':''},selection:{anchor:line.from},scrollIntoView:true,userEvent:'input'});
   return true;
 }
-// Enter on an empty line right above Markdown's hidden separator moves onto
-// that separator instead of adding a line: the separator becomes the new empty
-// line and the separator is reused rather than pushed down. The document keeps
-// the same text; the change only marks the line as the one being typed into.
 function separatorEnter(view) {
   const {state}=view,range=state.selection.main;
   if(!range.empty||state.selection.ranges.length!==1||inCode(state,range.head))return false;
@@ -1217,9 +1096,6 @@ function extensions() {return [
     if(applyingExternal)return;
     if(update.docChanged){for(const tr of update.transactions)if(tr.docChanged){applyRawChanges(tr);revision++;}lastSource=rawSource;const selection=update.state.selection.main;post({type:'change',text:rawSource,currentPath:metadata.currentPath,revision,selectionAnchor:selection.anchor,selectionHead:selection.head});}
   }),
-  // A plain click on a link opens it; a drag across it still selects text.
-  // A paste that carries files or a picture goes to the app, which copies them
-  // into Attachments and inserts their links; it pastes plain text otherwise.
   EditorView.domEventHandlers({paste(event){const data=event.clipboardData;if(!metadata.editable||!data||!(data.files?.length||[...data.types].includes('Files')))return false;event.preventDefault();post({type:'paste',currentPath:metadata.currentPath});return true;}}),
   EditorView.domEventHandlers({click(event,view){const link=event.target.closest?.('[data-live-target]');if(link&&(view.state.selection.main.empty||event.metaKey||event.ctrlKey||!metadata.editable)){event.preventDefault();navigate(link.dataset.liveTarget);return true;}return false;}})
 ];}
@@ -1233,7 +1109,6 @@ view.contentDOM.addEventListener('scroll',event=>{
 },true);
 view.scrollDOM.insertBefore(titleBlock,view.contentDOM);
 configureRichText({post,uiText,currentPath:()=>metadata.currentPath,headings:headingStarts});
-// The text fills what the title leaves of the window, so a short page does not scroll.
 new ResizeObserver(()=>document.documentElement.style.setProperty('--page-title-height',titleBlock.offsetHeight+'px')).observe(titleBlock);
 window.acdianEditor=view;
 window.acdianFind=replace=>findInPage(view,!!replace);
@@ -1242,13 +1117,7 @@ document.addEventListener('contextmenu',event=>event.preventDefault());
 view.contentDOM.addEventListener('mousedown',()=>document.documentElement.classList.add('cm-mouse-selecting'));
 window.addEventListener('mouseup',()=>document.documentElement.classList.remove('cm-mouse-selecting'),true);
 installTouchCommands(view);
-// One editor serves every tab. A tab put in the back keeps its whole editor
-// state (text, selection, undo history) and scroll place here; it comes back
-// as it was when the native side sends the same text again, or else starts
-// fresh from the text it sends, which is what is on disk.
 const sessions=new Map(),sessionLimit=12,sessionTextLimit=40_000_000;
-// A restored place is applied at the editor's next layout, which WebKit holds
-// back while the window is covered; until then it is still the place to report.
 let pendingPlace=null;
 function scrollPlace(){if(pendingPlace)return pendingPlace;const target=view.scrollSnapshot().value;return{pos:target.range.head,offset:target.yMargin};}
 function scrollTo(place){
@@ -1258,7 +1127,6 @@ function scrollTo(place){
   const snapshot=view.scrollSnapshot();
   return snapshot.type.of(new snapshot.value.constructor(EditorSelection.cursor(Math.max(0,Math.min(place.pos,view.state.doc.length))),'start','start',place.offset,0,true));
 }
-// What the editor's compartments were last configured from.
 const editorSettings=()=>JSON.stringify([metadata.editable,metadata.language]);
 function stashSession(tabID,path){
   if(!tabID)return;
@@ -1274,17 +1142,13 @@ function installDocument(text,remembered,savedComments) {
   if(session&&session.path===metadata.currentPath&&session.rawSource===text) {
     ({rawSource,lineBreak,rawSnapshots}=session);
     view.setState(session.state);
-    // Reconfiguring costs a few milliseconds on a long page, so it is skipped when nothing changed.
-    // A page stashed while a load held the editor read-only must not come back read-only.
     const reconfigure=session.settings===editorSettings()&&session.state.facet(EditorView.editable)===metadata.editable?[]:[editability.reconfigure([EditorView.editable.of(metadata.editable),EditorState.readOnly.of(!metadata.editable)]),localization.reconfigure(localeExtensions())];
     view.dispatch({effects:[...reconfigure,scrollTo(session.scroll)].flat()});
   } else {
     rawSource=text;lineBreak=rawSource.includes('\r\n')?'\r\n':rawSource.includes('\r')?'\r':'\n';rawSnapshots=new Map([[canonical(rawSource),rawSource]]);
     view.setState(EditorState.create({doc:canonical(rawSource),extensions:extensions()}));
     const folded=startFolded(view.state);if(folded.length)view.dispatch({effects:folded});
-    // Comments come with the text they belong to, from the hidden file beside the page.
     if(typeof savedComments==='string'&&savedComments)view.dispatch({effects:loadComments(view.state,savedComments)});
-    // A tab whose editor state was not kept still returns to its last place.
     const place=session&&session.path===metadata.currentPath?{anchor:session.state.selection.main.anchor,head:session.state.selection.main.head,scroll:session.scroll}:remembered;
     const length=view.state.doc.length,clamp=value=>Number.isFinite(value)?Math.max(0,Math.min(value,length)):0;
     view.dispatch({selection:place?EditorSelection.single(clamp(place.anchor),clamp(place.head)):EditorSelection.cursor(0),effects:scrollTo(place?.scroll)});
@@ -1293,9 +1157,6 @@ function installDocument(text,remembered,savedComments) {
   lastSource=rawSource;revision=0;
   reportedHeading=null;requestAnimationFrame(followHeading);
 }
-// The file changed on disk while this page was open and unedited. Only the
-// changed span is replaced, so the caret, the scroll place and the undo
-// history of the page stay where they were.
 function refreshFromDisk(text) {
   const next=canonical(text),current=view.state.doc.toString();
   applyingExternal=true;
@@ -1303,8 +1164,6 @@ function refreshFromDisk(text) {
   applyingExternal=false;
   rawSource=text;lineBreak=rawSource.includes('\r\n')?'\r\n':rawSource.includes('\r')?'\r':'\n';rawSnapshots=new Map([[canonical(rawSource),rawSource]]);lastSource=rawSource;
 }
-// The lines that differ, as separate changes, so a caret between two edits
-// stays on its line. Pages too large to compare line by line change as one span.
 function lineChanges(a,b) {
   const A=a.split('\n'),B=b.split('\n');
   let top=0;while(top<A.length&&top<B.length&&A[top]===B[top])top++;
@@ -1313,13 +1172,11 @@ function lineChanges(a,b) {
   for(const line of A)offsets.push(offsets[offsets.length-1]+line.length+1);
   const span=(i0,i1,j0,j1)=>{
     const from=offsets[i0],to=i1>i0?offsets[i1]-1:from,insert=B.slice(j0,j1).join('\n');
-    // A pure insertion or deletion carries one of its line breaks with it.
     if(i1===i0)return i0<A.length?{from,insert:insert+'\n'}:{from:from-1,insert:'\n'+insert};
     if(j1===j0)return i1<A.length?{from,to:offsets[i1]}:{from:Math.max(0,from-1),to};
     return {from,to,insert};
   };
   if(!n||!m||n*m>4e6)return [span(top,top+n,top,top+m)];
-  // Longest common subsequence of the middle lines.
   const L=new Uint32Array((n+1)*(m+1)),w=m+1;
   for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)L[i*w+j]=A[top+i]===B[top+j]?L[(i+1)*w+j+1]+1:Math.max(L[(i+1)*w+j],L[i*w+j+1]);
   const changes=[];let i=0,j=0,si=0,sj=0;
@@ -1351,25 +1208,18 @@ window.acdianSetDocument=payload=>{
   showTitle(switched);
   if(switched&&document.activeElement===titleBlock)titleBlock.blur();
   if(switched&&previousDocument)stashSession(previousTab,previousPath);
-  // Tabs that were closed give up their kept state.
   if(Array.isArray(payload.openTabs))for(const id of [...sessions.keys()])if(!payload.openTabs.includes(id))sessions.delete(id);
   const hasText=typeof payload.text==='string';
-  // A refresh is dropped when the page was typed in after the native side last
-  // heard from it; that edit is saved next and reports the conflict.
   if(hasText&&payload.refresh&&!switched&&previousPath===metadata.currentPath){if(payload.refresh.base===rawSource)refreshFromDisk(payload.text);}
   else if(hasText&&(switched||payload.text!==rawSource||previousPath!==metadata.currentPath||previousToken!==metadata.resetToken))installDocument(payload.text,switched?payload.view:null,payload.comments);
   else view.dispatch({effects:[editability.reconfigure([EditorView.editable.of(metadata.editable),EditorState.readOnly.of(!metadata.editable)]),localization.reconfigure(localeExtensions())]});
 };
 window.acdianGetDocument=()=>{const place=scrollPlace();return{text:rawSource,currentPath:metadata.currentPath,documentID:metadata.documentID,revision,selectionAnchor:view.state.selection.main.anchor,selectionHead:view.state.selection.main.head,scrollPosition:place.pos,scrollOffset:place.offset};};
-// A block insertion, such as an image embed, gets lines of its own, as an
-// embed shows as a picture only when nothing else shares its line.
 window.acdianInsertText=(text,insertionID,block)=>{if(insertionID&&insertions.has(insertionID))return true;if(!metadata.editable)return false;const insert=canonical(String(text));
   if(block){
-    // A picture takes lines of its own and the caret goes on below it, so typing never lands in its link.
     const {from,to}=view.state.selection.main,doc=view.state.doc,before=from>0&&doc.sliceString(from-1,from)!=='\n'?'\n':'',after=doc.sliceString(to,to+1)==='\n'?'':'\n';
     view.dispatch({changes:{from,to,insert:before+insert+after},selection:{anchor:from+before.length+insert.length+1},scrollIntoView:true});
   } else view.dispatch(view.state.replaceSelection(insert));if(insertionID){insertions.add(insertionID);if(insertions.size>500)insertions.delete(insertions.values().next().value);}view.focus();return true;};
-// Files dragged in from another app land where the caret follows the pointer.
 window.acdianDropCaret=(x,y)=>{if(!metadata.editable)return false;const pos=view.posAtCoords({x,y},false);if(pos==null)return false;if(view.state.selection.main.head!==pos||!view.state.selection.main.empty)view.dispatch({selection:{anchor:pos}});if(!view.hasFocus)view.focus();return true;};
 window.acdianRefreshTitle=()=>showTitle(true);
 window.acdianUndo=()=>undo(view);
@@ -1385,21 +1235,14 @@ window.acdianScrollTo=raw=>{
   if(!found)return false;
   view.dispatch({selection:EditorSelection.cursor(pos)});
   if(!anchor){view.scrollDOM.scrollTop=0;headingFollowPausedUntil=performance.now()+400;reportHeading(-1);return true;}
-  // The heading lands near the top with a little air, as in Notion, Obsidian and
-  // browsers, so the section it starts is what fills the view.
   const scroller=view.scrollDOM,offset=view.documentTop-scroller.getBoundingClientRect().top+scroller.scrollTop,block=view.lineBlockAt(pos);
   const lineDOM=view.domAtPos(pos).node,element=lineDOM.nodeType===1?lineDOM:lineDOM.parentElement,headingLine=element?.closest?.('.cm-line'),airAbove=headingLine?parseFloat(getComputedStyle(headingLine).paddingTop)||0:0;
   scroller.scrollTop=Math.max(0,offset+block.top+airAbove-Math.min(72,scroller.clientHeight*.12));
   const jumpDoc=view.state.doc;
   requestAnimationFrame(()=>{if(view.state.doc!==jumpDoc)return;const target=view.domAtPos(pos).node,el=(target.nodeType===1?target:target.parentElement)?.closest?.('.cm-line');if(!el)return;el.classList.remove('cm-jump-flash');void el.offsetWidth;el.classList.add('cm-jump-flash');setTimeout(()=>el.classList.remove('cm-jump-flash'),1500);});
-  // The jumped-to heading stays current even when the page cannot scroll it to the top.
   headingFollowPausedUntil=performance.now()+400;reportHeading(headingStarts(view.state).indexOf(pos));
   return true;
 };
-// The outline follows the reader: the last heading in the top quarter of the view
-// (at most 120px down), where an outline jump puts its heading, is reported to the native outline
-// whenever it changes (-1 before the first one).
-// Headings are found with the same rules as the native outline list.
 let headingCache=null,reportedHeading=null,headingFrame=0,headingFollowPausedUntil=0;
 function headingStarts(state){
   if(headingCache?.doc===state.doc)return headingCache.list;

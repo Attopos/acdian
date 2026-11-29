@@ -2,7 +2,6 @@ import sys, zipfile
 from pathlib import Path
 app, output = map(Path, sys.argv[1:])
 output.mkdir(parents=True, exist_ok=True)
-# Only the ZIP: an openable .app here would be a second copy that Spotlight and "Open With" can find.
 with zipfile.ZipFile(output / 'ACdian-macOS.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
     for path in sorted(app.rglob('*')):
         if path.is_file():

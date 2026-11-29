@@ -6,8 +6,6 @@ import { editorLanguage, uiMessages } from './ui-language.js';
 import { blockCommands, newCallout } from './slash-commands.js';
 import { startComment, commentIcon } from './comments.js';
 
-// Selection formatting rewrites Markdown in place: every action stores plain
-// Markdown syntax, so files stay readable in any other editor.
 const formats={
   bold:{node:'StrongEmphasis',mark:'**'},
   strike:{node:'Strikethrough',mark:'~~'},
@@ -37,7 +35,6 @@ function mathLines(state) {
   }
   return lines;
 }
-// Lines rendered as widgets, rules or code keep their source untouched.
 function literalLine(state,line,math) {
   if(math.has(line.number)||lineInCode(state,line))return true;
   if(/^\s*(?:!\[\[[^\]]+\]\]|!\[[^\]]*\]\([^)]+\))\s*$/.test(line.text))return true;
@@ -46,7 +43,6 @@ function literalLine(state,line,math) {
   return rule;
 }
 
-// Inline spans on one line: formatting nodes, ==highlights== and links.
 function lineSpans(state,line) {
   const spans=[],code=[];
   treeOf(state).iterate({from:line.from,to:line.to,enter(node){
@@ -85,7 +81,6 @@ function cellRanges(line) {
   }
   ranges.push([start,line.to]);return ranges;
 }
-// The selection split into editable text runs, one per line or table cell.
 function segments(state,from,to) {
   const result=[],math=mathLines(state);
   const first=state.doc.lineAt(from).number,last=state.doc.lineAt(to).number;
@@ -102,7 +97,6 @@ function segments(state,from,to) {
       while(b>a&&/\s/.test(state.doc.sliceString(b-1,b)))b--;
       if(a>=b)continue;
       const spans=lineSpans(state,line);
-      // A selection may not cut through other syntax; it grows to whole spans.
       for(let changed=true;changed;) {
         changed=false;
         for(const span of spans) {
@@ -144,8 +138,6 @@ function codeFence(text) {
   const fence='`'.repeat(longest+1),pad=/^`|`$/.test(text)?' ':'';
   return [fence+pad,pad+fence];
 }
-// Rewrites a segment and every touching span of the same kind, so adjacent
-// or overlapping runs merge into one span and partial removal splits a span.
 function rewrite(state,segment,kind,on) {
   const own=segment.spans.filter(span=>span.kind===kind&&span.to>=segment.from&&span.from<=segment.to);
   const strip=[...own];
@@ -192,8 +184,6 @@ export function toggleFormat(kind) {
   };
 }
 
-// Colours are kept as <span style>, the one inline form Markdown leaves alone.
-// Selecting a whole coloured run changes it; anything else gets a span of its own.
 const textColors=['#8d8695','#e0524d','#e0943a','#c9a227','#3fae6b','#4c9be8','#9b6fe0'];
 const backColors=['#8d869540','#e0524d40','#e0943a40','#e5c84d50','#3fae6b40','#4c9be840','#9b6fe040'];
 function coloredRun(line,from,to) {
@@ -236,13 +226,11 @@ export function applyColor(view,property,value) {
   return true;
 }
 
-// Links
 function linkAt(state,from,to) {
   const line=state.doc.lineAt(from);
   if(to>line.to)return null;
   return lineSpans(state,line).find(span=>(span.kind==='link'||span.kind==='wiki')&&from<=span.to&&to>=span.from&&(from<span.to||to>span.from))||null;
 }
-// Markdown and [[page]] links touching the selection, across all its lines.
 function linksIn(state,from,to) {
   const found=[];
   for(let n=state.doc.lineAt(from).number,last=state.doc.lineAt(to).number;n<=last;n++) {
@@ -251,7 +239,6 @@ function linksIn(state,from,to) {
   }
   return found;
 }
-// Takes the links off the selected text and keeps the text selected.
 function removeLinks(view) {
   const {state}=view,range=state.selection.main;
   if(state.readOnly)return false;
@@ -283,7 +270,6 @@ function applyLink(view,url) {
   return true;
 }
 
-// Block types reuse the slash menu's set of elements.
 export function currentBlock(state,pos) {
   const line=state.doc.lineAt(pos);
   if(lineInCode(state,line))return 'code';
@@ -321,7 +307,6 @@ export function setBlock(id,toggle=false) {
     const current=new Set();
     for(let n=first.number;n<=last.number;n++){const line=state.doc.line(n);if(line.text.trim()||first===last)current.add(currentBlock(state,line.from));}
     if(current.size===1&&current.has(id)){if(!toggle)return true;id='text';}
-    // Lines of an enclosing code block are converted as a whole, fences included.
     const fences=new Set();
     for(const pos of [first.from,last.from]) {
       const fence=nodeAround(state,pos+Math.min(state.doc.lineAt(pos).length,1),['FencedCode']);
@@ -357,7 +342,6 @@ export function setBlock(id,toggle=false) {
     if(id==='code')insert+='```\n';
     rows.forEach((row,index)=>{
       if(index)insert+='\n';
-      // A callout's icon shares its first line with the text.
       const prefix=id==='callout'&&!index?newCallout:prefixFor(row);insert+=prefix;
       starts.set(row.line.number,{at:insert.length,cut:row.cut});insert+=row.content;
     });
@@ -374,11 +358,9 @@ export function setBlock(id,toggle=false) {
   };
 }
 
-// Floating toolbar
 const setPointer=StateEffect.define(),setFocus=StateEffect.define(),setMode=StateEffect.define(),dismiss=StateEffect.define();
 function toolbarVisible(state,value) {
   const range=state.selection.main;
-  // On touch the formatting buttons sit above the keyboard instead.
   if(globalThis.acdianTouch===true)return false;
   if(state.readOnly||value.pointer||value.dismissed||!(value.focused||value.mode))return false;
   if(state.selection.ranges.length!==1||range.empty||!state.sliceDoc(range.from,range.to).trim())return false;
@@ -520,8 +502,6 @@ function createToolbar(view) {
   return {dom,update:render};
 }
 
-// Focus is mirrored into state after each update, since dispatching from a
-// focus event could run inside an update CodeMirror is applying.
 const focusTracker=ViewPlugin.fromClass(class {
   constructor(view) {
     this.view=view;

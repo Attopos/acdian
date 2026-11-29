@@ -1,5 +1,3 @@
-// Touch-only editor behaviour. The iOS app sets window.acdianTouch before this
-// script runs; on the Mac the flag is absent and none of this is installed.
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { undo, redo } from '@codemirror/commands';
@@ -9,7 +7,6 @@ import { startComment } from './comments.js';
 
 export const isTouch=()=>globalThis.acdianTouch===true;
 
-// iOS turns "--" into an em dash as it is typed, which breaks the "--- " divider.
 export function dashPrefixFix(line) {
   const match=/^[ \t]*([-–—]+)/.exec(line);
   if(!match||!/[–—]/.test(match[1]))return null;
@@ -21,7 +18,6 @@ function inCode(state,pos) {
   for(let node=syntaxTree(state).resolveInner(pos,-1);node;node=node.parent)if(['InlineCode','FencedCode','CodeBlock'].includes(node.name))return true;
   return false;
 }
-// An input method's own punctuation is left alone: only plain typing is corrected.
 const smartPunctuation=EditorState.transactionFilter.of(tr=>{
   if(!tr.docChanged||!tr.isUserEvent('input.type')||tr.isUserEvent('input.type.compose'))return tr;
   const fixes=[];
@@ -35,11 +31,7 @@ const smartPunctuation=EditorState.transactionFilter.of(tr=>{
 });
 export const composing=tr=>isTouch()&&tr.isUserEvent('input.type.compose');
 
-// WebKit on iOS ends a composition by deleting the marked text and inserting the
-// chosen word, but CodeMirror can keep the marked text (the pinyin) instead.
-// When that happens the pinyin before the caret is swapped for the chosen word.
 export function compositionFix(text,head,typed,chosen) {
-  // An empty word means the composition was deleted, so the pinyin goes too.
   if(!typed||typed===chosen)return null;
   const from=head-typed.length;
   return from>=0&&text.slice(from,head)===typed?{from,to:head,insert:chosen}:null;
@@ -64,7 +56,6 @@ export function touchInput(post) {
   if(!isTouch())return [];
   return [
     smartPunctuation,composedWord(),
-    // Shake to undo and the three-finger gestures reach CodeMirror's history.
     EditorView.domEventHandlers({beforeinput(event,view){
       if(event.inputType==='historyUndo'){event.preventDefault();undo(view);return true;}
       if(event.inputType==='historyRedo'){event.preventDefault();redo(view);return true;}
@@ -81,12 +72,9 @@ const actions={
 export function installTouchCommands(view) {
   if(!isTouch())return;
   globalThis.acdianFormat=name=>{const run=actions[name];if(run){run(view);view.focus();}};
-  // On a wide iPad the text moves left just enough for the comment column, as
-  // the Mac does beside its sidebar; narrower screens keep the text centred.
   const COLUMN=296,TEXT=840;
   const shift=()=>{const room=(innerWidth-TEXT)/2;document.documentElement.style.setProperty('--center-shift',(innerWidth>=1000&&room<COLUMN+16?Math.min(COLUMN+16-room,room):0)+'px');dispatchEvent(new Event('acdian-relayout'));};
   shift();
-  // Holding a finger on a picture asks the app for its menu, in place of the Mac's right-click.
   let hold=null,origin=null;
   const cancel=()=>{if(hold){clearTimeout(hold);hold=null;}};
   view.dom.addEventListener('touchstart',event=>{
@@ -97,6 +85,5 @@ export function installTouchCommands(view) {
   },{passive:true});
   view.dom.addEventListener('touchmove',event=>{if(hold&&Math.hypot(event.touches[0].clientX-origin[0],event.touches[0].clientY-origin[1])>10)cancel();},{passive:true});
   view.dom.addEventListener('touchend',cancel,{passive:true});
-  // The web view shrinks when the keyboard appears; the caret stays in sight.
   addEventListener('resize',()=>{shift();if(view.hasFocus)view.dispatch({scrollIntoView:true});});
 }

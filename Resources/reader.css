@@ -8,8 +8,6 @@
   --muted: #929099;
   --pink: #d93b86;
   --pink-soft: #d93b8615;
-  /* Semantic colours. light.css redefines these under html.light, so a rule
-     written with them is right in both appearances without its own override. */
   --text-strong: #f5f3f7;
   --text-soft: #cfc7d2;
   --subtle: #a49da8;
@@ -87,7 +85,6 @@ body { margin: 0; color: var(--text); background: var(--background); font-size: 
 .markdown-body > h1:first-child { margin-top: 2px; }
 .markdown-body > :last-child { margin-bottom: 0; }
 h1, h2, h3, h4, h5, h6 { color: var(--text-strong); font-weight: 650; line-height: 1.35; letter-spacing: -.01em; scroll-margin-top: 72px; }
-/* Same scale and rhythm as the editor's headings (live-editor.css), relative to the reading size. */
 h1 { font-size: 1.75em; font-weight: 700; margin: .86em 0 .32em; letter-spacing: -.02em; }
 h2 { font-size: 1.45em; margin: .86em 0 .32em; letter-spacing: -.015em; }
 h3 { font-size: 1.25em; margin: .8em 0 .3em; }
@@ -114,13 +111,11 @@ li > ul, li > ol { margin: 8px 0; }
 ul:has(> li > input[type="checkbox"]) { list-style: none; padding-left: 6px; }
 input[type="checkbox"] { accent-color: var(--pink); width: 14px; height: 14px; margin: 0 9px 0 0; vertical-align: -1px; opacity: .95; }
 li:has(> input:checked) { color: var(--muted); }
-/* Wrapped lines start under the text: checkbox, its margin and the space after it. */
 li:has(> input[type="checkbox"]) { padding-left: calc(26px + .27em); text-indent: calc(-23px - .27em); }
 li:has(> input[type="checkbox"]) > * { text-indent: 0; }
 del { color: var(--muted); }
 blockquote { margin: 24px 0; padding: 4px 0 4px 20px; color: var(--quote-text); border-left: 3px solid #d93b8670; }
 blockquote > :last-child { margin-bottom: 0; }
-/* Emphasis keeps the quote's own color. Strong enough to win over light.css. */
 :root :is(blockquote, .callout) :is(strong, em, del, mark) { color: inherit; }
 blockquote blockquote { margin-bottom: 5px; }
 mark { background: var(--mark-bg); color: inherit; border-radius: 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }

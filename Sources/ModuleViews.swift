@@ -3,8 +3,6 @@ import AppKit
 import AVKit
 import QuickLookThumbnailing
 
-/// Module colours: the app's pink and black first, then a few extras. The
-/// colour tints the icon on a soft frosted tile; an open module's tile turns dark.
 enum ModuleStyle {
     static func tile(_ name: String) -> Color {
         switch name {
@@ -18,7 +16,6 @@ enum ModuleStyle {
         default: return .acPink
         }
     }
-    /// A two-tone fill for the icon, like a colourful app logo.
     static func glyph(_ name: String, active: Bool) -> LinearGradient {
         let base: Color = active && name == "black" ? .acPink : active && name == "graphite" ? .white : tile(name)
         let second: Color = name == "black" ? (active ? Color(.sRGB,red:0.97,green:0.55,blue:0.75,opacity:1) : .acPink) : base.opacity(0.62)
@@ -29,12 +26,9 @@ enum ModuleStyle {
     static let lit = Color.adaptive(dark:NSColor.white.withAlphaComponent(0.18),light:NSColor.white)
     static let litEdge = Color.adaptive(dark:NSColor.white.withAlphaComponent(0.35),light:NSColor(red:0.85,green:0.23,blue:0.53,alpha:0.35))
     static let dark = Color.adaptive(dark:NSColor(red:0.20,green:0.20,blue:0.23,alpha:1),light:NSColor(red:0.16,green:0.16,blue:0.19,alpha:1))
-    /// An SF Symbol that exists on this Mac, or a plain folder.
     static func symbol(_ name: String) -> String { NSImage(systemSymbolName:name,accessibilityDescription:nil) != nil ? name : "folder" }
 }
 
-/// A module's tile: a rounded, slightly wide frosted card with its icon in the
-/// middle. `size` is the height; an active tile is dark, like a pressed key.
 struct ModuleTileIcon: View {
     let icon: String
     let color: String
@@ -53,7 +47,6 @@ struct ModuleTileIcon: View {
     }
 }
 
-/// The home screen: every module as a tile, like apps on a launcher.
 struct LauncherView: View {
     @EnvironmentObject var model: AppModel
     @State private var editing: ModuleEditorTarget?
@@ -135,7 +128,6 @@ enum ModuleEditorTarget: Identifiable {
     var id: String { if case .edit(let module) = self { return module.id }; return "+" }
 }
 
-/// Names a module and picks its icon and colour.
 struct ModuleEditor: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -281,8 +273,6 @@ struct ModuleDockTile: View {
                 Button(role:.destructive) { model.confirmDeleteModule(module.id) } label: { Label(model.localized("删除模块…"),systemImage:"trash") }
             }
         }
-        // A module tile dragged onto another moves before it; a page or folder
-        // dropped on a tile moves into that module, and files from Finder are copied there.
         .overlay(alignment:dropBelow == true ? .bottom : .top) {
             if let below = dropBelow {
                 HStack(spacing:0) {
@@ -329,7 +319,6 @@ private struct ModuleDropDelegate: DropDelegate {
     }
 }
 
-/// What a pages module shows before a page is opened: its recent pages.
 struct ModuleHomeView: View {
     @EnvironmentObject var model: AppModel
     let module: PageModule
@@ -368,7 +357,6 @@ struct ModuleHomeView: View {
     }
 }
 
-/// The Attachments module: every image and video, with the pages that use it.
 struct AttachmentsView: View {
     @EnvironmentObject var model: AppModel
     let module: PageModule
@@ -433,7 +421,6 @@ struct AttachmentCard: View {
     var body: some View {
         Button { model.open(file) } label: {
             VStack(alignment:.leading,spacing:7) {
-                // The thumbnail fills a fixed frame and is cut to it, whatever its shape.
                 Color.wash.frame(height:118).frame(maxWidth:.infinity)
                 .overlay {
                     if let thumbnail { Image(nsImage:thumbnail).resizable().scaledToFill() }
@@ -483,7 +470,6 @@ enum AttachmentThumbnails {
     }
 }
 
-/// Plays a video file from the pages folder.
 struct VideoPane: NSViewRepresentable {
     let url: URL
     func makeNSView(context: Context) -> AVPlayerView {

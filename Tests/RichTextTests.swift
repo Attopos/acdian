@@ -2,10 +2,6 @@ import SwiftUI
 import AppKit
 import WebKit
 
-// Renders pages in the real editor in an offscreen window and checks what the
-// page drew: formulas that span lines, inline HTML, HTML blocks, code, Mermaid,
-// callouts, folding and footnotes.
-// Usage: rich-text-tests [page.md to report on]
 @main
 struct RichTextTests {
     @MainActor static func main() async throws {
@@ -18,7 +14,6 @@ struct RichTextTests {
         func write(_ name: String, _ text: String) throws { try text.write(to:root.appendingPathComponent(name),atomically:true,encoding:.utf8) }
         let report = CommandLine.arguments.count > 1 ? URL(fileURLWithPath:CommandLine.arguments[1]) : nil
         if let report { try FileManager.default.copyItem(at:report,to:root.appendingPathComponent("Report.md")) }
-        // The forms that once turned the rest of a note into one red formula.
         try write("Math.md","""
         Before **bold**
 
@@ -169,7 +164,6 @@ struct RichTextTests {
         let under = try await text(".cm-content .cm-line").contains { $0.contains("Under the section") }
         let next = try await text(".cm-content .cm-line").contains { $0.contains("Next") }
         try await check(!under && next, "A heading's arrow folds its section (under \(under), next \(next))")
-        // Pictures, from a Retina screenshot pasted in to resizing it.
         let picture = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:800,pixelsHigh:400,bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0)!
         picture.size = NSSize(width:400,height:200)
         let pictureData = picture.representation(using:.png,properties:[:])!
@@ -214,7 +208,6 @@ struct RichTextTests {
         try await check(try await text(".cm-image-caption") == ["caption words"], "Text with a picture is its caption")
         try await check(try await js("[...document.querySelectorAll('.cm-block-image img')].at(-1).getBoundingClientRect().width",as:Double.self) == 100, "A caption and a width can go together")
 
-        // Callouts: an icon on the first line of text, chosen in the page.
         try write("Callouts.md","Intro\n\n> [!note]\n> Body under an empty header\n> more\n\n> [!idea|🚀] One line\n\n> [!note] A title\n> Its body\n\nEnd\n")
         try write("Move.md","First\n\nSecond\n\n![[Attachments/plain.png|100]]\n\nThird\n\n| A |\n| --- |\n| 1 |\n\nLast\n")
         model.refresh()
@@ -238,7 +231,6 @@ struct RichTextTests {
         try await check(try await count(".cm-callout-picker") == 0, "Choosing an icon closes the panel")
         try await check(try await count(".cm-callout-tip") == 1, "The callout takes the new colour")
 
-        // Dragging a picture moves its line.
         try await open("Move.md")
         try await wait(0.5)
         func dragPicture(toLine number: Int, below: Bool) async throws {
@@ -257,8 +249,6 @@ struct RichTextTests {
 
         try await check(try await js("[document.documentElement,document.body,window.acdianEditor.scrollDOM].every(e=>getComputedStyle(e).overscrollBehaviorY==='none')",as:Bool.self) == true, "The page cannot be pulled past its top or bottom")
 
-        // Hidden link addresses must not give the line places to break, or closing
-        // punctuation lands alone on the next line. Tried at every position along the line.
         try write("Wrap.md","Intro\n\n> [!note] Title\n> x\n\n> y\n\nz\n")
         model.refresh()
         for _ in 0..<500 where model.loading || model.index?.files.contains(where: { $0.relativePath == "Wrap.md" }) != true { try await wait(0.01) }
@@ -278,7 +268,6 @@ struct RichTextTests {
         """,as:String.self)
         try await check(orphans == "", "Closing punctuation stays with the link before it (\(orphans ?? "nil"))")
 
-        // Chinese words stay whole at the end of a line, at every position along it.
         try write("Words.md","Intro\n\nx\n")
         model.refresh()
         for _ in 0..<500 where model.loading || model.index?.files.contains(where: { $0.relativePath == "Words.md" }) != true { try await wait(0.01) }
@@ -294,7 +283,6 @@ struct RichTextTests {
         """,as:String.self)
         try await check(splitWords == "", "Chinese words stay whole across lines (\(splitWords ?? "nil"))")
 
-        // The caret still shows around a link, whose address takes no part in the line.
         try write("Caret.md","Intro\n\nBefore [Label](https://example.com/a) after\n\n[Last](https://example.com/b)\n")
         model.refresh()
         for _ in 0..<500 where model.loading || model.index?.files.contains(where: { $0.relativePath == "Caret.md" }) != true { try await wait(0.01) }
@@ -305,7 +293,6 @@ struct RichTextTests {
         """,as:String.self)
         try await check(carets == "", "The caret has a place at every spot around a link (\(carets ?? "nil"))")
 
-        // Typing right after hidden syntax lands after it, not inside the bold or link.
         for (source,caret,expected) in [("Intro\n\n**Bold** tail\n",15,"Intro\n\n**Bold**字 tail\n"),("Intro\n\na [L](u) tail\n",15,"Intro\n\na [L](u)字 tail\n"),("Intro\n\n**Bold**\n",15,"Intro\n\n**Bold**字\n")] {
             try write("Type.md",source)
             model.refresh()
@@ -323,7 +310,6 @@ struct RichTextTests {
             try FileManager.default.removeItem(at:root.appendingPathComponent("Type.md"))
         }
 
-        // The toolbar's colours.
         try write("Colors.md","Intro\n\nPaint this word here\n\nSecond line\n")
         try write("Toc.md","Intro\n\n[TOC]\n\n# One\n\n## **Two** deep\n\nText\n\n# Three\n")
         model.refresh()
@@ -350,7 +336,6 @@ struct RichTextTests {
         try await wait(0.3)
         try await check(model.text.contains("Paint this word here"), "Clear puts back the plain text (\(model.text))")
 
-        // [TOC]
         try await open("Toc.md")
         try await wait(0.3)
         try await check(try await text(".cm-toc button") == ["One","Two deep","Three"], "[TOC] lists the headings as plain text")
@@ -361,7 +346,6 @@ struct RichTextTests {
         try await wait(0.3)
         try await check(try await count(".cm-toc") == 0, "Double-clicking [TOC] shows its source")
 
-        // The picture's own menu.
         try await open("Inline.md")
         try await wait(0.5)
         _ = try await js("document.querySelector('.cm-block-image img:not([hidden])').closest('.cm-block-image');[...document.querySelectorAll('.cm-block-image img')].at(-1).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:50,clientY:50}))",as:Bool.self)

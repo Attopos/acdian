@@ -1,5 +1,3 @@
-/* Runs one acdian-interactive block. The editor loads this page in a sandboxed
-   frame (scripts only, no same origin, no network) and posts the block's HTML. */
 (() => {
   'use strict';
   document.addEventListener('contextmenu', event => event.preventDefault());
@@ -11,15 +9,10 @@
     box.textContent += (box.textContent ? '\n' : '') + message;
   };
   window.addEventListener('error', event => {
-    // Block errors are reported by the guards below. What still arrives hidden
-    // as "Script error." is WebKit's harmless ResizeObserver loop notice.
     if (event.message === 'Script error.' || /ResizeObserver loop/.test(event.message)) return;
     showError(event.message + (event.lineno ? ` (line ${event.lineno})` : ''));
   });
   window.addEventListener('unhandledrejection', event => showError(String(event.reason?.message || event.reason)));
-  // The frame's origin is opaque, so WebKit hides the message of any error
-  // that reaches the window as "Script error.". Block code and the callbacks it
-  // hands to the browser run inside try/catch instead, which keeps the message.
   const report = error => showError(error instanceof Error ? `${error.name}: ${error.message}${error.line ? ` (line ${error.line})` : ''}` : String(error));
   const guarded = new WeakMap();
   const guard = callback => {
@@ -57,7 +50,6 @@
     color: name => getComputedStyle(document.documentElement).getPropertyValue('--acd-' + name).trim(),
     onTheme(listener) { themeListeners.add(listener); return () => themeListeners.delete(listener); }
   });
-  // The frame is as tall as its content; the editor caps the height.
   function reportSize() {
     if (!document.body) return;
     const height = Math.ceil(document.body.scrollHeight);
@@ -67,19 +59,15 @@
     const parsed = new DOMParser().parseFromString(String(source), 'text/html');
     for (const node of [...parsed.head.childNodes]) document.head.append(document.adoptNode(node));
     for (const node of [...parsed.body.childNodes]) document.body.append(document.adoptNode(node));
-    // Not a ResizeObserver: one on the body would trip WebKit's loop error,
-    // shown only as "Script error.", whenever a block's own observer changes the layout.
     let pending = 0;
     const schedule = () => { if (!pending) pending = requestAnimationFrame(() => { pending = 0; reportSize(); }); };
     new MutationObserver(schedule).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
     window.addEventListener('load', schedule); document.fonts?.ready.then(schedule);
     setInterval(reportSize, 500);
-    // Parsed scripts do not run; each is replaced, in order, by one that does.
     for (const old of [...document.querySelectorAll('script')]) {
       if (old.src && /\/frame\.js$/.test(old.src)) continue;
       const script = document.createElement('script');
       for (const { name, value } of old.attributes) script.setAttribute(name, value);
-      // Library errors keep their messages: the frame's own origin is opaque.
       if (old.src && !script.hasAttribute('crossorigin')) script.crossOrigin = 'anonymous';
       if (old.src) {
         await new Promise(resolve => {
@@ -88,7 +76,6 @@
           old.replaceWith(script);
         });
       } else if (!old.type || /^(?:text|application)\/(?:javascript|ecmascript)$/i.test(old.type)) {
-        // Run as a global script would; top-level var and function declarations stay shared.
         old.remove();
         try { (0, eval)(old.textContent); } catch (error) { report(error); }
       } else { script.textContent = old.textContent; old.replaceWith(script); }

@@ -17,8 +17,6 @@ enum AppAppearance: String, CaseIterable, Identifiable {
     #endif
 }
 
-/// What the page model needs from the system it runs on. The model itself holds
-/// no AppKit or UIKit calls, so the Mac app and the iPad app share it.
 @MainActor protocol PlatformServices: AnyObject {
     var isActive: Bool { get }
     var becameActive: Notification.Name { get }
@@ -52,14 +50,11 @@ enum AppAppearance: String, CaseIterable, Identifiable {
 }
 @MainActor func makePlatformServices() -> PlatformServices { MacPlatformServices() }
 #endif
-/// The two ACdian icon colourings. Pink with a black mark is the bundle's own icon.
 enum AppIconStyle: String, CaseIterable, Identifiable {
     case pink, black
     var id: String { rawValue }
     var title: String { switch self { case .pink: return "粉底黑字"; case .black: return "黑底粉字" } }
     static func stored() -> AppIconStyle { AppIconStyle(rawValue:UserDefaults.standard.string(forKey:"appIconStyle") ?? "") ?? .pink }
-    /// Swaps the Dock icon of the running app, and gives the installed bundle a
-    /// matching Finder icon so the Dock and Finder keep it while the app is closed.
     func apply(toBundle: Bool = true) {
         #if os(macOS)
         guard NSApp != nil else { return }
@@ -75,13 +70,9 @@ enum AppIconStyle: String, CaseIterable, Identifiable {
         #endif
     }
 }
-/// Where a sidebar drag would land, shown while hovering a row.
 enum SidebarDrop: Equatable { case before, after, into }
 struct SidebarDropHighlight: Equatable { let path: String; let place: SidebarDrop }
-/// One row's part of the drop highlight; only that row's indicator observes it.
 @MainActor final class SidebarRowDrop: ObservableObject { @Published var place: SidebarDrop? }
-/// The sidebar's drop highlight. A change touches only the row it leaves and
-/// the row it enters, so a drag never redraws the rest of the list.
 @MainActor final class SidebarDragState {
     private(set) var highlight: SidebarDropHighlight?
     private var rows: [String: SidebarRowDrop] = [:]
@@ -96,8 +87,6 @@ struct SidebarDropHighlight: Equatable { let path: String; let place: SidebarDro
         if let new { row(new.path).place = new.place }
     }
 }
-/// Text waiting to go in at the editor's caret. A block insertion, such as an
-/// image embed, is given lines of its own.
 struct EditorInsertion: Equatable { let id = UUID(); let text: String; var block = false }
 struct EditorSnapshot {
     let text: String
@@ -107,8 +96,6 @@ struct EditorSnapshot {
     var scrollPosition: Int? = nil
     var scrollOffset: Double? = nil
 }
-/// Where the reader was in a page: the selection, and the scroll place as the
-/// document position of the top line with that line's offset from the view top.
 struct EditorViewState: Equatable {
     var anchor: Int
     var head: Int
@@ -116,8 +103,6 @@ struct EditorViewState: Equatable {
     var scrollOffset: Double
 }
 extension String {
-    /// Byte-for-byte equality. `==` compares canonical equivalence, which for a
-    /// long page with non-ASCII text costs milliseconds on every keystroke.
     func sameBytes(_ other: String) -> Bool {
         let fast = utf8.withContiguousStorageIfAvailable { a in
             other.utf8.withContiguousStorageIfAvailable { b in a.count == b.count && (a.isEmpty || memcmp(a.baseAddress!,b.baseAddress!,a.count) == 0) }
@@ -126,7 +111,6 @@ extension String {
         return utf8.elementsEqual(other.utf8)
     }
 }
-/// One open page in the tab bar. A new page has no path until its first save.
 struct PageTab: Identifiable { let id = UUID(); var path: String? }
 
 @MainActor final class AppModel: ObservableObject {
@@ -153,8 +137,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             if let path = selected?.relativePath { recordVisit(path) }
         }
     }
-    // Pages shown before and after this one, like a browser's history: ⌘[ goes
-    // back and ⌘] forward, across tabs, so a followed link can be undone.
     @Published private(set) var backHistory: [String] = []
     @Published private(set) var forwardHistory: [String] = []
     private var lastVisited: String?
@@ -166,53 +148,37 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         didSet { if !oldValue.sameBytes(text) { textFacts = nil; scheduleAutosave() } }
     }
     @Published var originalText = ""
-    // A new name typed in the page's title block and not yet applied.
     private var typedTitle: String?
     @Published private(set) var isDraft = false
     @Published var draftTitle = "" {
         didSet { if oldValue != draftTitle && isDraft { scheduleAutosave() } }
     }
-    // Keep the live draft's identity and body stable across its first save so
-    // WebKit focus, composition and CodeMirror history are never reset.
     private var draftFile: VaultEntry?
     private var savedDraftContent: String?
     var persistedPage: VaultEntry? { isDraft ? draftFile : selected }
     var currentPagePath: String? { persistedPage?.relativePath }
-    // Open pages, like browser tabs. The active tab holds the page in the editor,
-    // and stays active behind the trash view so a relaunch returns to it.
     @Published private(set) var tabs: [PageTab] = [] {
         didSet { tabMemory = tabMemory.filter { id,_ in tabs.contains { $0.id == id } }; saveTabs() }
     }
     @Published private(set) var activeTabID: UUID? = nil {
         didSet { for id in [oldValue,activeTabID].compactMap({ $0 }) { tabUsedAt[id] = Date() }; saveTabs() }
     }
-    /// Tabs left in the background this long close on their own.
     static let idleTabLimit: TimeInterval = 30 * 60
     private var tabUsedAt: [UUID:Date] = [:]
     private var idleTabTimer: Timer?
-    // What a tab keeps while another one is in front: the page text as last
-    // read from or written to disk, with the file stamp seen before reading it,
-    // so the tab comes back without waiting for the disk; and where the reader was.
     private struct TabMemory { var text: String?; var stamp: FileStamp?; var view: EditorViewState?; var pdfPage: Int?; var facts: TextFacts?; var cardGroup: String? }
     private var tabMemory: [UUID:TabMemory] = [:]
-    /// Where the reader was in the front tab, for an editor starting that page afresh.
     var frontTabView: EditorViewState? { activeTabID.flatMap { tabMemory[$0]?.view } }
-    /// The view picked in a Card Index in the front tab (★, All or a letter), kept
-    /// while the tab stays open so switching tabs and back does not reset it.
     var frontTabCardGroup: String? {
         get { activeTabID.flatMap { tabMemory[$0]?.cardGroup } }
         set { if let tab = activeTabID { tabMemory[tab,default:TabMemory()].cardGroup = newValue } }
     }
     @Published var query = ""
-    // Modules: top-level folders shown as tiles in the launcher. The active
-    // module scopes the sidebar, search and new pages to its folder.
     @Published private(set) var modules: [PageModule] = []
     @Published var activeModuleID: String? {
         didSet { if oldValue != activeModuleID, index != nil { preferences.set(activeModuleID,forKey:activeModuleKey) } }
     }
     @Published private(set) var folderStateRevision = 0
-    // Attachments dropped from a page wait a little before going to the trash,
-    // so an undo or a paste into another page keeps them.
     private var pendingCleanup: [String:Date] = [:]
     private var cleanupTimer: Timer?
     private let attachmentCleanupDelay: TimeInterval
@@ -220,15 +186,12 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @Published var showOutline = true
     @Published var imageViewerOpen = false
     @Published var showSidebar = true
-    /// The sidebar's width, dragged at its edge and kept between launches.
     static let sidebarWidths: ClosedRange<Double> = 200...420
     static let defaultSidebarWidth: Double = 256
     @Published var sidebarWidth: Double = { let stored = UserDefaults.standard.double(forKey:"sidebarWidth"); return stored == 0 ? AppModel.defaultSidebarWidth : min(max(stored,AppModel.sidebarWidths.lowerBound),AppModel.sidebarWidths.upperBound) }()
     func storeSidebarWidth() { UserDefaults.standard.set(sidebarWidth,forKey:"sidebarWidth") }
-    /// In full screen the window controls are gone, so nothing has to keep clear of them.
     @Published var fullScreen = false
     @Published var showingTrash = false { didSet { if showingTrash { showingMarket = false } } }
-    /// The component market fills the main area, like the trash.
     @Published var showingMarket = false { didSet { if showingMarket { showingTrash = false } } }
     @Published private(set) var trashEntries: [PageTrash.Entry] = []
     @Published var error: String?
@@ -248,10 +211,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         set { statusValue = .path(newValue) }
     }
     @Published var insertion: EditorInsertion?
-    // Every request counts, so asking for the same heading again still scrolls.
     @Published var anchor = "" { didSet { anchorRequest &+= 1 } }
     @Published private(set) var anchorRequest = 0
-    /// The outline entry for the part of the page being read: -1 is the page title.
     @Published var activeHeading = -1
     @Published var commentTextLeft: CGFloat?
     @Published var pdfPage = 1 {
@@ -261,21 +222,14 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @Published var pdfPageCount = 0
     @Published var fontSize: Double = UserDefaults.standard.double(forKey: "readingFontSize") == 0 ? 16 : UserDefaults.standard.double(forKey: "readingFontSize")
     private var searchCache: [String:String] = [:] { didSet { searchRevision &+= 1 } }
-    // The same texts case- and accent-folded once, so each search is a plain
-    // byte search; and the last result, which a longer query only narrows.
     private var searchFolded: [String:NSString] = [:]
     private var searchRevision = 0
     private var matchMemo: (scope: String, query: String, result: [VaultEntry])?
     private var foldedPaths: (generation: Int, paths: [String:String]) = (-1,[:])
-    // The stamp each cached text was read at, so a rebuild reads only files that
-    // changed, and the pages saved while a rebuild is still reading.
     private var searchStamps: [String:FileStamp] = [:]
     private var searchSaves: [String:String] = [:]
-    // The live WebKit editor supplies an immediate document snapshot before a
-    // native action, even when its normal change message is still in flight.
     var editorSnapshot: ((@escaping (Result<EditorSnapshot, Error>) -> Void) -> Void)?
     var editorFocus: (() -> Void)?
-    // CodeMirror positions use UTF-16 in the newline-normalized document.
     var editorSelection: (anchor: Int, head: Int)?
     var pendingEditorSelection: (anchor: Int, head: Int)?
     var dirty: Bool {
@@ -289,8 +243,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     var markdownCount: Int { index?.files.filter { $0.ext == "md" }.count ?? 0 }
     static let images = MediaKinds.images
     static let videos = MediaKinds.videos
-    // The outline and character count are worked out once per text, not on every view update.
-    // Each tab keeps them for its text, so returning to a long page skips the work.
     private struct TextFacts { let text: String; let headings: [(level: Int,title: String)]; let count: Int }
     private var textFacts: TextFacts?
     private var facts: TextFacts {
@@ -385,8 +337,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         return location.root
     }
     @discardableResult func ensurePageStorage() -> Bool {
-        // A synchronous Cmd+N must supersede an unfinished startup scan without
-        // allowing its later completion to clear the newly installed draft.
         loadID = UUID(); loading = false
         if index != nil { return true }
         do {
@@ -412,20 +362,14 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             } catch { DispatchQueue.main.async { guard self.loadID == request else { return }; self.loading = false; self.error = self.localizedError(error) } }
         }
     }
-    // MARK: Moving the pages to iCloud
     @Published var movingToICloud = false
-    /// Where the original folder was left, once the pages have moved.
     @Published var pagesBackupPath: String?
-    /// Offered once the iCloud folder exists, and until the pages live in it.
     var canMoveToICloud: Bool {
         var directory: ObjCBool = false
         guard FileManager.default.fileExists(atPath:iCloudTarget.path,isDirectory:&directory), directory.boolValue, let root = index?.root ?? pageStorageRoot else { return false }
         return !VaultIndex.contains(root,in:iCloudTarget) && root.standardizedFileURL.path != iCloudTarget.standardizedFileURL.path
     }
-    /// Separate from the real location so tests can use a temporary one.
     var iCloudTarget = PagesStorage.iCloudDocuments
-    /// Saves the open page, copies everything to iCloud, checks it, and only
-    /// then switches. The original folder is only read and stays as a backup.
     func movePagesToICloud(completion: ((Bool) -> Void)? = nil) {
         guard ensurePageStorage(), let source = index?.root, canMoveToICloud, !movingToICloud else { completion?(false); return }
         let target = iCloudTarget
@@ -451,7 +395,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             }
         }
     }
-    /// Folds iCloud conflict versions of the order and module files into them.
     nonisolated private static func foldMetadataConflicts(_ root: URL) {
         guard CloudFiles.isSynced(root) else { return }
         try? MetadataMerge.resolveConflicts(at:root.appendingPathComponent(PageOrganizer.orderFileName)) { current,other in
@@ -462,15 +405,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     deinit { trashTimer?.invalidate(); cleanupTimer?.invalidate(); diskTimer?.invalidate(); idleTabTimer?.invalidate(); autosaveTask?.cancel() }
 
-    // MARK: Changes made to the open page by other apps
-    /// Set when the open page was re-read because its file changed on disk. The
-    /// editor then replaces only the changed text and keeps its caret and scroll.
     var refreshPending = false
     private var diskTimer: Timer?
     private var diskCheckRunning = false
     private var activationObserver: NSObjectProtocol?
-    /// Checks the open page's file every second and a half while ACdian is in
-    /// front, and as soon as it comes back to the front.
     private func watchOpenPage() {
         diskTimer = Timer.scheduledTimer(withTimeInterval:1.5,repeats:true) { [weak self] _ in
             MainActor.assumeIsolated { if self?.services.isActive == true { self?.checkOpenPageOnDisk() } }
@@ -479,9 +417,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             MainActor.assumeIsolated { self?.checkOpenPageOnDisk() }
         }
     }
-    /// Shows the file's new text when it changed on disk and the page has no
-    /// edits of its own. A page with unsaved edits keeps them; saving them
-    /// then reports the conflict, as before.
     func checkOpenPageOnDisk() {
         guard !diskCheckRunning, !isDraft, !loading, let entry = selected, entry.ext == "md", let tab = activeTabID,
               tabs.contains(where: { $0.id == tab && $0.path == entry.relativePath }) else { return }
@@ -491,13 +426,11 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             if let root, entry.ext == "md" { try? PageMerge.resolveConflicts(at:entry.url,base:PageBases.standard.read(root:root,path:entry.relativePath),allowedRoot:root) }
             let current = FileStamp(of:entry.url)
             var disk: String?
-            // Coordinated, so a page iCloud is replacing is never read halfway.
             if current != nil, current != known { disk = try? VaultFileIO.readMarkdownSynced(at:entry.url,allowedRoot:root,timeout:30) }
             DispatchQueue.main.async {
                 self.diskCheckRunning = false
                 guard let disk, self.editorDocumentID == documentID, self.activeTabID == tab, self.selected?.relativePath == entry.relativePath, !self.loading else { return }
                 if disk.sameBytes(self.originalText) { self.tabMemory[tab]?.stamp = current; return }
-                // The editor may hold a keystroke the model has not heard of yet.
                 self.withEditorSnapshot {
                     guard self.editorDocumentID == documentID, self.activeTabID == tab, !self.dirty, !disk.sameBytes(self.originalText) else { return }
                     self.originalText = disk; self.text = Self.body(disk,entry); self.refreshPending = true
@@ -526,8 +459,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             guard let self, !Task.isCancelled, !self.loading,
                   self.editorDocumentID == documentID, self.selected?.relativePath == path, self.index?.root == root else { return }
             self.autosaveTask = nil
-            // Bridge changes already contain committed editor state. Reading a
-            // second asynchronous snapshot here could race with newer typing.
             self.save(automatically:true)
         }
     }
@@ -555,8 +486,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     private func scheduleTrashCleanup(retrying: Bool = false) {
         trashTimer?.invalidate(); trashTimer = nil
         guard retrying || !trashEntries.isEmpty else { return }
-        // Shorter checks also refresh remaining-day labels and recover after
-        // clock changes; the earliest expiry still gets its own exact deadline.
         let next = trashEntries.map(\.expiresAt).min() ?? trashNow()
         let interval = retrying ? 60 : min(3600,max(0.1,next.timeIntervalSince(trashNow())))
         trashTimer = Timer.scheduledTimer(withTimeInterval:interval,repeats:false) { [weak self] _ in
@@ -585,14 +514,11 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             do {
                 let trash = try PageTrash(root:root,nowDate:self.trashNow)
                 try trash.moveToTrash(relativePath:entry.relativePath)
-                // Cancel directory scans and pending opens of the moved path.
                 self.loadID = UUID(); self.openID = UUID(); self.loading = false
                 let activeIndex = self.tabs.firstIndex(where: { $0.id == self.activeTabID })
                 self.tabs.removeAll { tab in (affectsSelection && tab.id == self.activeTabID) || tab.path.map { $0 == entry.relativePath || $0.hasPrefix(entry.relativePath + "/") } == true }
                 if !self.tabs.contains(where: { $0.id == self.activeTabID }) { self.activeTabID = nil }
                 if affectsSelection { self.clearOpenDocument() }
-                // The sidebar drops the item at once; a rescan off the main
-                // thread then catches aliases that pointed into it.
                 self.index = self.index?.removing(entry.relativePath)
                 self.rescanInBackground(root)
                 if affectsSelection, let activeIndex { self.selectTab(near:activeIndex) }
@@ -620,8 +546,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             if yes { self?.emptyTrash() }
         }
     }
-    /// Permanently removes everything in the trash. Items iCloud is still
-    /// syncing are kept and picked up by the next refresh, like expiry.
     @discardableResult func emptyTrash() -> Bool {
         guard let root = index?.root ?? pageStorageRoot else { return false }
         do {
@@ -637,7 +561,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         do { index = try VaultIndex(root:root); rebuildSearch() }
         catch { self.error = localizedError(error) }
     }
-    /// Rescans the pages folder off the main thread. An index set meanwhile is newer and wins.
     private func rescanInBackground(_ root: URL) {
         let generation = indexGeneration
         DispatchQueue.global(qos:.utility).async {
@@ -651,20 +574,13 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     private func deletionAffectsSelection(_ entry: VaultEntry) -> Bool {
         guard let selected = persistedPage else { return false }
         if selected.relativePath == entry.relativePath || (entry.isDirectory && selected.relativePath.hasPrefix(entry.relativePath + "/")) { return true }
-        // A separately listed file alias can still be displaying a document
-        // inside the folder being removed. Deleting an alias itself only moves
-        // that alias, so it does not affect another open path to the same file.
         guard (try? entry.url.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink) != true else { return false }
         let target = entry.url.standardizedFileURL.resolvingSymlinksInPath().pathComponents.map { $0.precomposedStringWithCanonicalMapping }
         let current = selected.url.standardizedFileURL.resolvingSymlinksInPath().pathComponents.map { $0.precomposedStringWithCanonicalMapping }
         return current == target || (entry.isDirectory && current.count > target.count && Array(current.prefix(target.count)) == target)
     }
-    /// The sidebar item whose name is being edited in place.
     @Published var renamingPath: String? { didSet { if renamingPath != nil { renamingSession = UUID() } } }
-    /// A fresh name field for every edit, even one reusing a path.
     private(set) var renamingSession = UUID()
-    /// Creates a folder inside `entry` when it is a folder, or next to it when
-    /// it is a file, right below it, and starts editing its name.
     @discardableResult func newFolder(near entry: VaultEntry) -> String? {
         guard let root = index?.root, !isReadOnly(entry.relativePath) else { return nil }
         let parent = entry.isDirectory ? entry.relativePath : (entry.relativePath as NSString).deletingLastPathComponent
@@ -677,19 +593,15 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         } catch { self.error = localizedError(error); return nil }
     }
     func startRenaming(_ entry: VaultEntry) { renamingPath = entry.relativePath }
-    /// The part of a name the sidebar edits: pages without their .md ending.
     static func editableName(_ entry: VaultEntry) -> String {
         !entry.isDirectory && ["md",ComponentStore.fileExtension].contains(entry.ext) ? (entry.name as NSString).deletingPathExtension : entry.name
     }
-    /// Ends editing a name. `nil` keeps the current name. The open page is
-    /// saved first when it moves, and stays open at its new path.
     func finishRenaming(_ path: String, to typed: String?) {
         guard renamingPath == path else { return }
         renamingPath = nil
         guard let typed, let root = index?.root, let entry = index.flatMap({ Self.entry(path,in:$0.entries) }) else { return }
         var name = typed.trimmingCharacters(in:.whitespacesAndNewlines)
         guard name != Self.editableName(entry) else { return }
-        // Pages and components keep their ending; only the name before it is edited.
         let ending = !entry.isDirectory && ["md",ComponentStore.fileExtension].contains(entry.ext) ? "." + entry.ext : ""
         let page = !ending.isEmpty
         if page, name.lowercased().hasSuffix(ending) { name = String(name.dropLast(ending.count)).trimmingCharacters(in:.whitespaces) }
@@ -707,8 +619,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 if entry.isDirectory { self.moveFolderStates(from:path,to:newPath); self.moduleFolderMoved(from:path,to:newPath); self.componentSourcesMoved(from:path,to:newPath) }
                 self.roadmapPagesMoved(from:path,to:newPath)
                 self.remapTabs(from:path,to:newPath)
-                // The renamed paths are updated in memory; a rescan off the
-                // main thread then catches anything else that changed.
                 guard let newIndex = self.index?.renaming(path,to:newPath) else { return }
                 self.index = newIndex; self.rebuildSearch(); self.rescanInBackground(root)
                 if affectsSelection, let openPath, openPath == path || openPath.hasPrefix(path + "/"),
@@ -719,18 +629,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
         if affectsSelection { withEditorSnapshot(action) } else { action() }
     }
-    /// Moves a sidebar item, or reorders it within its folder. Unsaved edits are
-    /// saved first when the open page moves, and it stays open at its new path.
-    // One drop highlight for the whole sidebar, so a finished or cancelled drag
-    // can never leave a stale insertion line on some other row.
-    // The highlight lives in its own small object: a drag updates it on every
-    // mouse move, and only the rows' indicators should redraw, not the window.
     let drag = SidebarDragState()
     var sidebarDrop: SidebarDropHighlight? { drag.highlight }
     var draggingPath: String?
     func setSidebarDrop(_ highlight: SidebarDropHighlight?) { if highlight == nil || !dropSettling { drag.set(highlight) } }
-    // AppKit can report the pointer once more after a drop, and the mouse-up is
-    // swallowed by the drag, so the line is cleared again once the drop settles.
     private(set) var dropSettling = false
     func endSidebarDrop() {
         setSidebarDrop(nil); dropSettling = true
@@ -747,10 +649,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             guard self.index?.root == root, self.saveSplit() else { return }
             if affectsSelection, !self.saveBeforeLeaving() { return }
             let request = UUID(); self.loadID = request
-            // The move, and the index after it, are worked out off the main
-            // thread. The sidebar and search then follow it in memory:
-            // rescanning the pages folder and redrawing the window once more
-            // would stall the end of the drop.
             guard let before = self.index else { return }
             let generation = self.indexGeneration
             DispatchQueue.global(qos:.userInteractive).async {
@@ -762,7 +660,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                     guard self.index?.root == root, let current = self.index else { return }
                     switch result {
                     case .success(let (newPath,moved)):
-                        // The index changed meanwhile: the move is applied to the newer one.
                         let newIndex = self.indexGeneration == generation ? moved : current.moving(relativePath,to:newPath)
                         if self.loadID == request { self.loading = false }
                         guard newPath != relativePath else { self.index = newIndex; return }
@@ -781,7 +678,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
         if affectsSelection { withEditorSnapshot(action) } else { action() }
     }
-    // Sidebar folders remember being opened or closed, per pages folder.
     private var folderStateKey: String { "expandedFolders:" + (index?.root.path ?? "") }
     func folderExpanded(_ path: String) -> Bool? { (preferences.dictionary(forKey:folderStateKey) as? [String:Bool])?[path] }
     func setFolderExpanded(_ path: String, _ expanded: Bool) {
@@ -804,14 +700,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     func trashDaysRemaining(_ entry: PageTrash.Entry) -> Int {
         max(0,Int(ceil(entry.expiresAt.timeIntervalSince(trashNow()) / 86400)))
     }
-    /// Reads page text for search. Files whose stamp in the new index matches the
-    /// one their cached text was read at are not read again, and results reach
-    /// the sidebar in batches rather than one update per file.
     func rebuildSearch() {
         let request = UUID(); searchID = request; searchSaves = [:]
         guard let index else { searchCache = [:]; searchFolded = [:]; searchStamps = [:]; return }
         let previous = searchCache, previousStamps = searchStamps
-        // Read-only here; NSString is immutable, so sharing it with the reader is safe.
         nonisolated(unsafe) let previousFolded = searchFolded
         DispatchQueue.global(qos:.utility).async {
             var cache: [String:String] = [:], folded: [String:NSString] = [:], stamps: [String:FileStamp] = [:]
@@ -828,26 +720,19 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 if let text = previous[file.id], previousStamps[file.id] == stamp {
                     cache[file.id] = text; folded[file.id] = previousFolded[file.id] ?? Self.searchFold(text) as NSString; stamps[file.id] = stamp; continue
                 }
-                // Reading would download it; the page stays searchable by name.
                 guard !CloudFiles.isNotDownloaded(file.url), let value = try? VaultFileIO.readMarkdown(at:file.url,allowedRoot:index.root) else { continue }
                 let foldedValue = Self.searchFold(value) as NSString
                 cache[file.id] = value; folded[file.id] = foldedValue; stamps[file.id] = stamp; batch[file.id] = value; foldedBatch[file.id] = foldedValue
-                // Large batches: each one redraws the sidebar.
                 if batch.count >= 1000 { publish(batch,foldedBatch); batch = [:]; foldedBatch = [:] }
             }
             DispatchQueue.main.async {
                 guard self.searchID == request else { return }
-                // Pages saved meanwhile keep their newer text, to be read again next time.
                 for (id,text) in self.searchSaves { cache[id] = text; folded[id] = Self.searchFold(text) as NSString; stamps[id] = nil }
                 self.searchFolded = folded
                 self.searchCache = cache; self.searchStamps = stamps; self.searchSaves = [:]; self.objectWillChange.send()
             }
         }
     }
-    /// Search text read for pages that moved follows them, so they are not read
-    /// again. Past a few hundred pages, rekeying the cache on the main thread
-    /// costs more than reading them again in the background, so those are left
-    /// to `rebuildSearch`.
     private func searchMoved(from old: String, to new: String) {
         let inside = old + "/"
         let keys = searchCache.keys.compactMap { key -> (String,String)? in
@@ -923,8 +808,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
     }
     func saveFromEditor() { withEditorSnapshot { self.save() } }
-    /// Opens a page in its tab. A page whose tab still holds its text shows at
-    /// once, and the file is checked in the background; `fromDisk` always reads it.
     func open(_ entry: VaultEntry, fragment: String = "", skipConfirmation: Bool = false, fromDisk: Bool = false, inPlace: Bool = false) {
         if let module = modules.first(where: { $0.home == entry.relativePath && moduleHomes.contains(entry.relativePath) }) {
             if fragment.hasPrefix("node:") { RoadmapFocus.pending[entry.relativePath] = String(fragment.dropFirst(5)); roadmapRevision &+= 1 }
@@ -937,11 +820,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     private func openAfterSnapshot(_ entry: VaultEntry, fragment: String, skipConfirmation: Bool, fromDisk: Bool, inPlace: Bool = false) {
         guard skipConfirmation || leavePage() else { return }
-        // A page shown beside the open one moves into the main editor.
         if entry.relativePath == splitPath { guard closeSplit() else { return } }
         showingTrash = false; showingMarket = false
-        // A page already in a tab is shown there, and a blank new page hands
-        // its tab to the page opened from it; anything else gets a new tab.
         let tab = tabs.first(where: { $0.path == entry.relativePath })?.id ?? (isDraft && draftFile == nil || inPlace ? activeTabID : nil)
         let needsText = entry.ext == "md" || Self.textExtensions.contains(entry.ext)
         let request = UUID(); openID = request
@@ -955,11 +835,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             return
         }
         loading = true; statusValue = .opening(entry.name)
-        // Cloud storage can take time to download a note. Never block the window.
         DispatchQueue.global(qos:.userInitiated).async {
             do {
-                // The stamp is taken first, so a change made during the read
-                // still differs from it when the tab is next checked.
                 if let root { try? PageMerge.resolveConflicts(at:entry.url,base:PageBases.standard.read(root:root,path:entry.relativePath),allowedRoot:root) }
                 let stamp = FileStamp(of:entry.url)
                 let content = try VaultFileIO.readMarkdownSynced(at:entry.url,allowedRoot:root)
@@ -971,8 +848,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             } catch { DispatchQueue.main.async { guard self.openID == request else { return }; self.loading = false; self.error = self.localizedError(error) } }
         }
     }
-    /// The file is still in iCloud: the current page stays up and the status
-    /// line says it is downloading. Being offline only means trying again.
     private func fetchThenOpen(_ entry: VaultEntry, fragment: String, inPlace: Bool, request: UUID) {
         statusValue = .downloading(entry.name)
         DispatchQueue.global(qos:.userInitiated).async {
@@ -993,10 +868,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         if entry.ext == "md" { rememberBase(content,of:entry) }
         pdfPage = fragment.hasPrefix("page=") ? (Int(fragment.dropFirst(5)) ?? 1) : (activeTabID.flatMap { tabMemory[$0]?.pdfPage } ?? 1)
         pdfPageCount = 0; insertion = nil; loading = false; status = entry.relativePath; editorDocumentID = UUID()
-        // A heading just dropped is saved like any other edit.
         if dirty { scheduleAutosave() }
     }
-    /// Recorded for later merges, only for the real pages location (tests use their own).
     private func rememberBase(_ text: String, of entry: VaultEntry) {
         guard pagesRootOverride == nil, let root = index?.root else { return }
         let path = entry.relativePath
@@ -1006,9 +879,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         guard let tab = activeTabID else { return }
         tabMemory[tab,default:TabMemory()].text = text; tabMemory[tab]?.stamp = stamp
     }
-    /// Checks a tab shown from kept text against the file. If it changed while
-    /// the tab was in the back, the page shows the file's text instead, unless
-    /// it was already edited here; saving those edits then reports the conflict.
     private func verifyKeptText(_ entry: VaultEntry, tab: UUID, text kept: String) {
         let stamp = tabMemory[tab]?.stamp, documentID = editorDocumentID, root = index?.root
         DispatchQueue.global(qos:.utility).async {
@@ -1037,10 +907,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             self.activeModuleID = nil; self.query = ""
         }
     }
-    // Tabs are remembered per pages folder, so a relaunch reopens them.
     private var tabsKey: String { "openTabs:" + (index?.root.path ?? "") }
     private var activeTabKey: String { "activeTab:" + (index?.root.path ?? "") }
-    // Each tab's last selection and scroll place, so a relaunch returns to them.
     private var tabViewsKey: String { "tabViews:" + (index?.root.path ?? "") }
     private func saveTabs() {
         guard index != nil else { return }
@@ -1070,7 +938,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     private func showInTab(_ id: UUID?, path: String?) {
         guard let id, let i = tabs.firstIndex(where: { $0.id == id }) else { let tab = PageTab(path:path); tabs.append(tab); activeTabID = tab.id; return }
-        // A tab that now shows another page forgets the old page's text and place.
         if tabs[i].path != path { tabs[i].path = path; if path != nil { tabMemory[id] = nil } }
         if activeTabID != id { activeTabID = id }
     }
@@ -1104,7 +971,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         guard !tabs.isEmpty else { return }
         selectTab(tabs[min(i,tabs.count-1)].id)
     }
-    /// Closing the front tab saves it first, then shows the tab to its right, or else its left.
     func closeTab(_ id: UUID) {
         guard let i = tabs.firstIndex(where: { $0.id == id }) else { return }
         guard id == activeTabID, selected != nil else { tabs.remove(at:i); return }
@@ -1116,8 +982,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             self.selectTab(near:i)
         }
     }
-    /// Closes background tabs not shown for `idleTabLimit`. The front tab and
-    /// the page open in split view stay.
     func closeIdleTabs(now: Date = Date()) {
         tabUsedAt = tabUsedAt.filter { id,_ in tabs.contains { $0.id == id } }
         var idle = Set<UUID>()
@@ -1127,7 +991,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
         if !idle.isEmpty { tabs.removeAll { idle.contains($0.id) } }
     }
-    /// Command-W closes the front tab, and the window once no page is open.
     func closeCurrentTab() {
         if splitFocused, splitEntry != nil, selected != nil { closeSplit(); return }
         if let activeTabID, selected != nil { closeTab(activeTabID) }
@@ -1139,7 +1002,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         guard let selected, selected.ext == "md", dirty, !isReadOnly(selected.relativePath) else { return true }
         do {
             let outcome = try VaultFileIO.saveMerging(text,at:selected.url,base:originalText,allowedRoot:index?.root)
-            // Another device changed the page: the editor shows the merged text.
             if case .merged(let merged) = outcome { text = Self.body(merged,selected); refreshPending = true }
             attachmentsChanged(from:originalText,to:text,page:selected.relativePath)
             originalText = text; searchSaved(selected.id,text); keepFrontText(text,stamp:nil); statusValue = .saved(Date()); lastAutosaveError = nil
@@ -1176,7 +1038,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     func goBack() { stepHistory(back:true) }
     func goForward() { stepHistory(back:false) }
-    /// Opens the nearest page in that direction that still exists, in the current tab or its own.
     private func stepHistory(back: Bool) {
         guard let index else { return }
         var stack = back ? backHistory : forwardHistory
@@ -1190,20 +1051,15 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         if raw.hasPrefix("#") { anchor = String(raw.dropFirst()); return }
         guard let index, let url = index.resolve(raw, from:selected?.relativePath ?? ""), let entry = index.files.first(where: { $0.url.resolvingSymlinksInPath() == url.resolvingSymlinksInPath() }) else { error = localized("找不到链接的文件：%@\n请检查文件路径；同名文件请使用完整路径。",raw); return }
         let fragment = raw.components(separatedBy:"#").dropFirst().joined(separator:"#")
-        // A link opens in the current tab, unless its page already has one.
         open(entry,fragment:fragment.removingPercentEncoding ?? fragment,inPlace:true)
         if currentPagePath == entry.relativePath {
             anchor = fragment.removingPercentEncoding ?? fragment
             if fragment.hasPrefix("page="), let n = Int(fragment.dropFirst(5).prefix(while: {$0.isNumber})) { pdfPage = max(1,n) }
         }
     }
-    /// ⌘F finds in the open page, ⌥⌘F also replaces; the editor in front (main or split) opens its find bar.
     func findInPage(replace: Bool) {
         NotificationCenter.default.post(name:Notification.Name("acdianFindInPage"),object:nil,userInfo:["replace":replace,"split":splitFocused && splitEntry != nil])
     }
-    /// Answers the editor's requests that need the app: the pages a [[ link can
-    /// name, and the title of a web page pasted as a link. The reply is a script
-    /// for the editor; returns false for any other message.
     func answerEditorRequest(_ value: [String:Any], reply: @escaping (String) -> Void) -> Bool {
         guard let type = value["type"] as? String, ["listPages","fetchTitle"].contains(type), let id = value["request"] as? Int else { return false }
         func send(_ result: Any) {
@@ -1215,7 +1071,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         Task { @MainActor in send(await Self.webTitle(raw) ?? NSNull()) }
         return true
     }
-    /// A web page's title, from og:title or <title>, for showing a pasted link by name.
     nonisolated static func webTitle(_ raw: String) async -> String? {
         guard let url = URL(string:raw), ["http","https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
         var request = URLRequest(url:url,timeoutInterval:6)
@@ -1260,7 +1115,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             completion?()
         }
     }
-    /// The sidebar entry for a file just created at the top of the pages folder.
     private static func createdEntry(_ filename: String, at url: URL, root: URL) -> VaultEntry {
         let stamp = FileStamp(of:url)
         return VaultEntry(relativePath:filename,url:root.appendingPathComponent(filename),name:(filename as NSString).lastPathComponent,isDirectory:false,children:nil,modified:stamp?.modified ?? Date(),size:stamp?.size ?? 0)
@@ -1270,7 +1124,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         editorSelection = nil; pendingEditorSelection = nil; lastAutosaveError = nil
     }
     private static func editorUTF16Count(_ text: String) -> Int {
-        // A CRLF pair is one newline in the editor; a lone CR is one too.
         var pairs = 0, previous: UInt8 = 0
         for byte in text.utf8 { if byte == 10 && previous == 13 { pairs += 1 }; previous = byte }
         return text.utf16.count - pairs
@@ -1300,7 +1153,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             } else {
                 let cleanTitle = draftTitle.components(separatedBy:.controlCharacters).joined(separator:" ").trimmingCharacters(in:.whitespacesAndNewlines)
                 let base = Self.draftFilenameBase(cleanTitle), fm = FileManager.default
-                // A page started inside a module is saved in its folder, if it still exists.
                 var isFolder: ObjCBool = false
                 let folder = !draftFolder.isEmpty && fm.fileExists(atPath:root.appendingPathComponent(draftFolder).path,isDirectory:&isFolder) && isFolder.boolValue ? draftFolder + "/" : ""
                 var number = 1
@@ -1311,8 +1163,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                     do { try VaultFileIO.saveMarkdown(content,at:url,expectedContent:nil,allowedRoot:root) }
                     catch VaultCoreError.conflict { number += 1; continue }
                     catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileWriteFileExistsError { number += 1; continue }
-                    // Only the backing file changes. The current editor keeps
-                    // its body, title, selection, history and bridge identity.
                     file = Self.createdEntry(filename,at:url,root:root)
                     if let index, index.root == root { self.index = index.addingFile(file) }
                     break
@@ -1343,28 +1193,22 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     func newNoteFromEditor(_ name: String, completion: @escaping (Bool) -> Void) {
         withEditorSnapshot({ completion(self.newNote(name)) }, onFailure:{ completion(false) })
     }
-    /// Lets the user pick files to copy into the attachments folder and links
-    /// them at the caret. The image picker of the slash command offers only images.
     func importAttachment(imagesOnly: Bool = false) {
         guard index != nil, selected?.ext == "md", !selectedIsReadOnly else { return }
         services.pickFiles(message:localized("附件会复制到页面的 Attachments 文件夹，并插入链接。"),imagesOnly:imagesOnly) { self.insertAttachments($0) }
     }
-    /// Whether files and pictures can be pasted or dropped into the open page now.
     var acceptsAttachments: Bool { index != nil && selected?.ext == "md" && !loading }
-    /// Copies files into the attachments folder and links each one at the caret.
     @discardableResult func insertAttachments(_ urls: [URL]) -> Bool {
         guard acceptsAttachments, !urls.isEmpty else { return false }
         do { insertLinks(try urls.map { source in Self.link(try storeAttachment(named:source.lastPathComponent) { try FileManager.default.copyItem(at:source,to:$0) },showingAt:CGImageSourceCreateWithURL(source as CFURL,nil).flatMap(Self.screenWidth)) }); return true }
         catch { self.error = self.localizedError(error); return false }
     }
-    /// Saves a pasted or dropped picture into the attachments folder and embeds it at the caret.
     @discardableResult func insertImage(_ data: Data,ext: String) -> Bool {
         guard acceptsAttachments else { return false }
         let formatter = DateFormatter(); formatter.locale = Locale(identifier:"en_US_POSIX"); formatter.dateFormat = "yyyyMMddHHmmss"
         do { insertLinks([Self.link(try storeAttachment(named:"Pasted image \(formatter.string(from:Date())).\(ext)") { try data.write(to:$0,options:.withoutOverwriting) },showingAt:CGImageSourceCreateWithData(data as CFData,nil).flatMap(Self.screenWidth))]); return true }
         catch { self.error = self.localizedError(error); return false }
     }
-    /// Puts a picture from the page on the clipboard, as the file and as an image.
     #if os(macOS)
     func copyImage(_ target: String,from page: String,to pasteboard: NSPasteboard = .general) {
         guard let url = index?.resolve(target,from:page) else { return }
@@ -1383,8 +1227,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         guard let url = index?.resolve(target,from:page) else { return }
         services.reveal(url)
     }
-    /// A screenshot from a Retina screen holds twice the pixels it showed, so it
-    /// is embedded at the width it had on screen rather than twice as large.
     private static func screenWidth(_ source: CGImageSource) -> Int? {
         guard let properties = CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any], let pixels = properties[kCGImagePropertyPixelWidth] as? Int,
               let dpi = properties[kCGImagePropertyDPIWidth] as? Double, (143...145).contains(dpi) else { return nil }
@@ -1394,13 +1236,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         guard let width, link.hasPrefix("![["), link.hasSuffix("]]") else { return link }
         return link.dropLast(2) + "|\(width)]]"
     }
-    /// Puts the links at the caret, one per line, each on a line of its own.
     private func insertLinks(_ links: [String]) { insertion = EditorInsertion(text:links.joined(separator:"\n"),block:true) }
-    /// Inserts text at the caret of the open page, or over its selection.
     func insertText(_ text: String) { insertion = EditorInsertion(text:text) }
-    /// Writes one file into the attachments folder, under its own name or the
-    /// name with a number added when that is taken, and returns its link:
-    /// an embed for images and PDFs, a plain link for other files.
     func storeAttachment(named name: String,write: (URL) throws -> Void) throws -> String {
         guard let root = index?.root else { throw URLError(.cancelled) }
         let folder = attachmentsFolder
@@ -1411,7 +1248,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         var dest = directory.appendingPathComponent(ext.isEmpty ? base : base + "." + ext), n = 2
         while FileManager.default.fileExists(atPath:dest.path) { dest = directory.appendingPathComponent("\(base)-\(n)" + (ext.isEmpty ? "" : "." + ext)); n += 1 }
         try FileCoordination.writing(dest) { try write(dest) }
-        // The new file joins the sidebar and link lookup without rescanning the vault.
         if var updated = index {
             if Self.entry(folder,in:updated.entries) == nil { updated = updated.addingFolder(folder) }
             index = updated.addingFile(Self.createdEntry(folder + "/" + dest.lastPathComponent,at:dest,root:root))
@@ -1419,28 +1255,22 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let embed = Self.images.contains(ext.lowercased()) || ext.lowercased() == "pdf"
         return "\(embed ? "!" : "")[[\(folder)/\(dest.lastPathComponent)]]"
     }
-    /// A file name that a [[link]] can hold: characters that end or split
-    /// the link, or point into the file, become dashes.
     static func attachmentName(_ name: String) -> (base: String,ext: String) {
         let clean = String(name.map { "[]|#^/:\\".contains($0) || $0.isNewline ? "-" : $0 }).trimmingCharacters(in:.whitespaces)
         let url = URL(fileURLWithPath:clean.hasPrefix(".") || clean.isEmpty ? "attachment" + clean : clean)
         return (url.deletingPathExtension().lastPathComponent,url.pathExtension)
     }
 
-    // MARK: Modules
     private var activeModuleKey: String { "activeModule:" + (index?.root.path ?? "") }
     var activeModule: PageModule? { activeModuleID.flatMap { id in modules.first { $0.id == id } } }
     func isReadOnly(_ relativePath: String) -> Bool { modules.contains { $0.readOnly && ($0.contains(relativePath) || $0.folder == relativePath) } }
     var selectedIsReadOnly: Bool { !isDraft && selected.map { isReadOnly($0.relativePath) } == true }
-    /// Modules whose folder is in the vault; a deleted folder's tile comes back if it is restored.
     var presentModules: [PageModule] {
         guard let index else { return [] }
         return modules.filter { module in Self.entry(module.folder,in:index.entries)?.isDirectory == true }
     }
     var attachmentsFolder: String { modules.first { $0.kind == .attachments }?.folder ?? "Attachments" }
     private var hiddenFolders: [String] { modules.filter(\.hidden).map(\.folder) }
-    /// The rows at the top of the sidebar: the active module's contents, or
-    /// everything except hidden modules.
     var sidebarEntries: [VaultEntry] {
         guard let index else { return [] }
         if let module = activeModule { return Self.entry(module.folder,in:index.entries)?.children ?? [] }
@@ -1450,7 +1280,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     func module(containing path: String) -> PageModule? {
         modules.filter { $0.contains(path) }.max { $0.folder.count < $1.folder.count }
     }
-    /// The module list as last read, for merging with another device's changes.
     private var moduleBase: [PageModule] = []
     private func loadModules() {
         guard let root = index?.root else { return }
@@ -1483,13 +1312,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             self.activeModuleID = id; self.query = ""
         }
     }
-    /// A page opened from outside the active module brings its own module into the sidebar.
     private func followModule(to path: String) {
         guard let active = activeModule, !active.contains(path) else { return }
         activeModuleID = module(containing:path)?.id
     }
-    /// Creates a module over a new top-level folder, or adopts an existing
-    /// folder of that name, and opens it.
     @discardableResult func createModule(name typed: String, icon: String, color: String) -> Bool {
         guard ensurePageStorage(), let root = index?.root else { return false }
         let name = typed.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -1525,7 +1351,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         if hidden, activeModuleID == id { activeModuleID = nil }
         saveModules()
     }
-    /// Takes a module off the launcher. Its folder and pages stay where they are.
     func removeModule(_ id: String) {
         modules.removeAll { $0.id == id }
         if activeModuleID == id { activeModuleID = nil }
@@ -1567,7 +1392,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         if let wasActive, wasActive == old || wasActive.hasPrefix(old + "/") { activeModuleID = new + wasActive.dropFirst(old.count) }
         saveModules()
     }
-    /// Creates a folder at the top of `folder` ("" is the vault root) and starts naming it.
     @discardableResult func newFolder(in folder: String) -> String? {
         guard let root = index?.root, !isReadOnly(folder) else { return nil }
         do {
@@ -1578,13 +1402,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             return path
         } catch { self.error = localizedError(error); return nil }
     }
-    /// Whether a sidebar folder shows its contents. Top rows start open, except attachment folders.
     func isExpanded(_ entry: VaultEntry, depth: Int) -> Bool {
         folderExpanded(entry.relativePath) ?? (depth == 0 && !["attachment","attachments","assets"].contains(entry.name.lowercased()))
     }
-    /// Text of the pages read for search, for counting attachment links.
     var searchedPages: [(path: String, text: String)] { searchCache.map { ($0.key,$0.value) } }
-    /// False while some page's text is not known, so "unused" cannot be decided.
     var allPagesSearched: Bool { (index?.files.filter { $0.ext == "md" && $0.size < 2_000_000 }.count ?? 0) <= searchCache.count }
     var searchedPageCount: Int { searchCache.count }
 
@@ -1738,9 +1559,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         return (Array(titles.prefix(8)),Array(body.prefix(6)))
     }
 
-    // MARK: Attachment cleanup
-    /// After a save: images and videos no longer linked from the page are
-    /// queued for the trash, and links typed again to a trashed one bring it back.
     private func attachmentsChanged(from old: String, to new: String, page: String) {
         guard let index, old.contains("[") || new.contains("[") else { return }
         let before = AttachmentReferences.targets(in:old), after = AttachmentReferences.targets(in:new)
@@ -1763,8 +1581,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             Task { @MainActor [weak self] in self?.runAttachmentCleanup() }
         }
     }
-    /// Moves queued attachments that no page links to any more into the
-    /// 15-day trash. Every page on disk and the unsaved editor text are checked.
     func runAttachmentCleanup(completion: (() -> Void)? = nil) {
         let now = trashNow()
         let due = pendingCleanup.filter { $0.value <= now }.map(\.key)
@@ -1774,7 +1590,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         var editing: [(path: String, text: String)] = []
         if selected?.ext == "md" { editing.append((currentPagePath ?? selected!.relativePath,isDraft ? draftContent : text)) }
         DispatchQueue.global(qos:.utility).async {
-            // A page that cannot be read yet may link to any of these, so they wait.
             let readable = AttachmentReferences.pagesOnDisk(index)
             let pages = (readable ?? []) + editing
             let unused = readable == nil ? [] : due.filter { path in
@@ -1801,8 +1616,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             }
         }
     }
-    /// Restores attachments that went to the trash from the attachments folder
-    /// when a link to their file name appears again.
     private func restoreTrashedAttachments(_ targets: Set<String>, folder: String) {
         guard let root = index?.root else { return }
         let names = Set(targets.map { AttachmentReferences.fileName($0).lowercased() }.filter { MediaKinds.isMedia(($0 as NSString).pathExtension) })
@@ -1823,7 +1636,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         if !restored.isEmpty { refreshTrash() }
     }
 
-    // MARK: Components
     func showMarket() {
         guard ensurePageStorage() else { return }
         openID = UUID()
@@ -1833,7 +1645,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
     }
     private var componentMemo: (generation: Int, list: [(file: VaultEntry, instance: ComponentInstance)]) = (-1,[])
-    /// Every component placed in the pages folder.
     var componentInstances: [(file: VaultEntry, instance: ComponentInstance)] {
         guard let index else { return [] }
         if componentMemo.generation != indexGeneration {
@@ -1841,9 +1652,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
         return componentMemo.list
     }
-    /// Folders that a component shows in place of their own sidebar rows.
     var componentHiddenFolders: Set<String> { Set(componentInstances.filter { $0.instance.hideSource }.map(\.instance.source)) }
-    /// Places a component in `folder` ("" is the top level) and opens it.
     @discardableResult func createComponent(_ kind: ComponentKind, name typed: String, in folder: String, source: String, hideSource: Bool) -> Bool {
         guard ensurePageStorage(), let root = index?.root else { return false }
         let name = typed.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -1868,7 +1677,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             return true
         } catch { self.error = localizedError(error); return false }
     }
-    /// Saves a component's settings back to its file.
     func updateComponent(_ file: VaultEntry, _ instance: ComponentInstance) {
         guard instance.component != .roadmap, let root = index?.root, let data = try? ComponentStore.encode(instance) else { return }
         do {
@@ -1886,13 +1694,11 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
         catch { self.error = localizedError(error) }
     }
-    /// Components keep showing their folder after it is renamed or moved.
     private func componentSourcesMoved(from old: String, to new: String) {
         guard old != new else { return }
         for (file,instance) in componentInstances where instance.source == old || instance.source.hasPrefix(old + "/") {
             var updated = instance
             updated.source = new + instance.source.dropFirst(old.count)
-            // The component file itself may have moved with the folder.
             let path = file.relativePath == old || file.relativePath.hasPrefix(old + "/") ? new + file.relativePath.dropFirst(old.count) : file.relativePath
             guard let root = index?.root else { continue }
             if instance.component == .roadmap {
@@ -1910,10 +1716,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         componentMemo = (-1,[])
     }
 
-    // MARK: Roadmaps
     @Published var roadmapRevision = 0
-    /// Applies changed nodes and edges and deletions to a roadmap file, joined
-    /// item by item with what is on disk so another device's edits survive.
     @discardableResult func saveRoadmap(_ file: VaultEntry, nodes: [RoadmapNode] = [], edges: [RoadmapEdge] = [], removed: [String: Double] = [:]) -> RoadmapDocument? {
         guard let root = index?.root, !isReadOnly(file.relativePath) else { return nil }
         do {
@@ -1930,7 +1733,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             return saved
         } catch { self.error = localizedError(error); return nil }
     }
-    /// Creates an empty page in a roadmap's folder for a node that has none, and attaches it.
     @discardableResult func newRoadmapPage(_ file: VaultEntry, node id: String, title: String) -> VaultEntry? {
         guard let root = index?.root, let document = RoadmapDocument.read(file.url), var node = document.nodes.first(where: { $0.id == id }), !isReadOnly(document.source), !isReadOnly(file.relativePath) else { return nil }
         let base = Self.draftFilenameBase(title.isEmpty ? node.title : title)
@@ -1952,7 +1754,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             return page
         } catch { self.error = localizedError(error); return nil }
     }
-    /// Roadmap nodes keep pointing at a page or folder after it is renamed or moved.
     private func roadmapPagesMoved(from old: String, to new: String) {
         guard old != new, let root = index?.root else { return }
         if modules.contains(where: { $0.home == old }) {
@@ -1979,10 +1780,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         roadmapRevision &+= 1
     }
 
-    // MARK: Importing files
-    /// Copies files or folders from outside into `target.folder`, next to its
-    /// anchor when there is one. Names already in use get a number; nothing is
-    /// overwritten. The copy and the rescan run off the main thread.
     func importFiles(_ urls: [URL], to target: PageDropTarget) {
         guard let root = index?.root, !urls.isEmpty, !isReadOnly(target.folder) else { return }
         let destination = target.folder.isEmpty ? root : root.appendingPathComponent(target.folder,isDirectory:true)
@@ -1992,7 +1789,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             var copied: [String] = [], failure: Error?
             for source in urls {
                 let from = source.standardizedFileURL.resolvingSymlinksInPath()
-                // A folder cannot be copied into itself.
                 if VaultIndex.contains(destination.resolvingSymlinksInPath(),in:from) || destination.resolvingSymlinksInPath() == from { continue }
                 var isDirectory: ObjCBool = false
                 guard fm.fileExists(atPath:from.path,isDirectory:&isDirectory) else { continue }
@@ -2025,18 +1821,12 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
     }
 
-    // MARK: Split view
-    // A second page shown beside the open one. A Markdown page there has an
-    // editor of its own and saves on its own, a moment after typing stops.
     @Published private(set) var splitPath: String?
     @Published private(set) var splitEntry: VaultEntry?
     @Published private(set) var splitLoading = false
     @Published private(set) var splitDocumentID = UUID()
-    /// The split page sits left of the open page instead of right of it.
     @Published var splitOnLeft = false
-    /// The share of the width the left column takes.
     @Published var splitFraction: CGFloat = 0.5
-    /// The split page's column was clicked last, so pages chosen in the sidebar open there.
     @Published var splitFocused = false
     private(set) var splitText = ""
     private var splitOriginal = ""
@@ -2046,7 +1836,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     var splitDirty: Bool { splitEntry?.ext == "md" && !splitLoading && !splitText.sameBytes(splitOriginal) }
     func openInSplit(_ entry: VaultEntry) {
         guard !entry.isDirectory, entry.relativePath != splitPath else { return }
-        // With no page open there is nothing to show it beside.
         guard selected != nil, !showingTrash, !showingMarket else { open(entry); return }
         guard entry.relativePath != currentPagePath, saveSplit() else { return }
         splitTitleEditEnded()
@@ -2070,16 +1859,13 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             }
         }
     }
-    /// Closes the split page, saving it first. Unsaved edits that fail to save keep it open.
     @discardableResult func closeSplit() -> Bool {
         guard saveSplit() else { return false }
         splitTitleEditEnded()
         splitPath = nil; splitEntry = nil; splitText = ""; splitOriginal = ""; splitLoading = false; splitDocumentID = UUID(); splitFocused = false
         return true
     }
-    /// Swaps the two columns; each page keeps its width.
     func swapSplitSides() { splitOnLeft.toggle(); splitFraction = 1 - splitFraction }
-    /// A page chosen in the sidebar opens in the column in use.
     func openInFocusedColumn(_ entry: VaultEntry) {
         if entry.relativePath == splitPath { splitFocused = true; return }
         if entry.relativePath == currentPagePath { splitFocused = false; return }
@@ -2110,17 +1896,12 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             return true
         } catch { reportSaveFailure(error,automatically:automatically); return false }
     }
-    // MARK: Page titles
-    /// A page's title is its leading "# " heading.
     static func leadingTitle(_ text: String) -> String? {
         let line = text.prefix { !$0.isNewline }
         guard line.hasPrefix("#"), let space = line.dropFirst().first, space == " " || space == "\t" else { return nil }
         let title = line.dropFirst(2).trimmingCharacters(in:.whitespaces)
         return title.isEmpty ? nil : title
     }
-    /// A page's title is its file name, shown in a block of its own above the
-    /// text. A first-line heading that only repeats the name is dropped from
-    /// the text; one that says something else stays there as a heading.
     static func withoutNameHeading(_ text: String, name: String) -> String {
         guard leadingTitle(text) == name else { return text }
         var rest = Substring(text).drop { !$0.isNewline }
@@ -2130,14 +1911,11 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     private static func body(_ text: String, _ entry: VaultEntry) -> String {
         entry.ext == "md" ? withoutNameHeading(text,name:entry.url.deletingPathExtension().lastPathComponent) : text
     }
-    /// Stores the comments the editor sent for a page beside that page.
     func storeComments(_ json: String?, page path: String?) {
         guard let path, !path.isEmpty, let root = index?.root else { return }
         do { try PageComments.write(json,page:path,root:root) }
         catch { self.error = localized("评论保存失败：%@",localizedError(error)) }
     }
-    /// Brings back comments of the open page that an earlier version had,
-    /// from the history kept outside the pages folder.
     func restoreEarlierComments() {
         guard let entry = selected, entry.ext == "md", !isDraft, let root = index?.root else { return }
         guard saveBeforeLeaving() else { return }
@@ -2147,11 +1925,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             self.error = count > 0 ? localized("已恢复 %d 条评论",count) : localized("这一页没有可以恢复的评论")
         } catch { self.error = localized("评论保存失败：%@",localizedError(error)) }
     }
-    // MARK: Comments left behind by pages moved in other apps
     private var leftCommentsChecked = Date.distantPast
     private var leftCommentsQueued = false
-    /// Looks, off the main thread, for comments whose page was renamed or moved
-    /// in another app, and moves them beside the page again.
     private func findLeftComments() {
         guard let index else { return }
         let wait = 15 - Date().timeIntervalSince(leftCommentsChecked)
@@ -2178,10 +1953,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     func titleTyped(_ title: String) { typedTitle = title }
     func splitTitleTyped(_ title: String) { splitTypedTitle = title }
-    /// Editing the title block has ended: it lost the keyboard, or the page is
-    /// being left. A new name renames the file, and the sidebar and tabs follow;
-    /// the editor stays on the page. Returns false when the page keeps its old
-    /// name, so the block shows it again.
     @discardableResult func titleEditEnded() -> Bool {
         if isDraft { draftTitleEnded(); return true }
         guard let title = typedTitle else { return true }
@@ -2201,7 +1972,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         guard isDraft, let file = draftFile, save(), let renamed = renamePage(file,title:draftTitle,reporting:true) else { return }
         draftFile = renamed
     }
-    /// Saves the open page before going to another, and finishes its title.
     @discardableResult func leavePage() -> Bool {
         guard saveBeforeLeaving() else { return false }
         titleEditEnded()
@@ -2220,16 +1990,13 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         index = newIndex; rebuildSearch()
         return newIndex.files.first { $0.relativePath == newPath }
     }
-    /// Keeps the split page's entry current as the index changes, and closes it once its file is gone.
     private func followSplitEntry() {
         guard let path = splitPath else { return }
         if let entry = index?.files.first(where: { $0.relativePath == path }) { splitEntry = entry }
         else { splitPath = nil; splitEntry = nil; splitText = ""; splitOriginal = ""; splitLoading = false; splitDocumentID = UUID(); splitFocused = false }
     }
 
-    // MARK: Per-scan caches
     private var memoStore: (generation: Int, values: [String:Any]) = (-1,[:])
-    /// A value worked out from the index once per scan, so views can ask for it on every redraw.
     func memo<T>(_ key: String, _ make: () -> T) -> T {
         if memoStore.generation != indexGeneration { memoStore = (indexGeneration,[:]) }
         if let value = memoStore.values[key] as? T { return value }

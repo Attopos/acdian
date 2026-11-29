@@ -2,9 +2,6 @@ import AppKit
 import SwiftUI
 import WebKit
 
-// Pastes and drops into the real editor web view, off screen, on a page in a
-// temporary folder with isolated preferences. The general pasteboard is used,
-// as WebKit reads pastes from it, and is put back as it was afterwards.
 @main
 struct ImageInsertWebKitTests {
     static func main() {
@@ -16,7 +13,6 @@ struct ImageInsertWebKitTests {
     }
 }
 
-/// A drag from another app, as AppKit would describe it to the editor.
 final class FakeDrag: NSObject, NSDraggingInfo {
     let draggingPasteboard: NSPasteboard
     let draggingLocation: NSPoint
@@ -87,7 +83,6 @@ final class FakeDrag: NSObject, NSDraggingInfo {
         let attachments = vault.appendingPathComponent("Attachments")
         func stored() -> [String] { ((try? fm.contentsOfDirectory(atPath:attachments.path)) ?? []).sorted() }
 
-        // A screenshot on the clipboard.
         let general = NSPasteboard.general
         general.clearContents(); general.setData(png,forType:.png)
         await caretAtEnd(); paste()
@@ -97,13 +92,11 @@ final class FakeDrag: NSObject, NSDraggingInfo {
         check(await waitFor(5) { (await js("[...document.querySelectorAll('.cm-content img')].some(i=>i.complete&&i.naturalWidth===40)") as? Bool) == true },"the editor shows the pasted picture")
         check(model.text.hasSuffix("End\n![[Attachments/\(pasted)]]\n"),"the link goes at the caret: \(model.text.debugDescription)")
 
-        // A file copied in Finder.
         general.clearContents(); general.writeObjects([photo as NSURL])
         await caretAtEnd(); paste()
         check(await waitFor(5) { model.text.contains("![[Attachments/holiday photo.png]]") },"pasting a copied file embeds a copy of it")
         check(stored().contains("holiday photo.png") && fm.fileExists(atPath:photo.path),"the file is copied into Attachments and the original stays")
 
-        // Plain text, and text an app copies with a picture of itself.
         general.clearContents(); general.setString(" plain words",forType:.string)
         await caretAtEnd(); paste()
         check(await waitFor(5) { model.text.hasSuffix(" plain words") },"plain text pastes as text")
@@ -113,7 +106,6 @@ final class FakeDrag: NSObject, NSDraggingInfo {
         check(await waitFor(5) { model.text.hasSuffix(" cell text") },"text copied with a picture of itself pastes as text")
         check(stored().count == before,"and stores no picture")
 
-        // A file dropped from another app, between Hello and End.
         let view = LiveEditorHost.shared.view
         let target = await js("(()=>{const v=window.acdianEditor,p=v.state.doc.toString().indexOf('End'),c=v.coordsAtPos(p);return [c.left+1,(c.top+c.bottom)/2,p];})()") as? [NSNumber] ?? []
         if target.count == 3 {

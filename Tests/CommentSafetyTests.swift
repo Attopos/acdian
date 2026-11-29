@@ -1,10 +1,5 @@
 import Foundation
 
-/// Page comments must never be lost: every change keeps the previous version,
-/// damaged files are kept and replaced by the last good version, comments left
-/// behind by a page moved in another app find it again, a restored page keeps
-/// comments already waiting under its name, and earlier comments can be
-/// brought back. Runs on temporary folders only.
 @main
 struct CommentSafetyTests {
     static func main() throws {
@@ -40,7 +35,6 @@ struct CommentSafetyTests {
         PageComments.history = history
         defer { PageComments.history = nil }
 
-        // Every change keeps the version before it; moves of a comment alone are not kept twice.
         do {
             let root = try vault("history",["P.md":"一段文字"])
             try PageComments.write(file(thread("A",replies:["a"])),page:"P.md",root:root,merging:false)
@@ -58,7 +52,6 @@ struct CommentSafetyTests {
             try PageComments.write(nil,page:"P.md",root:root,merging:false)
             try check(PageComments.read(page:"P.md",root:root) == nil,"Deleting the last comment still removes the file")
             try check(ids(history.versions(root:root,path:"P.md").first) == ["A","B"],"Deleting every comment keeps them in the history")
-            // ...and they can be brought back.
             try check(try PageComments.restoreEarlier(page:"P.md",root:root) == 2 && ids(PageComments.read(page:"P.md",root:root)) == ["A","B"],"Earlier comments can be restored")
             try check(try PageComments.restoreEarlier(page:"P.md",root:root) == 0,"Restoring twice brings nothing more")
             var limited = CommentHistory(directory:base.appendingPathComponent("limited",isDirectory:true)); limited.limit = 3
@@ -66,7 +59,6 @@ struct CommentSafetyTests {
             try check(limited.versions(root:root,path:"Q.md").count == 3 && ids(limited.versions(root:root,path:"Q.md").first) == ["T5"],"Only the newest versions are kept, newest first")
         }
 
-        // A damaged file is never silently replaced.
         do {
             let root = try vault("damaged",["P.md":"文字"])
             try PageComments.write(file(thread("A",replies:["keep me"])),page:"P.md",root:root,merging:false)
@@ -81,7 +73,6 @@ struct CommentSafetyTests {
             try check(refused,"Text that is not a comments file is never written")
         }
 
-        // In a synced folder a save with nothing from the editor cannot wipe another device's comments.
         do {
             let root = try vault("merge",["P.md":"文字"])
             let bases = PageBases(directory:base.appendingPathComponent("bases",isDirectory:true))
@@ -92,7 +83,6 @@ struct CommentSafetyTests {
             try check(ids(PageComments.read(page:"P.md",root:root)) == ["Mine","Theirs"],"Comments added on two devices are both kept")
         }
 
-        // Comments left behind when another app renames or moves a page find it again.
         do {
             let root = try vault("orphans",[
                 "Notes/Renamed.md":"这一页里有一句被评论的话，还有别的内容。",
@@ -101,7 +91,6 @@ struct CommentSafetyTests {
                 "Notes/Inode.md":"没有引文的页面"])
             try Data(file(thread("Q",quote:"一句被评论的话",replies:["quote match"])).utf8).write(to:root.appendingPathComponent("Notes/.Old name.md.comments.json"))
             try Data(file(thread("W",replies:["same name"])).utf8).write(to:root.appendingPathComponent("Notes/.Moved.md.comments.json"))
-            // A page's own file number, written while it had its old name.
             try Data(file(thread("I",replies:["same file"])).utf8).write(to:root.appendingPathComponent("Notes/.Before.md.comments.json"))
             let stamped = PageComments.stamped(file(thread("I",replies:["same file"])),page:root.appendingPathComponent("Notes/Inode.md"))
             try Data(stamped.utf8).write(to:root.appendingPathComponent("Notes/.Before.md.comments.json"))
@@ -119,7 +108,6 @@ struct CommentSafetyTests {
             try check(PageComments.orphans(root:root,folders:["","Notes","Other"]) == ["Notes/.Lost.md.comments.json"],"Only the unmatched one is left")
         }
 
-        // Renaming onto a name that has comments waiting keeps both.
         do {
             let root = try vault("rename",["A.md":"a","B.md":"b"])
             try PageComments.write(file(thread("A",replies:["a"])),page:"A.md",root:root,merging:false)
@@ -128,7 +116,6 @@ struct CommentSafetyTests {
             try check(ids(PageComments.read(page:renamed,root:root)) == ["A","Left"],"Comments already under the new name are not overwritten")
         }
 
-        // A restored page keeps comments already waiting under its name.
         do {
             let root = try vault("trash",["Page.md":"文字"])
             try PageComments.write(file(thread("T",replies:["trashed"])),page:"Page.md",root:root,merging:false)

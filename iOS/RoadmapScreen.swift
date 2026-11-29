@@ -84,7 +84,6 @@ struct ComponentCanvas: UIViewRepresentable {
     static func dismantleUIView(_ view: WKWebView, coordinator: ComponentCanvasHost) { coordinator.flush() }
 }
 
-/// iPad: the shared model, the same as the Mac, including editing where the platform allows it.
 struct EditableRoadmap: View {
     @ObservedObject var model: AppModel
     let file: VaultEntry
@@ -101,7 +100,6 @@ struct EditableRoadmap: View {
     }
 }
 
-/// iPhone: the reader's store. The roadmap can be read and followed into its pages; editing stays on the Mac and iPad.
 struct RoadmapScreen: View {
     @EnvironmentObject private var store: ReaderStore
     @EnvironmentObject private var router: ReaderRouter

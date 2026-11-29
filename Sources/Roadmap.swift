@@ -39,7 +39,6 @@ struct RoadmapNode: Codable, Equatable {
     var status: String
     var updated: Double
     var draft: Bool?
-    /// Where a node without a page got its summary from.
     var note: String?
     var subtitle: String? = nil
     var topic: String? = nil
@@ -56,8 +55,6 @@ struct RoadmapEdge: Codable, Equatable {
 }
 struct RoadmapViewport: Codable, Equatable { var x: Double; var y: Double; var k: Double }
 
-/// A knowledge roadmap, stored whole in one `.acdian` file. Pages carry no
-/// roadmap fields; nodes point at pages by their path inside `source`.
 struct RoadmapDocument: Codable, Equatable {
     static let statuses = ["new","learning","learned"], kinds = ["requires","applies","related"]
     static let maxBytes = 2_000_000, tombstoneLife: Double = 90 * 86400
@@ -69,7 +66,6 @@ struct RoadmapDocument: Codable, Equatable {
     var domains: [RoadmapDomain] = []
     var nodes: [RoadmapNode] = []
     var edges: [RoadmapEdge] = []
-    /// Deleted nodes and edges ("node:id", "edge:id") with when, so a sync cannot bring them back.
     var removed: [String: Double] = [:]
     var view: RoadmapViewport?
     var exclude: [String] = []
@@ -89,7 +85,6 @@ struct RoadmapDocument: Codable, Equatable {
     static func empty(source: String, title: String) -> RoadmapDocument {
         RoadmapDocument(source:source,title:title,domains:[RoadmapDomain(id:"general",title:title,color:"graphite",glyph:nil,order:0)])
     }
-    /// Page keys follow a page or folder that was renamed or moved inside the source folder.
     mutating func movePages(from old: String, to new: String, at time: Double) {
         func moved(_ key: String) -> String? { key == old ? new : key.hasPrefix(old + "/") ? new + key.dropFirst(old.count) : nil }
         for i in nodes.indices {
@@ -186,7 +181,6 @@ extension RoadmapDocument {
 }
 
 enum RoadmapGraph {
-    /// Whether `to` can already be reached from `from` along directed edges.
     static func reaches(_ from: String, _ to: String, in edges: [RoadmapEdge]) -> Bool {
         var next: [String: [String]] = [:]
         for edge in edges where edge.directed { next[edge.from,default:[]].append(edge.to) }
@@ -197,7 +191,6 @@ enum RoadmapGraph {
         }
         return false
     }
-    /// The directed edges that close a loop, newest first to go: older edges are kept.
     static func cycleEdges(_ edges: [RoadmapEdge]) -> [String] {
         var kept: [RoadmapEdge] = [], dropped: [String] = []
         for edge in edges.enumerated().sorted(by: { ($0.element.updated,$0.offset) < ($1.element.updated,$1.offset) }).map(\.element) where edge.directed {
@@ -209,8 +202,6 @@ enum RoadmapGraph {
 }
 
 extension MetadataMerge {
-    /// Joins two copies of a roadmap item by item: the newer `updated` wins, a
-    /// deletion beats an edit made before it, and deletions are forgotten after 90 days.
     static func roadmap(local: RoadmapDocument, disk: RoadmapDocument?, now: Double) -> RoadmapDocument {
         var result = local
         guard let disk else { return cleaned(result,now:now) }
@@ -245,7 +236,6 @@ extension MetadataMerge {
 }
 
 enum RoadmapSummary {
-    /// One sentence for a page: the paragraph under its "一句话" heading, otherwise its first paragraph of prose.
     static func extract(_ text: String, limit: Int = 80) -> String {
         let lines = text.components(separatedBy:.newlines)
         var start = 0
@@ -277,7 +267,6 @@ enum RoadmapSummary {
         if let end = head.lastIndex(where: { "；;，,：:".contains($0) }), head.distance(from:head.startIndex,to:end) >= limit / 2 { return String(head[..<end]) + "…" }
         return String(text.prefix(limit - 1)) + "…"
     }
-    /// Image targets embedded in a page, diagrams (SVG) first.
     static func figures(_ text: String) -> [String] {
         var found: [String] = [], fenced = false
         for raw in text.components(separatedBy:.newlines) {
@@ -294,7 +283,6 @@ enum RoadmapSummary {
         let kept = found.filter { images.contains(($0 as NSString).pathExtension.lowercased()) && !$0.lowercased().hasPrefix("http") }
         return kept.filter { $0.lowercased().hasSuffix(".svg") } + kept.filter { !$0.lowercased().hasSuffix(".svg") }
     }
-    /// Wiki and Markdown link targets in a page, for the page-link overlay.
     static func links(_ text: String) -> [String] {
         var found: [String] = []
         for pattern in ["(?<!!)\\[\\[([^\\]|#]+)[^\\]]*\\]\\]","(?<!!)\\[[^\\]]*\\]\\(<?([^)>#\\s]+\\.md)>?[^)]*\\)"] {
@@ -305,7 +293,6 @@ enum RoadmapSummary {
     }
 }
 
-/// What a roadmap needs to know about the pages in its folder, read once per version of each page.
 enum RoadmapPages {
     struct Info { var summary = ""; var figures: [String] = []; var links: [String] = [] }
     private static var cache: [String: (modified: Date?, size: Int, info: Info)] = [:]
@@ -340,7 +327,6 @@ extension AppModel {
         if panel > 0 { payload?["panel"] = panel }
         return payload
     }
-    /// Opens the roadmap a page belongs to, with that page's node in focus.
     func showInRoadmap(_ page: VaultEntry) {
         guard let index, let place = RoadmapPayload.place(of:page,index:index) else { return }
         RoadmapFocus.pending[place.roadmap.relativePath] = place.node
@@ -351,7 +337,6 @@ extension AppModel {
 
 @MainActor enum RoadmapFocus { static var pending: [String: String] = [:] }
 
-/// What the roadmap canvas needs, built the same way by the Mac, the iPad editor and the iPhone reader.
 enum RoadmapPayload {
     static func page(_ key: String, in file: VaultEntry, index: VaultIndex) -> VaultEntry? {
         guard let source = RoadmapDocument.read(file.url)?.source else { return nil }
@@ -365,7 +350,6 @@ enum RoadmapPayload {
         documents[file.relativePath] = (file.modified,file.size,document)
         return document
     }
-    /// The roadmap node a page is attached to, for the way back from the page to the map.
     static func place(of page: VaultEntry, index: VaultIndex) -> (roadmap: VaultEntry, node: String)? {
         for file in index.files where file.ext == ComponentStore.fileExtension && file.size < RoadmapDocument.maxBytes {
             guard let document = cached(file) else { continue }
@@ -376,7 +360,6 @@ enum RoadmapPayload {
         }
         return nil
     }
-    /// Everything the roadmap canvas draws, as the `load` message without its type.
     static func make(_ file: VaultEntry, index: VaultIndex, language: String, editable: Bool, appearance: String, platform: String) -> [String: Any]? {
         guard let document = RoadmapDocument.read(file.url), let data = try? document.encoded(),
               let roadmap = try? JSONSerialization.jsonObject(with:data) else { return nil }
@@ -411,7 +394,6 @@ enum RoadmapPayload {
 }
 
 extension AppModel {
-    /// Handles what the canvas posts, the same on Mac and iOS. Returns whether the roadmap file was written.
     @discardableResult func roadmapMessage(_ value: [String: Any], file: VaultEntry) -> Bool {
         guard let type = value["type"] as? String else { return false }
         if type == "openPage", let key = value["key"] as? String {

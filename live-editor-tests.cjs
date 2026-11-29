@@ -1,5 +1,3 @@
-// npm install --no-save --no-package-lock jsdom@29.1.1
-// node --test live-editor-tests.cjs
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {JSDOM}=require(process.env.ACDIAN_TEST_NODE_MODULES?path.join(path.resolve(process.env.ACDIAN_TEST_NODE_MODULES),'jsdom'):'jsdom');
 function setup(text='',currentPath='笔记.md'){

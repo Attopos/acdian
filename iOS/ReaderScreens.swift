@@ -128,7 +128,6 @@ private func symbol(for entry: VaultEntry) -> String {
     return "doc.text"
 }
 
-/// One row: a folder pushes its list, a file opens in the page column.
 struct EntryRow: View {
     @EnvironmentObject private var store: ReaderStore
     @EnvironmentObject private var router: ReaderRouter
@@ -179,7 +178,6 @@ struct SearchResults: View {
     var body: some View {
         let results = store.search(query,inModule:module)
         VStack(spacing:0) {
-            // Titles are found at once; text matches fill in as the index is built.
             if let indexing = store.indexing {
                 Label(store.localized("正在建立搜索索引… %@/%@",store.language.number(indexing.done),store.language.number(indexing.total)),systemImage:"hourglass")
                     .font(.footnote).foregroundStyle(.secondary).padding(.vertical,8).frame(maxWidth:.infinity).background(Color.wash)
@@ -201,7 +199,6 @@ struct SearchResults: View {
     }
 }
 
-/// The Card Index, read-only: every page in a folder as a square card.
 struct CardIndexScreen: View {
     @EnvironmentObject private var store: ReaderStore
     @EnvironmentObject private var router: ReaderRouter
@@ -224,7 +221,6 @@ struct CardIndexScreen: View {
         let cards = self.cards
         let saved = instance.saved.compactMap { key in cards.first { $0.key == key } }
         let groups = [Self.all] + (saved.isEmpty ? [] : [Self.starred]) + Array(Set(cards.map(\.group))).sorted()
-        // Nothing can be starred here, so an empty "Saved" view would be a dead end.
         let current = group.flatMap { groups.contains($0) ? $0 : nil } ?? (saved.isEmpty ? Self.all : Self.starred)
         let needle = ReaderStore.searchFold(query.trimmingCharacters(in:.whitespaces))
         let shown: [Card] = !needle.isEmpty ? cards.filter { ReaderStore.searchFold($0.name).contains(needle) || ReaderStore.searchFold(notes[$0.id] ?? "").contains(needle) }
@@ -257,7 +253,6 @@ struct CardIndexScreen: View {
         .navigationTitle((file.name as NSString).deletingPathExtension).navigationBarTitleDisplayMode(.inline)
         .searchable(text:$query,prompt:store.localized("搜索"))
         .autocorrectionDisabled()
-        // Notes come from the page cache, read off the main thread.
         .task(id:"\(instance.source)-\(store.textsRevision)") {
             let folder = instance.source
             PerfLog.mark("card index notes requested")
@@ -267,7 +262,6 @@ struct CardIndexScreen: View {
     }
 }
 
-/// The letter strip beside the cards: tap a letter or run a finger along it.
 private struct CardRail: View {
     let groups: [String]
     let selection: String

@@ -45,8 +45,6 @@ struct CaretBoxTests {
         var ready = false
         for _ in 0..<200 { if (await js("!!document.querySelector('.cm-heading')") as? Bool) == true { ready = true; break }; await pause(0.05) }
         check(ready,"the page renders")
-        // The input method places its candidates at the caret box WebKit reports
-        // for the selection; an empty box sends them to the window's corner.
         for (label,line) in [("empty H1",3),("empty H2",5),("empty H3",7),("start of a heading",9),("empty quote",11)] {
             let script = "(()=>{const v=window.acdianEditor,l=v.state.doc.line(\(line)),p=line===9?l.from+3:l.to;v.focus();v.dispatch({selection:{anchor:p}});const s=getSelection();if(!s.rangeCount)return 'none';const b=s.getRangeAt(0).getBoundingClientRect(),c=v.coordsAtPos(p);return JSON.stringify([Math.round(b.left),Math.round(b.top),Math.round(b.height),Math.round(c.left),Math.round(c.top)]);})()".replacingOccurrences(of:"line===9",with:"\(line)===9")
             let r = (await js(script) as? String).flatMap { try? JSONSerialization.jsonObject(with:Data($0.utf8)) as? [Int] } ?? []

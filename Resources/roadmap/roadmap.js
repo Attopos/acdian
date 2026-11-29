@@ -241,7 +241,6 @@ const nodeGlyph = d => /^\s*</.test(d.glyph || '') ? drawnGlyph(d.glyph) || ICON
 const S = { doc: null, pages: new Map(), mentions: [], theme: 'dark', editable: false, platform: 'mac', nodes: [], edges: [], byId: new Map(), domains: [], layout: null,
   zoom: 'mid', focus: null, query: '', matches: [], showMentions: false, editing: false, t: d3.zoomIdentity, chain: new Set(), highlighted: new Set(), dirtyNodes: new Set(), dirtyEdges: new Set(), removed: {}, undo: [], loaded: false };
 
-// ---------- model ----------
 const tint = color => `var(--rm-${COLORS.includes(color) && color !== 'pink' ? color : 'graphite'})`;
 const directed = kind => kind === 'requires' || kind === 'applies';
 function index() {
@@ -261,7 +260,6 @@ function reaches(from, to, kinds = ['requires']) {
   return false;
 }
 
-// ---------- layout ----------
 let measureContext;
 function textWidth(text, font) { measureContext ||= document.createElement('canvas').getContext('2d'); measureContext.font = font; return measureContext.measureText(text).width; }
 const FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", sans-serif';
@@ -360,7 +358,6 @@ function layout() {
   S.layout.links = [];
 }
 
-// ---------- edge routing ----------
 function blocked(points, skip, pad = 5) {
   for (const node of S.nodes) {
     if (skip.has(node.id)) continue;
@@ -474,7 +471,6 @@ function routeAll() {
   }).filter(Boolean);
 }
 
-// ---------- drawing ----------
 const headPath = 'M0,0L-7.5,-3.6L-7.5,3.6Z';
 function draw(animate = false) {
   const { regions, links, mentions } = S.layout, t = animate && !rasterOn() ? dur(240) : 0, tk = tokens();
@@ -585,7 +581,6 @@ function setZoomMode(mode) {
   repaint();
 }
 
-// ---------- state classes ----------
 function applyState() {
   const node = d3.selectAll('#nodes g.node'), edge = d3.selectAll('#edges g.edge');
   const focusNode = S.focus && S.byId.get(S.focus);
@@ -612,7 +607,6 @@ function applyState() {
   repaint();
 }
 
-// ---------- viewport ----------
 const zoom = d3.zoom().scaleExtent([0.18, 2.6]).filter(event => event.type !== 'wheel' && event.type !== 'dblclick' && !event.button && !(S.editing && event.target.closest?.('.node, .handle')) && (!compact() || settling || (event.touches?.length ?? 0) >= 2))
   .on('start', event => { zooming = true; if (event.sourceEvent?.type === 'mousedown') svg.classed('grabbing', true); })
   .on('zoom', event => { if (event.sourceEvent && !compact()) moving(true); const m = margin(); S.z = event.transform; S.t = d3.zoomIdentity.translate(S.z.x - m, S.z.y - m).scale(S.z.k); if (!frame) frame = requestAnimationFrame(paint); })
@@ -780,7 +774,6 @@ svg.on('click', event => { if (popoverOpen()) { closePopover(); return; } const 
 svg.on('dblclick', event => { const hit = rasterOn() && S.zoom !== 'far' && nodeAtClient(event.clientX, event.clientY); if (hit) { openPage(hit.d.pages?.[0], false); return; } if (S.editing && !event.target.closest('.node, .edge')) newNodeAt(event); });
 
 
-// ---------- figures ----------
 const themed = url => /\.svg(\?|$)/i.test(url.split('#')[0]) && url.startsWith('acdian-resource:') ? `${url.split('#')[0]}${url.includes('?') ? '&' : '?'}appearance=${S.theme}#acdian-${S.theme}` : url;
 function titleParts(title) {
   const tags = [];
@@ -799,7 +792,6 @@ function place(el, x, y, anchorWidth = 0) {
   el.style.left = left + 'px'; el.style.top = top + 'px';
 }
 
-// ---------- hover ----------
 let hoverTimer, hoveredLink = null, hoveredEdge = null, hoveredNode = null;
 const hoverable = () => !compact() && !app.classList.contains('moving') && !popoverOpen();
 function mark() {
@@ -858,7 +850,6 @@ function edgeHover(edge, event) {
   if (event) follow(tip, event);
 }
 
-// ---------- focus and panel ----------
 function focus(id, options = {}) {
   const node = id ? S.byId.get(id) : null;
   S.focus = node ? node.id : null;
@@ -922,7 +913,6 @@ function lightbox(figures, at) {
   show();
 }
 
-// ---------- saving ----------
 let saveTimer;
 function touch(node) { node.d.updated = Math.max(now(), (node.d.updated || 0) + 1); S.dirtyNodes.add(node.id); scheduleSave(); }
 function touchEdge(edge) { edge.d.updated = Math.max(now(), (edge.d.updated || 0) + 1); S.dirtyEdges.add(edge.id); scheduleSave(); }
@@ -934,7 +924,6 @@ function flush() {
   S.dirtyNodes = new Set(); S.dirtyEdges = new Set(); S.removed = {};
 }
 
-// ---------- chrome ----------
 function drawChrome() {
   $('tools').innerHTML = `<div class="group"><button data-tool="out" title="${esc(T('缩小'))}">${ic('minus')}</button><button data-tool="fit" title="${esc(T('适合窗口'))}"><span id="zoom-level">${Math.round(S.t.k * 100)}%</span></button><button data-tool="in" title="${esc(T('放大'))}">${ic('plus')}</button></div>`;
   $('search-input').placeholder = T('搜索节点、要点或页面');
@@ -1014,7 +1003,6 @@ addEventListener('resize', () => {
   resized();
 });
 
-// ---------- editing ----------
 const popoverOpen = () => !$('popover').hidden;
 function closePopover() { const el = $('popover'); if (el.hidden) return; el.hidden = true; el.onclose?.(); el.onclose = null; }
 function snapshot() { S.undo.push(JSON.stringify({ nodes: S.doc.nodes, edges: S.doc.edges })); if (S.undo.length > 60) S.undo.shift(); }
@@ -1208,7 +1196,6 @@ function attach(id, key) {
   return true;
 }
 
-// ---------- messages ----------
 kit.onTheme(theme => {
   S.theme = theme; repaint();
   document.querySelectorAll('img[src^="acdian-resource:"]').forEach(image => { const next = themed(image.getAttribute('src')); if (next !== image.getAttribute('src')) image.setAttribute('src', next); });

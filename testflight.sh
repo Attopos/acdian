@@ -1,14 +1,4 @@
 #!/bin/zsh
-# Archives the iOS app and uploads it to App Store Connect for TestFlight.
-#   ./testflight.sh          archive, upload, clean up
-#   ./testflight.sh --keep   keep the archive and build folders (for debugging)
-# The App Store Connect API key is read from ~/.appstoreconnect/config:
-#   KEY_ID=…  ISSUER_ID=…  KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8
-# (or from ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH). The key never goes in the repo.
-# The build number is CURRENT_PROJECT_VERSION in project.yml. After a successful
-# upload the script raises it by one and commits project.yml, so the next upload
-# is higher. Raise MARKETING_VERSION and reset it to 1 for a new version.
-# Clean-up runs however the script ends, as in ios-build.sh.
 set -euo pipefail
 cd "$(dirname "$0")"
 WORK="/private/tmp/acdian-testflight-$UID"

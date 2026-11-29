@@ -1,17 +1,12 @@
-/* Loaded only by the iOS app, on top of the Mac editor's styles. */
 html,body { -webkit-text-size-adjust:100%; touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
 
 @media (hover:none) {
-  /* The app shows its own menu for a held picture. */
   .cm-editor img { -webkit-touch-callout:none; -webkit-user-select:none; }
-  /* Fold arrows appear on hover, so on touch only the ones already folded remain. */
   .cm-editor .cm-fold-toggle:not(.cm-fold-closed) { display:none; }
-  /* Without room for the comment column, the open comment rises from the bottom as a sheet. */
   .cm-comments-narrow.cm-comments-collapsed .cm-comment-card.active { display:none!important; }
   .cm-comments-narrow .cm-comment-card.active { position:fixed!important; left:0!important; right:0!important; top:auto!important; bottom:0!important; width:auto!important; max-height:55vh; overflow:auto; border-radius:14px 14px 0 0; z-index:20; }
 }
 
-/* The Mac's wide margins are too much for a phone column. */
 @media (max-width:640px) {
   .cm-editor .cm-page-title { --page-side:20px; padding-top:12px; font-size:1.75em; }
   .cm-editor .cm-content { padding:8px 20px 96px; }

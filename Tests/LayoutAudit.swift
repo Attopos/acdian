@@ -2,10 +2,6 @@ import SwiftUI
 import AppKit
 import WebKit
 
-// Lays pages out in the real window at many sizes, with the sidebar, outline and
-// split view on and off, and checks that the title, cover and text share a centred
-// column, that nothing runs past the page, and that the outline stays clear of the text.
-// Usage: layout-audit [folder for pictures of the non-page screens]
 @main
 struct LayoutAudit {
     static let measure = """
@@ -41,8 +37,6 @@ struct LayoutAudit {
             func n(_ key: String) -> Double { (m[key] as? NSNumber)?.doubleValue ?? .nan }
             checks += 1
             if abs(n("titleLeft") - n("textLeft")) > 1.5 { problems.append("\(label): title at \(n("titleLeft")), text at \(n("textLeft"))") }
-            // The main page's column sits in the window's middle where the page has room for it,
-            // or in the middle of the space right of a docked outline.
             let shift = web === LiveEditorHost.shared.view ? LiveEditorHost.shared.centerShift : 0
             let middle = ContentView.pageLeft(n("w"),shift:shift) + min(840,n("w")) / 2
             if abs(n("contentMiddle") - middle) > 8 { problems.append("\(label): column centre \(n("contentMiddle")) of \(n("w")), expected \(middle)") }
@@ -54,14 +48,12 @@ struct LayoutAudit {
             if n("titleTop") != 0 { problems.append("\(label): blank above the title \(n("titleTop"))") }
             if n("scrollX") > 0 || n("pageX") > 0 || n("titleRight") > 0 { problems.append("\(label): runs past the page \(n("scrollX")) \(n("pageX")) \(n("titleRight"))") }
         }
-        // AppKit views of the window, to find what overlaps what.
         func outlineClear(_ label: String) async throws {
             guard model.splitEntry == nil, model.showOutline else { return }
             let web = LiveEditorHost.shared.view
             let article = window.contentLayoutRect.width - (model.showSidebar ? CGFloat(model.sidebarWidth + 1) : 0)
             let shift: CGFloat = 0
             let layout = ContentView.outlineLayout(article,shift:shift,showOutline:true)
-            // Where the text starts in the article area, from where the editor really is.
             let editorLeft = web.convert(web.bounds,to:nil).minX - (model.showSidebar ? CGFloat(model.sidebarWidth + 1) : 0)
             if abs(editorLeft - layout.reserve) > 1 { problems.append("\(label): editor at \(editorLeft), expected \(layout.reserve)") }
             let textLeft = editorLeft + ContentView.pageLeft(web.bounds.width,shift:LiveEditorHost.shared.centerShift) + ContentView.pageSide(web.bounds.width)

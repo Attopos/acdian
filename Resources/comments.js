@@ -1,15 +1,3 @@
-// Comments on a page, shown as cards beside the text.
-//
-// While a page is open, each comment's place is a range in the editor state:
-// it moves with every edit as CodeMirror maps it, and undo puts it back with
-// the text it covered. A comment whose text is deleted is kept, as a page
-// comment that shows the deleted words, so no comment is ever lost by an edit;
-// undo puts it back on its text, and only deleting the card removes it.
-// The page file itself is never changed: comments are kept in a hidden file
-// beside it, which stores each place twice, as offsets and as the quoted text
-// with a little context. Offsets alone break when another app edits the page;
-// a quote alone is ambiguous when the same words appear twice. On load the
-// offsets are tried first, then the quote near them, then a looser match.
 import { StateField, StateEffect, Transaction, Prec } from '@codemirror/state';
 import { EditorView, Decoration, ViewPlugin, keymap } from '@codemirror/view';
 import { invertedEffects } from '@codemirror/commands';
@@ -29,7 +17,6 @@ const setActive=StateEffect.define();
 const outside=Transaction.addToHistory.of(false);
 
 const initial={threads:[],active:null,discarded:new Set()};
-// A comment whose text was deleted keeps the words and their surroundings.
 function detach(thread,doc) {
   const from=Math.min(thread.from,doc.length),to=Math.min(Math.max(thread.to,from),doc.length);
   const quote=thread.quote&&to<=from?thread.quote:doc.sliceString(from,to);
@@ -50,7 +37,6 @@ export const commentsField=StateField.define({
         const from=tr.changes.mapPos(thread.from,1),to=tr.changes.mapPos(thread.to,-1);
         if(from===thread.from&&to===thread.to){next.push(thread);continue;}
         changed=true;
-        // Its text is gone, but the comment stays, holding the words it was on. Undo puts it back.
         if(to>from)next.push({...thread,from,to});
         else next.push(detach(thread,tr.startState.doc));
       }
@@ -62,7 +48,6 @@ export const commentsField=StateField.define({
       else if(effect.is(updateThread))threads=threads.map(thread=>thread.id===effect.value.id?{...thread,...effect.value}:thread);
       else if(effect.is(removeThread)){threads=threads.filter(thread=>thread.id!==effect.value);discarded=new Set(discarded).add(effect.value);}
       else if(effect.is(restoreThread)) {
-        // The oldest place comes last in an undo, so it is the one kept.
         const kept=effect.value;
         if(discarded.has(kept.id)||kept.to<=kept.from)continue;
         threads=threads.some(thread=>thread.id===kept.id)?threads.map(thread=>thread.id===kept.id?attach(thread,kept.from,kept.to):thread):[...threads,attach(kept,kept.from,kept.to)];
@@ -83,8 +68,6 @@ export const commentsField=StateField.define({
   }))
 });
 
-// Every edit that touches a comment's text records where the comment was, so
-// undoing the edit returns it to that place, or back from deletion.
 const undoPlaces=invertedEffects.of(tr=>{
   if(!tr.docChanged)return [];
   const restored=[];
@@ -97,7 +80,6 @@ const undoPlaces=invertedEffects.of(tr=>{
   return restored;
 });
 
-// Saved form
 export function serializeComments(state) {
   const doc=state.doc,threads=[];
   for(const thread of state.field(commentsField).threads) {
@@ -118,8 +100,6 @@ function occurrences(text,part,limit=2000) {
   for(let at=text.indexOf(part);at>=0&&found.length<limit;at=text.indexOf(part,at+1))found.push(at);
   return found;
 }
-// Dice similarity of character pairs: forgiving of small rewrites, and works
-// the same for Chinese, which has no spaces to split words on.
 function similarity(a,b) {
   if(a===b)return 1;
   if(a.length<2||b.length<2)return 0;
@@ -129,7 +109,6 @@ function similarity(a,b) {
   for(let i=0;i<b.length-1;i++){const pair=b.slice(i,i+2),count=pairs.get(pair);if(count){shared++;pairs.set(pair,count-1);}}
   return 2*shared/(a.length+b.length-2);
 }
-// Finds where a saved comment belongs in the page's text now, or null.
 export function anchorComment(text,saved) {
   const quote=typeof saved.quote==='string'?saved.quote:'';
   if(!quote)return null;
@@ -139,8 +118,6 @@ export function anchorComment(text,saved) {
   const place=at=>commonEnd(text.slice(Math.max(0,at-prefix.length),at),prefix)+commonStart(text.slice(at+quote.length,at+quote.length+suffix.length),suffix)-Math.abs(at-from)/(text.length+1);
   const exact=occurrences(text,quote);
   if(exact.length){let best=exact[0],score=place(best);for(const at of exact.slice(1)){const s=place(at);if(s>score){best=at;score=s;}}return {from:best,to:best+quote.length};}
-  // The quote was edited elsewhere. Candidate spans are found from the context
-  // around it and from its own first and last words, and the most similar wins.
   if(quote.length<4)return null;
   const candidates=[],reach=quote.length*3+64;
   const ends=(start,part,within)=>occurrences(text.slice(start,start+within),part,50).map(at=>start+at);
@@ -156,8 +133,6 @@ export function anchorComment(text,saved) {
   }
   return best;
 }
-// The comments read from disk, placed in the given text. A comment whose text
-// cannot be found any more is kept, shown with the words it was on.
 export function placeComments(text,json) {
   let data;
   try{data=typeof json==='string'&&json?JSON.parse(json):null;}catch{data=null;}
@@ -169,7 +144,6 @@ export function placeComments(text,json) {
     if(!replies.length)continue;
     const base={id:saved.id,created:Number(saved.created)||replies[0].created,replies,solved:!!saved.solved};
     if(saved.whole){threads.push({...base,whole:true,from:0,to:0});continue;}
-    // A comment kept from deleted text goes back only where its exact words are again.
     const quote=typeof saved.quote==='string'?saved.quote:'';
     const place=saved.detached?(quote.length>=4&&text.includes(quote)?anchorComment(text,saved):null):anchorComment(text,saved);
     if(place&&place.to>place.from)threads.push({...base,whole:false,...place});
@@ -182,7 +156,6 @@ export function placeComments(text,json) {
 }
 export const loadComments=(state,json)=>loadThreads.of(placeComments(state.doc.toString(),json));
 
-// Adds a comment on the selection, or on the whole page when nothing is selected.
 let focusRequest=null;
 export function startComment(view) {
   const range=view.state.selection.main;
@@ -208,9 +181,6 @@ const icons={
   collapse:svg(['M5 6l4 4-4 4','M11 6l4 4-4 4'])
 };
 const GAP=10,CARD=268,COLUMN=300,HEADER=52;
-// With the comment column open the text sits in the middle of the space between
-// whatever is on its left (the outline, or the page edge) and the column, as
-// Feishu does, narrowing down to TEXT_MIN before the column gives way.
 const COLUMN_GAP=48,TEXT_MIN=480,PAGE=840;
 const collapsedKey='acdian.commentsCollapsed';
 const storedCollapsed=()=>{try{return localStorage.getItem(collapsedKey)==='1';}catch{return false;}};
@@ -234,8 +204,6 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     this.dom=document.createElement('div');this.dom.className='cm-comments';
     this.footer=document.createElement('button');this.footer.type='button';this.footer.className='cm-comments-solved';
     this.footer.addEventListener('click',()=>{this.showSolved=!this.showSolved;this.render(true);});
-    // The column: a panel docked to the right edge with its own header. The
-    // cards scroll with the text over it, beside the line they belong to.
     this.panel=document.createElement('div');this.panel.className='cm-comments-panel';
     this.header=document.createElement('div');this.header.className='cm-comments-header';
     this.heading=document.createElement('span');
@@ -245,14 +213,11 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     this.opener=document.createElement('button');this.opener.type='button';this.opener.className='cm-comments-opener';
     this.opener.addEventListener('click',()=>this.setCollapsed(false));
     this.collapsed=storedCollapsed();
-    // The app's own menu and keyboard shortcut show or hide the comments.
     globalThis.acdianToggleComments=()=>this.setCollapsed(!this.collapsed);
     this.dom.append(this.panel,this.footer,this.header,this.opener);
-    // Clicks in the cards stay out of the editor's own mouse handling.
     this.dom.addEventListener('mousedown',event=>event.stopPropagation());
     view.scrollDOM.append(this.dom);
     this.resize=new ResizeObserver(()=>this.schedule());this.resize.observe(view.scrollDOM);
-    // The text moves without the editor changing size when the window centres it anew.
     this.relayout=()=>this.schedule();window.addEventListener('acdian-relayout',this.relayout);
     this.path=config.path();this.saved=serializeComments(view.state);this.saveTimer=null;this.pendingPath=null;
     this.render(true);
@@ -265,7 +230,6 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     const path=config.path();
     if(loaded){this.saved=serializeComments(update.state);this.path=path;}
     else if(before.threads!==after.threads) {
-      // Moved places are saved after a pause in typing; anything else at once.
       const moved=before.threads.length===after.threads.length&&!update.transactions.some(tr=>tr.effects.some(effect=>effect.is(addThread)||effect.is(updateThread)||effect.is(removeThread)||effect.is(restoreThread)));
       this.queueSave(moved?1000:0);
     }
@@ -296,10 +260,8 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
   setCollapsed(collapsed) {
     this.collapsed=collapsed;
     try{localStorage.setItem(collapsedKey,collapsed?'1':'0');}catch{}
-    // The iOS app keeps no web storage between launches, so it remembers this itself.
     if(globalThis.acdianTouch){
       config.post({type:'commentsCollapsed',collapsed});
-      // On a touch screen only the open comment shows, so showing them opens the first one.
       const state=this.view.state.field(commentsField);
       if(!collapsed&&state.active==null&&state.threads.length)this.dispatch(setActive.of(state.threads[0].id));
     }
@@ -341,7 +303,6 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     const resolve=this.tool(()=>{const thread=this.thread(id);if(!thread)return;if(!thread.replies.length){this.dispatch(removeThread.of(id));return;}this.dispatch(updateThread.of({id,solved:!thread.solved}),setActive.of(null));});
     const remove=this.tool(()=>this.dispatch(removeThread.of(id)));
     head.append(quote,resolve,remove);
-    // On a touch screen the open comment can cover the text, so it can be put away.
     if(globalThis.acdianTouch){const hide=this.tool(()=>this.setCollapsed(true));hide.classList.add('cm-comments-collapse');hide.innerHTML=icons.collapse;hide.title=this.strings().collapse;hide.setAttribute('aria-label',this.strings().collapse);head.append(hide);}
     const replies=document.createElement('div');replies.className='cm-comment-replies';
     const composer=document.createElement('div');composer.className='cm-comment-composer';
@@ -472,7 +433,6 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
       }
       items.push({id,top,height:card.dom.offsetHeight,whole:floating(thread)});
     }
-    // The page says where text may start on the left (--left-edge, past the outline).
     const textRight=content.right-box.left+scrollLeft-(parseFloat(style.paddingRight)||0);
     const side=parseFloat(style.paddingLeft)||0,edge=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--left-edge'))||side;
     const room=scroller.clientWidth-COLUMN-COLUMN_GAP-edge,text=Math.min(PAGE-2*side,room);
@@ -481,7 +441,6 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     return {items,key,wide:fit||(!this.layoutKey&&scroller.clientWidth+scrollLeft-textRight>=COLUMN+16),clientRight:scroller.clientWidth+scrollLeft,column:scroller.clientWidth-COLUMN+scrollLeft,fixedTop:box.top,fixedRight:window.innerWidth-box.left-scroller.clientWidth,bottom:Math.max(scroller.scrollHeight,scroller.clientHeight),right:content.right-box.left+scrollLeft,textRight:content.right-box.left+scrollLeft-(parseFloat(style.paddingRight)||0),line:parseFloat(getComputedStyle(view.contentDOM).lineHeight)||27,footer:this.footer.offsetHeight};
   }
   place(m) {
-    // On the scroller: CodeMirror rewrites the editor's own class list.
     const classes=this.view.scrollDOM.classList,any=m.items.length>0;
     const mode=any?(m.wide&&!this.collapsed?'wide':'narrow'):null;
     if(m.key!==(this.layoutKey||'')){
@@ -496,7 +455,6 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     this.opener.style.top=(m.fixedTop+12)+'px';this.opener.style.right=(m.fixedRight+16)+'px';
     this.opener.hidden=!(any&&this.collapsed&&(m.wide||globalThis.acdianTouch));
     classes.toggle('cm-comments-collapsed',any&&this.collapsed&&!!globalThis.acdianTouch);
-    // The text moves over to make room, so the places are read again.
     if(mode!==this.mode){this.mode=mode;requestAnimationFrame(()=>this.schedule());return;}
     const active=this.view.state.field(commentsField).active;
     const items=m.items.sort((a,b)=>(b.whole-a.whole)||(a.top-b.top));
@@ -508,7 +466,6 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
       for(let i=start+1;i<items.length;i++)tops[i]=Math.max(items[i].top,tops[i-1]+items[i-1].height+GAP);
 
       for(let i=start-1;i>=0;i--)tops[i]=Math.min(items[i].top,tops[i+1]-items[i].height-GAP);
-      // Cards pushed above the top of the page come back down, below one another.
       if(tops.length&&tops[0]<HEADER+12){tops[0]=HEADER+12;for(let i=1;i<items.length;i++)tops[i]=Math.max(tops[i],tops[i-1]+items[i-1].height+GAP);}
       items.forEach((item,i)=>{
         const card=this.cards.get(item.id).dom;
@@ -530,11 +487,8 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
   }
 }, {
   eventObservers:{
-    // Clicking commented text opens its card; clicking other text lets it go.
     click(event,view) {
       if(!view.state.selection.main.empty||!view.contentDOM.contains(event.target))return false;
-      // The line may be redrawn between press and release, so the place
-      // clicked is found from the pointer rather than from the element.
       const pos=view.posAtCoords({x:event.clientX,y:event.clientY});
       const {threads,active:current}=view.state.field(commentsField);
       let id=null,size=Infinity;

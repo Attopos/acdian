@@ -2,9 +2,6 @@ import AppKit
 import SwiftUI
 import WebKit
 
-// Real WebKit editor in an off-screen window, with synthetic pages in a
-// temporary folder and isolated preferences. Build with every source except
-// AcdianApp.swift; see README.
 @main
 struct EditorTabTests {
     static func main() {
@@ -44,8 +41,6 @@ struct EditorTabTests {
     var web: WKWebView { LiveEditorHost.shared.view }
     func js(_ script: String) async throws -> Any? { try await web.evaluateJavaScript(script) }
     func editor() async throws -> [String:Any] {
-        // topLine is the document line at the top of the view, topOffset how far
-        // that line starts above the view top: together, what the reader sees.
         try await js("""
         (()=>{const v=window.acdianEditor,d=window.acdianGetDocument(),box=v.scrollDOM.getBoundingClientRect();
         const pos=v.posAtCoords({x:box.left+box.width/2,y:box.top+2},false),line=v.state.doc.lineAt(pos),block=v.lineBlockAt(line.from);
@@ -134,13 +129,12 @@ struct EditorTabTests {
         _ = try await js("window.acdianEditor.focus();window.acdianInsertText('Draft body 中文')")
         try await eventually("Typing creates the new page's file") { model.currentPagePath != nil && !model.currentPagePath!.hasPrefix(".acdian-draft") }
         try check(model.editorDocumentID == draftDocument, "The first save keeps the editor's document")
-        await pause(0.7) // past CodeMirror's history grouping delay
+        await pause(0.7)
         _ = try await js("window.acdianInsertText('!')")
         try await eventually("Typing continues in the same editor") { model.text == "Draft body 中文!" }
         _ = try await js("window.acdianUndo()")
         try await eventually("Undo still works after the first save") { model.text == "Draft body 中文" }
 
-        // Timings, on the same pages: click to the editor holding the page.
         func timeSwitch(_ path: String) async throws -> Double {
             let start = Date()
             model.selectTab(tab(path))
@@ -154,7 +148,6 @@ struct EditorTabTests {
         samples.sort()
         print(String(format:"EditorTabs timing: tab switch median %.1f ms, slowest %.1f ms (20 switches, Other.md %d KB)",samples[10],samples[19],other.utf8.count / 1024))
 
-        // The front tab's place survives a relaunch.
         model.selectTab(tab("Other.md"))
         try await eventually("Back on the other tab") { try await self.shows("Other.md") }
         _ = try await js("window.acdianEditor.dispatch({selection:{anchor:500,head:510}});window.acdianEditor.scrollDOM.scrollTop=3000")
@@ -171,7 +164,6 @@ struct EditorTabTests {
         let relaunched = try await editor()
         try check(relaunched["selectionAnchor"] as? Int == 500 && relaunched["selectionHead"] as? Int == 510, "A relaunch restores the tab's selection")
         try check(sameView(relaunched,atQuit), "A relaunch restores the tab's scroll position")
-        // ACDIAN_TEST_SNAPSHOT=<folder> saves what the editor draws, for a look by eye.
         if let folder = ProcessInfo.processInfo.environment["ACDIAN_TEST_SNAPSHOT"] {
             let image = try await web.takeSnapshot(configuration:nil)
             if let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data:tiff)?.representation(using:.png,properties:[:]) {

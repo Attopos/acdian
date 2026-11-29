@@ -2,8 +2,6 @@ import SwiftUI
 import WebKit
 import PDFKit
 
-/// The tab row above the split page: the page as a single tab that closes
-/// the split, and a button that swaps the two columns.
 struct SplitTabBar: View {
     @EnvironmentObject var model: AppModel
     let entry: VaultEntry
@@ -13,7 +11,6 @@ struct SplitTabBar: View {
         GeometryReader { geometry in
             let leading: CGFloat = model.showSidebar || !atWindowEdge || model.fullScreen ? 8 : 76
             HStack(alignment:.bottom,spacing:0) {
-                // The split page's tab is its column's front tab, so it always runs on into the page; its text greys while the other column is in use.
                 ChromeTab(title:AppModel.editableName(entry),symbol:FileRow.symbol(ext:entry.ext.lowercased()),active:true,dimmed:!model.splitFocused,hovering:hovering,width:min(ChromeTab.maxWidth,max(ChromeTab.minWidth,geometry.size.width - leading - 40)),closeLabel:model.localized("关闭分屏")) { model.closeSplit() }
                     .onTapGesture { model.splitFocused = true }
                     .onHover { hovering = $0 }
@@ -27,8 +24,6 @@ struct SplitTabBar: View {
     }
 }
 
-/// The page shown beside the open one: a Markdown page in its own editor,
-/// anything else shown straight from its file.
 struct SplitPane: View {
     @EnvironmentObject var model: AppModel
     let entry: VaultEntry
@@ -51,8 +46,6 @@ struct SplitPane: View {
     }
 }
 
-/// The line between the two columns. Dragging it moves the split; a double
-/// click puts it back in the middle.
 struct SplitDivider: View {
     @EnvironmentObject var model: AppModel
     let width: CGFloat
@@ -72,8 +65,6 @@ struct SplitDivider: View {
     }
 }
 
-/// Reports a click anywhere in the view it sits behind, without taking the
-/// click from what is in front, so a column knows it is the one in use.
 struct PaneClickWatcher: NSViewRepresentable {
     let onClick: () -> Void
     func makeNSView(context: Context) -> WatcherView { let view = WatcherView(); view.onClick = onClick; return view }
@@ -117,16 +108,12 @@ struct SplitMarkdownEditor: NSViewRepresentable {
     func updateNSView(_ container: NSView, context: Context) {
         let host = SplitEditorHost.shared
         host.model = model; host.appearance = colorScheme == .light ? "light" : "dark"
-        // Only a container on screen takes the editor, so one being torn down never takes it back.
         if container.window != nil, host.view.superview?.window == nil { host.attach(to:container) }
         host.render()
     }
     static func dismantleNSView(_ container: NSView, coordinator: ()) { SplitEditorHost.shared.detach(from:container) }
 }
 
-/// A second copy of the live editor for the split page. It keeps no tabs: the
-/// model holds the page's text, and each page sent to it carries the model's
-/// splitDocumentID, which its messages echo back.
 @MainActor final class SplitEditorHost: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     static let shared = SplitEditorHost()
     let view: WKWebView
@@ -195,7 +182,6 @@ struct SplitMarkdownEditor: NSViewRepresentable {
         if type == "ready" { ready = true; installed = nil; render(); return }
         if type == "comments" { model?.storeComments(value["data"] as? String,page:value["currentPath"] as? String); return }
         if model?.answerEditorRequest(value,reply:{ [weak self] script in self?.view.evaluateJavaScript(script,completionHandler:nil) }) == true { return }
-        // The document ID alone names the page: it survives the page being renamed.
         guard let model, let id = installed, id == model.splitDocumentID, value["documentID"] as? String == id.uuidString else { return }
         if type == "change", var text = value["text"] as? String {
             let revision = value["revision"] as? Int ?? latestRevision
@@ -211,7 +197,6 @@ struct SplitMarkdownEditor: NSViewRepresentable {
         if type == "copy", let text = value["text"] as? String { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text,forType:.string) }
         if type == "titleTyped", let title = value["title"] as? String { model.splitTitleTyped(title) }
         if type == "titleEnded", !model.splitTitleEditEnded() { view.evaluateJavaScript("window.acdianRefreshTitle()",completionHandler:nil) }
-        // Links followed in the split page open there too.
         if type == "navigate", let target = value["target"] as? String {
             if target.hasPrefix("#") { scroll(to:String(target.dropFirst())); return }
             guard let index = model.index, let url = index.resolve(target,from:model.splitPath ?? ""),
@@ -231,8 +216,6 @@ struct SplitMarkdownEditor: NSViewRepresentable {
         if url.isFileURL || url.scheme == "acdian-resource" || url.scheme == "about" { decisionHandler(.allow) } else { decisionHandler(.cancel) }
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { load() }
-    // Attachments and interactive frames are served by the main editor's host,
-    // which resolves them against the same vault.
     private final class SchemeRelay: NSObject, WKURLSchemeHandler {
         func webView(_ webView: WKWebView, start task: WKURLSchemeTask) { MainActor.assumeIsolated { LiveEditorHost.shared.webView(webView,start:task) } }
         func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) { MainActor.assumeIsolated { LiveEditorHost.shared.webView(webView,stop:task) } }

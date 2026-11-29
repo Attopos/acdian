@@ -29,7 +29,6 @@ struct PagesStorageTests {
         }
         func canonical(_ url: URL) -> URL { url.standardizedFileURL.resolvingSymlinksInPath() }
         func resolve(_ prefs: UserDefaults, override: URL? = nil, adjacent: URL? = nil, fallback: URL? = nil) throws -> URL {
-            // Every candidate is injected so no test can open real user pages.
             let location = try PagesStorage.resolve(preferences:prefs,override:override,
                 adjacentRoot:adjacent ?? root.appendingPathComponent("absent-adjacent"),
                 fallbackRoot:fallback ?? root.appendingPathComponent("fallback-\(UUID().uuidString)"))
@@ -185,8 +184,6 @@ struct PagesStorageTests {
             let identity = model.editorDocumentID, draftPath = model.selected?.relativePath
             model.draftTitle = "Typed immediately"
             model.text = "The first keystroke 中文🌸"
-            // Give the initial background index and its main-thread callback time
-            // to complete after Cmd+N invalidates the initial load request.
             for _ in 0..<20 { try? await Task.sleep(nanoseconds:10_000_000) }
             try check(model.isDraft && model.draftTitle == "Typed immediately" && model.text == "The first keystroke 中文🌸", "An initial asynchronous index must not erase a draft opened immediately at launch")
             try check(model.editorDocumentID == identity && model.selected?.relativePath == draftPath && !model.loading, "A superseded startup load must not replace the active draft identity or loading state")

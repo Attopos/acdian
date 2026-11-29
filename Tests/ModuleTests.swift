@@ -49,12 +49,10 @@ struct ModuleTests {
             var done = false
             model.runAttachmentCleanup { done = true }
             for _ in 0..<300 where !done { await pause(0.01) }
-            // A timer may have started the same cleanup a moment earlier.
             await pause(0.4)
         }
         let png = String(decoding:Data([0x89,0x50,0x4E,0x47]),as:UTF8.self)
 
-        // Discovery: each top-level folder is a module, in sidebar order, with a fitting kind and icon.
         let root = try vault("Vault",[
             "AGENTS.md":"# Agents\n",
             "Attachments/pic.png":png, "Attachments/shared.png":png, "Attachments/clip.mp4":"video", "Attachments/Old/kept.png":png,
@@ -74,7 +72,6 @@ struct ModuleTests {
         var app = try await model(root,suite:suite)
         try check(app.presentModules.count == 4 && app.activeModule == nil && app.sidebarEntries.count == 5,"Without a module open the sidebar shows every page")
 
-        // A module scopes the sidebar and search to its folder.
         app.enterModule("Languages")
         try check(app.sidebarEntries.map(\.name) == ["English","Greek.md"],"An open module lists only its own folder")
         app.query = "alpha"
@@ -82,14 +79,12 @@ struct ModuleTests {
         app.enterModule(nil)
         try check(app.query.isEmpty,"Changing module clears the search")
 
-        // Hiding a module removes it from the sidebar and is remembered.
         app.setModuleHidden("Attachments",true)
         try check(!app.sidebarEntries.contains { $0.name == "Attachments" } && fm.fileExists(atPath:root.appendingPathComponent(ModuleStore.fileName).path),"A hidden module leaves the sidebar and the choice is saved")
         app.query = "clip"
         try check(app.matches.isEmpty,"Search skips hidden modules")
         app.query = ""
 
-        // New pages started inside a module are saved in its folder.
         app.enterModule("Teaching")
         app.newPageFromEditor()
         try await eventually("A draft starts") { app.isDraft }
@@ -97,7 +92,6 @@ struct ModuleTests {
         try check(app.save() && fm.fileExists(atPath:root.appendingPathComponent("Teaching/Plan.md").path),"A page started in a module is saved in its folder")
         try check(app.index?.files.contains { $0.relativePath == "Teaching/Plan.md" } == true && app.sidebarEntries.contains { $0.relativePath == "Teaching/Plan.md" },"The new page shows in the module's sidebar at once")
 
-        // Creating a module makes its folder, opens it, and is remembered with the open module.
         try check(app.createModule(name:"Projects",icon:"briefcase",color:"teal") && app.activeModuleID == "Projects","Creating a module opens it")
         var isFolder: ObjCBool = false
         try check(fm.fileExists(atPath:root.appendingPathComponent("Projects").path,isDirectory:&isFolder) && isFolder.boolValue,"A new module makes its folder")
@@ -111,7 +105,6 @@ struct ModuleTests {
         app.removeModule("Projects")
         try check(app.activeModuleID == nil && fm.fileExists(atPath:root.appendingPathComponent("Projects").path),"Removing a module keeps its folder")
 
-        // Deleting a module moves its folder to the trash; restoring it brings the module back.
         try check(app.createModule(name:"Scratch",icon:"star",color:"sky"),"A module to delete is created")
         try Data("# Note\n".utf8).write(to:root.appendingPathComponent("Scratch/Note.md"))
         var deleted: Bool?
@@ -126,7 +119,6 @@ struct ModuleTests {
         app.deleteModule("Attachments") { refused = $0 }
         try check(refused == false && fm.fileExists(atPath:root.appendingPathComponent("Attachments").path),"The Attachments module cannot be deleted")
 
-        // Opening a page from another module while one is open follows it.
         app.enterModule("Languages")
         try await open(app,"Teaching/Lesson.md")
         try check(app.activeModuleID == "Teaching","Opening a page from another module switches the sidebar to it")
@@ -134,7 +126,6 @@ struct ModuleTests {
         try await open(app,"wandering-wondering/Essay.md")
         try check(app.activeModuleID == nil,"Without a module open, opening a page keeps the full sidebar")
 
-        // Removing an image from a page sends it to the trash once no page links to it.
         try await open(app,"Teaching/Lesson.md")
         app.text = "# Lesson\n\nalpha"
         try check(app.save(),"The page without its image saves")
@@ -142,27 +133,23 @@ struct ModuleTests {
         try check(!fm.fileExists(atPath:root.appendingPathComponent("Attachments/pic.png").path) && app.trashEntries.contains { $0.originalRelativePath == "Attachments/pic.png" },"An image no page links to goes to the trash")
         try check(app.index?.files.contains { $0.relativePath == "Attachments/pic.png" } == false,"The trashed image leaves the index")
 
-        // Typing the link again brings it back from the trash.
         app.text = "# Lesson\n\n![[pic.png|300]]\n\nalpha"
         try check(app.save(),"The page with the image again saves")
         try check(fm.fileExists(atPath:root.appendingPathComponent("Attachments/pic.png").path) && !app.trashEntries.contains { $0.originalRelativePath == "Attachments/pic.png" },"Linking a trashed image again restores it")
         try check(app.index?.resolve("pic.png",from:"Teaching/Lesson.md") != nil,"The restored image resolves at once")
 
-        // An image another page still links to stays.
         try await open(app,"Teaching/Other.md")
         app.text = "# Other\n"
         try check(app.save(),"Removing a shared image saves")
         await cleanup(app)
         try check(fm.fileExists(atPath:root.appendingPathComponent("Attachments/shared.png").path),"An image still linked from another page (Markdown link, relative path) stays")
 
-        // Changing only the label of an embed is not a removal.
         try await open(app,"Teaching/Lesson.md")
         app.text = "# Lesson\n\n![[pic.png|500]]\n\nalpha"
         try check(app.save(),"Resizing an image saves")
         await cleanup(app)
         try check(fm.fileExists(atPath:root.appendingPathComponent("Attachments/pic.png").path),"Changing an embed's size keeps the image")
 
-        // A removed image pasted back before the delay ends is never trashed.
         let slow = try await model(root,suite:suite,delay:60)
         try await open(slow,"Teaching/Lesson.md")
         slow.text = "# Lesson\n\nalpha"
@@ -172,7 +159,6 @@ struct ModuleTests {
         await cleanup(slow)
         try check(fm.fileExists(atPath:root.appendingPathComponent("Attachments/pic.png").path),"An image linked again within the delay stays")
 
-        // Unsaved editor text counts as a link too.
         try await open(app,"Teaching/Lesson.md")
         app.text = "# Lesson\n\nalpha"
         try check(app.save(),"Removing the image saves")
@@ -180,7 +166,6 @@ struct ModuleTests {
         await cleanup(app)
         try check(fm.fileExists(atPath:root.appendingPathComponent("Attachments/pic.png").path),"An image linked in unsaved editor text stays")
 
-        // Renaming a module's folder in the sidebar keeps the module.
         app.enterModule("Languages")
         app.renamingPath = "Languages"
         app.finishRenaming("Languages",to:"Lenguas")
@@ -190,7 +175,6 @@ struct ModuleTests {
         app = try await model(root,suite:suite)
         try check(app.modules.contains { $0.folder == "Lenguas" },"The renamed module folder is saved")
 
-        // Components: a Card Index placed in a module shows a folder, which leaves the sidebar.
         try check(ComponentStore.cardNote("UK /x/\n\n## Definitions\n\n- *verb* to become less strong\n- *verb* make less intense\n\n## Examples\n\n> It abated.") == "to become less strong; make less intense","A card note joins the definitions, without parts of speech or examples")
         try check(ComponentStore.cardNote("Just a line of text.\n\nMore.") == "Just a line of text.","A page without definitions uses its first line")
         app.enterModule("Lenguas")
@@ -198,7 +182,6 @@ struct ModuleTests {
         try check(fm.fileExists(atPath:root.appendingPathComponent("Lenguas/Words.acdian").path) && app.currentPagePath == "Lenguas/Words.acdian","The component is saved as a small file and opens")
         try check(ComponentStore.read(root.appendingPathComponent("Lenguas/Words.acdian")) == ComponentInstance(component:.cardIndex,source:"Lenguas/English/GRE",hideSource:true),"The component file records its kind and folder")
         try check(app.componentInstances.count == 1 && app.componentHiddenFolders == ["Lenguas/English/GRE"],"The app lists the component and the folder it hides")
-        // Starred cards keep the order they were starred in; starring again removes one.
         try check(ComponentInstance.toggled("b",in:ComponentInstance.toggled("a",in:[])) == ["a","b"] && ComponentInstance.toggled("a",in:["a","b"]) == ["b"],"Saved cards are kept in the order they were starred")
         guard let words = app.index?.files.first(where: { $0.relativePath == "Lenguas/Words.acdian" }) else { throw NSError(domain:"ModuleTest",code:4,userInfo:[NSLocalizedDescriptionKey:"Missing the component file"]) }
         app.updateComponent(words,ComponentInstance(component:.cardIndex,source:"Lenguas/English/GRE",hideSource:true,saved:["abate","lucid"]))
@@ -209,7 +192,6 @@ struct ModuleTests {
         app.renamingPath = "Lenguas/English"
         app.finishRenaming("Lenguas/English",to:"Inglés")
         try await eventually("The component follows its renamed folder") { ComponentStore.read(root.appendingPathComponent("Lenguas/Words.acdian"))?.source == "Lenguas/Inglés/GRE" }
-        // A move updates the sidebar in memory, matching what a rescan finds.
         app.movePage("Teaching/Other.md",to:PageDropTarget(folder:"wandering-wondering"))
         try await eventually("The page moves") { app.index?.files.contains { $0.relativePath == "wandering-wondering/Other.md" } == true }
         let rescanned = try VaultIndex(root:root)
@@ -220,13 +202,11 @@ struct ModuleTests {
         try await eventually("A folder moves with its pages") { app.index?.files.contains { $0.relativePath == "Teaching/Inglés/GRE/abate.md" } == true && !app.index!.files.contains { $0.relativePath.hasPrefix("Lenguas/Inglés/") } }
         app.movePage("Teaching/Inglés",to:PageDropTarget(folder:"Lenguas"))
         try await eventually("The folder moves back") { app.index?.files.contains { $0.relativePath == "Lenguas/Inglés/GRE/abate.md" } == true }
-        // A link opens in the current tab instead of adding one.
         try await open(app,"Teaching/Lesson.md")
         let tabCount = app.tabs.count
         app.navigate("Other")
         try await eventually("The link opens") { app.currentPagePath == "Teaching/Other.md" }
         try check(app.tabs.count == tabCount && app.tabs.first { $0.id == app.activeTabID }?.path == "Teaching/Other.md","Following a link replaces the current tab's page")
-        // Files dropped in from Finder are copied, never moved or overwritten.
         let outside = base.appendingPathComponent("Outside",isDirectory:true)
         try fm.createDirectory(at:outside.appendingPathComponent("Pack"),withIntermediateDirectories:true)
         try Data("# Notes".utf8).write(to:outside.appendingPathComponent("Lesson.md"))

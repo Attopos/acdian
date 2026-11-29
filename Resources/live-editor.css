@@ -1,54 +1,34 @@
 :root { --editor-font-size:16px; --list-dot:#f0559e; }
 html.light { --list-dot:#d93b86; }
 html,body { height:100%; margin:0; }
-/* A hard flick stops at the top and bottom of the page instead of pulling it past them. */
 html,body,.cm-editor .cm-scroller { overscroll-behavior:none; }
 #editor { min-height:100%; }
 .cm-editor { background:var(--background); color:var(--text); height:100vh; min-height:100vh; font-size:var(--editor-font-size); }
 .cm-editor.cm-focused { outline:none; }
 .cm-editor .cm-scroller { font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif; font-size:inherit; line-height:1.8; overflow:auto; }
 .cm-editor .cm-scroller { flex-wrap:wrap; align-content:flex-start; }
-/* The title takes a whole row of the scroller, however wide the window, with its text in the same column as the page's. */
 .cm-editor .cm-page-title { --page-side:58px; --page-left:var(--comment-left,max(0px,round(down,(100% - var(--column,840px)) / 2 - var(--center-shift,0px),1px))); flex:0 0 100%; box-sizing:border-box; margin:0; padding:43px max(var(--page-side),calc(100% - var(--column,840px) - var(--page-left) + var(--page-side))) 8px calc(var(--page-left) + var(--page-side)); font-size:2.125em; font-weight:700; line-height:1.3; letter-spacing:-.02em; color:var(--text-strong); border:0; outline:none; caret-color:var(--caret); cursor:text; user-select:text; -webkit-user-select:text; word-break:break-word; }
 .cm-editor .cm-page-title[hidden] { display:none; }
 .cm-editor .cm-page-title .cm-title-tag { display:inline-block; margin-right:.35em; padding:0 .45em; border-radius:999px; font-size:.42em; font-weight:500; line-height:1.75; letter-spacing:0; vertical-align:.32em; color:var(--muted); background:var(--hover-bg); user-select:none; -webkit-user-select:none; }
-/* Whole pixels, or callout edges and table lines blur differently row by row. */
 .cm-editor .cm-content { --page-left:var(--comment-left,max(0px,round(down,(100% - var(--column,840px)) / 2 - var(--center-shift,0px),1px))); max-width:var(--column,840px); width:100%; margin:0 0 0 var(--page-left); padding:43px 58px 120px; caret-color:var(--caret); min-height:calc(100vh - var(--page-title-height,0px)); }
 .draft-page .cm-editor .cm-content { padding-top:12px; }
 .cm-editor .cm-line { margin:0!important; padding:0; min-height:1.8em; }
-/* Reading type: a column of about 40 Chinese characters at 16px, Chinese and
-   Latin set apart by a thin space, and body text a step softer than headings
-   and bold so a dark page does not glare. */
 .cm-editor .cm-content { text-autospace:normal; }
-/* Each document line ends with a paragraph gap larger than the wrapped-line
-   spacing. List items, quotes and callouts stay closer; code, tables, blank
-   lines, dividers and headings keep their own spacing. */
 .cm-editor .cm-content > .cm-line:where(:not(.cm-code-line,.cm-code-fence,.cm-table-row,.cm-table-separator,.cm-blank-line,.cm-heading,.cm-divider-line,.cm-callout-line)) { padding-bottom:calc(var(--editor-font-size) * .85); }
 .cm-editor .cm-content > .cm-line.cm-list-line, .cm-editor .cm-content > .cm-line.cm-quote-line:not(.cm-callout-line) { padding-bottom:calc(var(--editor-font-size) * .3); }
 .cm-editor .cm-blank-line { height:0!important; min-height:0!important; line-height:0!important; padding:0!important; font-size:0!important; }
 .cm-editor .cm-blank-line.cm-block-gap { height:calc(var(--editor-font-size) * .85)!important; }
 .cm-editor .cm-blank-line:is(.cm-input-blank-line,.cm-kept-blank-line) { height:auto!important; min-height:1.8em!important; line-height:1.8!important; font-size:inherit!important; padding:0 0 calc(var(--editor-font-size) * .85)!important; }
 .cm-editor .cm-blank-line.cm-gap-above { padding-top:calc(var(--editor-font-size) * .85)!important; }
-/* Reader image spacing must not expand CodeMirror's zero-width caret buffers. */
 .cm-editor .cm-widgetBuffer { margin:0!important; padding:0!important; border:0!important; border-radius:0; cursor:text; }
 .cm-editor .cm-cursor,.cm-editor .cm-dropCursor { border-left-color:var(--caret); }
-/* A selection highlights only the selected text (.cm-selected-text), never
-   whole line boxes, so the editor's own selection boxes stay invisible. */
 .cm-editor .cm-selectionBackground,.cm-editor.cm-focused .cm-selectionBackground { background:transparent!important; }
 .cm-editor .cm-selected-text { background:var(--selected-bg); border-radius:2px; }
 .cm-editor ::selection { background:var(--editor-selection); }
-/* The browser's own selection is hidden in the page: inside rendered blocks
-   it painted whole boxes and patchy formula glyphs. */
 .cm-editor .cm-content ::selection { background:transparent; }
-/* The formula's own box, not the full line, takes the highlight. */
 .cm-editor .cm-block-math .katex-display > .katex { display:inline-block; padding:0 4px; }
 .cm-editor .cm-block-selected .katex-display > .katex, .cm-editor .cm-block-selected img { background:var(--selected-bg); border-radius:3px; }
 .cm-editor .cm-placeholder { color:var(--placeholder); }
-/* Heading sizes step down from just under the page title (2.125em) so H1
-   never competes with it, close to Notion and Obsidian: 1.75 / 1.45 / 1.25 /
-   1.1 / 1 / 1. The space above is about three times the space below, so a
-   heading sits with the text it introduces. Chinese headings keep near-normal
-   tracking; tight tracking that suits Latin display type crowds CJK glyphs. */
 .cm-editor .cm-heading { color:var(--text-strong); font-weight:650; letter-spacing:-.01em; line-height:1.35; min-height:0; padding-top:calc(var(--editor-font-size) * .6); padding-bottom:calc(var(--editor-font-size) * .3); }
 .cm-editor .cm-heading-1 { font-size:1.75em; font-weight:700; letter-spacing:-.02em; padding-top:calc(var(--editor-font-size) * 1.5); padding-bottom:calc(var(--editor-font-size) * .4); }
 .cm-editor .cm-heading-2 { font-size:1.45em; letter-spacing:-.015em; padding-top:calc(var(--editor-font-size) * 1.25); padding-bottom:calc(var(--editor-font-size) * .35); }
@@ -56,9 +36,7 @@ html,body,.cm-editor .cm-scroller { overscroll-behavior:none; }
 .cm-editor .cm-heading-4 { font-size:1.1em; padding-top:calc(var(--editor-font-size) * .8); }
 .cm-editor .cm-heading-5 { font-size:1em; letter-spacing:0; padding-top:calc(var(--editor-font-size) * .7); }
 .cm-editor .cm-heading-6 { font-size:1em; letter-spacing:0; padding-top:calc(var(--editor-font-size) * .7); }
-/* H6 is the quietest level: body size, in the muted colour. */
 .cm-editor .cm-heading-6 { color:var(--muted); }
-/* A heading that opens the page or follows another heading needs no extra air above it. */
 .cm-editor .cm-content > .cm-line.cm-heading:first-child { padding-top:0; }
 .cm-editor .cm-content > .cm-line.cm-heading + :is(.cm-line.cm-heading,.cm-blank-line:not(.cm-input-blank-line,.cm-kept-blank-line) + .cm-line.cm-heading) { padding-top:calc(var(--editor-font-size) * .35); }
 .cm-editor .cm-heading-empty::after { content:attr(data-hint); color:var(--hint); pointer-events:none; }
@@ -66,22 +44,16 @@ html,body,.cm-editor .cm-scroller { overscroll-behavior:none; }
 .cm-editor .cm-divider-line.cm-divider-selected { background:var(--divider-selected); }
 .cm-editor .cm-live-strong { font-weight:700; color:var(--text-strong); }
 .cm-editor .cm-format-delimiter,.cm-editor .cm-live-bold-delimiter { font-size:0; line-height:0; }
-/* Hidden syntax with text on both sides takes no part in the line: even at no size it offers places to break, stranding the punctuation after it. At a line's start or end it stays, as the caret needs something to stand beside there. */
-/* Its box is full height but no width: CodeMirror maps clicks by these boxes, and a zero-height box at the top of the line pulled clicks on the word before it onto the hidden syntax. */
 .cm-editor .cm-hidden-syntax { position:absolute; width:0; height:calc(var(--editor-font-size) * var(--heading-scale,1) * 1.8); }
 .cm-editor .cm-caret-anchor { font-size:calc(var(--editor-font-size) * var(--heading-scale,1)); line-height:normal; color:transparent; }
 .cm-editor .cm-whole-word { white-space:nowrap; }
 .cm-editor .cm-live-em { font-style:italic; color:var(--em-text); }
 .cm-editor .cm-live-strike { text-decoration:line-through; color:var(--strike); }
 .cm-editor .cm-live-code { font-family:"SFMono-Regular",Menlo,monospace; font-size:.87em; color:var(--code-text); background:var(--code-soft); border-radius:4px; padding:.1em .3em; box-decoration-break:clone; -webkit-box-decoration-break:clone; }
-/* Like Notion and Obsidian, a highlight only tints behind the text: no padding to widen it, and the text keeps its own colour. */
 .cm-editor .cm-live-highlight { background:var(--mark-bg); color:inherit; border-radius:2px; box-decoration-break:clone; -webkit-box-decoration-break:clone; }
-/* Wrapped lines of a list item start under its text. live-editor.js sets the
-   hang from the item's indent and marker width. */
 .cm-editor .cm-list-line { padding-left:var(--cm-list-hang); text-indent:calc(var(--cm-list-hang) * -1); }
 .cm-editor .cm-list-line *, .cm-editor .cm-quote-list-line * { text-indent:0; }
 .cm-editor .cm-list-bullet { display:inline-block; width:var(--cm-list-marker,1.25em); color:var(--marker); text-align:center; font-variant-numeric:tabular-nums; white-space:nowrap; user-select:none; }
-/* The bullet glyph is drawn larger without changing the line or where the text starts. */
 .cm-editor .cm-list-bullet { line-height:1.2; }
 .cm-editor .cm-list-number { box-sizing:border-box; padding-right:.35em; text-align:right; }
 .cm-editor .cm-list-dot { position:relative; pointer-events:none; }
@@ -90,11 +62,9 @@ html,body,.cm-editor .cm-scroller { overscroll-behavior:none; }
 .cm-editor .cm-list-dot-3::before { width:.32em; height:.32em; margin:-.16em 0 0 -.16em; border-radius:1px; }
 .cm-editor .cm-task-widget { display:inline-flex; align-items:center; width:1.55em; vertical-align:middle; }
 .cm-editor .cm-task-widget input { accent-color:#d93b86; margin:0 6px 0 2px; width:14px; height:14px; cursor:pointer; }
-/* A click opens the link, so the pointer says so; the underline firms up on hover. */
 .cm-editor .cm-live-link { color:var(--accent-text); text-decoration:underline; text-decoration-thickness:1px; text-decoration-color:var(--link-line); text-underline-offset:.22em; text-decoration-skip-ink:auto; cursor:pointer; transition:text-decoration-color .12s; }
 .cm-editor .cm-live-link:hover { text-decoration-color:currentColor; }
 .cm-editor .cm-list-indent { display:inline-block; overflow:hidden; vertical-align:top; white-space:pre; }
-/* An outline or anchor jump briefly tints the heading it lands on. */
 .cm-editor .cm-jump-flash { animation:cm-jump-flash 1.4s ease-out; border-radius:4px; }
 @keyframes cm-jump-flash { 0%,30% { background:var(--selected-bg); } 100% { background:transparent; } }
 .cm-editor .cm-code-line { font-family:"SFMono-Regular",Menlo,monospace; font-size:.85em; line-height:1.75; padding-left:16px; padding-right:16px; background:var(--code-bg); color:var(--text); }
@@ -128,13 +98,10 @@ html,body,.cm-editor .cm-scroller { overscroll-behavior:none; }
 .cm-editor .cm-quote-line { border-left:3px solid #d93b8680; padding-left:calc(1.25em - 3px); color:var(--quote-text); }
 .cm-editor .cm-callout-line { --callout:#d93b86; border:1px solid color-mix(in srgb,var(--callout) 45%,transparent); border-width:0 1px; padding:2px 14px 2px 2.6em; background:color-mix(in srgb,var(--callout) 11%,transparent); color:var(--text-soft); }
 .cm-editor .cm-quote-list-line { padding-left:calc(1.25em - 3px + var(--cm-list-hang)); text-indent:calc(var(--cm-list-hang) * -1); }
-/* Emphasis keeps the quote's own color and only changes weight or style. Strong
-   enough to win over the html.light rules in light.css. */
 .cm-editor .cm-content :is(.cm-quote-line,.cm-callout-line) :is(.cm-live-strong,.cm-live-em,.cm-live-strike,.cm-live-highlight) { color:inherit; }
 .cm-editor .cm-callout-first { position:relative; border-top-width:1px; border-radius:8px 8px 0 0; padding-top:10px; }
 .cm-editor .cm-callout-last { border-bottom-width:1px; border-radius:0 0 8px 8px; padding-bottom:10px; }
 .cm-editor .cm-callout-first.cm-callout-last { border-radius:8px; }
-/* A callout written with a title line keeps it bold. */
 .cm-editor .cm-callout-titled { font-weight:600; }
 .cm-editor .cm-callout-line.cm-quote-list-line { padding-left:calc(2.6em + var(--cm-list-hang)); }
 .cm-editor .cm-callout-first:has(.cm-foldPlaceholder) { border-bottom-width:1px; border-radius:8px; padding-bottom:10px; }
@@ -247,7 +214,6 @@ body.cm-block-dragging,body.cm-block-dragging * { cursor:grabbing !important; us
 .cm-format-option[aria-checked="true"] { color:var(--pressed-text); }
 .cm-format-option .cm-slash-icon { flex-basis:24px; font-size:15px; }
 .cm-editor.cm-caret-hidden .cm-cursor { display:none!important; }
-/* Inline HTML */
 .cm-editor .cm-html-u,.cm-editor .cm-html-ins { text-decoration:underline; text-underline-offset:2px; }
 .cm-editor .cm-html-s,.cm-editor .cm-html-del { text-decoration:line-through; }
 .cm-editor .cm-html-b,.cm-editor .cm-html-strong { font-weight:700; }
@@ -257,7 +223,6 @@ body.cm-block-dragging,body.cm-block-dragging * { cursor:grabbing !important; us
 .cm-editor .cm-html-sub { vertical-align:sub; font-size:.75em; }
 .cm-editor .cm-html-sup { vertical-align:super; font-size:.75em; }
 .cm-editor .cm-html-kbd { padding:1px 5px; border:1px solid var(--line-strong); border-bottom-width:2px; border-radius:4px; font-size:.85em; }
-/* Code */
 .cm-editor .cm-tok-keyword { color:#f28fbd; }
 .cm-editor .cm-tok-string { color:#a5d6a7; }
 .cm-editor .cm-tok-comment { color:#7d7686; font-style:italic; }
@@ -268,7 +233,6 @@ body.cm-block-dragging,body.cm-block-dragging * { cursor:grabbing !important; us
 .cm-editor .cm-tok-tag { color:#7fc8a0; }
 .cm-editor .cm-tok-plain { color:inherit; }
 .cm-editor .cm-code-first { position:relative; }
-/* Mermaid and HTML blocks */
 .cm-editor .cm-mermaid { display:flex; justify-content:center; min-height:40px; overflow-x:auto; }
 .cm-editor .cm-mermaid svg { max-width:100%; height:auto; }
 .cm-editor .cm-mermaid-error { display:block; white-space:pre-wrap; font-family:ui-monospace,Menlo,monospace; font-size:.85em; color:#e57373; }
@@ -277,7 +241,6 @@ body.cm-block-dragging,body.cm-block-dragging * { cursor:grabbing !important; us
 .cm-editor .cm-block-html details[open] summary { margin-bottom:6px; }
 .cm-editor .cm-block-html table { display:table; border-collapse:collapse; width:100%; }
 .cm-editor .cm-block-html th,.cm-editor .cm-block-html td { border:1px solid var(--line); padding:6px 10px; text-align:left; vertical-align:top; }
-/* Pictures */
 .cm-editor .cm-block-image { overflow:visible; }
 .cm-editor .cm-block-image .markdown-body { text-align:center; }
 .cm-editor .cm-block-image p { margin:0; }
@@ -323,7 +286,6 @@ body.cm-block-dragging,body.cm-block-dragging * { cursor:grabbing !important; us
 .cm-format-button[aria-expanded="true"] { background:var(--pressed-bg); color:var(--pressed-text); }
 .cm-image-large { position:fixed; inset:0; z-index:100; display:flex; align-items:center; justify-content:center; padding:24px; box-sizing:border-box; background:#000000d9; cursor:zoom-out; }
 .cm-image-large img { max-width:100%; max-height:100%; object-fit:contain; border-radius:4px; margin:0; }
-/* Callout colours */
 .cm-editor .cm-callout-idea { --callout:#e0943a; }
 .cm-editor .cm-callout-info { --callout:#4c9be8; }
 .cm-editor .cm-callout-tip { --callout:#3fae6b; }
@@ -331,12 +293,10 @@ body.cm-block-dragging,body.cm-block-dragging * { cursor:grabbing !important; us
 .cm-editor .cm-callout-danger { --callout:#e0524d; }
 .cm-editor .cm-callout-question { --callout:#9b6fe0; }
 .cm-editor .cm-callout-quote { --callout:#8d8695; }
-/* Folding */
 .cm-editor .cm-heading { position:relative; }
 .cm-editor .cm-fold-toggle { position:absolute; left:-1.35em; width:1.2em; text-align:center; font-size:18px; line-height:inherit; font-weight:400; letter-spacing:0; color:var(--marker); cursor:pointer; opacity:0; user-select:none; -webkit-user-select:none; transition:transform .12s; text-indent:0; }
 .cm-editor .cm-line:hover > .cm-fold-toggle,.cm-editor .cm-fold-closed { opacity:1; }
 .cm-editor .cm-fold-closed { transform:rotate(-90deg); }
-/* A heading's arrow takes the heading's own size (--heading-scale) and sits in the middle of its first line. */
 .cm-editor .cm-heading { --heading-scale:1; }
 .cm-editor .cm-heading-1 { --heading-scale:1.75; }
 .cm-editor .cm-heading-2 { --heading-scale:1.45; }
@@ -346,13 +306,9 @@ body.cm-block-dragging,body.cm-block-dragging * { cursor:grabbing !important; us
 .cm-editor .cm-heading > .cm-fold-toggle { --heading-size:calc(var(--editor-font-size) * var(--heading-scale)); top:auto; height:calc(var(--heading-size) * 1.35); line-height:calc(var(--heading-size) * 1.35); font-size:max(18px, calc(var(--heading-size) * 1.04)); width:calc(var(--heading-size) * .8); left:calc(var(--heading-size) * -.95); }
 @media(max-width:700px){.cm-editor .cm-heading-1{--heading-scale:1.625;}}
 .cm-editor .cm-foldPlaceholder { background:transparent; border:0; color:var(--marker); padding:0 4px; }
-/* Footnotes */
 .cm-editor .cm-footnote-mark { color:var(--accent-text); cursor:pointer; font-size:.75em; padding:0 1px; }
 .cm-editor .cm-footnote-note { font-size:.9em; color:#aaa4b0; }
 .cm-editor .cm-footnote-note * { color:inherit; }
-/* Comments: commented text is underlined in amber; its cards sit in a column
-   to the right of the text and scroll with it. Narrow windows show a badge
-   at the end of the line instead, and the open comment floats below it. */
 .cm-editor .cm-comment-mark { background:var(--comment-mark-bg); border-bottom:2px solid var(--comment-mark-line); padding-bottom:1px; }
 .cm-editor .cm-comment-mark .cm-comment-mark { background:#f2c94c26; }
 .cm-editor .cm-comment-mark.cm-comment-active { background:var(--comment-mark-active); border-bottom-color:var(--comment-mark-active-line); }
@@ -392,7 +348,6 @@ body.cm-block-dragging,body.cm-block-dragging * { cursor:grabbing !important; us
 .cm-comment-badge.active { background:#f2c94c; color:#1b1a1f; border-color:#f2c94c; }
 .cm-format-comment svg { width:18px; height:18px; }
 .cm-comments-panel, .cm-comments-header { position:fixed; display:none; box-sizing:border-box; border-left:1px solid var(--divider-line); }
-/* The header covers cards scrolling under it with the page's own colour. */
 .cm-comments-header { background:var(--background); }
 .cm-comments-panel { bottom:0; z-index:1; }
 .cm-comments-header { height:52px; z-index:5; align-items:center; justify-content:space-between; padding:0 10px 0 18px; border-bottom:1px solid var(--divider-line); font-size:15px; font-weight:600; color:var(--menu-text); }
@@ -402,7 +357,6 @@ body.cm-block-dragging,body.cm-block-dragging * { cursor:grabbing !important; us
 .cm-comments-opener { position:fixed; z-index:5; display:inline-flex; align-items:center; gap:4px; height:28px; margin:0; padding:0 9px; border:1px solid var(--comment-badge-border); border-radius:14px; background:var(--comment-card); color:var(--comment-badge-text); font:600 12px/1 -apple-system,BlinkMacSystemFont,sans-serif; cursor:pointer; }
 .cm-comments-opener[hidden] { display:none; }
 .cm-comments-opener svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
-/* The selection toolbar keeps a little air between itself and the text. */
 .cm-editor .cm-tooltip.cm-format-toolbar.cm-tooltip-above { margin-top:-8px; }
 .cm-editor .cm-tooltip.cm-format-toolbar.cm-tooltip-below { margin-top:8px; }
 

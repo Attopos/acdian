@@ -10,7 +10,6 @@ extension Color {
 }
 
 @main struct ReaderApp: App {
-    // Editing is iPad-only: an iPhone always gets the read-only reader.
     var body: some Scene { WindowGroup { if UIDevice.current.userInterfaceIdiom == .pad { EditorRoot() } else { RootView() } } }
 }
 
@@ -40,7 +39,6 @@ struct RootView: View {
 }
 
 extension RootView {
-    /// With `--perf`: whether deleted pages are still shown, at launch and once the folder is rescanned.
     @MainActor private func perfRun() async {
         while store.index == nil { try? await Task.sleep(nanoseconds:20_000_000) }
         PerfLog.mark("launcher ready (\(store.presentModules.count) modules)")
@@ -56,7 +54,6 @@ extension RootView {
 
 extension View {
     func withRoutes() -> some View { navigationDestination(for:Route.self) { RouteScreen(route:$0) } }
-    /// The app's canvas behind a list or grid.
     func readerBackground() -> some View { scrollContentBackground(.hidden).background(Color.canvas) }
 }
 
@@ -68,7 +65,6 @@ struct RouteScreen: View {
         case .folder(let path):
             if let folder = store.folder(path) { FolderScreen(folder:folder) } else { missing }
         case .file(let path,let fragment):
-            // The id gives each page its own loader when one page replaces another in the same column.
             if let file = store.file(path) { FileScreen(file:file,fragment:fragment).id(route) } else { missing }
         }
     }

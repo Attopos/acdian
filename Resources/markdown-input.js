@@ -2,8 +2,6 @@ import { EditorSelection, Prec } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 
-// Block shortcuts typed at the start of a line, as in Feishu docs. They write
-// ordinary Markdown, accepting the full-width punctuation Chinese input gives.
 const listItem=/^([ \t]*)([-+*]|(\d+)([.)]))([ \t]+)(\[[ xX]\][ \t]+)?/;
 const treeOf=state=>ensureSyntaxTree(state,state.doc.length,40)||syntaxTree(state);
 function inCode(state,pos) {
@@ -17,7 +15,6 @@ const spaceRules=[
   [/^([ \t]*)(\d+)[。．]$/,match=>match[1]+match[2]+'. '],
   [/^([ \t]*)[》＞]$/,match=>match[1]+'> '],
   [/^(＃{1,6})$/,match=>'#'.repeat(match[1].length)+' '],
-  // A full-width space after an ASCII marker still starts the block.
   [/^([ \t]*(?:[-+*]|\d+[.)]|#{1,6}|>))$/,(match,typed)=>typed==='　'?match[1]+' ':null]
 ];
 const spaceInput=EditorView.inputHandler.of((view,from,to,text)=>{
@@ -33,14 +30,11 @@ const spaceInput=EditorView.inputHandler.of((view,from,to,text)=>{
   return false;
 });
 
-// Enter after an opening fence closes the block, so the rest of the page is
-// never swallowed by an unterminated code block.
 function closeFence(view) {
   const {state}=view,range=state.selection.main;
   if(!range.empty||state.readOnly)return false;
   const line=state.doc.lineAt(range.head),match=/^( {0,3})(`{3,}|~{3,})([^`\s]*)[ \t]*$/.exec(line.text);
   if(!match||range.head!==line.to)return false;
-  // Typing the closing fence by hand absorbs the one inserted automatically.
   const next=line.number<state.doc.lines?state.doc.line(line.number+1):null;
   if(next&&next.text===match[1]+match[2]&&!match[3]) {
     const block=fenceAt(state,line.from),orphan=fenceAt(state,next.from);
@@ -63,10 +57,6 @@ function fenceClosed(state,fence) {
   const last=fence.node.lastChild;
   return last?.name==='CodeMark'&&state.doc.lineAt(last.from).number>state.doc.lineAt(fence.from).number;
 }
-// Enter on an empty item leaves the list, or one nesting level of it; Enter
-// on an empty quote or callout line leaves the quote. So two Enters always
-// end in an empty line. When more of the block follows, a separator after
-// that line keeps it visible once the caret moves on.
 function emptyItemEnter(view) {
   const {state}=view,range=state.selection.main;
   if(!range.empty||state.readOnly||state.selection.ranges.length!==1||inCode(state,range.head))return false;
@@ -82,7 +72,6 @@ function leaveBlock(view,line) {
   view.dispatch({changes:{from:line.from,to:line.to,insert:next&&next.text.trim()?'\n':''},selection:EditorSelection.cursor(line.from),userEvent:'delete',scrollIntoView:true});
   return true;
 }
-// Backspace at the start of an item's text turns it into a paragraph.
 function listBackspace(view) {
   const {state}=view,range=state.selection.main;
   if(!range.empty||state.readOnly||state.selection.ranges.length!==1||inCode(state,range.head))return false;
@@ -92,8 +81,6 @@ function listBackspace(view) {
   return true;
 }
 
-// Tab nests an item under the previous one; Shift-Tab moves it back out.
-// Numbered items restart at 1 when nested and continue their parent's count.
 function itemAt(state,number) {
   if(number<1||number>state.doc.lines)return null;
   const line=state.doc.line(number),match=listItem.exec(line.text);

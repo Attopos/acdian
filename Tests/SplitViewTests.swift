@@ -2,10 +2,6 @@ import SwiftUI
 import AppKit
 import WebKit
 
-// Opens a page with a second page beside it in an offscreen window, edits the
-// split page through its own editor, and checks saving, swapping sides,
-// links, and moving the split page into the main editor.
-// Usage: split-view-tests [output folder for pictures]
 @main
 struct SplitViewTests {
     @MainActor static func main() async throws {
@@ -110,7 +106,6 @@ struct SplitViewTests {
         model.closeSplit()
         try await wait(1)
         check(model.splitPath == nil && !webViews(window.contentView!).contains(split), "Closing the split leaves the open page alone")
-        // A page's title is its file name, in a block of its own above the text.
         check(AppModel.withoutNameHeading("# N\n\nBody",name:"N") == "Body" && AppModel.withoutNameHeading("# N\r\n\r\nBody",name:"N") == "Body" && AppModel.withoutNameHeading("# N\n",name:"N") == "" && AppModel.withoutNameHeading("# Other\n\nBody",name:"N") == "# Other\n\nBody" && AppModel.withoutNameHeading("Plain",name:"N") == "Plain", "Only a first-line heading repeating the file name is dropped")
         try "# Title one\n\nBody one.\n".write(to:root.appendingPathComponent("T1.md"),atomically:true,encoding:.utf8)
         try "Just text, no heading.\n".write(to:root.appendingPathComponent("N.md"),atomically:true,encoding:.utf8)
@@ -177,14 +172,12 @@ struct SplitViewTests {
         try await wait(1.5)
         check(disk("Renamed one.md").contains("After rename."), "Typing after a rename saves to the renamed file")
 
-        // Going to another page ends the title edit too, with no blur in between.
         try await typeTitle(mainView,"Left behind")
         model.open(file("T2.md"))
         try await wait(2)
         title = try await shownTitle(mainView)
         check(model.currentPagePath == "T2.md" && disk("Left behind.md").contains("After rename.") && title == "T2", "Leaving a page with its title being edited renames it (\(title))")
 
-        // A new page's title field does the same once its file exists.
         model.newPageFromEditor()
         try await wait(1)
         model.draftTitle = "Draft one"

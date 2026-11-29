@@ -2,7 +2,6 @@ import SwiftUI
 import WebKit
 import UniformTypeIdentifiers
 
-/// A page, read-only, in the same web editor the Mac app uses.
 struct MarkdownScreen: View {
     @EnvironmentObject private var store: ReaderStore
     @EnvironmentObject private var router: ReaderRouter
@@ -19,7 +18,6 @@ struct MarkdownScreen: View {
             router.push(page.relativePath,fragment:linked.removingPercentEncoding ?? linked)
         }
         .ignoresSafeArea(edges:.bottom).background(Color.canvas)
-        // The page shows its own title, so the bar stays clear.
         .toolbar {
             ToolbarItem(placement:.principal) { Text("") }
             if let index = store.index, let place = RoadmapPayload.place(of:file,index:index) {
@@ -46,8 +44,6 @@ struct ReaderWebView: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeUIView(context: Context) -> WKWebView {
-        // A web view with the editor already loaded is taken from the pool, so a
-        // page shows without waiting for the editor's scripts to start.
         let (view,relay) = WebViewPool.shared.take()
         PerfLog.mark("web view taken (prewarmed \(relay.ready))")
         view.navigationDelegate = context.coordinator
@@ -63,7 +59,6 @@ struct ReaderWebView: UIViewRepresentable {
         view.stopLoading()
     }
 
-    /// Keeps one web view loaded and ready for the next page.
     @MainActor final class WebViewPool {
         static let shared = WebViewPool()
         private var spare: (WKWebView,Relay)?
@@ -78,7 +73,6 @@ struct ReaderWebView: UIViewRepresentable {
             config.userContentController.addUserScript(WKUserScript(source:ReaderWebView.touchScript,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
             let view = MenuFreeWebView(frame:CGRect(x:0,y:0,width:390,height:800),configuration:config)
             view.isOpaque = false; view.backgroundColor = .clear; view.scrollView.backgroundColor = .clear
-            // CodeMirror scrolls inside the page; the outer view must stay still.
             view.scrollView.isScrollEnabled = false; view.scrollView.bounces = false
             view.scrollView.contentInsetAdjustmentBehavior = .never
             view.allowsLinkPreview = false
@@ -92,7 +86,6 @@ struct ReaderWebView: UIViewRepresentable {
             return taken
         }
     }
-    /// Passes the page's messages and resource requests to whichever page took the view.
     final class Relay: NSObject, WKScriptMessageHandler, WKURLSchemeHandler {
         weak var coordinator: Coordinator?
         var ready = false
@@ -106,7 +99,6 @@ struct ReaderWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) { MainActor.assumeIsolated { coordinator?.webView(webView,stop:task) } }
     }
 
-    /// The touch adjustments live only in this app; the Mac editor never loads them.
     static let touchBasics: String = {
         let css = Bundle.main.url(forResource:"reader-touch",withExtension:"css").flatMap { try? String(contentsOf:$0,encoding:.utf8) } ?? ""
         let literal = (try? JSONSerialization.data(withJSONObject:[css])).flatMap { String(data:$0,encoding:.utf8) } ?? "[\"\"]"
@@ -118,7 +110,6 @@ struct ReaderWebView: UIViewRepresentable {
         })();
         """
     }()
-    /// The read-only reader has no comment rail, and a tapped picture opens full screen.
     static let touchScript: String = touchBasics + """
     (function(){
       var style=document.createElement('style');style.textContent='.cm-comments,.cm-comments-panel,.cm-comments-header,.cm-comments-opener,.cm-comments-solved,.cm-comment-badge{display:none!important}';document.head.appendChild(style);
@@ -174,7 +165,6 @@ struct ReaderWebView: UIViewRepresentable {
         }
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.frameInfo.isMainFrame, let value = message.body as? [String:Any], let type = value["type"] as? String else { return }
-            // Anything that would change a file (save, change, comments…) is not listened to.
             switch type {
             case "ready": becameReady()
             case "navigate":
@@ -220,7 +210,6 @@ struct ReaderWebView: UIViewRepresentable {
         }
         func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) { tasks.remove(ObjectIdentifier(task as AnyObject)) }
         private static let interactivePolicy = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' acdian-resource://interactive; style-src 'unsafe-inline' acdian-resource://interactive; img-src data: blob: acdian-resource://interactive; font-src data: acdian-resource://interactive; media-src data: blob:; connect-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'"
-        /// Interactive blocks load their frame and libraries from the app itself, as on the Mac.
         fileprivate static func serveInteractiveFrame(_ task: WKURLSchemeTask, request: URL, path: String) {
             let parts = (path.removingPercentEncoding ?? "").split(separator:"/").map(String.init)
             guard let resources = Bundle.main.resourceURL, !parts.isEmpty, !parts.contains(where:{ $0.hasPrefix(".") }) else { task.didFailWithError(URLError(.badURL)); return }
@@ -236,7 +225,6 @@ struct ReaderWebView: UIViewRepresentable {
         private struct PendingTask: @unchecked Sendable { let task: WKURLSchemeTask }
     }
     @MainActor static func serveInteractive(_ task: WKURLSchemeTask, request: URL, path: String) { Coordinator.serveInteractiveFrame(task,request:request,path:path) }
-    /// WebKit keeps message handlers strongly; this keeps only a weak link back.
     private final class MessageRelay: NSObject, WKScriptMessageHandler {
         weak var coordinator: Coordinator?
         init(_ coordinator: Coordinator) { self.coordinator = coordinator }

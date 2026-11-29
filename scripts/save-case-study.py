@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Save a case study Markdown file into ACdian's "Case Study" module.
-
-Usage: save-case-study.py [file.md]   (reads stdin when no file is given)
-Vault root: $ACDIAN_VAULT, else the app's pagesPath setting, else ACdian's iCloud folder.
-"""
 import json, os, re, subprocess, sys
 from pathlib import Path
 

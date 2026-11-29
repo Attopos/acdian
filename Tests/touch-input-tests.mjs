@@ -1,4 +1,3 @@
-// Run with: node Tests/touch-input-tests.mjs
 import assert from 'node:assert';
 import { dashPrefixFix, compositionFix } from '../Resources/touch-input.js';
 assert.strictEqual(dashPrefixFix('--- '),null,'Plain hyphens are left alone');

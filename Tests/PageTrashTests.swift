@@ -64,7 +64,6 @@ struct PageTrashTests {
         }
 
         do {
-            // A page's comments go to the trash with it, come back beside it, and expire with it.
             let (trash,pages) = try fixture("comments-round-trip")
             let comments = Data("{\"version\":1}".utf8)
             try write(text,pages,"Page.md")
@@ -356,8 +355,6 @@ struct PageTrashTests {
         do {
             let pages = try directory("commit-rollback")
             try write(text,pages,"Page.md")
-            // An invalid injected timestamp exercises the post-move commit
-            // failure path without depending on filesystem permissions.
             let trash = try PageTrash(root:pages,nowDate:{ Date(timeIntervalSince1970:.infinity) })
             try reject("A failed metadata commit must report failure") { _ = try trash.moveToTrash(relativePath:"Page.md") }
             try check(try Data(contentsOf:pages.appendingPathComponent("Page.md")) == text && trash.entries().isEmpty, "A failed commit must roll back the original payload when its path is still free")

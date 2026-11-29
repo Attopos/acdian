@@ -2,19 +2,15 @@ import SwiftUI
 import WebKit
 import UniformTypeIdentifiers
 
-/// The iPad's editor: the same web editor the Mac uses, with `editable` on. It
-/// lives for the whole session, and each page swaps the document inside it.
 @MainActor final class EditorHost: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WKNavigationDelegate, ObservableObject {
     enum Role { case main, split }
     static let shared = EditorHost(role:.main)
-    /// The second editor of split view, showing the model's split page.
     static let split = EditorHost(role:.split)
     let role: Role
     let view: WKWebView
     weak var model: AppModel? { didSet { if model !== oldValue { attachBridge() } } }
     var appearance = "dark"
     @Published private(set) var focused = false
-    /// A picture held down in the page: its link and the page it is on.
     @Published var imageMenu: (target: String, page: String)?
     private var ready = false
     private var documentID: UUID?
@@ -34,8 +30,6 @@ import UniformTypeIdentifiers
         config.websiteDataStore = .nonPersistent()
         let schemes = SchemeRelay()
         config.setURLSchemeHandler(schemes,forURLScheme:"acdian-resource")
-        // The flag is set before the editor's own script runs; the Mac never sets it.
-        // Whether the comments were put away, remembered across launches.
         let collapsed = UserDefaults.standard.bool(forKey:"commentsCollapsed") ? "1" : "0"
         config.userContentController.addUserScript(WKUserScript(source:"window.acdianTouch=true;try{localStorage.setItem('acdian.commentsCollapsed','\(collapsed)')}catch(e){}",injectionTime:.atDocumentStart,forMainFrameOnly:true))
         config.userContentController.addUserScript(WKUserScript(source:ReaderWebView.touchBasics,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
@@ -61,7 +55,6 @@ import UniformTypeIdentifiers
     }
     private func attachBridge() {
         guard let model, role == .main else { return }
-        // The web view has to take the keyboard before the page can focus its editor.
         model.editorFocus = { [weak self] in
             guard let self else { return }
             self.view.becomeFirstResponder()
@@ -141,8 +134,6 @@ import UniformTypeIdentifiers
             }
         }
     }
-    /// A formatting button above the keyboard, or undo/redo.
-    /// Shows or hides the comments, in both editors of split view.
     func toggleComments() {
         for host in [EditorHost.shared,EditorHost.split] { host.view.evaluateJavaScript("window.acdianToggleComments&&window.acdianToggleComments();",completionHandler:nil) }
     }
@@ -189,8 +180,6 @@ import UniformTypeIdentifiers
         guard let url = action.request.url, action.navigationType != .linkActivated else { decisionHandler(.cancel); return }
         decisionHandler(url.isFileURL || url.scheme == "acdian-resource" || url.scheme == "about" ? .allow : .cancel)
     }
-    /// WebKit killed the page's process: load it again and restore the document
-    /// from the model, which keeps the text of every edit it has received.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { load() }
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         guard let request = task.request.url, let components = URLComponents(url:request,resolvingAgainstBaseURL:false) else { task.didFailWithError(URLError(.badURL)); return }
@@ -239,8 +228,6 @@ struct EditorWebView: UIViewRepresentable {
         host.model = model; host.appearance = colorScheme == .light ? "light" : "dark"
         attach(container); host.render()
     }
-    /// A container that is on its way out must not take the web view back from
-    /// the one that replaced it, or the page ends up blank.
     private func attach(_ container: UIView) {
         let view = host.view
         guard view.superview !== container, view.window == nil || container.window != nil else { return }
@@ -248,8 +235,6 @@ struct EditorWebView: UIViewRepresentable {
     }
 }
 
-/// A web view without Apple's edit callout (Copy, Look Up, Translate, Share).
-/// The main menu, which holds the iPad keyboard shortcuts, is left alone.
 final class MenuFreeWebView: WKWebView {
     override func buildMenu(with builder: UIMenuBuilder) {
         super.buildMenu(with:builder)

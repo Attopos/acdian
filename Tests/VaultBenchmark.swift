@@ -1,8 +1,6 @@
 import SwiftUI
 import AppKit
 
-// Times scanning, reading and searching a pages folder with thousands of pages.
-// Usage: vault-benchmark <pages folder>
 @main
 struct VaultBenchmark {
     @MainActor static func main() async throws {

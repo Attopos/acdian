@@ -37,25 +37,18 @@ import AppKit
     private var terminationPending = false
     private var lastWindowCloseApproved = false
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // The editor page loads while the window comes up, so the first page opens at once.
         _ = LiveEditorHost.shared
-        // A drag released outside any drop target, or cancelled with Esc, gets
-        // no drop callback; the next mouse-up or key press clears its highlight.
         NSEvent.addLocalMonitorForEvents(matching:[.leftMouseUp,.leftMouseDown,.keyDown]) { [weak self] event in
             if let model = self?.model, model.sidebarDrop != nil || model.draggingPath != nil { DispatchQueue.main.async { model.setSidebarDrop(nil); model.draggingPath = nil } }
             return event
         }
         NSApp.appearance = model?.appearance.nsAppearance ?? AppAppearance(rawValue:UserDefaults.standard.string(forKey:"appAppearance") ?? "")?.nsAppearance; AppIconStyle.stored().apply(); AppDelegate.syncSystemLanguage(AppLanguage.stored()); NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps:true) }
-    // AppKit reads its menus and bundle strings once at launch, so a language
-    // change saves the choice and relaunches to load every resource in it.
     static func syncSystemLanguage(_ language: AppLanguage) { UserDefaults.standard.set([language.rawValue],forKey:"AppleLanguages") }
     static func switchLanguage(to language: AppLanguage, model: AppModel) {
         guard language != model.language else { return }
         model.language = language
         syncSystemLanguage(language)
         UserDefaults.standard.synchronize()
-        // A helper waits for this process to exit, then reopens the app. If the
-        // quit is cancelled (unsaved edits), it gives up instead of relaunching later.
         let script = "for i in $(seq 1 150); do kill -0 \(ProcessInfo.processInfo.processIdentifier) 2>/dev/null || { /usr/bin/open \"$0\"; exit 0; }; sleep 0.2; done"
         let helper = Process()
         helper.executableURL = URL(fileURLWithPath:"/bin/sh")

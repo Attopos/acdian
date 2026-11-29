@@ -17,13 +17,10 @@ const commands = [
   {id:'toggle',label:'Toggle',description:'折叠块',icon:'▸',insert:'> [!toggle] \n> ',caret:12,special:true,aliases:'toggle fold collapse details 折叠 折叠块 折叠列表 展开'},
   {id:'table',label:'Table',description:'表格',icon:'▦',table:true,aliases:'table grid sheet 表格 表 网格'},
   {id:'divider',label:'Divider',description:'分割线',icon:'—',divider:true,aliases:'divider separator rule line hr 分割线 分隔线 横线 水平线'},
-  // Asks the app to pick an image, which it copies into Attachments and embeds here.
   {id:'image',label:'Image',description:'图片',icon:'▨',action:'image',aliases:'image picture photo img 图片 图像 照片 插图'}
 ];
-// The blocks a line can be turned into; commands that hand off to the app are not blocks.
 export const newCallout='> [!idea|💡] ';
 export const blockCommands = commands.filter(command=>!command.action&&!command.table&&!command.divider&&!command.special);
-// What commands that hand off to the app do, such as picking an image.
 const slashActions = Facet.define({combine:values=>Object.assign({},...values)});
 const selectCommand = StateEffect.define();
 const closeMenu = StateEffect.define();
@@ -35,9 +32,7 @@ function context(state) {
   if(state.readOnly || state.selection.ranges.length !== 1 || !selection.empty) return null;
   const line = state.doc.lineAt(selection.head);
   const before = line.text.slice(0,selection.head-line.from);
-  // A slash starts a block command, while paths and slashes in prose stay literal.
   let match = /^( {0,3})(?:(?:#{1,6}|>|[-+*]|\d+[.)]) (?:\[[ xX]\] )?)?\/([^/\n]*)$/.exec(before);
-  // Inside a line, a slash typed after a space opens the menu too ("空格 /", as in Feishu).
   let inline=false;
   if(!match){const mid=/\S[ \u3000]\/([^\s/]*)$/.exec(before);if(mid){match=[mid[0],'',mid[1]];inline=true;}}
   if(!match || /^\s/.test(match[2])) return null;
@@ -50,8 +45,6 @@ function context(state) {
   const labels=uiMessages(state).commands;
   const options = commands.map(command=>({...command,label:labels[command.id][0],description:labels[command.id][1]}))
     .filter(command=>words.every(word=>(command.label+' '+command.description+' '+command.aliases+' '+spanishAliases[command.id]).toLowerCase().includes(word)));
-  // Commands whose name or a keyword starts with what was typed come first, so
-  // "/表" offers Table before lists that merely contain 表 (无序列表).
   if(words.length){
     const leads=command=>(command.label+' '+command.description+' '+command.aliases+' '+spanishAliases[command.id]).toLowerCase().split(/\s+/).some(term=>term.startsWith(words[0]));
     options.sort((a,b)=>Number(leads(b))-Number(leads(a)));
@@ -90,8 +83,6 @@ const menuState = StateField.define({
   ]
 });
 
-// A new table of `rows` lines (the first is the header) and `columns` empty
-// cells, kept apart from neighbouring text by blank lines so it parses as a table.
 export function tableSource(rows,columns) {
   const row='|'+Array(columns).fill('  ').join('|')+'|';
   return [row,'|'+Array(columns).fill(' --- ').join('|')+'|',...Array(Math.max(0,rows-1)).fill(row)].join('\n');
@@ -110,8 +101,6 @@ function insertTable(view,menu,rows,columns) {
   view.focus();return true;
 }
 
-// "--- " on a line of its own, with the caret on a new line below it. Directly
-// under text it would turn that text into a heading, so a blank line goes first.
 function insertDivider(view,menu) {
   const {state}=view,line=state.doc.lineAt(menu.to);
   const suffix=line.text.slice(menu.to-line.from).trim();
@@ -125,15 +114,12 @@ function insertDivider(view,menu) {
   view.focus();return true;
 }
 
-// A command picked from a slash typed inside a line: the " /query" goes, then a
-// block kind turns the whole line into it, and anything else goes in below.
 function applyInline(view,menu,command,size) {
   const {state}=view,space=/[ \u3000]/.test(state.doc.sliceString(menu.slash-1,menu.slash))?1:0;
   view.dispatch({changes:{from:menu.slash-space,to:menu.to},selection:{anchor:menu.slash-space},effects:closeMenu.of(null),userEvent:'delete.slash-command'});
   if(!command.table&&!command.divider&&!command.action&&!command.special){setBlock(command.id)(view);view.focus();return true;}
   const line=view.state.doc.lineAt(view.state.selection.main.head);
   if(command.table||command.divider) {
-    // One new line: the table or divider puts its own blank line above it.
     view.dispatch({changes:{from:line.to,insert:'\n'},selection:{anchor:line.to+1},userEvent:'input.slash-command'});
     const below={from:line.to+1,to:line.to+1,indent:'',open:true};
     return command.table?insertTable(view,below,size?.rows||3,size?.columns||3):insertDivider(view,below);
@@ -151,13 +137,10 @@ function applyCommand(view,id,size) {
   if(command.table) return insertTable(view,menu,size?.rows||3,size?.columns||3);
   if(command.divider) return insertDivider(view,menu);
   if(command.action) {
-    // The typed command and any list or quote marker go, so the image the app
-    // inserts has the line to itself, which is how an embed shows as a picture.
     view.dispatch({changes:{from:menu.from,to:menu.to,insert:menu.indent},selection:{anchor:menu.from+menu.indent.length},effects:closeMenu.of(null),userEvent:'delete.slash-command'});
     view.focus();view.state.facet(slashActions)[command.action]?.(view);return true;
   }
   const suffix=view.state.doc.lineAt(menu.to).text.slice(menu.to-view.state.doc.lineAt(menu.to).from);
-  // Wrap existing text when changing a block to code or callout.
   let insert=command.insert;
   let to=menu.to;
   if(command.id==='code' && suffix) { insert='```\n'+suffix+'\n```';to+=suffix.length; }
@@ -178,8 +161,6 @@ function createTooltip(view) {
   const title=document.createElement('div');title.className='cm-slash-title';
   const list=document.createElement('div');list.className='cm-slash-options';
   dom.append(title,list);
-  // Beside the Table option, a grid to pick the size: hover sets rows and
-  // columns, a click inserts that table. Enter on the option inserts 3 × 3.
   const GRID=8,picker=document.createElement('div');picker.className='cm-table-picker';picker.hidden=true;
   const pickerLabel=document.createElement('div');pickerLabel.className='cm-table-picker-label';
   const grid=document.createElement('div');grid.className='cm-table-picker-grid';

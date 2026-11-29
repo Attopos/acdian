@@ -2,7 +2,6 @@ import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
 
-/// The iPad app: the editing counterpart of the iPhone's read-only reader.
 struct EditorRoot: View {
     @StateObject private var holder = ModelHolder()
     var body: some View {
@@ -13,11 +12,8 @@ struct EditorRoot: View {
     }
 }
 
-/// Finds the pages location first, because the model reads the saved one when it starts.
 @MainActor final class ModelHolder: ObservableObject {
     @Published var model: AppModel?
-    /// A refresh during the first load would discard that load, and with it the
-    /// reopening of the last tab, so it waits until the first load is done.
     static func refreshWhenLoaded(_ model: AppModel) {
         guard !model.loading, model.index != nil else {
             DispatchQueue.main.asyncAfter(deadline:.now() + 1) { refreshWhenLoaded(model) }
@@ -28,7 +24,6 @@ struct EditorRoot: View {
     }
     func start() {
         guard model == nil else { return }
-        // Until a language is picked in Settings, the iPad follows the device.
         if UserDefaults.standard.string(forKey:"appLanguage") == nil { UserDefaults.standard.set(AppLanguage.forDevice.rawValue,forKey:"appLanguage") }
         DispatchQueue.global(qos:.userInitiated).async {
             let found = ReaderFiles.pagesRoot()
@@ -39,7 +34,6 @@ struct EditorRoot: View {
                 self.model = model
                 PerfLog.mark("iPad pages root \(found.root.path) (iCloud \(found.iCloud))")
                 if PerfLog.enabled { DispatchQueue.main.asyncAfter(deadline:.now() + 30) { PerfLog.mark("after launch: \(model.index?.files.count ?? 0) files, page open: \(model.selected?.relativePath ?? "none"), tabs: \(model.tabs.count)")
-                    // The listing, for comparing with the Mac; written to the app's own folder, not the pages.
                     let list = (model.index?.files ?? []).map(\.relativePath).sorted().joined(separator:"\n")
                     try? list.write(to:FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("perf-files.txt").deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("tmp/perf-files.txt"),atomically:true,encoding:.utf8)
                 } }
@@ -49,7 +43,6 @@ struct EditorRoot: View {
     }
 }
 
-/// Sheets the workspace can show; one at a time.
 enum EditorSheet: Identifiable {
     case rename(VaultEntry), move(VaultEntry), module(PageModule?), settings, cardIndex(VaultEntry)
     var id: String {
@@ -110,7 +103,6 @@ struct EditorWorkspace: View {
             if phase == .active { ModelHolder.refreshWhenLoaded(model) }
         }
     }
-    /// The Mac's menu shortcuts, which iPadOS also lists when ⌘ is held down.
     private var shortcuts: some View {
         Group {
             Button(model.localized("新建页面")) { model.newPageFromEditor() }.keyboardShortcut("n")
@@ -126,7 +118,6 @@ struct EditorWorkspace: View {
             Button(model.localized("显示或隐藏评论")) { EditorHost.shared.toggleComments() }.keyboardShortcut("c",modifiers:[.command,.option])
         }.opacity(0).frame(width:0,height:0).accessibilityHidden(true)
     }
-    /// The editor's latest text is asked for, and written, before iOS suspends the app.
     private func saveInBackground() {
         var task = UIBackgroundTaskIdentifier.invalid
         func finish() { if task != .invalid { UIApplication.shared.endBackgroundTask(task); task = .invalid } }
@@ -134,7 +125,6 @@ struct EditorWorkspace: View {
         model.withEditorSnapshot({ model.save(); model.saveSplit(); finish() },onFailure:{ model.save(); finish() })
     }
     private func importFiles(_ urls: [URL]) {
-        // Files from another app stay readable only while their scope is open.
         let scoped = urls.filter { $0.startAccessingSecurityScopedResource() }
         model.insertAttachments(urls)
         scoped.forEach { $0.stopAccessingSecurityScopedResource() }
@@ -149,7 +139,6 @@ struct EditorWorkspace: View {
     }
 }
 
-/// Modules at the top level, the active module's pages as a tree below, search on top.
 struct SidebarList: View {
     @ObservedObject var model: AppModel
     @Binding var sheet: EditorSheet?
@@ -178,7 +167,6 @@ struct SidebarList: View {
                             }
                             .accessibilityIdentifier("module-" + module.folder)
                         }
-                        // Dragging a module reorders the launcher, as on the Mac.
                         .onMove { from,to in
                             guard let index = from.first else { return }
                             model.moveModule(shown[index].id,before:to < shown.count ? shown[to].id : "")
@@ -193,7 +181,6 @@ struct SidebarList: View {
             }
         }
         .listStyle(.sidebar).refreshable { model.refresh() }
-        // Trash and Settings stay at the bottom of the sidebar, below the scrolling list, as on the Mac.
         .safeAreaInset(edge:.bottom,spacing:0) {
             VStack(alignment:.leading,spacing:0) {
                 Divider()
@@ -294,7 +281,6 @@ struct DetailPane: View {
     }
 }
 
-/// Open pages as tabs, restored on relaunch by the shared model, as on the Mac.
 struct TabStrip: View {
     @ObservedObject var model: AppModel
     var body: some View {
@@ -317,8 +303,6 @@ struct TabStrip: View {
     }
 }
 
-/// Formatting buttons above the keyboard, instead of the Mac's floating toolbar,
-/// which would collide with the system's own edit menu.
 struct FormatBar: View {
     private let actions: [(String,String)] = [("bold","bold"),("italic","italic"),("strike","strikethrough"),("code","chevron.left.forwardslash.chevron.right"),("h1","textformat.size"),("bullet","list.bullet"),("todo","checklist"),("quote","text.quote"),("comment","text.bubble"),("undo","arrow.uturn.backward"),("redo","arrow.uturn.forward")]
     var body: some View {
@@ -409,8 +393,6 @@ struct MoveSheet: View {
     }
 }
 
-/// A new page's title, typed above the editor as on the Mac; the page gets its
-/// file name from it once something is written.
 struct DraftTitleField: View {
     @ObservedObject var model: AppModel
     @FocusState private var focused: Bool
@@ -427,16 +409,12 @@ struct DraftTitleField: View {
     }
 }
 
-/// The open page and a second one side by side. The divider can be dragged
-/// (double-tap to centre it), and the sides swapped, as on the Mac.
 struct SplitPanes: View {
     @ObservedObject var model: AppModel
     let split: VaultEntry
     @State private var dragStart: CGFloat?
     var body: some View {
         GeometryReader { geometry in
-            // The panes keep their places in the view tree and only change sides,
-            // so their web views are never torn down by a swap.
             let width = geometry.size.width, divider = max(200,min(width - 200,width * model.splitFraction))
             HStack(spacing:0) {
                 EditorWebView(model:model).environment(\.layoutDirection,.leftToRight)
@@ -450,7 +428,6 @@ struct SplitPanes: View {
     private func handle(width: CGFloat, divider: CGFloat) -> some View {
         ZStack { Rectangle().fill(Color.faint).frame(width:1); Capsule().fill(Color.secondary.opacity(0.5)).frame(width:4,height:40) }
             .frame(width:14).frame(maxHeight:.infinity).contentShape(Rectangle())
-            // Measured in the window, because the divider itself moves while it is dragged.
             .gesture(DragGesture(minimumDistance:2,coordinateSpace:.global).onChanged { drag in
                 let origin = dragStart ?? divider; dragStart = origin
                 model.splitFraction = min(max((origin + drag.translation.width) / width,0.2),0.8)
@@ -478,25 +455,19 @@ struct ShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
-/// Brings every page in the iCloud folder onto the iPad. iOS keeps pages it has
-/// not been asked for as placeholders, which the editor's listing cannot use, so
-/// all of them are requested, and the pages list is refreshed as they arrive.
 enum ICloudDownloader {
     static func start(root: URL, refresh: @escaping @MainActor () -> Void) {
         DispatchQueue.global(qos:.utility).async {
             var last = -1, quiet = 0
-            // Keep asking until nothing is left or nothing has changed for a few minutes.
             while quiet < 60 {
                 let waiting = requestMissing(root:root)
                 PerfLog.mark("iCloud pages still downloading: \(waiting)")
-                // The first pass only asks; the list is refreshed once pages have arrived.
                 if waiting != last { if last >= 0 { DispatchQueue.main.async { refresh() } }; last = waiting; quiet = 0 } else { quiet += 1 }
                 if waiting == 0 { return }
                 Thread.sleep(forTimeInterval:5)
             }
         }
     }
-    /// Asks for every placeholder under the root and returns how many there are.
     private static func requestMissing(root: URL) -> Int {
         let manager = FileManager.default
         guard let walk = manager.enumerator(at:root,includingPropertiesForKeys:[.ubiquitousItemDownloadingStatusKey],options:[],errorHandler:{ _,_ in true }) else { return 0 }
