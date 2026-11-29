@@ -385,7 +385,7 @@ enum RoadmapPayload {
         var pages: [[String: Any]] = [], keys: [String: String] = [:], infos: [(key: String, path: String, links: [String])] = []
         for page in files {
             let key = String(page.relativePath.dropFirst(prefix.count).dropLast(3)), info = RoadmapPages.info(page)
-            keys[page.url.standardizedFileURL.path] = key
+            keys[page.relativePath] = key
             infos.append((key,page.relativePath,info.links))
             pages.append(["key":key,"title":(page.name as NSString).deletingPathExtension,"summary":info.summary,"modified":page.modified?.timeIntervalSince1970 ?? 0,"exists":true,
                           "figures":info.figures.compactMap { RoadmapPages.resource($0,from:page.relativePath) }])
@@ -400,7 +400,7 @@ enum RoadmapPayload {
         for item in infos {
             guard let from = nodeOf[item.key] else { continue }
             for link in item.links {
-                guard let url = index.resolve(link,from:item.path), let key = keys[url.standardizedFileURL.path], let to = nodeOf[key], to != from,
+                guard let target = index.resolvedEntry(link,from:item.path), let key = keys[target.relativePath], let to = nodeOf[key], to != from,
                       seen.insert(from < to ? from + "|" + to : to + "|" + from).inserted else { continue }
                 mentions.append([from,to])
             }

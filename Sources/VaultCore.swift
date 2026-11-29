@@ -335,6 +335,16 @@ struct VaultIndex {
     /// The containing note's relative path supplies the relative-link base.
     /// Ambiguous bare names deliberately return nil instead of opening a guess.
     func resolve(_ rawTarget: String, from currentPath: String) -> URL? {
+        locate(rawTarget, from: currentPath, secureURL)
+    }
+
+    /// The listed file a link points to, by the same rules as `resolve` but
+    /// without touching the disk, for counting links between known pages.
+    func resolvedEntry(_ rawTarget: String, from currentPath: String) -> VaultEntry? {
+        locate(rawTarget, from: currentPath) { $0 }
+    }
+
+    private func locate<T>(_ rawTarget: String, from currentPath: String, _ accept: (VaultEntry) -> T?) -> T? {
         var target = rawTarget.trimmingCharacters(in: .whitespacesAndNewlines)
         if target.hasPrefix("![["), target.hasSuffix("]]") {
             target = String(target.dropFirst(3).dropLast(2))
@@ -355,7 +365,7 @@ struct VaultIndex {
 
         if target.isEmpty {
             guard let current = Self.normalizedPath(currentPath, base: []) else { return nil }
-            return lookup(current)
+            return lookup(current, accept)
         }
         if target.lowercased().hasPrefix("file:") {
             guard let url = URL(string: encodedTarget), url.isFileURL,
@@ -363,7 +373,7 @@ struct VaultIndex {
                   let file = files.first(where: {
                       $0.url.standardizedFileURL.resolvingSymlinksInPath() == url.standardizedFileURL.resolvingSymlinksInPath()
                   }) else { return nil }
-            return secureURL(file)
+            return accept(file)
         }
         // Schemes, protocol-relative URLs, and external links never become a
         // local basename fallback.
@@ -384,7 +394,7 @@ struct VaultIndex {
             paths.append(rooted)
         }
         for path in paths {
-            if let url = lookupWithMarkdownExtension(path) { return url }
+            if let found = lookupWithMarkdownExtension(path, accept) { return found }
         }
 
         // Bare attachment and note names can live anywhere in an Obsidian vault.
@@ -392,23 +402,23 @@ struct VaultIndex {
         for name in [target, target + ".md", target + ".markdown"] {
             if let candidates = byBasename[Self.foldedKey(name)] {
                 guard candidates.count == 1 else { return nil }
-                return secureURL(candidates[0])
+                return accept(candidates[0])
             }
         }
         return nil
     }
 
-    private func lookupWithMarkdownExtension(_ path: String) -> URL? {
+    private func lookupWithMarkdownExtension<T>(_ path: String, _ accept: (VaultEntry) -> T?) -> T? {
         for candidate in [path, path + ".md", path + ".markdown"] {
-            if let url = lookup(candidate) { return url }
+            if let found = lookup(candidate, accept) { return found }
         }
         return nil
     }
 
-    private func lookup(_ path: String) -> URL? {
-        if let exact = byPath[Self.key(path)] { return secureURL(exact) }
+    private func lookup<T>(_ path: String, _ accept: (VaultEntry) -> T?) -> T? {
+        if let exact = byPath[Self.key(path)] { return accept(exact) }
         if let matches = byFoldedPath[Self.foldedKey(path)], matches.count == 1 {
-            return secureURL(matches[0])
+            return accept(matches[0])
         }
         return nil
     }
@@ -437,8 +447,9 @@ struct VaultIndex {
         value.precomposedStringWithCanonicalMapping
     }
 
+    private static let posix = Locale(identifier: "en_US_POSIX")
     private static func foldedKey(_ value: String) -> String {
-        key(value).folding(options: [.caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        key(value).folding(options: [.caseInsensitive], locale: posix)
     }
 
     private static func normalizedPath(_ value: String, base: [String]) -> String? {

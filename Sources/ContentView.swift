@@ -87,6 +87,12 @@ struct ContentView: View {
         }
         .overlay { if model.showingJump { QuickJumpView() } else if model.showingSearch { VaultSearchView() } }
         .background(Color.canvas).tint(.acPink)
+        .task(id:model.indexGeneration) {
+            try? await Task.sleep(nanoseconds:800_000_000)
+            let homes = model.moduleHomes
+            let files = model.componentInstances.filter { $0.instance.component == .roadmap && homes.contains($0.file.relativePath) }.map(\.file)
+            RoadmapHost.prewarm(model,files,appearance:NSApp.effectiveAppearance.bestMatch(from:[.aqua,.darkAqua]) == .aqua ? "light" : "dark")
+        }
         .environment(\.locale,model.language.locale)
         .frame(minWidth:920,minHeight:620)
         .alert("ACdian",isPresented:Binding(get:{model.error != nil},set:{if !$0 { model.error = nil }})) { Button(model.localized("好"),role:.cancel) { model.error = nil } } message: { Text(model.error ?? "") }

@@ -5,41 +5,61 @@ struct RoadmapView: NSViewRepresentable {
     @ObservedObject var model: AppModel
     let file: VaultEntry
     @Environment(\.colorScheme) private var colorScheme
-    func makeCoordinator() -> Coordinator { Coordinator(model:model,file:file) }
-    func makeNSView(context: Context) -> WKWebView { context.coordinator.host.view }
+    func makeCoordinator() -> RoadmapHost { RoadmapHost.host(model,file) }
+    func makeNSView(context: Context) -> WKWebView { context.coordinator.web.view }
     func updateNSView(_ view: WKWebView, context: Context) {
-        let coordinator = context.coordinator
-        coordinator.file = file
-        coordinator.host.bridge.appearance = colorScheme == .light ? "light" : "dark"
-        coordinator.host.bridge.refresh()
+        let host = context.coordinator
+        host.file = file
+        host.web.bridge.appearance = colorScheme == .light ? "light" : "dark"
+        host.web.bridge.refresh()
     }
-    static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) { coordinator.host.close() }
+    static func dismantleNSView(_ view: WKWebView, coordinator: RoadmapHost) { coordinator.release() }
+}
 
-    @MainActor final class Coordinator {
-        let host = ComponentWebHost(page:"roadmap")
-        weak var model: AppModel?
-        var file: VaultEntry
-        init(model: AppModel, file: VaultEntry) {
-            self.model = model; self.file = file
-            let bridge = host.bridge
-            bridge.state = { [weak self] in
-                guard let self, let model = self.model else { return "" }
-                return "\(model.indexGeneration)|\(model.roadmapRevision)|\(model.language.rawValue)|\(self.file.relativePath)|\(self.file.modified?.timeIntervalSince1970 ?? 0)"
-            }
-            bridge.payload = { [weak self] appearance in
-                guard let self else { return nil }
-                return self.model?.roadmapPayload(self.file,appearance:appearance,platform:"mac")
-            }
-            bridge.handle = { [weak self] value in
-                guard let self else { return false }
-                return self.model?.roadmapMessage(value,file:self.file) ?? false
-            }
-            bridge.savedView = { [weak self] in
-                guard let self else { return nil }
-                return self.model?.roadmapView(self.file)
-            }
-            host.start()
+@MainActor final class RoadmapHost {
+    private static var kept: [String: RoadmapHost] = [:]
+    private static func key(_ model: AppModel, _ path: String) -> String { (model.index?.root.path ?? "") + "|" + path }
+    static func host(_ model: AppModel, _ file: VaultEntry) -> RoadmapHost {
+        let key = key(model,file.relativePath)
+        if let host = kept[key], host.model === model, host.web.view.superview == nil { host.file = file; return host }
+        let host = RoadmapHost(model:model,file:file,kept:kept[key] == nil)
+        if host.isKept { kept[key] = host }
+        return host
+    }
+    static func prewarm(_ model: AppModel, _ files: [VaultEntry], appearance: String) {
+        for file in files where kept[key(model,file.relativePath)] == nil {
+            let host = RoadmapHost(model:model,file:file,kept:true)
+            host.web.bridge.appearance = appearance
+            kept[key(model,file.relativePath)] = host
         }
+    }
+    let web = ComponentWebHost(page:"roadmap")
+    weak var model: AppModel?
+    var file: VaultEntry
+    private let isKept: Bool
+    private init(model: AppModel, file: VaultEntry, kept: Bool) {
+        self.model = model; self.file = file; isKept = kept
+        let bridge = web.bridge
+        bridge.state = { [weak self] in
+            guard let self, let model = self.model else { return "" }
+            return "\(model.indexGeneration)|\(model.roadmapRevision)|\(model.language.rawValue)|\(self.file.relativePath)|\(self.file.modified?.timeIntervalSince1970 ?? 0)"
+        }
+        bridge.payload = { [weak self] appearance in
+            guard let self else { return nil }
+            return self.model?.roadmapPayload(self.file,appearance:appearance,platform:"mac")
+        }
+        bridge.handle = { [weak self] value in
+            guard let self else { return false }
+            return self.model?.roadmapMessage(value,file:self.file) ?? false
+        }
+        bridge.savedView = { [weak self] in
+            guard let self else { return nil }
+            return self.model?.roadmapView(self.file)
+        }
+        web.start()
+    }
+    func release() {
+        if isKept { web.bridge.send(["type":"flush"]) } else { web.close() }
     }
 }
 
