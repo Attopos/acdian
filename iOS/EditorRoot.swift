@@ -212,7 +212,7 @@ struct SidebarList: View {
         }
     }
     private var rows: [VaultEntry] {
-        let hidden = model.componentHiddenFolders
+        let hidden = model.componentHiddenFolders.union(model.moduleHomes)
         func visible(_ list: [VaultEntry]) -> [VaultEntry] { list.filter { !hidden.contains($0.relativePath) } }
         return visible(model.activeModule == nil ? model.sidebarEntries.filter { !$0.isDirectory } : model.sidebarEntries)
     }

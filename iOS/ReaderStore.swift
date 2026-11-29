@@ -247,7 +247,7 @@ extension AppLanguage {
     /// Folders a Card Index shows instead of the sidebar, as on the Mac.
     var hiddenSources: Set<String> { Set(components.values.filter(\.hideSource).map(\.source)) }
     func visible(_ entries: [VaultEntry]) -> [VaultEntry] {
-        let hidden = hiddenSources
+        let hidden = hiddenSources.union(modules.compactMap { $0.home })
         return entries.filter { !hidden.contains($0.relativePath) }
     }
     func module(containing path: String) -> PageModule? { modules.filter { $0.contains(path) }.max { $0.folder.count < $1.folder.count } }

@@ -257,7 +257,7 @@ struct ModuleDockTile: View {
     var body: some View {
         let active = model.activeModuleID == module.id
         let reordering = model.draggingPath == nil && dragging.wrappedValue != nil
-        Button { withAnimation(.easeInOut(duration:0.15)) { model.enterModule(active ? nil : module.id) } } label: {
+        Button { withAnimation(.easeInOut(duration:0.15)) { model.toggleModule(module.id) } } label: {
             HStack(spacing:8) {
                 Image(systemName:ModuleStyle.symbol(module.icon)).font(.system(size:11.5,weight:.medium)).foregroundStyle(ModuleStyle.tile(module.color)).frame(width:16)
                 Text(module.name).font(.system(size:12.5,weight:active ? .semibold : .regular)).lineLimit(1).truncationMode(.tail)

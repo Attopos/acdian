@@ -271,6 +271,29 @@ struct ModuleTests {
         atlas.movePage("Atlas/acdian/STATE.md",to:PageDropTarget(folder:"Atlas",anchor:"zeta",after:true))
         await pause(0.3)
         try check(fm.fileExists(atPath:atlasRoot.appendingPathComponent("Atlas/acdian/STATE.md").path),"Pages cannot be moved between folders of a read-only module")
+        let homeRoot = try vault("Home",[
+            "CS/Map.acdian":#"{"component":"roadmap","source":"CS","version":1,"title":"Map","domains":[{"id":"general","title":"Map","color":"graphite","order":0}],"nodes":[],"edges":[]}"#,
+            "CS/Net.md":"# Net\n", "Notes/Map notes.md":"# Notes\n",
+            ".acdian-modules.json":#"{"modules":[{"color":"sky","folder":"CS","hidden":false,"home":"CS/Map.acdian","icon":"terminal","kind":"pages","name":"CS"},{"color":"pink","folder":"Notes","hidden":false,"icon":"doc","kind":"pages","name":"Notes"}]}"#,
+        ])
+        let homes = try await model(homeRoot)
+        try check(homes.moduleHomes == ["CS/Map.acdian"],"A module's component home is known")
+        homes.enterModule("CS")
+        try check(!homes.scopedFiles.contains { $0.relativePath == "CS/Map.acdian" } && homes.scopedFiles.contains { $0.relativePath == "CS/Net.md" },"A module's home is not listed as a page")
+        try check(!homes.jumpResults("Map",everywhere:true).titles.contains { $0.relativePath == "CS/Map.acdian" },"Jump to page leaves the module home out")
+        try await open(homes,"CS/Net.md")
+        homes.enterModule("CS")
+        try await eventually("Entering a module with a home shows the home in place of the open page") { homes.selected == nil && homes.activeModuleID == "CS" }
+        homes.enterModule("Notes")
+        try await open(homes,"Notes/Map notes.md")
+        if let map = homes.index?.files.first(where: { $0.relativePath == "CS/Map.acdian" }) { homes.open(map) }
+        try await eventually("Opening a module home file shows that module's home") { homes.selected == nil && homes.activeModuleID == "CS" }
+        try check(!homes.tabs.contains { $0.path == "CS/Map.acdian" },"A module home never gets a tab")
+        homes.toggleModule("CS")
+        try check(homes.activeModuleID == nil,"Clicking the module while its home shows leaves the module")
+        try await open(homes,"Notes/Map notes.md")
+        homes.toggleModule("CS")
+        try await eventually("Clicking a module with a home opens it on the home") { homes.selected == nil && homes.activeModuleID == "CS" }
         print("Modules: \(checks) checks passed")
     }
 }

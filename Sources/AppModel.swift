@@ -330,7 +330,9 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             if memo.query == folded { return memo.result }
             candidates = memo.result
         } else {
+            let homes = moduleHomes
             candidates = index.files.filter { file in
+                if homes.contains(file.relativePath) { return false }
                 if let scope { return file.relativePath.hasPrefix(scope) }
                 return !hidden.contains(where: { file.relativePath.hasPrefix($0 + "/") })
             }
@@ -926,6 +928,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     /// Opens a page in its tab. A page whose tab still holds its text shows at
     /// once, and the file is checked in the background; `fromDisk` always reads it.
     func open(_ entry: VaultEntry, fragment: String = "", skipConfirmation: Bool = false, fromDisk: Bool = false, inPlace: Bool = false) {
+        if let module = modules.first(where: { $0.home == entry.relativePath && moduleHomes.contains(entry.relativePath) }) {
+            if fragment.hasPrefix("node:") { RoadmapFocus.pending[entry.relativePath] = String(fragment.dropFirst(5)); roadmapRevision &+= 1 }
+            showModuleHome(module.id); return
+        }
         guard !entry.isDirectory, entry.relativePath != currentPagePath || skipConfirmation else { return }
         openID = UUID()
         if skipConfirmation { openAfterSnapshot(entry,fragment:fragment,skipConfirmation:true,fromDisk:fromDisk,inPlace:inPlace) }
@@ -1055,7 +1061,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let files = Set(index.files.map(\.relativePath)), active = preferences.string(forKey:activeTabKey)
         let views = preferences.dictionary(forKey:tabViewsKey) as? [String:[Double]] ?? [:]
         var seen = Set<String>()
-        tabs = (preferences.stringArray(forKey:tabsKey) ?? []).filter { files.contains($0) && seen.insert($0).inserted }.map { PageTab(path:$0) }
+        let homes = moduleHomes
+        tabs = (preferences.stringArray(forKey:tabsKey) ?? []).filter { files.contains($0) && !homes.contains($0) && seen.insert($0).inserted }.map { PageTab(path:$0) }
         for tab in tabs {
             guard let path = tab.path, let view = views[path], view.count == 4, view.allSatisfy({ $0.isFinite && abs($0) < 1e12 }) else { continue }
             tabMemory[tab.id] = TabMemory(view:EditorViewState(anchor:max(0,Int(view[0])),head:max(0,Int(view[1])),scrollPosition:max(0,Int(view[2])),scrollOffset:view[3]))
@@ -1457,9 +1464,26 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         guard let root = index?.root else { return }
         do { try ModuleStore.save(modules,root:root,base:moduleBase); moduleBase = modules } catch { self.error = localizedError(error) }
     }
+    var moduleHomes: Set<String> { Set(modules.compactMap { $0.home }.filter { $0.hasSuffix("." + ComponentStore.fileExtension) }) }
     func enterModule(_ id: String?) {
+        if let id, let module = modules.first(where: { $0.id == id }), module.home.map(moduleHomes.contains) == true, selected != nil || showingTrash || showingMarket {
+            showModuleHome(id); return
+        }
         guard activeModuleID != id else { return }
         activeModuleID = id; query = ""
+    }
+    func toggleModule(_ id: String) {
+        let showingHome = selected == nil && !showingTrash && !showingMarket
+        if activeModuleID == id, showingHome || modules.first(where: { $0.id == id })?.home.map(moduleHomes.contains) != true { enterModule(nil) }
+        else { enterModule(id) }
+    }
+    func showModuleHome(_ id: String) {
+        openID = UUID()
+        withEditorSnapshot {
+            guard self.leavePage() else { return }
+            self.clearOpenDocument(); self.showingTrash = false; self.showingMarket = false; self.statusValue = .ready
+            self.activeModuleID = id; self.query = ""
+        }
     }
     /// A page opened from outside the active module brings its own module into the sidebar.
     private func followModule(to path: String) {
@@ -1597,11 +1621,12 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     static func tags(of entry: VaultEntry) -> [String] { entry.isDirectory ? [] : titleTags(editableName(entry)).tags }
     var scopedFiles: [VaultEntry] {
         guard let index else { return [] }
-        let scope = activeModule.map { $0.folder + "/" }, hidden = hiddenFolders, covered = componentHiddenFolders
-        return memo("scoped:\(scope ?? "")|\(hidden.joined(separator:"\n"))|\(covered.sorted().joined(separator:"\n"))") {
+        let scope = activeModule.map { $0.folder + "/" }, hidden = hiddenFolders, covered = componentHiddenFolders, homes = moduleHomes
+        return memo("scoped:\(scope ?? "")|\(hidden.joined(separator:"\n"))|\(covered.sorted().joined(separator:"\n"))|\(homes.sorted().joined(separator:"\n"))") {
             index.files.filter { file in
                 if let scope, !file.relativePath.hasPrefix(scope) { return false }
                 if scope == nil, hidden.contains(where: { file.relativePath.hasPrefix($0 + "/") }) { return false }
+                if homes.contains(file.relativePath) { return false }
                 return !covered.contains(where: { file.relativePath.hasPrefix($0 + "/") })
             }
         }
@@ -1696,8 +1721,9 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let facts = linkFacts
         let scope = everywhere ? nil : activeModule.map { $0.folder + "/" }
         let hidden = hiddenFolders
+        let homes = moduleHomes
         let files = index.files.filter { file in
-            guard Self.kind(of:file) != nil else { return false }
+            guard Self.kind(of:file) != nil, !homes.contains(file.relativePath) else { return false }
             if let scope { return file.relativePath.hasPrefix(scope) }
             return !hidden.contains(where: { file.relativePath.hasPrefix($0 + "/") })
         }

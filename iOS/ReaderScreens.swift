@@ -38,6 +38,7 @@ struct ModuleTileIcon: View {
 
 struct LauncherScreen: View {
     @EnvironmentObject private var store: ReaderStore
+    @EnvironmentObject private var router: ReaderRouter
     @State private var query = ""
     @AppStorage("phoneModule") private var chosen = ""
     var body: some View {
@@ -64,6 +65,19 @@ struct LauncherScreen: View {
                 }
                 if !store.usesICloud {
                     Label(store.localized("iCloud 不可用，正在显示本机文件夹。"),systemImage:"icloud.slash").font(.footnote).foregroundStyle(.secondary).padding(.horizontal,20)
+                }
+                if let module, let home = module.home, store.index?.files.contains(where: { $0.relativePath == home }) == true {
+                    Button { router.openFromList(home) } label: {
+                        HStack(spacing:11) {
+                            Image(systemName:"point.3.connected.trianglepath.dotted").foregroundStyle(Color.acPink).frame(width:24)
+                            Text(module.name).foregroundStyle(Color.ink)
+                            Spacer(minLength:6)
+                            Image(systemName:"chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        }.padding(.horizontal,14).frame(minHeight:50).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .background(Color.wash,in:RoundedRectangle(cornerRadius:12,style:.continuous))
+                    .padding(.horizontal,16)
                 }
                 if let module, let folder = store.folder(module.folder) {
                     let entries = store.visible(folder.children ?? [])

@@ -454,7 +454,7 @@ struct SidebarTree: View {
     private func rows() -> [Row] {
         var list: [Row] = []
         // A folder shown by a component is left out; the component stands for it.
-        let hidden = model.componentHiddenFolders
+        let hidden = model.componentHiddenFolders.union(model.moduleHomes)
         func add(_ entries: [VaultEntry], _ depth: Int) {
             for entry in entries where !hidden.contains(entry.relativePath) {
                 list.append(Row(entry:entry,depth:depth))
