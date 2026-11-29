@@ -1,9 +1,5 @@
 import XCTest
 
-/// The iPad's Mac features over a copy of Fixtures/Vault: new page and title,
-/// slash menu, tables, tabs kept across a relaunch, split view, rename, move,
-/// trash and restore, a new module, a Card Index, Settings and Attachments.
-/// Set TEST_RUNNER_ACDIAN_SHOTS and TEST_RUNNER_ACDIAN_DOCS like EditorTour.
 final class ParityTour: XCTestCase {
     private let app = XCUIApplication()
     private func shot(_ name: String) throws {
@@ -42,7 +38,6 @@ final class ParityTour: XCTestCase {
         let notes = app.buttons.matching(NSPredicate(format:"label BEGINSWITH 'Notes'")).firstMatch
         XCTAssertTrue(notes.waitForExistence(timeout:20)); notes.tap()
 
-        // A new page, its title typed in the page, then the slash menu and a table.
         app.buttons["newPage"].tap(); Thread.sleep(forTimeInterval:2)
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.waitForExistence(timeout:10))
@@ -56,26 +51,22 @@ final class ParityTour: XCTestCase {
         XCTAssertTrue(text("Notes/Fresh Page.md").contains("| Ink | 2 |"),"The table is written")
         let draftNew = app.descendants(matching:.any).matching(NSPredicate(format:"identifier BEGINSWITH 'tab-'")).count
         try shot("02-new-page-table")
-        // ⌘N from the hardware keyboard, while the editor has the focus.
         app.typeKey("n",modifierFlags:.command); Thread.sleep(forTimeInterval:2)
         XCTAssertTrue(app.textFields["draftTitle"].waitForExistence(timeout:5) && draftNew >= 1,"⌘N opens a new page")
         try shot("02b-command-n")
 
-        // Tabs: a second page opens in its own tab, and both come back after a relaunch.
         row("Notes/Same.md").tap(); Thread.sleep(forTimeInterval:2)
         XCTAssertTrue(app.descendants(matching:.any)["tab-Fresh Page"].exists && app.descendants(matching:.any)["tab-Same"].exists,"Two tabs")
         try shot("03-tabs")
         app.terminate(); app.launch()
         XCTAssertTrue(app.descendants(matching:.any)["tab-Same"].waitForExistence(timeout:15) && app.descendants(matching:.any)["tab-Fresh Page"].exists,"Tabs are restored on relaunch")
 
-        // Split view: another page beside the open one.
         if !row("Notes/Fresh Page.md").waitForExistence(timeout:5) { app.buttons.matching(NSPredicate(format:"label BEGINSWITH 'Notes'")).firstMatch.tap() }
         menu("Notes/Fresh Page.md","Open in split view")
         XCTAssertTrue(app.buttons["closeSplit"].waitForExistence(timeout:8),"Split view opens")
         try shot("04-split")
         app.buttons["closeSplit"].tap()
 
-        // Rename, move, trash and restore.
         menu("Notes/Fresh Page.md","Rename")
         let field = app.textFields["renameField"]; XCTAssertTrue(field.waitForExistence(timeout:5))
         field.tap(); field.press(forDuration:1.0); if app.menuItems["Select All"].exists { app.menuItems["Select All"].tap() }
@@ -94,7 +85,6 @@ final class ParityTour: XCTestCase {
         restore.tap()
         eventually("Restore") { exists("Archive/Renamed Page.md") }
 
-        // A new module, and a Card Index over a folder, with a card starred.
         app.buttons["modules"].tap(); Thread.sleep(forTimeInterval:1)
         app.buttons["New module"].tap()
         let name = app.textFields["moduleName"]; XCTAssertTrue(name.waitForExistence(timeout:5)); name.tap(); name.typeText("Ideas")
@@ -113,7 +103,6 @@ final class ParityTour: XCTestCase {
         else { XCTFail("The card shows a star") }
         try shot("07-card-index")
 
-        // Settings and the Attachments grid.
         app.buttons["Settings"].tap(); Thread.sleep(forTimeInterval:1)
         try shot("08-settings")
         app.buttons["OK"].firstMatch.tap(); Thread.sleep(forTimeInterval:1)

@@ -1,7 +1,5 @@
 import XCTest
 
-/// The iPad's comment sheet can be put away and brought back, the choice is kept
-/// across a relaunch, and it stays put away in split view. Runs on a fixture copy.
 final class CommentCollapseTour: XCTestCase {
     private let app = XCUIApplication()
     private func shot(_ name: String) {
@@ -32,7 +30,6 @@ final class CommentCollapseTour: XCTestCase {
         app.terminate(); app.launch(); Thread.sleep(forTimeInterval:4)
         XCTAssertTrue(app.webViews.firstMatch.buttons["Show comments"].waitForExistence(timeout:15),"Still put away after a relaunch")
         shot("c3-after-relaunch")
-        // Split view: the left page keeps its comments put away.
         showSidebar()
         app.buttons["module-Notes"].tap(); Thread.sleep(forTimeInterval:1)
         let same = app.buttons["row-Notes/Same.md"]; XCTAssertTrue(same.waitForExistence(timeout:5))

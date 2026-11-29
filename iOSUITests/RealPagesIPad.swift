@@ -1,13 +1,10 @@
 import XCTest
 
-/// Read-only look at the real pages on an iPad: modules, one page, one search.
-/// It types only into the search field, never into a page.
 final class RealPagesIPad: XCTestCase {
     func testRealPages() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("iPad only") }
         let app = XCUIApplication(); app.launchArguments = ["-appLanguage","en"]; app.launch()
         func shot(_ name: String) { Thread.sleep(forTimeInterval:2); let a = XCTAttachment(screenshot:XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
-        // The app reopens in the module it was left in.
         if app.buttons["modules"].waitForExistence(timeout:20) { app.buttons["modules"].tap() }
         let cs = app.buttons["module-CS"]
         XCTAssertTrue(cs.waitForExistence(timeout:60),"The CS module is listed")
@@ -18,7 +15,6 @@ final class RealPagesIPad: XCTestCase {
         XCTAssertTrue(page.waitForExistence(timeout:10),"A CS page is listed"); page.tap()
         XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout:10)); Thread.sleep(forTimeInterval:3)
         shot("p2-page")
-        // Search covers the open module, as on the Mac. The search field shows once the sidebar list is pulled down; ⌘F does the same with a keyboard.
         let search = app.searchFields.firstMatch
         if !search.exists { app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH 'row-CS/'")).firstMatch.swipeDown() }
         XCTAssertTrue(search.waitForExistence(timeout:5)); search.tap(); search.typeText("agents")
@@ -27,7 +23,6 @@ final class RealPagesIPad: XCTestCase {
         shot("p3-search")
     }
 
-    /// Trash and Settings sit at the bottom of the sidebar, in both orientations. Read-only.
     func testSidebarBottom() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("iPad only") }
         let app = XCUIApplication(); app.launchArguments = ["-appLanguage","en"]; app.launch()

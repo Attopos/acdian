@@ -1,9 +1,3 @@
-// Rebuild with: swift IconGenerator.swift [pink|black] [icns path] [png path]
-//   swift IconGenerator.swift pink Resources/AppIcon.icns Resources/AppIcon-Pink.png
-//   swift IconGenerator.swift black Resources/AppIcon-Black.icns Resources/AppIcon-Black.png
-// The ACdian mark: a flat tile with the A and C drawn as two round-capped strokes.
-// Pink with a black mark is the bundle's default icon; black with a pink mark is the alternative.
-// Geometry follows the SVG design (1024 canvas, y down); the in-app BrandMark uses the same paths.
 import AppKit
 
 let arguments = Array(CommandLine.arguments.dropFirst())
@@ -28,13 +22,11 @@ NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
 let context = NSGraphicsContext.current!.cgContext
 context.setAllowsAntialiasing(true)
 context.setShouldAntialias(true)
-// Flip once so every coordinate below is the SVG's own.
 context.translateBy(x: 0, y: 1024)
 context.scaleBy(x: 1, y: -1)
 
 let tile = CGPath(roundedRect: CGRect(x: 55, y: 55, width: 914, height: 914), cornerWidth: 211, cornerHeight: 211, transform: nil)
 context.saveGState()
-// Shadow offsets ignore the flip (they are in device space), so -7 still falls downward.
 context.setShadow(offset: CGSize(width: 0, height: -7), blur: 24, color: CGColor(gray: 0, alpha: 0.30))
 context.addPath(tile)
 context.setFillColor(tileColor)
@@ -53,7 +45,6 @@ c.move(to: CGPoint(x: 856, y: 352))
 c.addCurve(to: CGPoint(x: 672, y: 246), control1: CGPoint(x: 826, y: 290), control2: CGPoint(x: 762, y: 246))
 c.addCurve(to: CGPoint(x: 540, y: 296), control1: CGPoint(x: 618, y: 246), control2: CGPoint(x: 574, y: 264))
 
-// translate(512 512) scale(.88) translate(-512 -512) translate(22 -4) skewX(-5), innermost first.
 let markTransform = CGAffineTransform(a: 1, b: 0, c: tan(-5 * .pi / 180), d: 1, tx: 0, ty: 0)
     .concatenating(CGAffineTransform(translationX: 22, y: -4))
     .concatenating(CGAffineTransform(translationX: -512, y: -512))
@@ -99,8 +90,6 @@ for points in [16, 32, 128, 256, 512] {
 try manager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
 let result = try run("/usr/bin/iconutil", ["-c", "icns", iconset.path, "-o", destination.path])
 if result != 0 {
-    // iconutil can fail when its IconServices helper is unavailable in a sandbox.
-    // Modern ICNS also accepts these lossless PNG image chunks directly.
     let chunks: [(String, String)] = [
         ("icp4", "icon_16x16.png"), ("ic11", "icon_16x16@2x.png"),
         ("icp5", "icon_32x32.png"), ("ic12", "icon_32x32@2x.png"),

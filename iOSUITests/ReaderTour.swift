@@ -1,7 +1,5 @@
 import XCTest
 
-/// Walks the reader over a copy of Fixtures/Vault and saves a screenshot of each
-/// screen. Set TEST_RUNNER_ACDIAN_SHOTS and TEST_RUNNER_ACDIAN_DOCS when running.
 final class ReaderTour: XCTestCase {
     private let app = XCUIApplication()
     private var shots: URL { URL(fileURLWithPath:ProcessInfo.processInfo.environment["ACDIAN_SHOTS"] ?? NSTemporaryDirectory()) }
@@ -54,14 +52,12 @@ final class ReaderTour: XCTestCase {
         open("Welcome")
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.waitForExistence(timeout:15))
-        // A real device does not expose the web content to this test, so there the page is only photographed.
         let readable = web.descendants(matching:.any).matching(NSPredicate(format:"label CONTAINS %@","这是测试用笔记")).firstMatch.waitForExistence(timeout:8)
         #if targetEnvironment(simulator)
         XCTAssertTrue(readable,"the page should render")
         #endif
         try shot("04-page")
 
-        // Scroll to the picture, then open it.
         let image = web.images.firstMatch
         if readable {
             for _ in 0..<8 where !(image.exists && image.isHittable) { web.swipeUp() }
@@ -76,9 +72,7 @@ final class ReaderTour: XCTestCase {
             try shot("05-page-with-image")
         }
 
-        // The open page picks up a change to its file.
         if let apps = ProcessInfo.processInfo.environment["ACDIAN_DOCS"] {
-            // ACDIAN_DOCS is the simulator's app-data folder: installing can change the app's own folder name.
             let file = try XCTUnwrap(try FileManager.default.contentsOfDirectory(at:URL(fileURLWithPath:apps),includingPropertiesForKeys:nil)
                 .map { $0.appendingPathComponent("Documents/Welcome.md") }.first { FileManager.default.fileExists(atPath:$0.path) })
             var text = try String(contentsOf:file,encoding:.utf8)
