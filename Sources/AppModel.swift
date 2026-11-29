@@ -287,8 +287,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         return !text.sameBytes(originalText)
     }
     var markdownCount: Int { index?.files.filter { $0.ext == "md" }.count ?? 0 }
-    var imageCount: Int { index?.files.filter { Self.images.contains($0.ext) }.count ?? 0 }
-    var pdfCount: Int { index?.files.filter { $0.ext == "pdf" }.count ?? 0 }
     static let images = MediaKinds.images
     static let videos = MediaKinds.videos
     // The outline and character count are worked out once per text, not on every view update.

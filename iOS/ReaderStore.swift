@@ -234,7 +234,6 @@ extension AppLanguage {
         }
     }
     /// Card notes for the pages under a folder, from the page cache.
-    func cardNotes(_ folder: String) -> [String:String] { db?.notes(prefix:folder + "/") ?? [:] }
     nonisolated func cardNotesAsync(_ folder: String) async -> [String:String] {
         let db = await MainActor.run { self.db }
         return db?.notes(prefix:folder + "/") ?? [:]

@@ -19,7 +19,6 @@ const sheet = () => !compact() && S.platform === 'ios' && (innerHeight || 0) > (
 const rasterOn = () => !compact() && !S.editing && !!window.SvgRaster && S.rasterize !== false;
 const docked = () => !compact() && !sheet();
 const panelSpace = () => docked() ? 0 : $('panel').getBoundingClientRect().width + 12;
-const LEVELS = ['入门', '基础', '进阶', '实战'];
 const KIND_NAMES = { requires: '依赖', applies: '用到', related: '相关' };
 const COLORS = ['pink', 'black', 'rose', 'plum', 'amber', 'teal', 'sky', 'graphite'];
 
@@ -240,7 +239,7 @@ function drawnGlyph(markup) {
 const nodeGlyph = d => /^\s*</.test(d.glyph || '') ? drawnGlyph(d.glyph) || ICONS.circle : ICONS[GLYPH_ICONS[d.glyph] || d.glyph] || ICONS[d.draft ? 'circle-dashed' : 'file-text'];
 
 const S = { doc: null, pages: new Map(), mentions: [], theme: 'dark', editable: false, platform: 'mac', nodes: [], edges: [], byId: new Map(), domains: [], layout: null,
-  zoom: 'mid', focus: null, query: '', matches: [], showMentions: false, editing: false, t: d3.zoomIdentity, chain: new Set(), highlighted: new Set(), dirtyNodes: new Set(), dirtyEdges: new Set(), removed: {}, undo: [], legendClosed: true, loaded: false };
+  zoom: 'mid', focus: null, query: '', matches: [], showMentions: false, editing: false, t: d3.zoomIdentity, chain: new Set(), highlighted: new Set(), dirtyNodes: new Set(), dirtyEdges: new Set(), removed: {}, undo: [], loaded: false };
 
 // ---------- model ----------
 const tint = color => `var(--rm-${COLORS.includes(color) && color !== 'pink' ? color : 'graphite'})`;
@@ -569,7 +568,7 @@ function draw(animate = false) {
   if (tk) node.select('.title').html('');
   else node.select('.title').attr('y', d => d.d.subtitle ? NODE_H / 2 - 6.5 : NODE_H / 2 + 0.5).html(d => { const { tags, rest } = titleParts(d.d.title); const lead = tags.map(tag => `<tspan class="ttag">${esc(tag)}</tspan><tspan> </tspan>`).join(''); return lead + esc(fit(rest, d.w - 45 - tags.reduce((w, tag) => w + textWidth(tag + '  ', `500 11px ${FONT}`), 0))); }).each(function (d) { d3.select(this).selectAll('title').data([d.d.subtitle ? `${d.d.title} · ${d.d.subtitle}` : d.d.title]).join('title').text(t => t); });
   node.select('.summary').each(function (d) { d3.select(this).selectAll('tspan').data(d.lines).join('tspan').attr('x', tk ? NODE_H / 2 : 12).attr('y', (_, i) => tk ? NODE_H + 9 + i * 11.5 : NODE_H + 7 + i * 12.5).text(line => line); });
-  drawHandles(); drawMinimap(); drawHead(); applyState();
+  drawHandles(); drawHead(); applyState();
   $('empty').hidden = S.nodes.length > 0;
   if (!S.nodes.length) $('empty').innerHTML = `<div><b>${esc(T('这张路线图还是空的'))}</b>${S.editable ? esc(T('打开「编辑」，双击空白处新建节点。')) : ''}</div>`;
 }
@@ -689,7 +688,7 @@ function paint() {
     drawn = null; paintRaster();
     if (!live()) { world.attr('transform', S.t); setZoomMode(S.t.k >= NEAR ? 'near' : 'mid'); }
     if (raster.dirty) paintRaster();
-    drawViewport(); viewChanged();
+    viewChanged();
     return;
   }
   const z = S.z || toZoom(S.t), lift = drawn && !compact() && app.classList.contains('moving') ? covers(z) : null;
@@ -699,7 +698,7 @@ function paint() {
     drawn = z; world.attr('transform', z); svg.style('transform', null); backdrop();
   }
   setZoomMode(S.t.k >= NEAR ? 'near' : 'mid');
-  drawViewport(); viewChanged();
+  viewChanged();
 }
 function zoomLimits() { zoom.scaleExtent([compact() && S.layout ? Math.max(0.18, fitTransform().k * 0.45) : 0.18, 2.6]); }
 function backdrop() {
@@ -780,27 +779,6 @@ $('canvas').addEventListener('gesturechange', event => { if (S.platform === 'ios
 svg.on('click', event => { if (popoverOpen()) { closePopover(); return; } const hit = rasterOn() && S.zoom !== 'far' && nodeAtClient(event.clientX, event.clientY); if (hit) { focus(hit.id); return; } if (S.focus) focus(null); });
 svg.on('dblclick', event => { const hit = rasterOn() && S.zoom !== 'far' && nodeAtClient(event.clientX, event.clientY); if (hit) { openPage(hit.d.pages?.[0], false); return; } if (S.editing && !event.target.closest('.node, .edge')) newNodeAt(event); });
 
-// ---------- minimap ----------
-function drawMinimap() {
-  const b = S.layout.bounds, pad = 30, mini = d3.select('#minimap-svg');
-  mini.attr('viewBox', `${b.x - pad} ${b.y - pad} ${b.w + pad * 2} ${b.h + pad * 2}`);
-  mini.selectAll('rect.mm-region').data(S.layout.regions, d => d.id).join('rect').attr('class', 'mm-region').style('--tint', d => d.tint).attr('x', d => d.x).attr('y', d => d.y).attr('width', d => d.w).attr('height', d => d.h).attr('rx', 18);
-  mini.selectAll('rect.mm-node').data(S.nodes, d => d.id).join('rect').attr('class', 'mm-node').classed('draft', d => !!d.d.draft).attr('x', d => d.x).attr('y', d => d.y).attr('width', d => d.w).attr('height', NODE_H).attr('rx', 10);
-  mini.selectAll('rect.mm-view').data([0]).join('rect').attr('class', 'mm-view').attr('rx', 12).raise();
-  drawViewport();
-}
-function drawViewport() {
-  const { w, h } = viewport(), [x0, y0] = S.t.invert([0, 0]), [x1, y1] = S.t.invert([w, h]);
-  const b = S.layout.bounds;
-  $('minimap').classList.toggle('whole', x0 <= b.x + 8 && y0 <= b.y + 8 && x1 >= b.x + b.w - 8 && y1 >= b.y + b.h - 8);
-  d3.select('#minimap-svg .mm-view').attr('x', x0).attr('y', y0).attr('width', Math.max(0, x1 - x0)).attr('height', Math.max(0, y1 - y0));
-}
-function minimapDrag(event) {
-  const el = $('minimap-svg'), point = el.createSVGPoint(); point.x = event.clientX; point.y = event.clientY;
-  const at = point.matrixTransform(el.getScreenCTM().inverse()), { w, h } = viewport();
-  svg.call(zoom.transform, toZoom(d3.zoomIdentity.translate(w / 2 - at.x * S.t.k, h / 2 - at.y * S.t.k).scale(S.t.k)));
-}
-$('minimap').addEventListener('pointerdown', event => { event.preventDefault(); $('minimap').setPointerCapture(event.pointerId); minimapDrag(event); const moveTo = e => minimapDrag(e), stop = () => { $('minimap').removeEventListener('pointermove', moveTo); $('minimap').removeEventListener('pointerup', stop); }; $('minimap').addEventListener('pointermove', moveTo); $('minimap').addEventListener('pointerup', stop); });
 
 // ---------- figures ----------
 const themed = url => /\.svg(\?|$)/i.test(url.split('#')[0]) && url.startsWith('acdian-resource:') ? `${url.split('#')[0]}${url.includes('?') ? '&' : '?'}appearance=${S.theme}#acdian-${S.theme}` : url;
@@ -961,7 +939,6 @@ function drawChrome() {
   $('tools').innerHTML = `<div class="group"><button data-tool="out" title="${esc(T('缩小'))}">${ic('minus')}</button><button data-tool="fit" title="${esc(T('适合窗口'))}"><span id="zoom-level">${Math.round(S.t.k * 100)}%</span></button><button data-tool="in" title="${esc(T('放大'))}">${ic('plus')}</button></div>`;
   $('search-input').placeholder = T('搜索节点、要点或页面');
 }
-$('legend').addEventListener('click', event => { if (event.target.closest('.toggle')) { S.legendClosed = !S.legendClosed; drawChrome(); } });
 $('tools').addEventListener('click', event => {
   const tool = event.target.closest('button')?.dataset.tool;
   if (tool === 'fit') fitNow(true);
@@ -1026,7 +1003,7 @@ $('panel-grip').addEventListener('pointerdown', event => {
   grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up);
 });
 $('panel-grip').addEventListener('dblclick', () => { S.panel = 0.5; sizePanel(); post({ type: 'panelWidth', fraction: S.panel }); });
-function resized() { if (app.classList.contains('raster') !== rasterOn()) syncRaster(); else if (!frame) frame = requestAnimationFrame(paint); drawViewport(); }
+function resized() { if (app.classList.contains('raster') !== rasterOn()) syncRaster(); else if (!frame) frame = requestAnimationFrame(paint); }
 new ResizeObserver(() => { if (S.loaded) { adapt(); resized(); } }).observe($('scroller'));
 addEventListener('resize', () => {
   sizePanel();

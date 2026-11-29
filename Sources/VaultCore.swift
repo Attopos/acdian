@@ -998,10 +998,6 @@ struct PageOrganizer {
               let order = try? JSONDecoder().decode([String: [String]].self, from: data) else { return [:] }
         return order
     }
-    func saveOrder(_ order: [String: [String]]) throws {
-        let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try FileCoordination.write(encoder.encode(order), to: root.appendingPathComponent(Self.orderFileName))
-    }
 
     /// Reads the order, changes it and writes it back as one coordinated write,
     /// so another device's order is never written over.
