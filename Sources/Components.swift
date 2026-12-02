@@ -3,21 +3,23 @@ import Foundation
 enum ComponentKind: String, CaseIterable, Identifiable, Codable {
     case cardIndex = "card-index"
     case roadmap
+    case workspace
     var id: String { rawValue }
     var title: String {
-        switch self { case .cardIndex: return "卡片索引"; case .roadmap: return "知识路线图" }
+        switch self { case .cardIndex: return "卡片索引"; case .roadmap: return "知识路线图"; case .workspace: return "工作台" }
     }
     var summary: String {
         switch self {
         case .cardIndex: return "把文件夹里的每个页面显示成卡片，带字母栏和搜索，适合单词表和术语表。"
         case .roadmap: return "把文件夹里的页面连成一张知识地图，看清概念之间的依赖、应用和相关。"
+        case .workspace: return "以看板卡片和资料底座组织模块首页，直观查看进度与文件关联。"
         }
     }
     var icon: String {
-        switch self { case .cardIndex: return "rectangle.grid.2x2"; case .roadmap: return "point.3.connected.trianglepath.dotted" }
+        switch self { case .cardIndex: return "rectangle.grid.2x2"; case .roadmap: return "point.3.connected.trianglepath.dotted"; case .workspace: return "square.grid.2x2" }
     }
     var color: String {
-        switch self { case .cardIndex: return "pink"; case .roadmap: return "plum" }
+        switch self { case .cardIndex: return "pink"; case .roadmap: return "plum"; case .workspace: return "amber" }
     }
     var hidesSourceByDefault: Bool { self == .cardIndex }
 }

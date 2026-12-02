@@ -260,3 +260,8 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - 每次进模块都新建 WKWebView 从头加载，是 CS 画布慢和闪的主要原因。改成按文件缓存网页视图（同一时刻已显示在别处时才另开一个），并在启动后预先加载各模块首页；代价是常驻一两个网页进程。
 - 互链统计只需要知道链到哪一页，不需要能打开它，所以新增不查磁盘的 `resolvedEntry`，和 `resolve` 共用同一套解析规则。
+
+## 2026-12-02 新增原生工作台组件（workspace）
+
+- Markdown 表格做模块首页信息层次不清且无法作为 `.acdian` 模块 `home` 默认打开。新增 `ComponentKind.workspace`（`Sources/Workspace.swift`、`Sources/WorkspaceView.swift`），用原生 SwiftUI 渲染状态分组的 Pipeline 卡片与底座资产网格。
+- 延续 `roadmap` 的存储约定：工作台数据存在模块根目录的 `.acdian` 文件（如 `Arena/Arena.acdian`），`home` 指向它即可切进模块默认打开并隐藏于侧栏树。

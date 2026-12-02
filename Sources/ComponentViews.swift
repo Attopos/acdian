@@ -45,6 +45,7 @@ struct ComponentPage: View {
                 var updated = instance; updated.columns = columns; updated.saved = saved; model.updateComponent(file,updated)
             }
             case .roadmap: RoadmapView(model:model,file:file).id(file.relativePath)
+            case .workspace: WorkspaceView(file:file).id(file.relativePath)
             }
         } else {
             VStack(spacing:12) {

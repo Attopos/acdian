@@ -1660,7 +1660,12 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             error = localized("请输入有效的名称，不包含 / 或 :。"); return false
         }
         do {
-            let data = kind == .roadmap ? try RoadmapDocument.empty(source:source,title:name).encoded() : try ComponentStore.encode(ComponentInstance(component:kind,source:source,hideSource:hideSource))
+            let data: Data
+            switch kind {
+            case .roadmap: data = try RoadmapDocument.empty(source:source,title:name).encoded()
+            case .workspace: data = try WorkspaceDocument.empty(source:source,title:name).encoded()
+            case .cardIndex: data = try ComponentStore.encode(ComponentInstance(component:kind,source:source,hideSource:hideSource))
+            }
             let directory = folder.isEmpty ? root : root.appendingPathComponent(folder,isDirectory:true)
             var number = 1, path = ""
             while true {
@@ -1678,7 +1683,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         } catch { self.error = localizedError(error); return false }
     }
     func updateComponent(_ file: VaultEntry, _ instance: ComponentInstance) {
-        guard instance.component != .roadmap, let root = index?.root, let data = try? ComponentStore.encode(instance) else { return }
+        guard instance.component == .cardIndex, let root = index?.root, let data = try? ComponentStore.encode(instance) else { return }
         do {
             if CloudFiles.isSynced(root) {
                 var merged = instance

@@ -1,25 +1,21 @@
 # 状态
 
-更新：2026-11-29
+更新：2026-12-02
 
 ## 现在
 
 Mac 和 iOS 版 1.7.3（iOS 构建号 1）。
-- Mac 侧栏改成筛选式（Kombai 方案 C 的样式）：顶部常驻「筛选」框，下面是模块（每行显示模块自己的图标和颜色，图标库约 100 个 SF Symbols）、类型、标签（取自标题里的每个【】；侧栏、标签页、⌘O、页面标题和路线图里【】显示成小标签，文件名不变）、修改时间四组，后三组可收起；有筛选时侧栏下半部列出结果（按修改时间），没有筛选时进入模块仍是原来的文件树，可在标题行切到「按修改时间列出」。代码在 `Sources/SidebarFacets.swift`，筛选状态和结果在 `AppModel`（`facetKinds`、`facetTags`、`facetAge`、`filteredFiles`）。
-- ⌘F 是本页查找（编辑器、只读页、路线图都有）；⇧⌘F 是全库搜索（`VaultSearchView`，搜标题和正文，列出页面和命中片段，点开后在页内定位到命中处）。
-- ⌘O「跳转到页面」（方案 B 的样式）：`Sources/QuickJump.swift`。标题命中按被链次数排序，每条显示「最常链到它的页 → 页面 → 它最常链到的页」，下面是正文提到的页；Tab 切换全部模块 / 当前模块，⌥↵ 在分屏打开（编辑器里 ⌘K 仍是编辑链接，所以用 ⌘O）。链接统计 `AppModel.linkFacts` 从搜索缓存里的 `[[ ]]` 算出。
-- 模块首页（2026-11-29）：模块设了 `home`（`.acdian` 组件）时，点进模块直接显示它（已打开页面时也切过去，首页显示时再点模块才离开）；它不算单独的页面，侧栏、搜索、⌘O、标签页里都没有它，打开它会转到模块首页（`AppModel.moduleHomes`、`showModuleHome`、`toggleModule`）。CS 和 Design 的大画布 source 都是整个模块。Mac 上路线图的网页视图常驻（`RoadmapHost` 按文件缓存），启动后约 0.8 秒预先加载各模块首页，再次进入不重新加载；页面间互链统计用 `VaultIndex.resolvedEntry`，不查磁盘（CS 准备数据 52 → 16 ms）。iPhone 首页：顶部横排模块切换，模块有首页时列表顶部多一行入口，下面是当前模块的文件夹和页面。
-- 页面编辑器手感（2026-11-23）：空行和段落同高、离开行时版面不动、只含空格的行照常显示；左右键一次走一个看得见的字（隐藏的 ** ` [ ] 不再多占一次按键，光标不消失），上下键不跳行、能进表格；行首回车把标题/列表整块下推，退格跨过隐藏空行直接合并，代码块边缘的退格不再破坏围栏。
-- 中文旁的强调（2026-11-24）：`**`、`*`、`__`、`_` 一侧贴着「」“”等标点、另一侧是汉字时也算加粗/斜体，如 `一**「本地」**的`；编辑器（lezer）和渲染（marked）共用 `Resources/cjk-emphasis.js` 的放宽规则，没有中日韩字符的地方仍按 CommonMark。
-- 评论（2026-11-27）：评论高亮嵌在表格单元格 span 里面，不再把单元格拆开挤出表格；正在写的第一条评论和发出后排版完全一样（时间行、文字位置、卡片高度），只是文字和边框是黄色，发出后变回普通颜色，卡片收起回复框（Mac）。
-- 知识路线图（CS 模块首页 `CS/CS 路线图.acdian`）主界面是结构图（2026-11-28）：Mac 和 iPad 上每个阶段是一张小结构图，知识点就是图里的部件（只画图标或真实 logo，写了页面的亮、待写的暗），部件之间用手绘笔触的连线接起来（实线是主流程，虚线是支撑关系），阶段之间由流程线串起来，一条流程太长时折成两行。位置和连线存在阶段的 `diagram`（`slots` 是格子坐标，`wires` 是连线，`in`/`out` 是阶段入口出口），图标名存在节点的 `glyph`（Lucide 名，或 `logo-tailscale` 这类品牌 logo；以 `<` 开头时就是 24×24 的 SVG 图形本身，只保留基本形状，`class="solid"` 是填充，Design 模块的图标看板 `Design/Symbols & Icons.acdian` 用它画每个符号）。悬停显示名称，放大到 150% 以上图标下出现一行小字名称；点击选中并打开详情面板，不放大、不画关系线，相关的知识点保持亮并加一圈细粉边，其余变暗。iPhone 仍是单列文字卡片。随宽度适配（2026-11-29）：拖详情面板的分隔条时画布按宽度比例整体缩放（以左边为锚）；改窗口大小或收起侧栏时缩放比例不变、画面以左上为锚，左侧固定留 28 的边；改尺寸时不重建栅格，侧栏动画不再卡；处在「适合窗口」状态时改尺寸后仍然适合。保存的视图带上当时的宽高，打开时按现在的尺寸换算。详情面板宽于 760 时分两栏（要点在左、页面在右）；面板右上角有全屏阅读按钮，面板盖满路线图、内容居中，再按一次或 Esc 退出（iPhone 和 iPad 竖屏没有这个按钮）。
+- Mac 侧栏为筛选式（`Sources/SidebarFacets.swift`）：筛选框 + 模块 / 类型 / 标签（标题【】） / 修改时间四组；⌘F 本页查找，⇧⌘F 全库搜索，⌘O 跳转到页面（`Sources/QuickJump.swift`）。
+- 模块首页（`AppModel.moduleHomes`、`showModuleHome`）：模块 `home` 指向 `.acdian` 组件时点进模块自动显示、不出现在侧栏/搜索/⌘O/标签页；CS 和 Design 首页为常驻缓存的路线图网页视图。
+- 工作台组件（2026-12-02）：新增 `ComponentKind.workspace`（`Sources/Workspace.swift`、`Sources/WorkspaceView.swift`），以原生 SwiftUI 渲染状态分组的 Pipeline 卡片（带筛选、搜索、标签与快捷引用芯片）和下方底座资产网格，作为 Arena 模块首页（`Arena/Arena.acdian`）默认打开。
+- 编辑器与渲染：中文旁强调放宽（`Resources/cjk-emphasis.js`）、评论高亮嵌在表格单元格内、页面编辑器光标/空行/代码块边缘手感修复。
+- 知识路线图（CS / Design 首页）：结构图部件 + 手绘连线 + 内置品牌 logo / 节点自带 24×24 SVG 图形；支持随宽度缩放与详情面板全屏阅读。
 
 ## 下一步
 
-- 页面里 18 处坏链接待用户决定怎么改；iPhone 新首页还没在真机上看过；路线图新界面等用户看过再定是否调整图标和示意图。
+- 页面里 18 处坏链接待用户决定怎么改；iPhone 新首页与 Workspace 组件的 iOS 适配待看真机。
 
 ## 注意
 
-- 编辑器浏览器测试 `node --test live-editor-integration-tests.cjs`（178 项，其中附件插入一项在 main 上本来就失败）要 Playwright：本机可用 `playwright-core` 加 `chromium-headless-shell`，用 `ACDIAN_PLAYWRIGHT` 和 `PLAYWRIGHT_BROWSERS_PATH` 指过去；WebKit 也能下，App 里的行为以 WebKit 为准。
-- Swift 测试编译要带上 `Sources/Roadmap.swift`；`TabTests`、`EditorSnapshotTests` 各有一处在 main 上本来就失败。
-- 旧版本 App 改模块设置会写掉 `home`；旧版本保存路线图会写掉 `flows`、`topic`、节点的 `glyph`、阶段的 `diagram`（iOS 1.7.2 还是旧版本）。
+- 编辑器浏览器测试 `node --test live-editor-integration-tests.cjs` 要 Playwright（`ACDIAN_PLAYWRIGHT`、`PLAYWRIGHT_BROWSERS_PATH`）；Swift 测试编译需带上 `Sources/Roadmap.swift`、`Sources/Workspace.swift`。
+- 旧版本 App 改模块设置会写掉 `home`；旧版本保存路线图会写掉 `flows`、`topic`、`glyph`、`diagram`。
