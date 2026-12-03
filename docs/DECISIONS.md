@@ -265,3 +265,8 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - Markdown 表格做模块首页信息层次不清且无法作为 `.acdian` 模块 `home` 默认打开。新增 `ComponentKind.workspace`（`Sources/Workspace.swift`、`Sources/WorkspaceView.swift`），用原生 SwiftUI 渲染状态分组的 Pipeline 卡片与底座资产网格。
 - 延续 `roadmap` 的存储约定：工作台数据存在模块根目录的 `.acdian` 文件（如 `Arena/Arena.acdian`），`home` 指向它即可切进模块默认打开并隐藏于侧栏树。
+
+## 2026-12-03 打开与新建页面改为替换当前页
+
+- 用户不需要多标签页堆积，有并排对照需求时直接用分屏（Split）。将 `AppModel.open` 的 `inPlace` 默认改为 `true`、`newPageFromEditor` 复用当前标签页、`restoreTabs` 仅恢复上次活动页，并在切换路径时统一清空该标签的 `tabMemory`。
+- 保留顶栏单标签样式与 `+` 按钮（与分屏顶栏视觉一致），同时保留 `inPlace: false` 参数以备将来扩展。

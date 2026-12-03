@@ -1,13 +1,14 @@
 # 状态
 
-更新：2026-12-02
+更新：2026-12-03
 
 ## 现在
 
 Mac 和 iOS 版 1.7.3（iOS 构建号 1）。
 - Mac 侧栏为筛选式（`Sources/SidebarFacets.swift`）：筛选框 + 模块 / 类型 / 标签（标题【】） / 修改时间四组；⌘F 本页查找，⇧⌘F 全库搜索，⌘O 跳转到页面（`Sources/QuickJump.swift`）。
+- 单标签页替换模式（2026-12-03）：`AppModel.open` 默认 `inPlace: true`、`newPageFromEditor` 复用当前标签页、`restoreTabs` 仅恢复当前活动页，不再累加多标签页；需要并排对照时使用分屏（Split）。
 - 模块首页（`AppModel.moduleHomes`、`showModuleHome`）：模块 `home` 指向 `.acdian` 组件时点进模块自动显示、不出现在侧栏/搜索/⌘O/标签页；CS 和 Design 首页为常驻缓存的路线图网页视图。
-- 工作台组件（2026-12-02）：新增 `ComponentKind.workspace`（`Sources/Workspace.swift`、`Sources/WorkspaceView.swift`），以原生 SwiftUI 渲染状态分组的 Pipeline 卡片（带筛选、搜索、标签与快捷引用芯片）和下方底座资产网格，作为 Arena 模块首页（`Arena/Arena.acdian`）默认打开。
+- 工作台组件（2026-12-02）：新增 `ComponentKind.workspace`（`Sources/Workspace.swift`、`Sources/WorkspaceView.swift`），以原生 SwiftUI 渲染状态分组的 Pipeline 卡片与底座资产网格，作为 Arena 模块首页（`Arena/Arena.acdian`）默认打开。
 - 编辑器与渲染：中文旁强调放宽（`Resources/cjk-emphasis.js`）、评论高亮嵌在表格单元格内、页面编辑器光标/空行/代码块边缘手感修复。
 - 知识路线图（CS / Design 首页）：结构图部件 + 手绘连线 + 内置品牌 logo / 节点自带 24×24 SVG 图形；支持随宽度缩放与详情面板全屏阅读。
 

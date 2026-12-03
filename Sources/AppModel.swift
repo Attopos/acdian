@@ -808,7 +808,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
     }
     func saveFromEditor() { withEditorSnapshot { self.save() } }
-    func open(_ entry: VaultEntry, fragment: String = "", skipConfirmation: Bool = false, fromDisk: Bool = false, inPlace: Bool = false) {
+    func open(_ entry: VaultEntry, fragment: String = "", skipConfirmation: Bool = false, fromDisk: Bool = false, inPlace: Bool = true) {
         if let module = modules.first(where: { $0.home == entry.relativePath && moduleHomes.contains(entry.relativePath) }) {
             if fragment.hasPrefix("node:") { RoadmapFocus.pending[entry.relativePath] = String(fragment.dropFirst(5)); roadmapRevision &+= 1 }
             showModuleHome(module.id); return
@@ -818,11 +818,11 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         if skipConfirmation { openAfterSnapshot(entry,fragment:fragment,skipConfirmation:true,fromDisk:fromDisk,inPlace:inPlace) }
         else { withEditorSnapshot { self.openAfterSnapshot(entry,fragment:fragment,skipConfirmation:false,fromDisk:fromDisk,inPlace:inPlace) } }
     }
-    private func openAfterSnapshot(_ entry: VaultEntry, fragment: String, skipConfirmation: Bool, fromDisk: Bool, inPlace: Bool = false) {
+    private func openAfterSnapshot(_ entry: VaultEntry, fragment: String, skipConfirmation: Bool, fromDisk: Bool, inPlace: Bool = true) {
         guard skipConfirmation || leavePage() else { return }
         if entry.relativePath == splitPath { guard closeSplit() else { return } }
         showingTrash = false; showingMarket = false
-        let tab = tabs.first(where: { $0.path == entry.relativePath })?.id ?? (isDraft && draftFile == nil || inPlace ? activeTabID : nil)
+        let tab = tabs.first(where: { $0.path == entry.relativePath })?.id ?? (isDraft && draftFile == nil || inPlace ? activeTabID ?? tabs.first?.id : nil)
         let needsText = entry.ext == "md" || Self.textExtensions.contains(entry.ext)
         let request = UUID(); openID = request
         let root = index?.root
@@ -928,17 +928,19 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let views = preferences.dictionary(forKey:tabViewsKey) as? [String:[Double]] ?? [:]
         var seen = Set<String>()
         let homes = moduleHomes
-        tabs = (preferences.stringArray(forKey:tabsKey) ?? []).filter { files.contains($0) && !homes.contains($0) && seen.insert($0).inserted }.map { PageTab(path:$0) }
+        let restored = (preferences.stringArray(forKey:tabsKey) ?? []).filter { files.contains($0) && !homes.contains($0) && seen.insert($0).inserted }
+        let chosen = active.flatMap { restored.contains($0) ? $0 : nil } ?? restored.last
+        tabs = chosen.map { [PageTab(path:$0)] } ?? []
         for tab in tabs {
             guard let path = tab.path, let view = views[path], view.count == 4, view.allSatisfy({ $0.isFinite && abs($0) < 1e12 }) else { continue }
             tabMemory[tab.id] = TabMemory(view:EditorViewState(anchor:max(0,Int(view[0])),head:max(0,Int(view[1])),scrollPosition:max(0,Int(view[2])),scrollOffset:view[3]))
         }
         saveTabViews()
-        if openActive, let tab = tabs.first(where: { $0.path == active }) ?? tabs.last { selectTab(tab.id) }
+        if openActive, let tab = tabs.first { selectTab(tab.id) }
     }
     private func showInTab(_ id: UUID?, path: String?) {
         guard let id, let i = tabs.firstIndex(where: { $0.id == id }) else { let tab = PageTab(path:path); tabs.append(tab); activeTabID = tab.id; return }
-        if tabs[i].path != path { tabs[i].path = path; if path != nil { tabMemory[id] = nil } }
+        if tabs[i].path != path { tabs[i].path = path; tabMemory[id] = nil }
         if activeTabID != id { activeTabID = id }
     }
     private func remapTabs(from old: String, to new: String) {
@@ -1100,7 +1102,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         openID = UUID()
         withEditorSnapshot {
             guard self.leavePage(), let root = self.index?.root else { return }
-            let tab = reused ?? (self.isDraft && self.draftFile == nil ? self.activeTabID : nil)
+            let tab = reused ?? self.activeTabID ?? self.tabs.first?.id
             self.clearDraftState()
             self.draftFolder = self.activeModule.map { $0.kind == .pages && !$0.readOnly } == true ? self.activeModule!.folder : ""
             let path = ".acdian-draft-\(UUID().uuidString).md"
