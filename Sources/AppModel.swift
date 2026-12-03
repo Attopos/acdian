@@ -272,9 +272,9 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     nonisolated static func searchFold(_ text: String) -> String { text.folding(options:[.caseInsensitive,.diacriticInsensitive],locale:nil) }
     var matches: [VaultEntry] {
         guard let index, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
-        let folded = Self.searchFold(query)
-        let scope = activeModule.map { $0.folder + "/" }, hidden = hiddenFolders
-        let scopeKey = "\(scope ?? "")|\(hidden.joined(separator:"\n"))|\(indexGeneration)|\(searchRevision)"
+        let folded = Self.searchFold(query.trimmingCharacters(in: .whitespacesAndNewlines))
+        let hidden = hiddenFolders
+        let scopeKey = "\(hidden.joined(separator:"\n"))|\(indexGeneration)|\(searchRevision)"
         var candidates: [VaultEntry]
         if let memo = matchMemo, memo.scope == scopeKey, folded.hasPrefix(memo.query) {
             if memo.query == folded { return memo.result }
@@ -283,7 +283,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             let homes = moduleHomes
             candidates = index.files.filter { file in
                 if homes.contains(file.relativePath) { return false }
-                if let scope { return file.relativePath.hasPrefix(scope) }
                 return !hidden.contains(where: { file.relativePath.hasPrefix($0 + "/") })
             }
         }
@@ -1504,25 +1503,48 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         return facts
     }
     struct SearchHit: Identifiable { let entry: VaultEntry; let snippet: String; var id: String { entry.relativePath } }
+    private func searchSnippet(for path: String, raw: String, before: Int = 30, after: Int = 90) -> String {
+        guard let body = searchCache[path] as NSString? else { return "" }
+        let hit = body.range(of:raw,options:[.caseInsensitive,.diacriticInsensitive])
+        guard hit.location != NSNotFound else { return "" }
+        let start = max(0,hit.location - before), length = min(body.length - start,hit.length + after)
+        let part = body.substring(with:NSRange(location:start,length:length)).replacingOccurrences(of:"\n",with:" ")
+        return (start > 0 ? "…" : "") + part.trimmingCharacters(in:.whitespaces)
+    }
+    func sidebarSearchResults() -> (names: [VaultEntry], content: [SearchHit]) {
+        let raw = query.trimmingCharacters(in:.whitespacesAndNewlines), needle = Self.searchFold(raw)
+        guard !needle.isEmpty else { return ([],[]) }
+        let files = filteredFiles
+        var names: [VaultEntry] = [], content: [SearchHit] = []
+        for file in files {
+            let title = Self.searchFold(Self.editableName(file))
+            if title.contains(needle) || Self.searchFold(file.name).contains(needle) {
+                names.append(file)
+            } else {
+                content.append(SearchHit(entry:file,snippet:searchSnippet(for:file.relativePath,raw:raw,before:20,after:70)))
+            }
+        }
+        names.sort { a,b in
+            let fa = Self.searchFold(Self.editableName(a)), fb = Self.searchFold(Self.editableName(b))
+            let ea = fa == needle, eb = fb == needle
+            if ea != eb { return ea }
+            let pa = fa.hasPrefix(needle), pb = fb.hasPrefix(needle)
+            if pa != pb { return pa }
+            return (a.modified ?? .distantPast) > (b.modified ?? .distantPast)
+        }
+        return (Array(names.prefix(200)),Array(content.prefix(200)))
+    }
     func searchVault(_ text: String) -> [SearchHit] {
         guard let index else { return [] }
         let raw = text.trimmingCharacters(in:.whitespacesAndNewlines), needle = Self.searchFold(raw)
         guard !needle.isEmpty else { return [] }
         let facts = linkFacts
-        func snippet(_ path: String) -> String {
-            guard let body = searchCache[path] as NSString? else { return "" }
-            let hit = body.range(of:raw,options:[.caseInsensitive,.diacriticInsensitive])
-            guard hit.location != NSNotFound else { return "" }
-            let start = max(0,hit.location - 30), length = min(body.length - start,hit.length + 90)
-            let part = body.substring(with:NSRange(location:start,length:length)).replacingOccurrences(of:"\n",with:" ")
-            return (start > 0 ? "…" : "") + part.trimmingCharacters(in:.whitespaces)
-        }
         let files = index.files.filter { $0.ext == "md" }
         let named = files.filter { Self.searchFold(Self.editableName($0)).contains(needle) }
         let names = Set(named.map(\.relativePath))
         let inText = files.filter { !names.contains($0.relativePath) && (searchFolded[$0.relativePath].map { $0.range(of:needle,options:.literal).location != NSNotFound } ?? false) }
         let rank: (VaultEntry, VaultEntry) -> Bool = { (facts[$0.relativePath]?.incoming ?? 0) > (facts[$1.relativePath]?.incoming ?? 0) }
-        return (named.sorted(by:rank) + inText.sorted(by:rank)).prefix(60).map { SearchHit(entry:$0,snippet:snippet($0.relativePath)) }
+        return (named.sorted(by:rank) + inText.sorted(by:rank)).prefix(60).map { SearchHit(entry:$0,snippet:searchSnippet(for:$0.relativePath,raw:raw)) }
     }
     func openHit(_ entry: VaultEntry, text: String) {
         showingSearch = false

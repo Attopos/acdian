@@ -75,7 +75,13 @@ struct ModuleTests {
         app.enterModule("Languages")
         try check(app.sidebarEntries.map(\.name) == ["English","Greek.md"],"An open module lists only its own folder")
         app.query = "alpha"
-        try check(app.matches.map(\.relativePath).sorted() == ["Languages/English/GRE/abate.md","Languages/Greek.md"] || app.matches.map(\.relativePath).allSatisfy { $0.hasPrefix("Languages/") },"Search stays inside the open module")
+        try check(app.matches.contains { $0.relativePath == "Teaching/Lesson.md" } && app.matches.contains { $0.relativePath == "Languages/Greek.md" },"Search finds matches across all folders even when a module is open")
+        app.query = "greek"
+        let grouped = app.sidebarSearchResults()
+        try check(grouped.names.map(\.relativePath) == ["Languages/Greek.md"] && grouped.content.isEmpty,"Filename matches appear in the names group first")
+        app.query = "alpha"
+        let contentGrouped = app.sidebarSearchResults()
+        try check(contentGrouped.names.isEmpty && contentGrouped.content.contains { $0.entry.relativePath == "Teaching/Lesson.md" && $0.snippet.localizedCaseInsensitiveContains("alpha") },"Body matches appear in the content group with snippets")
         app.enterModule(nil)
         try check(app.query.isEmpty,"Changing module clears the search")
 

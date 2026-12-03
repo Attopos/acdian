@@ -378,13 +378,39 @@ struct SidebarView: View {
             DispatchQueue.main.async { searchFocused = true }
         }
     }
-    private var results: some View {
-        let files = model.filteredFiles
-        return VStack(alignment:.leading,spacing:1) {
-            SidebarSectionHeader(title:model.activeModule?.name ?? model.localized("全部页面")) { EmptyView() }
-            LazyVStack(spacing:2) {
-                ForEach(files.prefix(500)) { entry in FileRow(entry:entry,indent:0) }
-                if files.isEmpty { Text(model.localized("没有找到匹配的文件")).font(.caption).foregroundStyle(.tertiary).padding(.top,25) }
+    @ViewBuilder private var results: some View {
+        let needle = model.query.trimmingCharacters(in:.whitespacesAndNewlines)
+        if needle.isEmpty {
+            let files = model.filteredFiles
+            VStack(alignment:.leading,spacing:1) {
+                SidebarSectionHeader(title:model.activeModule?.name ?? model.localized("全部页面")) { EmptyView() }
+                LazyVStack(spacing:2) {
+                    ForEach(files.prefix(500)) { entry in FileRow(entry:entry,indent:0) }
+                    if files.isEmpty { Text(model.localized("没有找到匹配的文件")).font(.caption).foregroundStyle(.tertiary).padding(.top,25) }
+                }
+            }
+        } else {
+            let grouped = model.sidebarSearchResults()
+            VStack(alignment:.leading,spacing:6) {
+                if !grouped.names.isEmpty {
+                    VStack(alignment:.leading,spacing:1) {
+                        SidebarSectionHeader(title:model.localized("文件名")) { EmptyView() }
+                        LazyVStack(spacing:2) {
+                            ForEach(grouped.names) { entry in FileRow(entry:entry,indent:0,showPath:true) }
+                        }
+                    }
+                }
+                if !grouped.content.isEmpty {
+                    VStack(alignment:.leading,spacing:1) {
+                        SidebarSectionHeader(title:model.localized("正文提到")) { EmptyView() }
+                        LazyVStack(spacing:2) {
+                            ForEach(grouped.content) { hit in SidebarSearchHitRow(hit:hit,query:needle) }
+                        }
+                    }
+                }
+                if grouped.names.isEmpty && grouped.content.isEmpty {
+                    Text(model.localized("没有找到匹配的文件")).font(.caption).foregroundStyle(.tertiary).padding(.top,25).padding(.horizontal,10)
+                }
             }
         }
     }
@@ -575,6 +601,49 @@ struct FileRow: View {
         .sidebarDropIndicator(entry.relativePath,drag:model.drag)
         .onDrag { model.draggingPath = entry.relativePath; return NSItemProvider(object:entry.relativePath as NSString) }
         .onDrop(of:SidebarDrops.types,delegate:SidebarDropDelegate(model:model,entry:entry,height:nil))
+    }
+}
+struct SidebarSearchHitRow: View {
+    @EnvironmentObject var model: AppModel
+    let hit: AppModel.SearchHit
+    let query: String
+    private var isCurrentPage: Bool { model.currentPagePath == hit.entry.relativePath || model.splitPath == hit.entry.relativePath }
+    var body: some View {
+        let folder = (hit.entry.relativePath as NSString).deletingLastPathComponent
+        Button { model.openHit(hit.entry,text:query) } label: {
+            HStack(alignment:.top,spacing:8) {
+                Image(systemName:FileRow.symbol(ext:hit.entry.ext)).font(.system(size:12)).frame(width:14).padding(.top,2)
+                    .foregroundStyle(isCurrentPage ? Color.acPink : Color.secondary.opacity(0.65))
+                VStack(alignment:.leading,spacing:3) {
+                    HStack(spacing:5) {
+                        TaggedTitle(name:AppModel.editableName(hit.entry))
+                        if !folder.isEmpty { Text(folder).font(.system(size:10.5)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle) }
+                    }
+                    if !hit.snippet.isEmpty {
+                        marked(hit.snippet).font(.system(size:11.5)).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }
+                Spacer(minLength:0)
+            }
+            .foregroundStyle(isCurrentPage ? Color.primary : Color.secondary)
+            .padding(.leading,12).padding(.trailing,10).padding(.vertical,6)
+            .contentShape(Rectangle())
+            .background(isCurrentPage ? Color.acPink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:6))
+        }.buttonStyle(.plain).help(hit.entry.relativePath)
+        .contextMenu {
+            Button { model.openInSplit(hit.entry) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
+                .disabled(hit.entry.relativePath == model.currentPagePath || hit.entry.relativePath == model.splitPath)
+            Divider()
+            MoveToMenu(entry:hit.entry)
+            Button(role:.destructive) { model.delete(hit.entry) } label: { Label(model.localized("删除"),systemImage:"trash") }
+        }
+    }
+    private func marked(_ text: String) -> Text {
+        var value = AttributedString(text)
+        if !query.isEmpty, let range = value.range(of:query,options:[.caseInsensitive,.diacriticInsensitive]) {
+            value[range].backgroundColor = Color.acPink.opacity(0.28)
+        }
+        return Text(value)
     }
 }
 struct MoveToMenu: View {

@@ -98,6 +98,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         "7 天内": ("Last 7 days", "Últimos 7 días"),
         "30 天内": ("Last 30 days", "Últimos 30 días"),
         "正文提到": ("Mentioned in text", "Mencionado en el texto"),
+        "文件名": ("File names", "Nombres de archivo"),
         "全部模块": ("All modules", "Todos los módulos"),
         "按文件夹显示": ("Show by folder", "Mostrar por carpeta"),
         "按修改时间列出": ("List by date modified", "Listar por fecha de modificación"),
