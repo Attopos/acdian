@@ -42,7 +42,7 @@ struct QuickJumpView: View {
             .overlay(RoundedRectangle(cornerRadius:16,style:.continuous).strokeBorder(Color.acPink,lineWidth:1))
             .padding(.top,84)
         }
-        .onAppear { focused = true }
+        .onAppear { DispatchQueue.main.async { focused = true } }
         .onChange(of:text) { _,_ in selection = 0 }
         .onChange(of:everywhere) { _,_ in selection = 0 }
         .onKeyPress(.downArrow) { selection = min(selection + 1,max(all.count - 1,0)); return .handled }
@@ -59,6 +59,11 @@ struct QuickJumpView: View {
         HStack(spacing:10) {
             Image(systemName:"magnifyingglass").font(.system(size:16)).foregroundStyle(.secondary)
             TextField(model.localized("跳转到页面"),text:$text).textFieldStyle(.plain).font(.system(size:18)).focused($focused)
+                .onSubmit {
+                    let results = model.jumpResults(text,everywhere:everywhere || model.activeModule == nil)
+                    let all = results.titles + results.body
+                    if all.indices.contains(selection) { open(all[selection],split:NSEvent.modifierFlags.contains(.option)) }
+                }
                 .onExitCommand { close() }
             if let module = model.activeModule {
                 HStack(spacing:6) {
@@ -152,6 +157,7 @@ struct VaultSearchView: View {
                 HStack(spacing:10) {
                     Image(systemName:"magnifyingglass").font(.system(size:16)).foregroundStyle(.secondary)
                     TextField(model.localized("搜索全部页面"),text:$text).textFieldStyle(.plain).font(.system(size:18)).focused($focused)
+                        .onSubmit { if hits.indices.contains(selection) { model.openHit(hits[selection].entry,text:text) } }
                         .onExitCommand { model.showingSearch = false }
                 }.padding(.horizontal,18).frame(height:58)
                 if !text.trimmingCharacters(in:.whitespaces).isEmpty {
@@ -175,7 +181,7 @@ struct VaultSearchView: View {
             .overlay(RoundedRectangle(cornerRadius:16,style:.continuous).strokeBorder(Color.acPink,lineWidth:1))
             .padding(.top,84)
         }
-        .onAppear { focused = true }
+        .onAppear { DispatchQueue.main.async { focused = true } }
         .onChange(of:text) { _,_ in selection = 0 }
         .onKeyPress(.downArrow) { selection = min(selection + 1,max(hits.count - 1,0)); return .handled }
         .onKeyPress(.upArrow) { selection = max(selection - 1,0); return .handled }
