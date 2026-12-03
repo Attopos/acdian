@@ -166,6 +166,20 @@ struct ModuleTests {
         await cleanup(app)
         try check(fm.fileExists(atPath:root.appendingPathComponent("Attachments/pic.png").path),"An image linked in unsaved editor text stays")
 
+        try Data(png.utf8).write(to:root.appendingPathComponent("Teaching/local.png"))
+        app.refresh()
+        try await eventually("A local image appears in the index") { app.index?.files.contains { $0.relativePath == "Teaching/local.png" } == true && !app.loading }
+        try await open(app,"Teaching/Lesson.md")
+        app.text = "# Lesson\n\nalpha\n\n<img src=\"local.png\">\n"
+        try check(app.save(),"Linking a local image outside Attachments saves")
+        app.text = "# Lesson\n\nalpha\n"
+        try check(app.save(),"Removing the local image saves")
+        await cleanup(app)
+        try check(!fm.fileExists(atPath:root.appendingPathComponent("Teaching/local.png").path) && app.trashEntries.contains { $0.originalRelativePath == "Teaching/local.png" },"An unreferenced image outside Attachments also goes to the trash")
+        app.text = "# Lesson\n\nalpha\n\n![local](local.png)\n"
+        try check(app.save(),"Re-linking a trashed local image saves")
+        try check(fm.fileExists(atPath:root.appendingPathComponent("Teaching/local.png").path) && !app.trashEntries.contains { $0.originalRelativePath == "Teaching/local.png" },"Re-linking restores a trashed local image")
+
         app.enterModule("Languages")
         app.renamingPath = "Languages"
         app.finishRenaming("Languages",to:"Lenguas")

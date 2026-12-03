@@ -111,26 +111,38 @@ enum ModuleStore {
 enum AttachmentReferences {
     private static let wiki = try! NSRegularExpression(pattern:#"!?\[\[([^\]\n]+)\]\]"#)
     private static let markdown = try! NSRegularExpression(pattern:#"!?\[[^\]\n]*\]\(([^)\n]+)\)"#)
+    private static let htmlImage = try! NSRegularExpression(pattern:#"<img\b[^>]*\bsrc\s*=\s*["']([^"'\n]+)["']"#,options:.caseInsensitive)
 
     static func targets(in text: String) -> Set<String> {
-        guard text.contains("[") else { return [] }
+        guard text.contains("[") || text.contains("<") else { return [] }
         let range = NSRange(text.startIndex...,in:text)
         var result = Set<String>()
-        for match in wiki.matches(in:text,range:range) {
-            if let r = Range(match.range(at:1),in:text) { result.insert(String(text[r])) }
+        if text.contains("[") {
+            for match in wiki.matches(in:text,range:range) {
+                if let r = Range(match.range(at:1),in:text) { result.insert(String(text[r])) }
+            }
+            for match in markdown.matches(in:text,range:range) {
+                guard let r = Range(match.range(at:1),in:text) else { continue }
+                var target = text[r].trimmingCharacters(in:.whitespaces)
+                if target.hasPrefix("<"), let end = target.firstIndex(of:">") { target = String(target[target.index(after:target.startIndex)..<end]) }
+                else if let space = target.firstIndex(where: { $0.isWhitespace }) { target = String(target[..<space]) }
+                if !target.isEmpty { result.insert(target) }
+            }
         }
-        for match in markdown.matches(in:text,range:range) {
-            guard let r = Range(match.range(at:1),in:text) else { continue }
-            var target = text[r].trimmingCharacters(in:.whitespaces)
-            if target.hasPrefix("<"), let end = target.firstIndex(of:">") { target = String(target[target.index(after:target.startIndex)..<end]) }
-            else if let space = target.firstIndex(where: { $0.isWhitespace }) { target = String(target[..<space]) }
-            if !target.isEmpty { result.insert(target) }
+        if text.contains("<") {
+            for match in htmlImage.matches(in:text,range:range) {
+                if let r = Range(match.range(at:1),in:text) {
+                    let target = text[r].trimmingCharacters(in:.whitespaces)
+                    if !target.isEmpty { result.insert(target) }
+                }
+            }
         }
         return result
     }
-    static func media(_ target: String, from page: String, index: VaultIndex, folder: String) -> String? {
+    static func media(_ target: String, from page: String, index: VaultIndex, folder: String? = nil) -> String? {
         guard let url = index.resolve(target,from:page), let path = relativePath(url,root:index.root),
-              path.hasPrefix(folder + "/"), MediaKinds.isMedia(url.pathExtension.lowercased()) else { return nil }
+              folder.map({ path.hasPrefix($0 + "/") }) ?? true,
+              MediaKinds.isMedia(url.pathExtension.lowercased()) else { return nil }
         return path
     }
     static func relativePath(_ url: URL, root: URL) -> String? {
@@ -138,7 +150,7 @@ enum AttachmentReferences {
         let path = url.standardizedFileURL.resolvingSymlinksInPath().path
         return path.hasPrefix(rootPath) ? String(path.dropFirst(rootPath.count)) : nil
     }
-    static func media(in targets: Set<String>, from page: String, index: VaultIndex, folder: String) -> Set<String> {
+    static func media(in targets: Set<String>, from page: String, index: VaultIndex, folder: String? = nil) -> Set<String> {
         Set(targets.compactMap { media($0,from:page,index:index,folder:folder) })
     }
     static func fileName(_ target: String) -> String {
@@ -154,7 +166,7 @@ enum AttachmentReferences {
         }
         return result
     }
-    static func isReferenced(_ mediaPath: String, pages: [(path: String, text: String)], index: VaultIndex, folder: String) -> Bool {
+    static func isReferenced(_ mediaPath: String, pages: [(path: String, text: String)], index: VaultIndex, folder: String? = nil) -> Bool {
         let name = (mediaPath as NSString).lastPathComponent
         let encoded = name.addingPercentEncoding(withAllowedCharacters:.urlPathAllowed) ?? name
         for page in pages where page.text.localizedCaseInsensitiveContains(name) || page.text.localizedCaseInsensitiveContains(encoded) {

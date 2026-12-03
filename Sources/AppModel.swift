@@ -308,7 +308,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             return (n, String(line.dropFirst(n+1)).trimmingCharacters(in: .whitespaces))
         }
     }
-    init(loadInitialVault: Bool = true, preferences: UserDefaults = .standard, pagesRoot: URL? = nil, trashNow: @escaping () -> Date = Date.init, autosaveDelay: TimeInterval = 0.5, attachmentCleanupDelay: TimeInterval = 10) {
+    init(loadInitialVault: Bool = true, preferences: UserDefaults = .standard, pagesRoot: URL? = nil, trashNow: @escaping () -> Date = Date.init, autosaveDelay: TimeInterval = 0.5, attachmentCleanupDelay: TimeInterval = 2) {
         self.preferences = preferences
         self.attachmentCleanupDelay = max(0,attachmentCleanupDelay)
         self.trashNow = trashNow
@@ -1562,14 +1562,14 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
 
     private func attachmentsChanged(from old: String, to new: String, page: String) {
-        guard let index, old.contains("[") || new.contains("[") else { return }
+        guard let index, old.contains("[") || new.contains("[") || old.contains("<") || new.contains("<") else { return }
         let before = AttachmentReferences.targets(in:old), after = AttachmentReferences.targets(in:new)
         guard before != after else { return }
-        let folder = attachmentsFolder
-        let removed = AttachmentReferences.media(in:before.subtracting(after),from:page,index:index,folder:folder)
-            .subtracting(AttachmentReferences.media(in:after,from:page,index:index,folder:folder))
+        let removed = AttachmentReferences.media(in:before.subtracting(after),from:page,index:index)
+            .subtracting(AttachmentReferences.media(in:after,from:page,index:index))
+            .filter { !isReadOnly($0) }
         let added = after.subtracting(before).filter { index.resolve($0,from:page) == nil }
-        if !added.isEmpty { restoreTrashedAttachments(added,folder:folder) }
+        if !added.isEmpty { restoreTrashedAttachments(added) }
         guard !removed.isEmpty else { return }
         let due = trashNow().addingTimeInterval(attachmentCleanupDelay)
         for path in removed { pendingCleanup[path] = due }
@@ -1588,15 +1588,16 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let due = pendingCleanup.filter { $0.value <= now }.map(\.key)
         guard let index, !due.isEmpty else { scheduleAttachmentCleanup(); completion?(); return }
         for path in due { pendingCleanup[path] = nil }
-        let folder = attachmentsFolder, root = index.root
+        let root = index.root
         var editing: [(path: String, text: String)] = []
         if selected?.ext == "md" { editing.append((currentPagePath ?? selected!.relativePath,isDraft ? draftContent : text)) }
+        if let splitEntry, splitEntry.ext == "md" { editing.append((splitEntry.relativePath,splitText)) }
         DispatchQueue.global(qos:.utility).async {
             let readable = AttachmentReferences.pagesOnDisk(index)
             let pages = (readable ?? []) + editing
             let unused = readable == nil ? [] : due.filter { path in
                 FileManager.default.fileExists(atPath:root.appendingPathComponent(path).path)
-                    && !AttachmentReferences.isReferenced(path,pages:pages,index:index,folder:folder)
+                    && !AttachmentReferences.isReferenced(path,pages:pages,index:index)
             }
             DispatchQueue.main.async {
                 defer { self.scheduleAttachmentCleanup(); completion?() }
@@ -1608,21 +1609,24 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 guard self.index?.root == root, !unused.isEmpty else { return }
                 do {
                     let trash = try PageTrash(root:root,nowDate:self.trashNow)
-                    for path in unused where self.pendingCleanup[path] == nil {
+                    var moved = false
+                    for path in unused where self.pendingCleanup[path] == nil && !self.isReadOnly(path) {
                         try trash.moveToTrash(relativePath:path)
+                        moved = true
                         self.index = self.index?.removing(path)
+                        if self.splitPath == path { self.closeSplit() }
                         if let i = self.tabs.firstIndex(where: { $0.path == path }), self.tabs[i].id != self.activeTabID { self.tabs.remove(at:i) }
                     }
-                    self.refreshTrash(); self.statusValue = .attachmentsCleaned
+                    if moved { self.refreshTrash(); self.statusValue = .attachmentsCleaned }
                 } catch { self.error = self.localizedError(error) }
             }
         }
     }
-    private func restoreTrashedAttachments(_ targets: Set<String>, folder: String) {
+    private func restoreTrashedAttachments(_ targets: Set<String>) {
         guard let root = index?.root else { return }
         let names = Set(targets.map { AttachmentReferences.fileName($0).lowercased() }.filter { MediaKinds.isMedia(($0 as NSString).pathExtension) })
         guard !names.isEmpty else { return }
-        let candidates = trashEntries.filter { !$0.isDirectory && $0.originalRelativePath.hasPrefix(folder + "/") && names.contains($0.name.lowercased()) }
+        let candidates = trashEntries.filter { !$0.isDirectory && names.contains($0.name.lowercased()) }
         var restored = Set<String>()
         do {
             let trash = try PageTrash(root:root,nowDate:trashNow)
