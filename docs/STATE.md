@@ -1,16 +1,14 @@
 # 状态
 
-更新：2026-12-03
+更新：2026-12-04
 
 ## 现在
 
 Mac 和 iOS 版 1.7.3（iOS 构建号 1）。
-- Mac 侧栏搜索与筛选（`Sources/SidebarFacets.swift`、`Sources/ContentView.swift`）：侧栏输入框改为全库跨文件夹搜索，纵向依次列出「文件名」匹配（带路径）和「正文提到」（带关键词高亮片段，点击直达对应位置）；⌘F 本页查找，⇧⌘F 全库搜索，⌘O 跳转到页面（`Sources/QuickJump.swift`）。
-- 单标签页替换与图片同步进垃圾桶（2026-12-03）：打开/新建页默认替换当前标签页，启动仅恢复活动页；删除文档中任何非只读目录下的图片（含 `![[]]`、`![]()`、`<img src>`）若全库与分屏均不再引用，2 秒后自动移入垃圾桶，撤销或重新引用时自动恢复。
-- 模块首页（`AppModel.moduleHomes`、`showModuleHome`）：模块 `home` 指向 `.acdian` 组件时点进模块自动显示、不出现在侧栏/搜索/⌘O/标签页；CS 和 Design 首页为常驻缓存的路线图网页视图。
-- 工作台组件（2026-12-02）：新增 `ComponentKind.workspace`（`Sources/Workspace.swift`、`Sources/WorkspaceView.swift`），以原生 SwiftUI 渲染状态分组的 Pipeline 卡片与底座资产网格，作为 Arena 模块首页（`Arena/Arena.acdian`）默认打开。
-- 编辑器与渲染：中文旁强调放宽（`Resources/cjk-emphasis.js`）、评论高亮嵌在表格单元格内、页面编辑器光标/空行/代码块边缘手感修复。
-- 知识路线图（CS / Design 首页）：结构图部件 + 手绘连线 + 内置品牌 logo / 节点自带 24×24 SVG 图形；支持随宽度缩放与详情面板全屏阅读。
+- Mac 侧栏极简重构（2026-12-04，`Sources/ContentView.swift`、`Sources/ModuleViews.swift`、`Sources/SidebarFacets.swift`）：顶部模块切换收拢为单行 `ModuleSwitcher` 弹层（内容模块与 Attachments 分隔），移除「修改时间」筛选并将「类型 / 标签」收进搜索框右侧弹层（激活时显示胶囊），文件树改为中性文件夹图标、去掉 `.md` 重复文档图标、非 Markdown 以行尾角标区分并加缩进参考线。
+- 侧栏搜索与单标签页：全库搜索按「文件名 / 正文提到」分组，⌘F 本页查找、⇧⌘F 全库搜索、⌘O 跳转；打开/新建页默认替换当前标签页，删图 2 秒后同步移入垃圾桶且撤销可恢复。
+- 模块首页与工作台组件：模块 `home` 指向 `.acdian` 组件时点进模块默认打开且隐藏于侧栏/搜索；`ComponentKind.workspace` 渲染 Arena 工作台，CS / Design 为常驻缓存路线图画布。
+- 编辑器与渲染：中文旁强调放宽（`Resources/cjk-emphasis.js`）、评论高亮嵌在表格单元格内、编辑器光标与代码块边缘手感修复。
 
 ## 下一步
 

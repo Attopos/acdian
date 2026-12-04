@@ -1411,14 +1411,12 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     var searchedPageCount: Int { searchCache.count }
 
     enum FileKind: String, CaseIterable { case page, component, pdf, media }
-    enum FileAge: Int, CaseIterable { case today = 1, week = 7, month = 30 }
     @Published var facetKinds: Set<FileKind> = []
     @Published var facetTags: Set<String> = []
-    @Published var facetAge: FileAge?
     @Published var showingJump = false
     @Published var showingSearch = false
-    var facetsActive: Bool { !facetKinds.isEmpty || !facetTags.isEmpty || facetAge != nil }
-    func clearFacets() { facetKinds = []; facetTags = []; facetAge = nil }
+    var facetsActive: Bool { !facetKinds.isEmpty || !facetTags.isEmpty }
+    func clearFacets() { facetKinds = []; facetTags = [] }
     static func kind(of entry: VaultEntry) -> FileKind? {
         if entry.ext == "md" { return .page }
         if entry.ext == ComponentStore.fileExtension { return .component }
@@ -1461,11 +1459,9 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     var filteredFiles: [VaultEntry] {
         let base = query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? scopedFiles : matches
-        let now = Date()
         return base.filter { file in
             if !facetKinds.isEmpty { guard let kind = Self.kind(of:file), facetKinds.contains(kind) else { return false } }
             if !facetTags.isEmpty { guard Self.tags(of:file).contains(where:facetTags.contains) else { return false } }
-            if let age = facetAge { guard let modified = file.modified, now.timeIntervalSince(modified) < Double(age.rawValue) * 86400 else { return false } }
             return true
         }.sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
     }

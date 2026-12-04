@@ -192,6 +192,121 @@ struct ModuleEditor: View {
     }
 }
 
+struct ModuleSwitcher<Actions: View>: View {
+    @EnvironmentObject var model: AppModel
+    var highlighted = false
+    let edit: (ModuleEditorTarget) -> Void
+    @ViewBuilder var actions: Actions
+    @State private var open = false
+    @State private var hovering = false
+    var body: some View {
+        let active = model.activeModule
+        HStack(spacing:6) {
+            Button { open.toggle() } label: {
+                HStack(spacing:6) {
+                    if let active {
+                        Image(systemName:ModuleStyle.symbol(active.icon)).font(.system(size:12,weight:.medium)).foregroundStyle(ModuleStyle.tile(active.color)).frame(width:15)
+                        Text(active.name).font(.system(size:13,weight:.semibold)).foregroundStyle(.primary).lineLimit(1).truncationMode(.tail)
+                    } else {
+                        Image(systemName:"square.grid.2x2").font(.system(size:11.5,weight:.medium)).foregroundStyle(.secondary).frame(width:15)
+                        Text(model.localized("全部模块")).font(.system(size:13,weight:.semibold)).foregroundStyle(.primary).lineLimit(1)
+                    }
+                    Image(systemName:"chevron.up.chevron.down").font(.system(size:8.5,weight:.semibold)).foregroundStyle(.tertiary)
+                }
+                .padding(.horizontal,7).frame(height:28)
+                .background(highlighted ? Color.acPink.opacity(0.12) : (hovering || open ? Color.wash : .clear),in:RoundedRectangle(cornerRadius:6))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { hovering = $0 }
+            .help(active?.name ?? model.localized("全部模块"))
+            .popover(isPresented:$open,arrowEdge:.bottom) {
+                ModuleSwitcherPopover(open:$open,edit:edit).environmentObject(model)
+            }
+            .contextMenu {
+                if let active {
+                    Button { model.showModuleHome(active.id) } label: { Label(model.localized("打开"),systemImage:"arrow.up.forward.app") }
+                    Button { edit(.edit(active)) } label: { Label(model.localized("编辑模块…"),systemImage:"slider.horizontal.3") }
+                    Button { model.setModuleHidden(active.id,true) } label: { Label(model.localized("隐藏"),systemImage:"eye.slash") }
+                    Divider()
+                    if let root = model.index?.root {
+                        Button { NSWorkspace.shared.activateFileViewerSelecting([root.appendingPathComponent(active.folder)]) } label: { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
+                    }
+                    if active.kind == .pages {
+                        Button(role:.destructive) { model.confirmDeleteModule(active.id) } label: { Label(model.localized("删除模块…"),systemImage:"trash") }
+                    }
+                }
+            }
+            Spacer(minLength:4)
+            HStack(spacing:10) { actions }.font(.system(size:11.5,weight:.medium)).foregroundStyle(Color.secondary.opacity(0.75)).buttonStyle(.plain)
+        }
+        .padding(.horizontal,8).frame(height:32)
+    }
+}
+
+struct ModuleSwitcherPopover: View {
+    @EnvironmentObject var model: AppModel
+    @Binding var open: Bool
+    let edit: (ModuleEditorTarget) -> Void
+    @State private var dragging: String?
+    var body: some View {
+        let visible = model.presentModules.filter { !$0.hidden }
+        let content = visible.filter { $0.kind != .attachments }
+        let attachments = visible.filter { $0.kind == .attachments }
+        VStack(alignment:.leading,spacing:2) {
+            FacetRow(selected:model.activeModuleID == nil,action:{ model.enterModule(nil); open = false }) {
+                Image(systemName:"square.grid.2x2").font(.system(size:11.5)).frame(width:16)
+                Text(model.localized("全部模块"))
+            }
+            if !content.isEmpty {
+                Divider().padding(.vertical,3)
+                ForEach(content) { module in
+                    popoverRow(module)
+                }
+            }
+            if !attachments.isEmpty {
+                Divider().padding(.vertical,3)
+                ForEach(attachments) { module in
+                    popoverRow(module)
+                }
+            }
+            Divider().padding(.vertical,3)
+            FacetRow(selected:false,action:{ open = false; edit(.new) }) {
+                Image(systemName:"plus").font(.system(size:11,weight:.semibold)).frame(width:16)
+                Text(model.localized("新建模块"))
+            }.accessibilityIdentifier("newModule")
+        }
+        .padding(6)
+        .frame(width:214)
+        .environment(\.moduleDockDragging,$dragging)
+    }
+    private func popoverRow(_ module: PageModule) -> some View {
+        let active = model.activeModuleID == module.id
+        return FacetRow(selected:active,action:{
+            if active { model.showModuleHome(module.id) } else { model.enterModule(module.id) }
+            open = false
+        }) {
+            Image(systemName:ModuleStyle.symbol(module.icon)).font(.system(size:11.5,weight:.medium)).foregroundStyle(ModuleStyle.tile(module.color)).frame(width:16)
+            Text(module.name).lineLimit(1).truncationMode(.tail)
+            Spacer(minLength:4)
+            if active { Image(systemName:"checkmark").font(.system(size:10,weight:.semibold)).foregroundStyle(Color.acPink) }
+        }
+        .accessibilityIdentifier("sidebar-module-\(module.folder)")
+        .contextMenu {
+            Button { model.showModuleHome(module.id); open = false } label: { Label(model.localized("打开"),systemImage:"arrow.up.forward.app") }
+            Button { open = false; edit(.edit(module)) } label: { Label(model.localized("编辑模块…"),systemImage:"slider.horizontal.3") }
+            Button { model.setModuleHidden(module.id,true) } label: { Label(model.localized("隐藏"),systemImage:"eye.slash") }
+            Divider()
+            if let root = model.index?.root {
+                Button { NSWorkspace.shared.activateFileViewerSelecting([root.appendingPathComponent(module.folder)]) } label: { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
+            }
+            if module.kind == .pages {
+                Button(role:.destructive) { open = false; model.confirmDeleteModule(module.id) } label: { Label(model.localized("删除模块…"),systemImage:"trash") }
+            }
+        }
+    }
+}
+
 struct ModuleDock: View {
     @EnvironmentObject var model: AppModel
     let edit: (ModuleEditorTarget) -> Void

@@ -69,85 +69,109 @@ struct TaggedTitle: View {
     }
 }
 
-struct FacetGroup<Rows: View>: View {
-    let title: String
-    let key: String
-    var active = false
-    @ViewBuilder var rows: Rows
-    @AppStorage private var open: Bool
-    init(title: String, key: String, active: Bool = false, @ViewBuilder rows: () -> Rows) {
-        self.title = title; self.key = key; self.active = active; self.rows = rows()
-        _open = AppStorage(wrappedValue:false,"facetOpen." + key)
-    }
-    var body: some View {
-        VStack(alignment:.leading,spacing:1) {
-            Button { withAnimation(.easeInOut(duration:0.15)) { open.toggle() } } label: {
-                HStack(spacing:6) {
-                    Text(title).font(.system(size:11,weight:.semibold)).tracking(0.4)
-                        .foregroundStyle(active ? Color.acPink : Color.secondary.opacity(0.7))
-                    Spacer(minLength:8)
-                    Image(systemName:"chevron.down").font(.system(size:9,weight:.semibold)).rotationEffect(.degrees(open || active ? 0 : -90))
-                        .foregroundStyle(Color.secondary.opacity(0.6))
-                }.padding(.horizontal,8).frame(height:26).contentShape(Rectangle())
-            }.buttonStyle(.plain)
-            if open || active { rows }
-        }
-    }
-}
-
-struct FacetGroups: View {
+struct SidebarFilterPopover: View {
     @EnvironmentObject var model: AppModel
     private func toggle<T: Hashable>(_ set: inout Set<T>, _ value: T) { if set.contains(value) { set.remove(value) } else { set.insert(value) } }
-    private func kindTitle(_ kind: AppModel.FileKind) -> String {
+    static func kindTitle(_ kind: AppModel.FileKind) -> String {
         switch kind { case .page: return "页面"; case .component: return "组件"; case .pdf: return "PDF"; case .media: return "图片与视频" }
     }
-    private func kindSymbol(_ kind: AppModel.FileKind) -> String {
+    static func kindSymbol(_ kind: AppModel.FileKind) -> String {
         switch kind { case .page: return "doc.text"; case .component: return "rectangle.grid.2x2"; case .pdf: return "doc.richtext"; case .media: return "photo" }
     }
-    private func ageTitle(_ age: AppModel.FileAge) -> String {
-        switch age { case .today: return "今天"; case .week: return "7 天内"; case .month: return "30 天内" }
-    }
     var body: some View {
-        VStack(alignment:.leading,spacing:6) {
-            FacetGroup(title:model.localized("类型"),key:"kind",active:!model.facetKinds.isEmpty) {
+        VStack(alignment:.leading,spacing:10) {
+            VStack(alignment:.leading,spacing:2) {
+                HStack {
+                    Text(model.localized("类型")).font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary)
+                    Spacer()
+                    if model.facetsActive {
+                        Button(model.localized("清除筛选")) { model.clearFacets() }
+                            .buttonStyle(.plain).font(.system(size:11)).foregroundStyle(Color.acPink)
+                    }
+                }.padding(.horizontal,8).padding(.bottom,2)
                 ForEach(AppModel.FileKind.allCases,id:\.self) { kind in
                     FacetRow(selected:model.facetKinds.contains(kind),action:{ toggle(&model.facetKinds,kind) }) {
-                        Image(systemName:kindSymbol(kind)).font(.system(size:11)).frame(width:14)
-                        Text(model.localized(kindTitle(kind)))
+                        Image(systemName:Self.kindSymbol(kind)).font(.system(size:11)).frame(width:14)
+                        Text(model.localized(Self.kindTitle(kind)))
                     }
                 }
             }
             let tags = model.scopedTags
             if !tags.isEmpty {
-                FacetGroup(title:model.localized("标签"),key:"tag",active:!model.facetTags.isEmpty) {
+                Divider()
+                VStack(alignment:.leading,spacing:2) {
+                    Text(model.localized("标签")).font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary)
+                        .padding(.horizontal,8).padding(.bottom,2)
                     ForEach(tags.prefix(12),id:\.self) { tag in
                         FacetRow(selected:model.facetTags.contains(tag),action:{ toggle(&model.facetTags,tag) }) { TagChip(tag:tag) }
                     }
                 }
             }
-            FacetGroup(title:model.localized("修改时间"),key:"age",active:model.facetAge != nil) {
-                ForEach(AppModel.FileAge.allCases,id:\.self) { age in
-                    FacetRow(selected:model.facetAge == age,action:{ model.facetAge = model.facetAge == age ? nil : age }) { Text(model.localized(ageTitle(age))) }
+        }
+        .padding(8)
+        .frame(width:200)
+    }
+}
+
+struct ActiveFacetPills: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        if model.facetsActive {
+            ScrollView(.horizontal,showsIndicators:false) {
+                HStack(spacing:5) {
+                    ForEach(AppModel.FileKind.allCases.filter { model.facetKinds.contains($0) },id:\.self) { kind in
+                        pill(model.localized(SidebarFilterPopover.kindTitle(kind))) { model.facetKinds.remove(kind) }
+                    }
+                    ForEach(model.facetTags.sorted(),id:\.self) { tag in
+                        pill(tag) { model.facetTags.remove(tag) }
+                    }
                 }
             }
         }
+    }
+    private func pill(_ title: String, remove: @escaping () -> Void) -> some View {
+        Button(action:remove) {
+            HStack(spacing:4) {
+                Text(title).font(.system(size:11,weight:.medium)).lineLimit(1)
+                Image(systemName:"xmark").font(.system(size:8,weight:.bold))
+            }
+            .foregroundStyle(Color.acPink)
+            .padding(.horizontal,7).frame(height:20)
+            .background(Color.acPink.opacity(0.1),in:Capsule())
+        }.buttonStyle(.plain)
     }
 }
 
 struct SidebarFilterField: View {
     @EnvironmentObject var model: AppModel
     var focused: FocusState<Bool>.Binding
+    @State private var showFilters = false
     var body: some View {
-        HStack(spacing:7) {
-            Image(systemName:"line.3.horizontal.decrease").font(.system(size:11,weight:.medium))
-            TextField(model.localized("筛选"),text:$model.query).textFieldStyle(.plain).font(.system(size:12)).focused(focused)
-                .onExitCommand { model.query = ""; focused.wrappedValue = false }
-            if !model.query.isEmpty || model.facetsActive {
-                Button { model.query = ""; model.clearFacets() } label: { Image(systemName:"xmark.circle.fill") }.buttonStyle(.plain).help(model.localized("清除筛选"))
+        VStack(alignment:.leading,spacing:6) {
+            HStack(spacing:6) {
+                Image(systemName:"magnifyingglass").font(.system(size:11,weight:.medium)).foregroundStyle(.tertiary)
+                TextField(model.localized("筛选"),text:$model.query).textFieldStyle(.plain).font(.system(size:12)).focused(focused)
+                    .onExitCommand { model.query = ""; focused.wrappedValue = false }
+                if !model.query.isEmpty {
+                    Button { model.query = "" } label: { Image(systemName:"xmark.circle.fill").font(.system(size:11)) }
+                        .buttonStyle(.plain).foregroundStyle(.tertiary).help(model.localized("清除筛选"))
+                }
+                Button { showFilters.toggle() } label: {
+                    Image(systemName:model.facetsActive ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+                        .font(.system(size:12,weight:.medium))
+                        .foregroundStyle(model.facetsActive ? Color.acPink : Color.secondary.opacity(0.75))
+                        .frame(width:20,height:20).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(model.localized("筛选"))
+                .popover(isPresented:$showFilters,arrowEdge:.bottom) {
+                    SidebarFilterPopover().environmentObject(model)
+                }
             }
+            .foregroundStyle(.secondary).padding(.leading,8).padding(.trailing,5).frame(height:28)
+            .background(Color.canvas,in:RoundedRectangle(cornerRadius:6))
+            .overlay(RoundedRectangle(cornerRadius:6).strokeBorder(Color.faint))
+            ActiveFacetPills()
         }
-        .foregroundStyle(.secondary).padding(.horizontal,8).frame(height:28)
-        .background(Color.canvas,in:RoundedRectangle(cornerRadius:3))
-        .overlay(RoundedRectangle(cornerRadius:3).strokeBorder(Color.faint))
     }
 }

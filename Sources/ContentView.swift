@@ -351,13 +351,29 @@ struct SidebarView: View {
         let filtering = !model.query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || model.facetsActive
         VStack(spacing:0) {
             HStack(spacing:9) { BrandMark(size:26,style:model.iconStyle); Text("ACdian").font(.system(size:18,weight:.semibold,design:.rounded)).tracking(-0.4); Spacer(); SidebarToggle() }.padding(.leading,18).padding(.trailing,14).frame(height:52)
-            SidebarFilterField(focused:$searchFocused).padding(.horizontal,10).padding(.bottom,8)
+            SidebarFilterField(focused:$searchFocused).padding(.horizontal,10).padding(.bottom,6)
+            if !filtering {
+                ModuleSwitcher(highlighted:rootDropTargeted,edit:{ editingModule = $0 }) {
+                    if model.activeModule != nil {
+                        Button { listMode.toggle() } label: { Image(systemName:listMode ? "list.bullet" : "folder") }.help(model.localized(listMode ? "按文件夹显示" : "按修改时间列出"))
+                        Button { model.newFolder(in:model.activeModule?.folder ?? "") } label: { Image(systemName:"folder.badge.plus") }.help(model.localized("新建文件夹"))
+                        Button { model.newPageFromEditor() } label: { Image(systemName:"square.and.pencil") }.help(model.localized("新建页面 ⌘N"))
+                    }
+                }
+                .padding(.horizontal,4).padding(.bottom,4)
+                .onDrop(of:SidebarDrops.types,isTargeted:$rootDropTargeted) { providers in
+                    let target = PageDropTarget(folder:model.activeModule?.folder ?? "")
+                    model.endSidebarDrop()
+                    return SidebarDrops.perform(providers,target:target,model:model) { model.movePage($0,to:target) }
+                }
+                Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,10).padding(.bottom,4)
+            }
             ScrollView {
                 ThinScrollBar().frame(width:0,height:0)
                 VStack(alignment:.leading,spacing:6) {
-                    ModuleDock { editingModule = $0 }
-                    FacetGroups()
-                    if filtering { results } else if model.activeModule != nil { modulePages }
+                    if filtering { results }
+                    else if model.activeModule != nil { modulePages }
+                    else { ModuleDock { editingModule = $0 } }
                 }.padding(.horizontal,10).padding(.bottom,20)
             }.scrollIndicators(.never)
             Spacer(minLength:0)
@@ -416,18 +432,8 @@ struct SidebarView: View {
     }
     private var modulePages: some View {
         VStack(alignment:.leading,spacing:1) {
-            SidebarSectionHeader(title:model.activeModule?.name ?? model.localized("页面"),highlighted:rootDropTargeted) {
-                Button { listMode.toggle() } label: { Image(systemName:listMode ? "list.bullet" : "folder") }.help(model.localized(listMode ? "按文件夹显示" : "按修改时间列出"))
-                Button { model.newFolder(in:model.activeModule?.folder ?? "") } label: { Image(systemName:"folder.badge.plus") }.help(model.localized("新建文件夹"))
-                Button { model.newPageFromEditor() } label: { Image(systemName:"square.and.pencil") }.help(model.localized("新建页面 ⌘N"))
-            }
-            .onDrop(of:SidebarDrops.types,isTargeted:$rootDropTargeted) { providers in
-                let target = PageDropTarget(folder:model.activeModule?.folder ?? "")
-                model.endSidebarDrop()
-                return SidebarDrops.perform(providers,target:target,model:model) { model.movePage($0,to:target) }
-            }
             if listMode {
-                LazyVStack(spacing:2) { ForEach(model.filteredFiles.prefix(500)) { entry in FileRow(entry:entry,indent:0) } }
+                LazyVStack(spacing:1) { ForEach(model.filteredFiles.prefix(500)) { entry in FileRow(entry:entry,indent:0) } }
             } else {
                 SidebarTree(entries:model.sidebarEntries)
             }
@@ -452,21 +458,46 @@ struct SidebarTree: View {
     }
     var body: some View {
         let _ = model.folderStateRevision
-        LazyVStack(spacing:2) { ForEach(rows()) { row in TreeRow(entry:row.entry,depth:row.depth) } }
+        LazyVStack(spacing:1) { ForEach(rows()) { row in TreeRow(entry:row.entry,depth:row.depth) } }
+    }
+}
+private struct IndentGuides: View {
+    let depth: Int
+    var body: some View {
+        if depth > 0 {
+            ZStack(alignment:.leading) {
+                ForEach(0..<depth,id:\.self) { level in
+                    Rectangle().fill(Color.primary.opacity(0.06)).frame(width:1)
+                        .offset(x:CGFloat(level)*12+11)
+                }
+            }.allowsHitTesting(false)
+        }
     }
 }
 struct TreeRow: View {
     @EnvironmentObject var model: AppModel
     let entry: VaultEntry
     let depth: Int
+    @State private var hovering = false
     var body: some View {
         let expanded = entry.isDirectory && model.isExpanded(entry,depth:depth)
         if entry.isDirectory, model.renamingPath == entry.relativePath {
-            RenameRow(entry:entry,leading:CGFloat(depth)*13+8,folder:true,symbol:expanded ? "folder.fill" : "folder",tint:Color.acPink.opacity(0.72)).id(model.renamingSession)
+            RenameRow(entry:entry,leading:CGFloat(depth)*12+8,folder:true,symbol:expanded ? "folder.fill" : "folder",tint:Color.secondary.opacity(0.65)).id(model.renamingSession)
         } else if entry.isDirectory {
             Button { model.setFolderExpanded(entry.relativePath,!expanded) } label: {
-                HStack(spacing:6) { Image(systemName:expanded ? "chevron.down" : "chevron.right").font(.system(size:8,weight:.semibold)).frame(width:8); Image(systemName:expanded ? "folder.fill" : "folder").font(.system(size:12)).foregroundStyle(Color.acPink.opacity(0.72)); Text(entry.name).font(.system(size:13)).lineLimit(1); Spacer() }.foregroundStyle(.secondary).padding(.leading,CGFloat(depth)*13+8).padding(.trailing,8).frame(height:29).contentShape(Rectangle())
+                HStack(spacing:5) {
+                    Image(systemName:expanded ? "chevron.down" : "chevron.right").font(.system(size:8,weight:.semibold)).foregroundStyle(Color.secondary.opacity(0.45)).frame(width:8)
+                    Image(systemName:expanded ? "folder.fill" : "folder").font(.system(size:11.5)).foregroundStyle(Color.secondary.opacity(0.62))
+                    Text(entry.name).font(.system(size:12.5,weight:.medium)).lineLimit(1)
+                    Spacer(minLength:0)
+                }
+                .foregroundStyle(.secondary)
+                .padding(.leading,CGFloat(depth)*12+8).padding(.trailing,8).frame(height:27)
+                .background(hovering ? Color.wash : .clear,in:RoundedRectangle(cornerRadius:5))
+                .overlay(alignment:.leading) { IndentGuides(depth:depth) }
+                .contentShape(Rectangle())
             }.buttonStyle(.plain)
+            .onHover { hovering = $0 }
             .simultaneousGesture(TapGesture(count:2).onEnded { model.startRenaming(entry) })
             .contextMenu {
                 Button { if model.newFolder(near:entry) != nil { model.setFolderExpanded(entry.relativePath,true) } } label: { Label(model.localized("新建文件夹"),systemImage:"folder.badge.plus") }
@@ -477,7 +508,7 @@ struct TreeRow: View {
             }
             .sidebarDropIndicator(entry.relativePath,drag:model.drag)
             .onDrag { model.draggingPath = entry.relativePath; return NSItemProvider(object:entry.relativePath as NSString) }
-            .onDrop(of:SidebarDrops.types,delegate:SidebarDropDelegate(model:model,entry:entry,height:29) { model.setFolderExpanded(entry.relativePath,true) })
+            .onDrop(of:SidebarDrops.types,delegate:SidebarDropDelegate(model:model,entry:entry,height:27) { model.setFolderExpanded(entry.relativePath,true) })
         } else { FileRow(entry:entry,indent:depth) }
     }
 }
@@ -575,18 +606,45 @@ struct FileRow: View {
     let entry: VaultEntry
     var indent: Int
     var showPath = false
+    @State private var hovering = false
     var symbol: String { Self.symbol(ext:entry.ext) }
     static func symbol(ext: String) -> String { if ext == "md" { return "doc.text" }; if ext == "pdf" { return "doc.richtext" }; if AppModel.images.contains(ext) { return "photo" }; if AppModel.videos.contains(ext) { return "film" }; if ext == ComponentStore.fileExtension { return "rectangle.grid.2x2" }; return "doc" }
+    static func badge(ext: String) -> String? {
+        if ext == "md" { return nil }
+        if ext == "pdf" { return "PDF" }
+        if AppModel.images.contains(ext) { return "IMG" }
+        if AppModel.videos.contains(ext) { return "VID" }
+        if ext == ComponentStore.fileExtension { return "UI" }
+        return ext.isEmpty ? nil : ext.uppercased()
+    }
     private var isCurrentPage: Bool { model.currentPagePath == entry.relativePath || model.splitPath == entry.relativePath }
+    private var leadingPad: CGFloat { indent == 0 ? 10 : CGFloat(indent)*12+12 }
     var body: some View {
         if model.renamingPath == entry.relativePath {
-            RenameRow(entry:entry,leading:CGFloat(indent)*13+23,symbol:symbol,tint:Color.acPink).id(model.renamingSession)
+            RenameRow(entry:entry,leading:leadingPad,symbol:symbol,tint:Color.acPink).id(model.renamingSession)
         } else { row }
     }
     private var row: some View {
         Button { model.openInFocusedColumn(entry) } label: {
-            HStack(spacing:8) { Image(systemName:symbol).font(.system(size:12)).frame(width:14).foregroundStyle(isCurrentPage ? Color.acPink : Color.secondary.opacity(0.65)); VStack(alignment:.leading,spacing:3) { TaggedTitle(name:AppModel.editableName(entry)); if showPath { Text(entry.relativePath).font(.system(size:11)).foregroundStyle(.tertiary).lineLimit(1) } }; Spacer(minLength:0) }.foregroundStyle(isCurrentPage ? Color.primary : Color.secondary).padding(.leading,CGFloat(indent)*13+23).padding(.trailing,10).padding(.vertical,6).contentShape(Rectangle()).background(isCurrentPage ? Color.acPink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:6))
+            HStack(spacing:6) {
+                VStack(alignment:.leading,spacing:2) {
+                    TaggedTitle(name:AppModel.editableName(entry),size:12.5,weight:isCurrentPage ? .medium : .regular)
+                    if showPath { Text(entry.relativePath).font(.system(size:10.5)).foregroundStyle(.tertiary).lineLimit(1) }
+                }
+                Spacer(minLength:0)
+                if let badge = Self.badge(ext:entry.ext) {
+                    Text(badge).font(.system(size:9,weight:.semibold)).foregroundStyle(isCurrentPage ? Color.acPink : Color.secondary.opacity(0.65))
+                        .padding(.horizontal,4).frame(height:15)
+                        .background(isCurrentPage ? Color.acPink.opacity(0.1) : Color.wash,in:RoundedRectangle(cornerRadius:3))
+                }
+            }
+            .foregroundStyle(isCurrentPage ? Color.primary : Color.secondary)
+            .padding(.leading,leadingPad).padding(.trailing,8).padding(.vertical,5)
+            .contentShape(Rectangle())
+            .background(isCurrentPage ? Color.acPink.opacity(0.11) : (hovering ? Color.wash : .clear),in:RoundedRectangle(cornerRadius:5))
+            .overlay(alignment:.leading) { if !showPath { IndentGuides(depth:indent) } }
         }.buttonStyle(.plain).help(entry.relativePath)
+        .onHover { hovering = $0 }
         .simultaneousGesture(TapGesture(count:2).onEnded { model.startRenaming(entry) })
         .contextMenu {
             Button { model.openInSplit(entry) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
