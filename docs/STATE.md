@@ -5,9 +5,9 @@
 ## 现在
 
 Mac 和 iOS 版 1.7.3（iOS 构建号 1）。
-- Mac 侧栏极简重构（2026-12-04，`Sources/ContentView.swift`、`Sources/ModuleViews.swift`、`Sources/SidebarFacets.swift`）：顶部模块切换收拢为单行 `ModuleSwitcher` 弹层（内容模块与 Attachments 分隔），移除「修改时间」筛选并将「类型 / 标签」收进搜索框右侧弹层（激活时显示胶囊），文件树改为中性文件夹图标、去掉 `.md` 重复文档图标、非 Markdown 以行尾角标区分并加缩进参考线。
+- Mac 侧栏与工作台极简重构（2026-12-04，`Sources/ContentView.swift`、`Sources/ModuleViews.swift`、`Sources/SidebarFacets.swift`、`Sources/WorkspaceView.swift`）：侧栏改为单行 `ModuleSwitcher` 弹层、筛选收进搜索框弹层并移除「修改时间」、中性文件夹图标（收起实心/展开空心）与行尾类型角标；工作台页去掉重复计数与盒套盒，改为下划线状态 Tab、统一分组清单与 2 列清爽目录网格，Arena 底层资产拆为「复盘与题库 / 简历与作品集 / 经历源头与模板」。
 - 侧栏搜索与单标签页：全库搜索按「文件名 / 正文提到」分组，⌘F 本页查找、⇧⌘F 全库搜索、⌘O 跳转；打开/新建页默认替换当前标签页，删图 2 秒后同步移入垃圾桶且撤销可恢复。
-- 模块首页与工作台组件：模块 `home` 指向 `.acdian` 组件时点进模块默认打开且隐藏于侧栏/搜索；`ComponentKind.workspace` 渲染 Arena 工作台，CS / Design 为常驻缓存路线图画布。
+- 模块首页与路线图：模块 `home` 指向 `.acdian` 组件时点进模块默认打开且隐藏于侧栏/搜索；`ComponentKind.workspace` 渲染 Arena 工作台，CS / Design 为常驻缓存路线图画布。
 - 编辑器与渲染：中文旁强调放宽（`Resources/cjk-emphasis.js`）、评论高亮嵌在表格单元格内、编辑器光标与代码块边缘手感修复。
 
 ## 下一步

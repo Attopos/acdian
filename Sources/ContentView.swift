@@ -482,12 +482,12 @@ struct TreeRow: View {
     var body: some View {
         let expanded = entry.isDirectory && model.isExpanded(entry,depth:depth)
         if entry.isDirectory, model.renamingPath == entry.relativePath {
-            RenameRow(entry:entry,leading:CGFloat(depth)*12+8,folder:true,symbol:expanded ? "folder.fill" : "folder",tint:Color.secondary.opacity(0.65)).id(model.renamingSession)
+            RenameRow(entry:entry,leading:CGFloat(depth)*12+8,folder:true,symbol:expanded ? "folder" : "folder.fill",tint:Color.secondary.opacity(0.65)).id(model.renamingSession)
         } else if entry.isDirectory {
             Button { model.setFolderExpanded(entry.relativePath,!expanded) } label: {
                 HStack(spacing:5) {
                     Image(systemName:expanded ? "chevron.down" : "chevron.right").font(.system(size:8,weight:.semibold)).foregroundStyle(Color.secondary.opacity(0.45)).frame(width:8)
-                    Image(systemName:expanded ? "folder.fill" : "folder").font(.system(size:11.5)).foregroundStyle(Color.secondary.opacity(0.62))
+                    Image(systemName:expanded ? "folder" : "folder.fill").font(.system(size:11.5)).foregroundStyle(Color.secondary.opacity(0.62))
                     Text(entry.name).font(.system(size:12.5,weight:.medium)).lineLimit(1)
                     Spacer(minLength:0)
                 }
