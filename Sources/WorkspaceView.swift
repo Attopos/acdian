@@ -31,12 +31,12 @@ struct WorkspaceView: View {
                             }
                         }
                         if !visibleSections.isEmpty {
-                            VStack(alignment:.leading,spacing:22) {
+                            LazyVGrid(columns:[GridItem(.adaptive(minimum:340,maximum:520),spacing:16,alignment:.top)],spacing:16) {
                                 ForEach(visibleSections) { section in
                                     sectionBlock(section)
                                 }
                             }
-                            .padding(.top,visibleGroups.isEmpty ? 0 : 8)
+                            .padding(.top,visibleGroups.isEmpty ? 0 : 4)
                         }
                     }
                 }
@@ -135,19 +135,24 @@ struct WorkspaceView: View {
     }
 
     private func sectionBlock(_ section: WorkspaceSection) -> some View {
-        VStack(alignment:.leading,spacing:10) {
+        VStack(alignment:.leading,spacing:8) {
             HStack(spacing:6) {
                 Text(section.title).font(.system(size:12,weight:.semibold)).foregroundStyle(.secondary)
                 Text("\(section.items.count)").font(.system(size:11,weight:.medium).monospacedDigit()).foregroundStyle(.tertiary)
                 Spacer()
             }
             .padding(.horizontal,2)
-            Rectangle().fill(Color.faint).frame(height:1)
-            LazyVGrid(columns:[GridItem(.adaptive(minimum:310,maximum:520),spacing:10,alignment:.top)],spacing:4) {
-                ForEach(section.items) { asset in
+            VStack(spacing:0) {
+                ForEach(Array(section.items.enumerated()),id:\.element.id) { index, asset in
+                    if index > 0 {
+                        Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,14)
+                    }
                     WorkspaceAssetRow(asset:asset,openPath:openPath)
                 }
             }
+            .background(Color.wash.opacity(0.55),in:RoundedRectangle(cornerRadius:10,style:.continuous))
+            .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
+            .clipShape(RoundedRectangle(cornerRadius:10,style:.continuous))
         }
     }
 
@@ -162,12 +167,12 @@ struct WorkspaceView: View {
     private func filteredGroups(_ groups: [WorkspaceGroup], needle: String) -> [WorkspaceGroup] {
         groups.compactMap { group in
             if selectedGroup != "all" && group.id != selectedGroup { return nil }
-            let items = needle.isEmpty ? group.items : group.items.filter { card in
+            let items = (needle.isEmpty ? group.items : group.items.filter { card in
                 AppModel.searchFold(card.title).contains(needle)
                 || AppModel.searchFold(card.role ?? "").contains(needle)
                 || AppModel.searchFold(card.summary ?? "").contains(needle)
                 || (card.tags ?? []).contains { AppModel.searchFold($0).contains(needle) }
-            }
+            }).sorted { ($0.date ?? "") > ($1.date ?? "") }
             return items.isEmpty ? nil : WorkspaceGroup(id:group.id,title:group.title,color:group.color,items:items)
         }
     }
@@ -311,10 +316,10 @@ private struct WorkspaceAssetRow: View {
                     }
                 }
             }
-            .padding(.horizontal,10).padding(.vertical,9)
+            .padding(.horizontal,14).padding(.vertical,11)
             .frame(maxWidth:.infinity,alignment:.leading)
-            .background(hovered ? Color.wash : .clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
-            .contentShape(RoundedRectangle(cornerRadius:8,style:.continuous))
+            .background(hovered ? Color.wash : .clear)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
