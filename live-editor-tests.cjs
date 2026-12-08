@@ -600,3 +600,19 @@ test('emphasis next to Chinese punctuation is parsed while English keeps CommonM
  assert.deepEqual(Array.from(r.w.document.querySelectorAll('.cm-live-strong'),node=>node.textContent),['**「本地轻量触发 → 120 中心构建推送」**','**“引号”**','__「下划」__','**bar**']);
  assert.equal(r.w.document.querySelectorAll('.cm-live-bold-delimiter').length,8);r.close();
 });
+test('overflowing code blocks share one horizontal scroll width across all lines and clear on wrap',async()=>{
+ const r=setup('```js\nconst a = 1;\nconst veryLongLine = "abcdefghijklmnopqrstuvwxyz0123456789";\n```\n');await tick(30);
+ const lines=[...r.w.document.querySelectorAll('.cm-code-line')];assert.equal(lines.length,2);
+ Object.defineProperty(lines[0],'clientWidth',{configurable:true,get:()=>400});
+ Object.defineProperty(lines[0],'scrollWidth',{configurable:true,get:()=>400});
+ Object.defineProperty(lines[1],'clientWidth',{configurable:true,get:()=>400});
+ Object.defineProperty(lines[1],'scrollWidth',{configurable:true,get:()=>720});
+ r.view.dispatch({changes:{from:r.view.state.doc.length,insert:' '}});await tick(40);
+ assert.ok(lines.every(line=>line.classList.contains('cm-code-overflow')),'every line in an overflowing block gets overflow state');
+ assert.ok(lines.every(line=>line.style.getPropertyValue('--code-w')==='736px'),'every line shares the widest width plus right padding');
+ lines[0].scrollLeft=120;lines[0].dispatchEvent(new r.w.Event('scroll'));
+ assert.equal(lines[1].scrollLeft,120,'scrolling a short line syncs the rest of the block');
+ r.w.document.querySelector('.cm-code-head .cm-code-wrapper').click();await tick(40);
+ assert.ok([...r.w.document.querySelectorAll('.cm-code-line')].every(line=>!line.classList.contains('cm-code-overflow')&&!line.style.getPropertyValue('--code-w')),'wrapping clears overflow width');
+ r.close();
+});

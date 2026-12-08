@@ -360,7 +360,7 @@ body.cm-block-dragging,body.cm-block-dragging * { cursor:grabbing !important; us
 .cm-editor .cm-tooltip.cm-format-toolbar.cm-tooltip-above { margin-top:-8px; }
 .cm-editor .cm-tooltip.cm-format-toolbar.cm-tooltip-below { margin-top:8px; }
 
-.cm-editor .cm-code-line { white-space:pre; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; word-break:normal; overflow-wrap:normal; }
+.cm-editor .cm-code-line { position:relative; white-space:pre; overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; scrollbar-width:none; word-break:normal; overflow-wrap:normal; }
 .cm-editor .cm-code-line::-webkit-scrollbar { display:none; }
 .cm-editor .cm-image-frame img { cursor:zoom-in; }
 .cm-image-large { overflow:hidden; cursor:default; }
@@ -381,11 +381,17 @@ body.cm-block-dragging,body.cm-block-dragging * { cursor:grabbing !important; us
 .cm-editor .cm-code-sep { width:1px; height:14px; margin:0 4px; background:var(--code-edge); }
 .cm-editor .cm-code-folded-body { height:0; }
 .cm-editor .cm-code-line { counter-increment:cmcode; padding-left:0; border-left:1px solid var(--code-edge); border-right:1px solid var(--code-edge); }
-.cm-editor .cm-code-line::before { content:counter(cmcode); position:sticky; left:0; display:inline-block; width:36px; margin-right:12px; padding-right:4px; box-sizing:border-box; text-align:right; color:var(--marker); opacity:.6; background:var(--code-bg); user-select:none; -webkit-user-select:none; }
+.cm-editor .cm-code-line::before { content:counter(cmcode); position:sticky; left:0; z-index:1; display:inline-block; width:48px; margin-right:0; padding-right:16px; box-sizing:border-box; text-align:right; color:color-mix(in srgb,var(--marker) 60%,transparent); background:var(--code-bg); user-select:none; -webkit-user-select:none; }
+.cm-editor .cm-code-line.cm-code-overflow::after { content:''; position:absolute; top:0; left:calc(var(--code-w) - 1px); width:1px; height:1px; pointer-events:none; }
 .cm-editor .cm-code-first { border-radius:0; padding-top:4px; }
 .cm-editor .cm-code-last { border-radius:0 0 8px 8px; border-bottom:1px solid var(--code-edge); }
 .cm-editor .cm-code-first.cm-code-last { border-radius:0 0 8px 8px; }
-.cm-editor .cm-code-line.cm-code-wrap { white-space:pre-wrap; overflow-x:hidden; overflow-wrap:anywhere; padding-left:52px; text-indent:-52px; }
+.cm-editor .cm-code-line.cm-code-last.cm-code-overflow { scrollbar-width:thin; scrollbar-color:color-mix(in srgb,var(--text) 24%,transparent) transparent; }
+.cm-editor .cm-code-line.cm-code-last.cm-code-overflow::-webkit-scrollbar { display:block; height:8px; }
+.cm-editor .cm-code-line.cm-code-last.cm-code-overflow::-webkit-scrollbar-track { background:transparent; }
+.cm-editor .cm-code-line.cm-code-last.cm-code-overflow::-webkit-scrollbar-thumb { background:color-mix(in srgb,var(--text) 24%,transparent); border:2px solid transparent; background-clip:content-box; border-radius:999px; }
+.cm-editor .cm-code-line.cm-code-last.cm-code-overflow::-webkit-scrollbar-thumb:hover { background:color-mix(in srgb,var(--text) 40%,transparent); border:2px solid transparent; background-clip:content-box; }
+.cm-editor .cm-code-line.cm-code-wrap { white-space:pre-wrap; overflow-x:hidden; overflow-wrap:anywhere; padding-left:48px; text-indent:-48px; }
 .cm-editor .cm-code-line.cm-code-wrap::before { position:static; text-indent:0; }
 .cm-code-menu { position:fixed; z-index:120; width:220px; max-height:320px; display:flex; flex-direction:column; padding:6px; border-radius:10px; background:var(--menu-bg,#fff); color:var(--menu-text,#17161b); box-shadow:0 8px 28px rgba(0,0,0,.22), 0 0 0 1px rgba(127,127,127,.18); font:13px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif; }
 .cm-code-menu input { margin:0 0 6px; padding:6px 8px; border:1px solid rgba(127,127,127,.3); border-radius:6px; background:transparent; color:inherit; font:inherit; outline:none; }

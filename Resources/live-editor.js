@@ -1093,20 +1093,64 @@ function extensions() {return [
   editability.of([EditorView.editable.of(metadata.editable),EditorState.readOnly.of(!metadata.editable)]),
   keymap.of([...tableKeymap,{key:'ArrowLeft',run:view=>beforeBlockPrefix(view)||stepCaret(view,false,false),shift:view=>stepCaret(view,false,true)},{key:'ArrowRight',run:view=>stepCaret(view,true,false),shift:view=>stepCaret(view,true,true)},{key:'ArrowUp',run:view=>intoTitle(view)||verticalStep(view,false,false),shift:view=>verticalStep(view,false,true)},{key:'ArrowDown',run:view=>verticalStep(view,true,false),shift:view=>verticalStep(view,true,true)},{key:'Enter',run:view=>simpleListEnter(view)||separatorEnter(view)},{key:'Backspace',run:simpleListBackspace},...markdownKeymap,...defaultKeymap.filter(binding=>binding.key!=='Mod-['&&binding.key!=='Mod-]'),...historyKeymap,indentWithTab]),
   EditorView.updateListener.of(update=>{
+    if(update.docChanged||update.viewportChanged||update.geometryChanged||update.transactions.some(tr=>tr.effects.some(e=>e.is(codePrefEffect))))scheduleCodeWidths();
     if(applyingExternal)return;
     if(update.docChanged){for(const tr of update.transactions)if(tr.docChanged){applyRawChanges(tr);revision++;}lastSource=rawSource;const selection=update.state.selection.main;post({type:'change',text:rawSource,currentPath:metadata.currentPath,revision,selectionAnchor:selection.anchor,selectionHead:selection.head});}
   }),
   EditorView.domEventHandlers({paste(event){const data=event.clipboardData;if(!metadata.editable||!data||!(data.files?.length||[...data.types].includes('Files')))return false;event.preventDefault();post({type:'paste',currentPath:metadata.currentPath});return true;}}),
   EditorView.domEventHandlers({click(event,view){const link=event.target.closest?.('[data-live-target]');if(link&&(view.state.selection.main.empty||event.metaKey||event.ctrlKey||!metadata.editable)){event.preventDefault();navigate(link.dataset.liveTarget);return true;}return false;}})
 ];}
+let codeWidthFrame=0;
 const view=new EditorView({state:EditorState.create({doc:'',extensions:extensions()}),parent:document.getElementById('editor')});
+function syncCodeWidths(){
+  const children=view.contentDOM.children,groups=[];
+  let current=null;
+  for(let i=0;i<children.length;i++){
+    const el=children[i];
+    if(el.classList?.contains('cm-code-line')&&!el.classList.contains('cm-code-wrap')){
+      if(!current){current=[];groups.push(current);}
+      current.push(el);
+    }else{
+      if(el.classList?.contains('cm-code-overflow')){el.classList.remove('cm-code-overflow');el.style.removeProperty('--code-w');}
+      current=null;
+    }
+  }
+  for(const group of groups){
+    let saved=0;
+    for(const el of group)if(el.scrollLeft>saved)saved=el.scrollLeft;
+    for(const el of group){el.classList.remove('cm-code-overflow');el.style.removeProperty('--code-w');}
+    let maxW=0,clientW=0;
+    for(const el of group){
+      if(!clientW)clientW=el.clientWidth;
+      if(el.scrollWidth>maxW)maxW=el.scrollWidth;
+    }
+    const overflow=maxW>clientW+1;
+    if(overflow){
+      const target=(maxW+16)+'px';
+      for(const el of group){el.style.setProperty('--code-w',target);el.classList.add('cm-code-overflow');}
+      if(saved>0){
+        const limit=Math.max(0,maxW+16-clientW),left=Math.min(saved,limit);
+        for(const el of group){if(el.scrollLeft!==left){el.scrollLeft=left;el.cmSyncLeft=el.scrollLeft;}}
+      }
+    }else if(saved>0){
+      for(const el of group){if(el.scrollLeft!==0){el.scrollLeft=0;el.cmSyncLeft=el.scrollLeft;}}
+    }
+  }
+}
+function scheduleCodeWidths(){
+  if(codeWidthFrame)return;
+  codeWidthFrame=requestAnimationFrame(()=>{codeWidthFrame=0;syncCodeWidths();});
+}
 view.contentDOM.addEventListener('scroll',event=>{
-  const line=event.target;if(!line.classList?.contains('cm-code-line')||line.cmSyncing)return;
+  const line=event.target;if(!line.classList?.contains('cm-code-line'))return;
+  if(line.cmSyncLeft!==undefined&&Math.abs(line.scrollLeft-line.cmSyncLeft)<1){line.cmSyncLeft=undefined;return;}
+  line.cmSyncLeft=undefined;
   const left=line.scrollLeft,group=[line];
   for(let el=line.previousElementSibling;el?.classList.contains('cm-code-line');el=el.previousElementSibling)group.push(el);
   for(let el=line.nextElementSibling;el?.classList.contains('cm-code-line');el=el.nextElementSibling)group.push(el);
-  for(const el of group){if(el!==line&&el.scrollLeft!==left){el.cmSyncing=true;el.scrollLeft=left;requestAnimationFrame(()=>{el.cmSyncing=false;});}}
+  for(const el of group){if(el!==line&&el.scrollLeft!==left){el.scrollLeft=left;el.cmSyncLeft=el.scrollLeft;}}
 },true);
+new ResizeObserver(scheduleCodeWidths).observe(view.contentDOM);
 view.scrollDOM.insertBefore(titleBlock,view.contentDOM);
 configureRichText({post,uiText,currentPath:()=>metadata.currentPath,headings:headingStarts});
 new ResizeObserver(()=>document.documentElement.style.setProperty('--page-title-height',titleBlock.offsetHeight+'px')).observe(titleBlock);
