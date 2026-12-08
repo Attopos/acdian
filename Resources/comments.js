@@ -210,7 +210,7 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     this.collapse=document.createElement('button');this.collapse.type='button';this.collapse.className='cm-comment-tool cm-comments-collapse';this.collapse.innerHTML=icons.collapse;
     this.collapse.addEventListener('click',()=>this.setCollapsed(true));
     this.header.append(this.heading,this.collapse);
-    this.opener=document.createElement('button');this.opener.type='button';this.opener.className='cm-comments-opener';
+    this.opener=document.createElement('button');this.opener.type='button';this.opener.className='cm-comments-opener';this.opener.hidden=true;
     this.opener.addEventListener('click',()=>this.setCollapsed(false));
     this.collapsed=storedCollapsed();
     globalThis.acdianToggleComments=()=>this.setCollapsed(!this.collapsed);
@@ -452,7 +452,8 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     }
     classes.toggle('cm-comments-wide',mode==='wide');classes.toggle('cm-comments-narrow',mode==='narrow');
     for(const element of [this.panel,this.header]){element.style.top=m.fixedTop+'px';element.style.right=m.fixedRight+'px';element.style.width=COLUMN+'px';}
-    this.opener.style.top=(m.fixedTop+12)+'px';this.opener.style.right=(m.fixedRight+16)+'px';
+    const topInset=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-right-inset'))||0;
+    this.opener.style.top=(m.fixedTop+12)+'px';this.opener.style.right=(m.fixedRight+16+topInset)+'px';
     this.opener.hidden=!(any&&this.collapsed&&(m.wide||globalThis.acdianTouch));
     classes.toggle('cm-comments-collapsed',any&&this.collapsed&&!!globalThis.acdianTouch);
     if(mode!==this.mode){this.mode=mode;requestAnimationFrame(()=>this.schedule());return;}

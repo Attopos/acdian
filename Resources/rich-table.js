@@ -64,7 +64,8 @@ function separatorText(state,table,widths) {
   }).join('|')+'|';
 }
 function rowStyle(widths) {
-  let at=0;const edges=widths.map(width=>at+=width);
+  if(widths.length<=1)return `--table-columns:${widths.length};background-image:none`;
+  let at=0;const edges=widths.slice(0,-1).map(width=>at+=width);
   return `--table-columns:${widths.length};background-image:${edges.map(()=>'linear-gradient(var(--table-line),var(--table-line))').join(',')};`+
     `background-size:1px 100%;background-repeat:no-repeat;background-position:${edges.map(edge=>`calc(${(edge*100).toFixed(3)}% + ${(edge-1).toFixed(3)}px) 0`).join(',')}`;
 }
@@ -442,14 +443,18 @@ export const tableAddControls=ViewPlugin.fromClass(class {
   }
   track(event) {
     const view=this.view,line=event.target?.closest?.('.cm-table-row');
-    if(!line||!view.state.facet(EditorView.editable)||view.state.readOnly){this.later();return;}
+    if(!line||!view.state.facet(EditorView.editable)||view.state.readOnly){
+      if(!this.menuOpen&&!this.dragging&&event.target?.closest?.('.cm-line:not(.cm-blank-line):not(.cm-table-row),.cm-page-title'))this.hide();
+      else this.later();
+      return;
+    }
     let context=null;try{context=locate(view.state,view.posAtDOM(line));}catch{}
     if(!context){this.later();return;}
     clearTimeout(this.hideTimer);
     let first=line,last=line;
     while(first.previousElementSibling?.classList.contains('cm-table-row')&&!first.classList.contains('cm-table-first'))first=first.previousElementSibling;
     while(last.nextElementSibling?.classList.contains('cm-table-row')&&!last.classList.contains('cm-table-last'))last=last.nextElementSibling;
-    const host=view.dom.getBoundingClientRect(),top=first.getBoundingClientRect(),bottom=last.getBoundingClientRect();
+    const host=view.dom.getBoundingClientRect(),scroller=view.scrollDOM.getBoundingClientRect(),clipped=scroller.height>0,top=first.getBoundingClientRect(),bottom=last.getBoundingClientRect();
     if(this.menuOpen||this.dragging)return;
     this.table=context.table.from;
     const strings=uiMessages(view.state).tableUI;
@@ -459,13 +464,17 @@ export const tableAddControls=ViewPlugin.fromClass(class {
     const rowBox=line.getBoundingClientRect(),cellElement=event.target.closest('.cm-table-cell');
     if(cellElement)this.columnIndex=Number(cellElement.dataset.tableCell)||0;
     const headerCell=first.querySelector(`.cm-table-cell[data-table-cell="${this.columnIndex}"]`),columnBox=(headerCell||cellElement||first).getBoundingClientRect();
-    Object.assign(this.rowHandle.style,{left:(top.left-host.left-18)+'px',top:(rowBox.top-host.top)+'px',height:rowBox.height+'px'});
-    Object.assign(this.columnHandle.style,{left:(columnBox.left-host.left)+'px',top:(top.top-host.top-16)+'px',width:columnBox.width+'px'});
+    const rowH=rowBox.height>0?Math.min(24,Math.max(14,Math.round(rowBox.height-8))):18;
+    const colW=columnBox.width>0?Math.min(34,Math.max(18,Math.round(columnBox.width*.4))):28;
+    Object.assign(this.rowHandle.style,{left:(top.left-host.left-12)+'px',top:(rowBox.top+(rowBox.height-rowH)/2-host.top)+'px',height:rowH+'px'});
+    Object.assign(this.columnHandle.style,{left:(columnBox.left+(columnBox.width-colW)/2-host.left)+'px',top:(top.top-host.top-5)+'px',width:colW+'px'});
     this.rowHandle.title=this.rowHandle.ariaLabel=strings.row;this.columnHandle.title=this.columnHandle.ariaLabel=strings.column;
-    this.rowHandle.hidden=this.columnHandle.hidden=false;
-    Object.assign(this.row.style,{left:(top.left-host.left)+'px',top:(bottom.bottom-host.top+4)+'px',width:top.width+'px'});
-    Object.assign(this.column.style,{left:(top.right-host.left+4)+'px',top:(top.top-host.top)+'px',height:(bottom.bottom-top.top)+'px'});
-    this.row.hidden=this.column.hidden=false;
+    this.rowHandle.hidden=clipped&&(rowBox.bottom<scroller.top+4||rowBox.top>scroller.bottom-4);
+    this.columnHandle.hidden=clipped&&(top.top<scroller.top+5||top.top>scroller.bottom-4);
+    Object.assign(this.row.style,{left:(top.left-host.left)+'px',top:(bottom.bottom-host.top+2)+'px',width:top.width+'px'});
+    Object.assign(this.column.style,{left:(top.right-host.left+2)+'px',top:(top.top-host.top)+'px',height:(bottom.bottom-top.top)+'px'});
+    this.row.hidden=clipped&&(bottom.bottom>scroller.bottom-4||bottom.bottom<scroller.top);
+    this.column.hidden=clipped&&(bottom.bottom<scroller.top+4||top.top>scroller.bottom-4);
   }
   later() {clearTimeout(this.hideTimer);this.hideTimer=setTimeout(()=>this.hide(),250);}
   hide() {if(this.dragging)return;clearTimeout(this.hideTimer);this.row.hidden=this.column.hidden=this.rowHandle.hidden=this.columnHandle.hidden=this.menu.hidden=true;this.menuOpen=false;this.table=null;}

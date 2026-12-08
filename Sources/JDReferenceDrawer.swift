@@ -55,10 +55,23 @@ struct JDReferenceDrawer: View {
             inlineText(String(line.dropFirst(3))).font(.system(size:13.5,weight:.bold)).foregroundStyle(Color.acPink).padding(.top,6)
         } else if line.hasPrefix("### ") {
             inlineText(String(line.dropFirst(4))).font(.system(size:12.5,weight:.semibold)).padding(.top,4)
-        } else if line.hasPrefix("- ") {
+        } else if line.hasPrefix("#### ") {
+            inlineText(String(line.dropFirst(5))).font(.system(size:12,weight:.semibold)).foregroundStyle(.secondary).padding(.top,3)
+        } else if line.hasPrefix("- [x] ") || line.hasPrefix("- [X] ") || line.hasPrefix("- [ ] ") {
+            let done = !line.hasPrefix("- [ ] ")
+            HStack(alignment:.top,spacing:6) {
+                Image(systemName:done ? "checkmark.square.fill" : "square").font(.system(size:12)).foregroundStyle(done ? Color.acPink : Color.secondary).padding(.top,2)
+                inlineText(String(line.dropFirst(6))).font(.system(size:12.5)).foregroundStyle(done ? .secondary : .primary).lineSpacing(3)
+            }
+        } else if line.hasPrefix("- ") || line.hasPrefix("* ") {
             HStack(alignment:.top,spacing:6) {
                 Circle().fill(Color.acPink.opacity(0.75)).frame(width:4.5,height:4.5).padding(.top,6)
                 inlineText(String(line.dropFirst(2))).font(.system(size:12.5)).lineSpacing(3)
+            }
+        } else if let numbered = numberedParts(line) {
+            HStack(alignment:.top,spacing:5) {
+                Text(numbered.marker).font(.system(size:12,weight:.medium).monospacedDigit()).foregroundStyle(Color.acPink.opacity(0.85)).frame(minWidth:16,alignment:.trailing).padding(.top,0.5)
+                inlineText(numbered.body).font(.system(size:12.5)).lineSpacing(3)
             }
         } else if line.hasPrefix("> ") {
             inlineText(String(line.dropFirst(2))).font(.system(size:12)).foregroundStyle(.secondary)
@@ -67,6 +80,15 @@ struct JDReferenceDrawer: View {
         } else {
             inlineText(line).font(.system(size:12.5)).lineSpacing(3)
         }
+    }
+
+    private func numberedParts(_ line: String) -> (marker: String, body: String)? {
+        guard let dot = line.firstIndex(where: { $0 == "." || $0 == ")" }), dot > line.startIndex else { return nil }
+        let digits = line[..<dot]
+        guard digits.allSatisfy(\.isNumber) else { return nil }
+        let after = line.index(after:dot)
+        guard after < line.endIndex, line[after].isWhitespace else { return nil }
+        return (String(line[...dot]), line[after...].trimmingCharacters(in:.whitespaces))
     }
 
     private func inlineText(_ text: String) -> Text {

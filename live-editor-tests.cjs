@@ -622,3 +622,50 @@ test('overflowing code blocks share one horizontal scroll width across all lines
  assert.ok([...r.w.document.querySelectorAll('.cm-code-line')].every(line=>!line.classList.contains('cm-code-overflow')&&!line.style.getPropertyValue('--code-w')),'wrapping clears overflow width');
  r.close();
 });
+test('table handles straddle edges without overlapping headings above, omit duplicate right border, and hide on heading hover',()=>{
+ const r=setup('## 二、矩阵（准备 & Recheck）\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n---\n');r.view.focus();
+ const heading=r.w.document.querySelector('.cm-heading-2'),gap=r.w.document.querySelector('.cm-blank-line'),rows=[...r.w.document.querySelectorAll('.cm-table-row:not(.cm-table-separator)')],afterGap=r.w.document.querySelectorAll('.cm-blank-line')[1];
+ assert.ok(gap.classList.contains('cm-heading-box-gap'));
+ assert.ok(afterGap.classList.contains('cm-table-gap'));
+ assert.equal((rows[0].style.backgroundImage.match(/linear-gradient/g)||[]).length,1);
+ r.view.dom.getBoundingClientRect=()=>({left:0,right:800,top:0,bottom:600,width:800,height:600});
+ r.view.scrollDOM.getBoundingClientRect=()=>({left:0,right:800,top:0,bottom:600,width:800,height:600});
+ heading.getBoundingClientRect=()=>({left:60,right:760,top:40,bottom:72,width:700,height:32});
+ rows.forEach((line,i)=>{
+  line.getBoundingClientRect=()=>({left:60,right:460,top:86+i*34,bottom:120+i*34,width:400,height:34});
+  [...line.querySelectorAll('.cm-table-cell')].forEach((cell,at)=>{cell.getBoundingClientRect=()=>({left:60+at*200,right:260+at*200,top:86+i*34,bottom:120+i*34,width:200,height:34});});
+ });
+ rows[0].querySelectorAll('.cm-table-cell')[1].dispatchEvent(new r.w.MouseEvent('mousemove',{bubbles:true}));
+ const colHandle=r.w.document.querySelector('.cm-table-handle-column'),addRow=r.w.document.querySelector('.cm-table-add-row');
+ assert.equal(colHandle.hidden,false);
+ assert.ok(parseFloat(colHandle.style.top)>=72,'column handle stays completely clear of the heading above');
+ assert.ok(parseFloat(colHandle.style.width)<=34,'column handle is a compact centered pill rather than full column width');
+ assert.equal(parseFloat(addRow.style.top),156);
+ heading.dispatchEvent(new r.w.MouseEvent('mousemove',{bubbles:true}));
+ assert.equal(colHandle.hidden,true,'moving onto the heading hides table controls immediately');
+ r.close();
+});
+test('lists and tasks inside callouts and blockquotes render bullets and interactive checkboxes',()=>{
+ const r=setup('> [!tip] 提示\n> - **本质**：第一项\n> 2. 第二项\n> - [ ] 待办\n');
+ assert.equal(r.w.document.querySelectorAll('.cm-callout-line .cm-list-bullet').length,2);
+ const box=r.w.document.querySelector('.cm-callout-line .cm-task-widget input');assert.ok(box);
+ box.checked=true;box.dispatchEvent(new r.w.Event('change',{bubbles:true}));
+ assert.ok(r.get().text.includes('> - [x] 待办'));
+ r.view.dispatch({selection:{anchor:r.get().text.indexOf('第一项')+3}});
+ r.w.acdianLiveEditorTest.simpleListEnter(r.view);
+ assert.ok(r.get().text.includes('> - **本质**：第一项\n> - '));
+ r.w.acdianLiveEditorTest.simpleListEnter(r.view);
+ assert.ok(r.get().text.includes('> - **本质**：第一项\n> \n> 2.'));
+ r.close();
+});
+test('YAML frontmatter renders as a metadata card instead of a divider and Setext heading',()=>{
+ const r=setup('---\ntags: [AI, 策略]\nbase: [[高频 QA 复用库]]\n---\n\n正文\n');
+ assert.match(r.w.acdianLiveEditorTest.treeString(),/FrontMatter/);
+ assert.doesNotMatch(r.w.acdianLiveEditorTest.treeString(),/SetextHeading/);
+ assert.equal(r.w.document.querySelectorAll('.cm-live-divider').length,0);
+ assert.equal(r.w.document.querySelectorAll('.cm-frontmatter-line').length,2);
+ assert.equal(r.w.document.querySelectorAll('.cm-frontmatter-key').length,2);
+ assert.equal(r.w.document.querySelectorAll('.cm-frontmatter-line .cm-live-link').length,1);
+ assert.ok(r.w.document.querySelector('.cm-blank-line').classList.contains('cm-block-gap'));
+ r.close();
+});

@@ -135,7 +135,7 @@ struct ContentView: View {
                             ZStack(alignment:.topLeading) {
                                 VStack(spacing:0) {
                                     if model.isDraft { DraftTitleView(model:model,side:Self.pageSide(width),left:Self.pageLeft(width,shift:layout.shift)).id(model.editorDocumentID) }
-                                    LiveMarkdownEditor(model:model,centerShift:layout.shift,leftEdge:layout.edge).frame(maxWidth:.infinity,maxHeight:.infinity)
+                                    LiveMarkdownEditor(model:model,centerShift:layout.shift,leftEdge:layout.edge,topRightInset:jdFile != nil ? 66 : 0).frame(maxWidth:.infinity,maxHeight:.infinity)
                                 }
                                 if model.showOutline && !model.imageViewerOpen && Self.pageLeft(width,shift:layout.shift) + Self.pageSide(width) > 64 {
                                     FloatingOutline(model:model,title:title,onLeft:model.commentTextLeft != nil,height:geometry.size.height)
@@ -158,7 +158,7 @@ struct ContentView: View {
                                         .buttonStyle(.plain)
                                         .help(model.localized("对照岗位 JD"))
                                     }
-                                    .padding(.top,12).padding(.trailing,18)
+                                    .padding(.top,12).padding(.trailing,model.commentTextLeft != nil ? 46 : 18)
                                 }
                             }
                         }

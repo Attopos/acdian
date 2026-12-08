@@ -7,6 +7,7 @@ struct LiveMarkdownEditor: NSViewRepresentable {
     @ObservedObject var model: AppModel
     var centerShift: CGFloat = 0
     var leftEdge: CGFloat = 0
+    var topRightInset: CGFloat = 0
     @Environment(\.colorScheme) private var colorScheme
     func makeNSView(context: Context) -> NSView {
         let container = NSView()
@@ -16,7 +17,7 @@ struct LiveMarkdownEditor: NSViewRepresentable {
     func updateNSView(_ container: NSView,context: Context) {
         let host = LiveEditorHost.shared
         host.model = model; host.appearance = colorScheme == .light ? "light" : "dark"
-        host.attach(to:container); host.leftEdge = leftEdge; host.centerShift = centerShift; host.render()
+        host.attach(to:container); host.leftEdge = leftEdge; host.centerShift = centerShift; host.topRightInset = topRightInset; host.render()
     }
     static func dismantleNSView(_ container: NSView,coordinator: ()) { LiveEditorHost.shared.detach(from:container) }
 }
@@ -28,6 +29,7 @@ struct LiveMarkdownEditor: NSViewRepresentable {
     var appearance = "dark"
     var centerShift: CGFloat = 0 { didSet { if centerShift != oldValue { applyCenterShift() } } }
     var leftEdge: CGFloat = 0 { didSet { if leftEdge != oldValue { applyCenterShift() } } }
+    var topRightInset: CGFloat = 0 { didSet { if topRightInset != oldValue { applyCenterShift() } } }
     private var ready = false
     private var documentID: UUID?
     private var documentPath = ""
@@ -78,7 +80,7 @@ struct LiveMarkdownEditor: NSViewRepresentable {
     }
     private func applyCenterShift() {
         guard ready else { return }
-        view.evaluateJavaScript("document.documentElement.style.setProperty('--center-shift','\(Int(centerShift.rounded(.down)))px');document.documentElement.style.setProperty('--left-edge','\(Int(leftEdge.rounded(.up)))px');window.dispatchEvent(new Event('acdian-relayout'));",completionHandler:nil)
+        view.evaluateJavaScript("document.documentElement.style.setProperty('--center-shift','\(Int(centerShift.rounded(.down)))px');document.documentElement.style.setProperty('--left-edge','\(Int(leftEdge.rounded(.up)))px');document.documentElement.style.setProperty('--top-right-inset','\(Int(topRightInset.rounded(.up)))px');window.dispatchEvent(new Event('acdian-relayout'));",completionHandler:nil)
     }
     func attach(to container: NSView) {
         guard view.superview !== container else { return }

@@ -10,7 +10,7 @@ import { formatToolbar } from './format-toolbar.js';
 import { touchInput, installTouchCommands, composing } from './touch-input.js';
 import { markdownInput } from './markdown-input.js';
 import { editorLanguage, normalizeLanguage, messagesForLanguage, uiText } from './ui-language.js';
-import { comments, loadComments, commentsTest } from './comments.js';
+import { comments, commentsField, loadComments, commentsTest } from './comments.js';
 import { tableDecorations, tableKeymap, tableSelectionFilter, tableWidthField, tableColumnResize, tableAddControls } from './rich-table.js';
 import { blockHandles, blockDragTest } from './block-drag.js';
 import { editorExtras, findInPage, findText } from './editor-extras.js';
@@ -111,7 +111,7 @@ function themeSVGImages(root=document) {
     if(next!==src)image.setAttribute('src',next);
   }
 }
-new MutationObserver(records=>{for(const record of records)for(const node of record.addedNodes)if(node.nodeType===1)themeSVGImages(node);}).observe(document.documentElement,{childList:true,subtree:true});
+new MutationObserver(records=>{if(!document?.documentElement)return;for(const record of records)for(const node of record.addedNodes)if(node.nodeType===1)themeSVGImages(node);}).observe(document.documentElement,{childList:true,subtree:true});
 function navigate(target) {
   if (target.startsWith('#')) { window.acdianScrollTo(target); return; }
   if (/^(?:https?:|mailto:)/i.test(target)) post({type:'external',target,from:metadata.currentPath});
@@ -173,7 +173,7 @@ class TaskWidget extends WidgetType {
     checkbox.addEventListener('change', () => {
       if (!metadata.editable) return;
       const line = view.state.doc.lineAt(Math.min(this.from,view.state.doc.length));
-      const match = /^\s*[-+*]\s+\[([ xX])\]/.exec(line.text);
+      const match = /^(?: {0,3}(?:>[ \t]*)+)?\s*[-+*]\s+\[([ xX])\]/.exec(line.text);
       if (match) { const pos = line.from + match[0].lastIndexOf('[') + 1; view.dispatch({changes:{from:pos,to:pos+1,insert:checkbox.checked?'x':' '},userEvent:'input'}); }
     });
     span.append(checkbox); return span;
@@ -181,6 +181,20 @@ class TaskWidget extends WidgetType {
   ignoreEvent() { return true; }
 }
 
+const yamlLine=/^(?:[A-Za-z0-9_\u4e00-\u9fff.-]+[ \t]*:.*|[ \t]+[-A-Za-z0-9_\u4e00-\u9fff"'\[{].*|[ \t]*#.*)$/;
+const yamlKey=/^[A-Za-z0-9_\u4e00-\u9fff.-]+[ \t]*:(?:[ \t]|$)/;
+const frontMatterExt={defineNodes:[{name:'FrontMatter',block:true}],parseBlock:[{name:'FrontMatter',before:'HorizontalRule',parse(cx,line){
+  if(cx.lineStart!==0||!/^\uFEFF?---[ \t]*$/.test(line.text))return false;
+  const tail=cx.input.read(0,Math.min(cx.input.length,20000));
+  const m=/^\uFEFF?---[ \t]*\n([\s\S]*?)\n(?:---|\.\.\.)[ \t]*(?:\n|$)/.exec(tail);
+  if(!m)return false;
+  const lines=m[1].split('\n');
+  if(!lines.length||!lines.some(l=>yamlKey.test(l))||!lines.every(l=>yamlLine.test(l)))return false;
+  const targetEnd=m[0].endsWith('\n')?m[0].length-1:m[0].length;
+  while(cx.lineStart+line.text.length<targetEnd&&cx.nextLine()){}
+  const end=cx.lineStart+line.text.length;
+  cx.nextLine();cx.addElement(cx.elt('FrontMatter',0,end));return true;
+}}]};
 const cjkEmphasis={parseInline:[{name:'Emphasis',parse(cx,next,start){
   if(next!==95&&next!==42)return -1;
   let end=start+1;
@@ -321,7 +335,7 @@ window.addEventListener('message',event=>{
     if(Math.abs(height-frame.offsetHeight)>1){frame.style.height=height+'px';window.acdianEditor?.requestMeasure();}
   }
 });
-new MutationObserver(()=>{const theme=currentAppearance();themeSVGImages();for(const frame of interactiveFrames())frame.contentWindow?.postMessage({type:'acdian-interactive:theme',theme},'*');}).observe(document.documentElement,{attributes:true,attributeFilter:['class']});
+new MutationObserver(()=>{if(!document?.documentElement)return;const theme=currentAppearance();themeSVGImages();for(const frame of interactiveFrames())frame.contentWindow?.postMessage({type:'acdian-interactive:theme',theme},'*');}).observe(document.documentElement,{attributes:true,attributeFilter:['class']});
 
 function htmlBlockEnd(doc,n) {
   const text=doc.line(n).text;
@@ -563,10 +577,11 @@ function showsSource(state,reuse,from,to) {
   return !!reuse.built&&!reuse.has(from+':'+to)&&ranges.some(range=>!range.empty&&range.from<to&&range.to>from);
 }
 function decorations(state,reuse=new Map(),blocks=[]) {
-  const list=[], covered=[],quoteLines=new Set(),codeRanges=[],inlineCodeRanges=[],tableRanges=[];
+  const list=[], covered=[],quoteLines=new Set(),calloutLines=new Set(),codeRanges=[],inlineCodeRanges=[],tableRanges=[],frontRanges=[],highlightRanges=[];
+  const commentState=state.field(commentsField,false),commentRanges=commentState?commentState.threads.filter(t=>!t.whole&&!t.detached&&!t.solved&&t.to>t.from).map(t=>[t.from,t.to]):[];
   const tree=ensureSyntaxTree(state,state.doc.length,40)||syntaxTree(state);
   const interactive=[],ranges=decorationRanges(state);
-  tree.iterate({enter(node){if(node.name==='FencedCode'||node.name==='CodeBlock'){codeRanges.push([node.from,node.to]);if(node.name==='FencedCode')interactive.push(node.node);return false;}return containerNodes.has(node.name);}});
+  tree.iterate({enter(node){if(node.name==='FrontMatter'){frontRanges.push([node.from,node.to]);return false;}if(node.name==='FencedCode'||node.name==='CodeBlock'){codeRanges.push([node.from,node.to]);if(node.name==='FencedCode')interactive.push(node.node);return false;}return containerNodes.has(node.name);}});
   for(const [from,to] of ranges)tree.iterate({from,to,enter(node){if(node.name==='FencedCode'||node.name==='CodeBlock')return false;if(node.name==='InlineCode')inlineCodeRanges.push([node.from,node.to]);}});
   const addBlock=(from,to,kind)=>{
     if(from===to) return false;
@@ -610,6 +625,7 @@ function decorations(state,reuse=new Map(),blocks=[]) {
       const hidden=!body&&end>n&&!/[+-]$/.test(match[0].trimEnd()),top=hidden?n+1:n;
       const titled=!!body&&end>n&&match[2]===undefined;
       if(hidden)list.push(Decoration.line({class:'cm-callout-empty'}).range(line.from));
+      for(let row=n;row<=end;row++)calloutLines.add(row);
       for(let row=top;row<=end;row++)list.push(Decoration.line({class:'cm-callout-line cm-callout-'+group+(row===top?' cm-callout-first'+(titled?' cm-callout-titled':''):'')+(row===end?' cm-callout-last':'')}).range(state.doc.line(row).from));
       list.push(Decoration.widget({widget:new CalloutIconWidget(match[2]||calloutIcons[group],match[1]),side:-1}).range(state.doc.line(top).from));
       n=end;
@@ -665,6 +681,18 @@ function decorations(state,reuse=new Map(),blocks=[]) {
     if(['StrongEmphasis','Emphasis','Strikethrough','InlineCode'].includes(name)) {
       list.push(Decoration.mark({class:({StrongEmphasis:'cm-live-strong',Emphasis:'cm-live-em',Strikethrough:'cm-live-strike',InlineCode:'cm-live-code'})[name]}).range(node.from,node.to));
     }
+    if(name==='FrontMatter') {
+      const first=state.doc.lineAt(node.from).number,last=state.doc.lineAt(node.to).number;
+      list.push(Decoration.line({class:'cm-code-fence'}).range(state.doc.line(first).from));
+      if(last>first)list.push(Decoration.line({class:'cm-code-fence'}).range(state.doc.line(last).from));
+      for(let n=first+1;n<last;n++) {
+        const row=state.doc.line(n),keyMatch=/^([A-Za-z0-9_\u4e00-\u9fff.-]+[ \t]*:)/.exec(row.text);
+        list.push(Decoration.line({class:'cm-frontmatter-line'+(n===first+1?' cm-frontmatter-first':'')+(n===last-1?' cm-frontmatter-last':'')}).range(row.from));
+        if(keyMatch)list.push(Decoration.mark({class:'cm-frontmatter-key'}).range(row.from,row.from+keyMatch[1].length));
+      }
+      if(last<state.doc.lines){const after=state.doc.line(last+1);if(after.text.trim()&&!/^ {0,3}#/.test(after.text))list.push(Decoration.line({class:'cm-after-frontmatter'}).range(after.from));}
+      return false;
+    }
     if(name==='FencedCode') {
       const first=state.doc.lineAt(node.from).number,last=state.doc.lineAt(node.to).number;
       const closed=node.node.lastChild?.name==='CodeMark'&&state.doc.lineAt(node.node.lastChild.from).number===last&&last>first;
@@ -680,23 +708,24 @@ function decorations(state,reuse=new Map(),blocks=[]) {
     const insideCode=tree.resolveInner(line.from+Math.min(line.length,1),1); let code=false;
     for(let node=insideCode;node;node=node.parent)if(node.name==='FencedCode'||node.name==='CodeBlock')code=true;
     if(code)continue;
-    if(quoteLines.has(n)) {
-      list.push(Decoration.line({class:'cm-quote-line'}).range(line.from));
-      const quoted=/^ {0,3}(?:>[ \t]+)+(\s*(?:[-+*]|\d+[.)])[ \t]+)/.exec(line.text);
-      if(quoted)list.push(Decoration.line({class:'cm-quote-list-line',attributes:{style:listLineStyle(textEms(quoted[1]))}}).range(line.from));
-    }
-    const task=/^(\s*)[-+*]\s+\[([ xX])\]\s*/.exec(line.text);
-    const bullet=/^(\s*)(?:([-+*])\s+|(\d+)[.)]\s+)/.exec(line.text);
+    const inFront=frontRanges.some(([a,b])=>line.from>=a&&line.from<=b);
+    if(inFront&&(/^---[ \t]*$|^\.\.\.[ \t]*$/.test(line.text)))continue;
+    const inCallout=calloutLines.has(n);
+    if(quoteLines.has(n)&&!inCallout)list.push(Decoration.line({class:'cm-quote-line'}).range(line.from));
+    const qPrefix=!inFront&&(quoteLines.has(n)||inCallout)&&!calloutHeader.test(line.text)?/^ {0,3}(?:>[ \t]+)+/.exec(line.text):null;
+    const qOffset=qPrefix?qPrefix[0].length:0,bodyText=qPrefix?line.text.slice(qOffset):line.text;
+    const task=!inFront?/^(\s*)[-+*]\s+\[([ xX])\]\s*/.exec(bodyText):null;
+    const bullet=!inFront&&!task?/^(\s*)(?:([-+*])\s+|(\d+)[.)]\s+)/.exec(bodyText):null;
     if(task||bullet) {
-      const marker=task?1.55:bullet[3]?orderedEms(state,tree,line.from+bullet[1].length)||Math.max(1.25,textEms(bullet[3]+'.')+.35):1.25;
-      const indent=(task||bullet)[1],nested=indent?listNesting(state,tree,line.from+indent.length):0,width=nested||textEms(indent);
-      if(nested)list.push(Decoration.mark({class:'cm-list-indent',attributes:{style:`width:${nested.toFixed(3)}em`}}).range(line.from,line.from+indent.length));
-      list.push(Decoration.line({class:'cm-list-line',attributes:{style:listLineStyle(width+marker,marker)}}).range(line.from));
+      const marker=task?1.55:bullet[3]?(qPrefix?Math.max(1.25,textEms(bullet[3]+'.')+.35):orderedEms(state,tree,line.from+bullet[1].length)||Math.max(1.25,textEms(bullet[3]+'.')+.35)):1.25;
+      const indent=(task||bullet)[1],nested=!qPrefix&&indent?listNesting(state,tree,line.from+indent.length):0,width=nested||textEms(indent);
+      if(indent&&(nested||qPrefix))list.push(Decoration.mark({class:'cm-list-indent',attributes:{style:`width:${width.toFixed(3)}em`}}).range(line.from+qOffset,line.from+qOffset+indent.length));
+      list.push(Decoration.line({class:qPrefix?'cm-quote-list-line':'cm-list-line',attributes:{style:listLineStyle(width+marker,marker)}}).range(line.from));
     }
-    if(task)list.push(Decoration.replace({widget:new TaskWidget(line.from,task[2].toLowerCase()==='x',state.facet(editorLanguage))}).range(line.from+task[1].length,line.from+task[0].length));
+    if(task)list.push(Decoration.replace({widget:new TaskWidget(line.from,task[2].toLowerCase()==='x',state.facet(editorLanguage))}).range(line.from+qOffset+task[1].length,line.from+qOffset+task[0].length));
     else if(bullet){
-      let depth=0;for(let node=tree.resolveInner(line.from+bullet[1].length,1);node;node=node.parent)if(node.name==='ListItem')depth++;
-      list.push(Decoration.replace({widget:new BulletWidget(bullet[3]?bullet[3]+'.':'•',(Math.max(1,depth)-1)%3+1)}).range(line.from+bullet[1].length,line.from+bullet[0].length));
+      let depth=0;for(let node=tree.resolveInner(line.from+qOffset+bullet[1].length,1);node;node=node.parent)if(node.name==='ListItem')depth++;
+      list.push(Decoration.replace({widget:new BulletWidget(bullet[3]?bullet[3]+'.':'•',(Math.max(1,depth)-1)%3+1)}).range(line.from+qOffset+bullet[1].length,line.from+qOffset+bullet[0].length));
     }
     const links=/(!?)\[\[([^\]\n]+)\]\]|\[([^\]\n]+)\]\(([^)\n]+)\)/g; let match;
     while((match=links.exec(line.text))) {
@@ -707,8 +736,9 @@ function decorations(state,reuse=new Map(),blocks=[]) {
       const length=match[2]!==undefined?(parts.length>1?parts[1].length:parts[0].length):match[3].length;
       if(length)list.push(Decoration.mark({class:'cm-live-link',attributes:{'data-live-target':target,title:uiText(state,'openLink')}}).range(line.from+match.index+offset,line.from+match.index+offset+length));
     }
+    if(inFront)continue;
     const highlights=/==([^=\n]+)==/g;
-    while((match=highlights.exec(line.text))) {const from=line.from+match.index,to=from+match[0].length;if(inlineCodeRanges.some(([a,b])=>from>=a&&from<b))continue;list.push(Decoration.mark({class:'cm-live-highlight'}).range(from,to));}
+    while((match=highlights.exec(line.text))) {const from=line.from+match.index,to=from+match[0].length;if(inlineCodeRanges.some(([a,b])=>from>=a&&from<b))continue;highlightRanges.push([from,to]);list.push(Decoration.mark({class:'cm-live-highlight'}).range(from,to));}
     const inlineMath=/(?<![\\$])\$(?![\s$])((?:\\.|[^$\\\n])+?)(?<![\s\\])\$(?![$\d])/g;
     while((match=inlineMath.exec(line.text))) {
       const from=line.from+match.index,to=from+match[0].length;
@@ -717,13 +747,14 @@ function decorations(state,reuse=new Map(),blocks=[]) {
       list.push(Decoration.replace({widget:new InlineMathWidget(match[1])}).range(from,to));
     }
     const inCodeSpan=(from,to)=>inlineCodeRanges.some(([a,b])=>from<b&&to>a);
+    const skipWord=(from,to)=>inCodeSpan(from,to)||highlightRanges.some(([a,b])=>from<b&&to>a)||commentRanges.some(([a,b])=>from<b&&to>a);
     inlineHTML(line.text,line.from,()=>false,inCodeSpan,list);
     for(const embed of line.text.matchAll(/!\[\[([^\]\n]+)\]\]|!\[([^\]\n]*)\]\(([^)\s]+)\)/g)) {
       const from=line.from+embed.index,to=from+embed[0].length,parsed=embed[1]?parseEmbed(embed[1]):{target:embed[3],width:/\|(\d+)$/.exec(embed[2])?.[1]},url=isImageTarget(parsed.target)&&resourceURL(parsed.target);
       if(!url||inCodeSpan(from,to))continue;
       list.push(Decoration.replace({widget:new InlineImageWidget(url,parsed.target,parsed.width?Number(parsed.width):null)}).range(from,to));
     }
-    if(!tableRanges.some(([a,b])=>line.from>=a&&line.from<b))keepWords(line.text,line.from,inCodeSpan,list);
+    if(!tableRanges.some(([a,b])=>line.from>=a&&line.from<b))keepWords(line.text,line.from,skipWord,list);
     if(line.text.includes('[^')) {
       const note=/^\[\^[^\]\s]+\]:\s/.exec(line.text);
       if(note)list.push(Decoration.line({class:'cm-footnote-note'}).range(line.from));
@@ -742,10 +773,14 @@ function decorations(state,reuse=new Map(),blocks=[]) {
     }
     if(voidLine(line)) {
       const prev=n>1?state.doc.line(n-1).text:'',next=n<state.doc.lines?state.doc.line(n+1).text:'';
-      const gap=next.trim()&&(/^\s*(?:\||```|~~~|>)/.test(prev)||/^\s*(?:[-+*]|\d+[.)])\s/.test(prev)&&!/^\s/.test(next));
+      const afterFront=frontRanges.some(([,b])=>state.doc.lineAt(b).number===n-1);
+      const afterDivider=n>1&&!afterFront&&/^ {0,3}(?:[-*_][ \t]*){3,}$/.test(prev)&&!literalCodeLine(state,state.doc.line(n-1));
+      const afterTable=/^\s*\|/.test(prev)&&!literalCodeLine(state,state.doc.line(n-1));
+      const headingToBox=/^ {0,3}#{1,6}[ \t]/.test(prev)&&/^\s*(?:\||>|```|~~~)/.test(next);
+      const gap=next.trim()&&(afterFront||afterDivider||/^\s*(?:\||```|~~~|>)/.test(prev)||/^\s*(?:[-+*]|\d+[.)])\s/.test(prev)&&!/^\s/.test(next));
       const shown=editableBlank(state,line)?' cm-input-blank-line':keptBlank(state,line)?' cm-kept-blank-line':'';
       const after=shown&&/^\s*(?:[-+*]\s|\d+[.)]\s|>|\|)/.test(prev)&&!literalCodeLine(state,state.doc.line(n-1));
-      list.push(Decoration.line({class:'cm-blank-line'+(gap?' cm-block-gap':'')+shown+(after?' cm-gap-above':'')}).range(line.from));
+      list.push(Decoration.line({class:'cm-blank-line'+(afterTable&&next.trim()?' cm-table-gap':gap?' cm-block-gap':headingToBox?' cm-heading-box-gap':'')+shown+(after?' cm-gap-above':'')}).range(line.from));
     }
   }
   for(const range of state.selection.ranges) {
@@ -760,7 +795,7 @@ function decorations(state,reuse=new Map(),blocks=[]) {
   }
   const set=Decoration.set(list,true);blockWidgets.set(set,blocks);return set;
 }
-const liveField=StateField.define({create:state=>decorations(state),update(value,tr){if(composing(tr))return value.map(tr.changes);return tr.docChanged||tr.selection||tr.effects.some(effect=>effect.is(codePrefEffect))||tr.startState.field(windowField)!==tr.state.field(windowField)||tr.startState.field(inputBlankField)!==tr.state.field(inputBlankField)||tr.startState.facet(editorLanguage)!==tr.state.facet(editorLanguage)||tr.startState.field(tableWidthField)!==tr.state.field(tableWidthField)||syntaxTree(tr.startState)!==syntaxTree(tr.state)?decorations(tr.state,reusableBlocks(value,tr)):value;},provide:field=>[EditorView.decorations.from(field),EditorView.atomicRanges.of(view=>view.state.field(field).update({filter:(_from,_to,value)=>value.spec.block===true}))]});
+const liveField=StateField.define({create:state=>decorations(state),update(value,tr){if(composing(tr))return value.map(tr.changes);return tr.docChanged||tr.selection||tr.effects.some(effect=>effect.is(codePrefEffect))||tr.startState.field(commentsField,false)!==tr.state.field(commentsField,false)||tr.startState.field(windowField)!==tr.state.field(windowField)||tr.startState.field(inputBlankField)!==tr.state.field(inputBlankField)||tr.startState.facet(editorLanguage)!==tr.state.facet(editorLanguage)||tr.startState.field(tableWidthField)!==tr.state.field(tableWidthField)||syntaxTree(tr.startState)!==syntaxTree(tr.state)?decorations(tr.state,reusableBlocks(value,tr)):value;},provide:field=>[EditorView.decorations.from(field),EditorView.atomicRanges.of(view=>view.state.field(field).update({filter:(_from,_to,value)=>value.spec.block===true}))]});
 const dividerCaret=EditorView.editorAttributes.compute(['selection',liveField],state=>{
   if(!state.selection.ranges.every(range=>range.empty))return {};
   const line=state.doc.lineAt(state.selection.main.head);let divider=false;
@@ -774,6 +809,12 @@ function boldDelimiters(state,windows=decorationRanges(state)) {
   const add=(from,to,extra={})=>{if(to>from){const line=state.doc.lineAt(from);ranges.push(Decoration.mark({class:'cm-format-delimiter'+(extra.bold?' cm-live-bold-delimiter':'')+(from>line.from&&to<line.to?' cm-hidden-syntax':''),...extra}).range(from,to));
     if(extra.kind==='prefix'&&to===line.to)ranges.push(Decoration.mark({class:'cm-caret-anchor'}).range(to-1,to));}};
   for(const [windowFrom,windowTo] of windows)tree.iterate({from:windowFrom,to:windowTo,enter(node){
+    if(node.name==='FrontMatter') {
+      const first=state.doc.lineAt(node.from),last=state.doc.lineAt(node.to);
+      add(first.from,first.to,{kind:'fence'});
+      if(last.from>first.from)add(last.from,last.to,{kind:'fence'});
+      return false;
+    }
     if(node.name==='FencedCode'||node.name==='CodeBlock') {
       code.push([node.from,node.to]);
       if(node.name==='FencedCode') {
@@ -829,7 +870,7 @@ function removeBlockPrefix(view) {
 }
 function visiblePrefixEnd(state,pos) {
   if(inCode(state,pos))return null;
-  const line=state.doc.lineAt(pos),prefix=/^(?: {0,3}#{1,6}[ \t]+| {0,3}(?:>[ \t]+)+(?:\[![\w-]+(?:\|[^\]\n]*)?\][+-]?[ \t]*)?|\s*[-+*]\s+\[[ xX]\]\s*|\s*(?:[-+*]|\d+[.)])\s+)/.exec(line.text);
+  const line=state.doc.lineAt(pos),prefix=/^(?: {0,3}#{1,6}[ \t]+| {0,3}(?:>[ \t]+)+(?:\[![\w-]+(?:\|[^\]\n]*)?\][+-]?[ \t]*|\s*[-+*]\s+\[[ xX]\]\s*|\s*(?:[-+*]|\d+[.)])\s+)?|\s*[-+*]\s+\[[ xX]\]\s*|\s*(?:[-+*]|\d+[.)])\s+)/.exec(line.text);
   return prefix?line.from+prefix[0].length:null;
 }
 const hiddenMark=decoration=>!/cm-caret-anchor/.test(decoration.spec.class||'');
@@ -910,7 +951,7 @@ const boundaryCaretFilter=EditorState.transactionFilter.of(tr=>{
 const listClickFilter=EditorState.transactionFilter.of(tr=>{
   if(!tr.isUserEvent('select.pointer')||tr.docChanged||tr.newSelection.ranges.length!==1||!tr.newSelection.main.empty)return tr;
   const pos=tr.newSelection.main.head;if(inCode(tr.state,pos))return tr;
-  const line=tr.state.doc.lineAt(pos),marker=/^\s*[-+*]\s+\[[ xX]\]\s*|^\s*(?:[-+*]|\d+[.)])\s+/.exec(line.text);
+  const line=tr.state.doc.lineAt(pos),marker=/^(?: {0,3}(?:>[ \t]+)+)?(?:\s*[-+*]\s+\[[ xX]\]\s*|\s*(?:[-+*]|\d+[.)])\s+)/.exec(line.text);
   return marker&&pos<line.from+marker[0].length?[tr,{selection:EditorSelection.cursor(line.from+marker[0].length,1),sequential:true}]:tr;
 });
 function beforeBlockPrefix(view) {
@@ -978,9 +1019,12 @@ function simpleListEnter(view) {
   if(inCode(view.state,range.head))return false;
   const line=view.state.doc.lineAt(range.head);
   if(/^\s*(?:>\s?)+$/.test(line.text)&&range.head===line.to)return leaveEmptyBlock(view,line);
-  const match=/^(\s*)([-+*]|\d+[.)])\s+(?:\[([ xX])\]\s*)?/.exec(line.text);
+  const match=/^((?: {0,3}(?:>[ \t]+)+)?\s*)([-+*]|\d+[.)])\s+(?:\[([ xX])\]\s*)?/.exec(line.text);
   if(!match||range.head<line.from+match[0].length)return false;
-  if(!line.text.slice(match[0].length).trim())return leaveEmptyBlock(view,line);
+  if(!line.text.slice(match[0].length).trim()){
+    if(/^\s*>/.test(match[1])){const keep=/^ {0,3}(?:>[ \t]+)+/.exec(match[1])[0];view.dispatch({changes:{from:line.from,to:line.to,insert:keep},selection:{anchor:line.from+keep.length},scrollIntoView:true,userEvent:'input'});return true;}
+    return leaveEmptyBlock(view,line);
+  }
   let marker=match[2];if(/^\d/.test(marker))marker=String(parseInt(marker,10)+1)+marker.slice(-1);
   const insert='\n'+match[1]+marker+' '+(match[3]!==undefined?'[ ] ':'');
   view.dispatch(view.state.replaceSelection(insert),{scrollIntoView:true,userEvent:'input'});return true;
@@ -1081,14 +1125,14 @@ function splitFormatting(view) {
 function simpleListBackspace(view) {
   const range=view.state.selection.main;if(!range.empty)return false;
   if(inCode(view.state,range.head))return false;
-  const line=view.state.doc.lineAt(range.head),match=/^(\s*)(?:[-+*]|\d+[.)])\s+(?:\[[ xX]\]\s*)?/.exec(line.text);
+  const line=view.state.doc.lineAt(range.head),match=/^((?: {0,3}(?:>[ \t]+)+)?\s*)(?:[-+*]|\d+[.)])\s+(?:\[[ xX]\]\s*)?/.exec(line.text);
   if(!match||range.head!==line.from+match[0].length)return false;
   view.dispatch({changes:{from:line.from,to:range.head,insert:match[1]},selection:{anchor:line.from+match[1].length},userEvent:'delete.backward'});return true;
 }
 function inCode(state,pos){for(let node=syntaxTree(state).resolveInner(pos,-1);node;node=node.parent)if(node.name==='FencedCode'||node.name==='CodeBlock')return true;return false;}
 function extensions() {return [
-  boundaryCaretFilter,EditorView.scrollMargins.of(view=>{const height=view.scrollDOM.clientHeight;return {top:Math.min(56,height*.08),bottom:Math.min(96,height*.12)};}),history(),drawSelection({drawRangeCursor:false}),EditorView.lineWrapping,markdown({extensions:[GFM,cjkEmphasis],codeLanguages}),codeHighlight,syntaxHighlighting(defaultHighlightStyle),folding,windowField,windowTracker,boldDelimiterField,inputBlankField,tableWidthField,codePrefs,liveField,dividerCaret,tableSelectionFilter,tableColumnResize,tableAddControls,blockHandles,formatSelectionFilter,listClickFilter,leftBlankFilter,emptiedLineFilter,blankSelectionFilter,blankTypingFilter,blankTypingComposition,
-  slashCommands({image:()=>post({type:'pickImage',currentPath:metadata.currentPath})}),editorExtras(post),formatToolbar(),touchInput(post),Prec.highest(keymap.of([{key:'Enter',run:view=>enterAbove(view)||splitFormatting(view)}])),markdownInput(),comments({post,path:()=>metadata.currentPath}),
+  boundaryCaretFilter,EditorView.scrollMargins.of(view=>{const height=view.scrollDOM.clientHeight;return {top:Math.min(56,height*.08),bottom:Math.min(96,height*.12)};}),history(),drawSelection({drawRangeCursor:false}),EditorView.lineWrapping,markdown({extensions:[GFM,cjkEmphasis,frontMatterExt],codeLanguages}),codeHighlight,syntaxHighlighting(defaultHighlightStyle),folding,windowField,windowTracker,boldDelimiterField,inputBlankField,tableWidthField,codePrefs,comments({post,path:()=>metadata.currentPath}),liveField,dividerCaret,tableSelectionFilter,tableColumnResize,tableAddControls,blockHandles,formatSelectionFilter,listClickFilter,leftBlankFilter,emptiedLineFilter,blankSelectionFilter,blankTypingFilter,blankTypingComposition,
+  slashCommands({image:()=>post({type:'pickImage',currentPath:metadata.currentPath})}),editorExtras(post),formatToolbar(),touchInput(post),Prec.highest(keymap.of([{key:'Enter',run:view=>enterAbove(view)||splitFormatting(view)}])),markdownInput(),
   localization.of(localeExtensions()),
   editability.of([EditorView.editable.of(metadata.editable),EditorState.readOnly.of(!metadata.editable)]),
   keymap.of([...tableKeymap,{key:'ArrowLeft',run:view=>beforeBlockPrefix(view)||stepCaret(view,false,false),shift:view=>stepCaret(view,false,true)},{key:'ArrowRight',run:view=>stepCaret(view,true,false),shift:view=>stepCaret(view,true,true)},{key:'ArrowUp',run:view=>intoTitle(view)||verticalStep(view,false,false),shift:view=>verticalStep(view,false,true)},{key:'ArrowDown',run:view=>verticalStep(view,true,false),shift:view=>verticalStep(view,true,true)},{key:'Enter',run:view=>simpleListEnter(view)||separatorEnter(view)},{key:'Backspace',run:simpleListBackspace},...markdownKeymap,...defaultKeymap.filter(binding=>binding.key!=='Mod-['&&binding.key!=='Mod-]'),...historyKeymap,indentWithTab]),

@@ -205,7 +205,7 @@ async function drawMermaid(holder) {
   }
   viewOf(holder)?.requestMeasure();
 }
-new MutationObserver(()=>{for(const holder of document.querySelectorAll('.cm-mermaid'))drawMermaid(holder);}).observe(document.documentElement,{attributes:true,attributeFilter:['class']});
+new MutationObserver(()=>{if(!document?.documentElement)return;for(const holder of document.querySelectorAll('.cm-mermaid'))drawMermaid(holder);}).observe(document.documentElement,{attributes:true,attributeFilter:['class']});
 export class MermaidWidget extends WidgetType {
   constructor(code,language) { super(); this.code=code; this.language=language; }
   eq(other) { return this.code===other.code&&this.language===other.language; }
