@@ -42,6 +42,7 @@ struct LiveMarkdownEditor: NSViewRepresentable {
     private var syncFailures = 0
     private var syncBlocked = false
     private var lastConfig = ""
+    private var sentFilesGeneration = -1
     private var lastAnchorRequest = 0
     private var pendingInsertion: UUID?
     private var activeTasks = Set<ObjectIdentifier>()
@@ -75,7 +76,7 @@ struct LiveMarkdownEditor: NSViewRepresentable {
         load()
     }
     private func load() {
-        ready = false; documentID = nil; documentInstalled = false
+        ready = false; documentID = nil; documentInstalled = false; sentFilesGeneration = -1
         if let url = Bundle.main.url(forResource:"live-editor",withExtension:"html") { view.loadFileURL(url,allowingReadAccessTo:url.deletingLastPathComponent()) }
     }
     private func applyCenterShift() {
@@ -140,22 +141,27 @@ struct LiveMarkdownEditor: NSViewRepresentable {
         else if let path = model.selected?.relativePath, path != documentPath { renamedFrom = documentPath; documentPath = path }
         guard !syncBlocked, let documentID else { return }
         var payload: [String:Any] = ["currentPath":documentPath,"documentID":documentID.uuidString,"tabID":model.activeTabID?.uuidString ?? "","openTabs":model.tabs.map(\.id.uuidString),
-                                     "title":model.isDraft ? model.draftTitle : model.selected?.name ?? "","draft":true,"fontSize":model.fontSize,"editable":!model.loading && !model.selectedIsReadOnly,"language":model.language.rawValue,"appearance":appearance,"pageTitle":model.isDraft ? "" : (model.selected?.url.deletingPathExtension().lastPathComponent ?? "")]
+                                     "title":model.isDraft ? model.draftTitle : model.selected?.name ?? "","draft":true,"fontSize":model.fontSize,"widePage":model.widePage,"editable":!model.loading && !model.selectedIsReadOnly,"language":model.language.rawValue,"appearance":appearance,"pageTitle":model.isDraft ? "" : (model.selected?.url.deletingPathExtension().lastPathComponent ?? "")]
         let sendText = !documentInstalled || lastJSText.map { !model.text.sameBytes($0) } ?? true
+        let sendFiles = sendText || sentFilesGeneration != model.indexGeneration
+        if sendFiles { payload["files"] = model.index?.files.map(\.relativePath) ?? [] }
         if model.refreshPending { model.refreshPending = false; if sendText && documentInstalled { payload["refresh"] = ["base":lastJSText ?? ""] } }
         if sendText {
             payload["text"] = model.text
             if payload["refresh"] == nil, let root = model.index?.root { payload["comments"] = PageComments.read(page:documentPath,root:root) ?? "" }
             if let place = model.frontTabView { payload["view"] = ["anchor":place.anchor,"head":place.head,"scroll":["pos":place.scrollPosition,"offset":place.scrollOffset]] }
         }
-        if let data = try? JSONSerialization.data(withJSONObject:payload,options:[.sortedKeys]), let json = String(data:data,encoding:.utf8), sendText || json != lastConfig {
+        if let data = try? JSONSerialization.data(withJSONObject:payload,options:[.sortedKeys]), let json = String(data:data,encoding:.utf8), sendText || sendFiles || json != lastConfig {
             let textSent = payload["text"] as? String
+            let genSent = model.indexGeneration
             if let textSent { lastJSText = textSent }
+            if sendFiles { sentFilesGeneration = genSent }
             documentInstalled = true; lastConfig = json
             view.evaluateJavaScript("window.acdianSetDocument(\(json));") { [weak self] _,error in
                 guard let self, self.isCurrent, self.documentID == documentID else { return }
                 if let error {
                     self.lastConfig = ""
+                    self.sentFilesGeneration = -1
                     if textSent != nil { self.documentInstalled = false; self.lastJSText = nil }
                     self.syncFailures += 1
                     if self.syncFailures < 3 { DispatchQueue.main.asyncAfter(deadline:.now()+0.15) { if self.isCurrent { self.render() } } }
@@ -216,6 +222,9 @@ struct LiveMarkdownEditor: NSViewRepresentable {
         if type == "titleEnded", !model.titleEditEnded() { view.evaluateJavaScript("window.acdianRefreshTitle()",completionHandler:nil) }
         if type == "paste" { pasteAttachments() }
         if type == "pickImage" { model.importAttachment(imagesOnly:true) }
+        if type == "tagClicked", let tag = value["tag"] as? String { model.filterByTag(tag) }
+        if type == "openCommands" { model.openCommandPalette(prefill:value["query"] as? String ?? "") }
+        if type == "applyTemplate", let tplPath = value["path"] as? String { model.applyTemplate(path:tplPath) }
     }
     private func pasteAttachments() {
         guard let model else { return }

@@ -191,6 +191,67 @@ struct CoreTests {
         do { try PageComments.write("{}", page: "../Outside.md", root: root) } catch { unsafeRejected = true }
         try check(unsafeRejected, "Comments cannot be written outside the pages folder")
 
+        let knowledgeIndex = try VaultIndex(root: root)
+        try check(knowledgeIndex.missingMarkdownPath(for: "BrandNew", from: "Notes/Current.md") == "Notes/BrandNew.md", "Unambiguous missing wiki target resolves to sibling Markdown path")
+        try check(knowledgeIndex.missingMarkdownPath(for: "/RootNew", from: "Notes/Current.md") == "RootNew.md", "Rooted missing wiki target resolves at vault root")
+        try check(knowledgeIndex.missingMarkdownPath(for: "Duplicate", from: "Notes/Current.md") == nil, "Ambiguous duplicate basename must not auto-create")
+        try check(knowledgeIndex.missingMarkdownPath(for: "missing.png", from: "Notes/Current.md") == nil, "Non-Markdown asset must not auto-create")
+        try check(knowledgeIndex.missingMarkdownPath(for: "../../escape", from: "Notes/Current.md") == nil, "Traversal escaping vault must not auto-create")
+
+        let sampleNote = """
+        ---
+        tags: [AI, "策略/运营"]
+        ---
+        # 示例笔记
+
+        开篇导语 ^intro-block
+
+        ## 核心结论
+
+        第一条结论 #复盘 #ff2d78 `#codeTag`
+
+        ### 子结论
+
+        细节说明
+
+        ## 下一步
+
+        后续动作
+        """
+        try check(MarkdownKnowledge.extractEmbed(from: sampleNote, fragment: "", pageName: "示例笔记").hasPrefix("开篇导语"), "Whole-note embed strips frontmatter and matching title heading")
+        let sectionEmbed = MarkdownKnowledge.extractEmbed(from: sampleNote, fragment: "核心结论", pageName: "示例笔记")
+        try check(sectionEmbed.contains("第一条结论") && sectionEmbed.contains("### 子结论") && !sectionEmbed.contains("后续动作"), "Section embed captures nested subheadings and stops at peer heading")
+        try check(MarkdownKnowledge.extractEmbed(from: sampleNote, fragment: "^intro-block", pageName: "示例笔记") == "开篇导语", "Block embed extracts paragraph and strips block ID marker")
+        try check(MarkdownKnowledge.tags(in: sampleNote) == ["AI", "策略/运营", "复盘"], "Tags combine frontmatter and inline tags while skipping hex colors and code")
+
+        let mentions = MarkdownKnowledge.findUnlinkedMentions(of: ["核心结论", "AI"], in: "这里提到了核心结论，但没有链接 [[核心结论]]，以及 AI agent 与 `AI` 代码。")
+        try check(mentions.count == 2 && mentions[0].match == "核心结论" && mentions[1].match == "AI", "Unlinked mentions find prose matches while skipping existing links and inline code")
+
+        let rwRoot = fixture.appendingPathComponent("RewriteVault")
+        for (p, body) in [
+            "A/Source.md": "Link [[Target#Sec|别名]] and ![[Target^b1]] and [MD](Target.md#Sec) and `[[Target]]`\n```\n[[Target]]\n```",
+            "A/Target.md": "# Target\n",
+            "B/Other.md": "From B [[A/Target]]"
+        ] {
+            let u = rwRoot.appendingPathComponent(p)
+            try fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(body.utf8).write(to: u)
+        }
+        let beforeRW = try VaultIndex(root: rwRoot)
+        let afterRename = beforeRW.renaming("A/Target.md", to: "A/Renamed.md")
+        let rewritten = MarkdownKnowledge.rewriteLinks(
+            in: try String(contentsOf: rwRoot.appendingPathComponent("A/Source.md"), encoding: .utf8),
+            oldSourcePath: "A/Source.md",
+            newSourcePath: "A/Source.md",
+            before: beforeRW,
+            after: afterRename,
+            moved: ["A/Target.md": "A/Renamed.md"]
+        )
+        try check(rewritten.contains("[[Renamed#Sec|别名]]") && rewritten.contains("![[Renamed^b1]]") && rewritten.contains("[MD](Renamed.md#Sec)") && rewritten.contains("`[[Target]]`"), "Link rewriter updates wiki, embed, and markdown links while keeping code spans literal")
+
+        let tplOut = MarkdownKnowledge.substituteTemplate("# {{title}}\n\n日期：{{date}} 模块：{{module}}", title: "周报", moduleName: "Arena")
+        try check(!tplOut.hasPrefix("# ") && tplOut.contains("模块：Arena") && !tplOut.contains("{{date}}"), "Template substitution strips duplicate title heading and expands variables")
+
         print("VaultCore: all index, link, attachment, safety, and save tests passed")
     }
 }

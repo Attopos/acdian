@@ -294,6 +294,40 @@ struct ModuleTests {
         try await open(homes,"Notes/Map notes.md")
         homes.toggleModule("CS")
         try await eventually("Clicking a module with a home opens it on the home") { homes.selected == nil && homes.activeModuleID == "CS" }
+
+        let knowRoot = try vault("Knowledge",[
+            "Notes/Alpha.md":"---\ntags: [架构]\n---\n# Alpha\n\n关联 [[Beta#设计|Beta设计]]，还有 #双链 标签。\n",
+            "Notes/Beta.md":"# Beta\n\n这里直接提到了 Alpha 但尚未加括号。\n",
+            "Templates/复盘模板.md":"# {{title}}\n\n模块：{{module}} 日期：{{date}}\n"
+        ])
+        let know = try await model(knowRoot)
+        try await eventually("Search cache indexes knowledge vault") { know.allPagesSearched && know.searchedPageCount >= 3 }
+        try check(Set(know.scopedTags) == Set(["架构","双链"]),"Scoped tags include YAML frontmatter and inline #tags")
+        know.filterByTag("#双链")
+        try check(know.filteredFiles.map(\.relativePath) == ["Notes/Alpha.md"],"Filtering by inline tag narrows sidebar files")
+        know.clearFacets()
+        let betaBL = know.backlinks(for:"Notes/Beta.md")
+        try check(betaBL.linked.map(\.entry.relativePath) == ["Notes/Alpha.md"],"Linked backlinks resolve section+alias wikilinks")
+        let alphaBL = know.backlinks(for:"Notes/Alpha.md")
+        try check(alphaBL.linked.isEmpty && alphaBL.unlinked.map(\.entry.relativePath) == ["Notes/Beta.md"],"Unlinked mentions detect plain-text page title mentions")
+        know.linkUnlinkedMention(alphaBL.unlinked[0],to:"Notes/Alpha.md")
+        let alphaBLAfter = know.backlinks(for:"Notes/Alpha.md")
+        try check(alphaBLAfter.linked.map(\.entry.relativePath) == ["Notes/Beta.md"] && alphaBLAfter.unlinked.isEmpty,"Linking an unlinked mention turns it into a real backlink on disk")
+        try await open(know,"Notes/Alpha.md")
+        know.navigate("Gamma")
+        try await eventually("Clicking a missing wikilink creates and opens the new Markdown page") { know.currentPagePath == "Notes/Gamma.md" && fm.fileExists(atPath:knowRoot.appendingPathComponent("Notes/Gamma.md").path) }
+        know.renamingPath = "Notes/Beta.md"
+        know.finishRenaming("Notes/Beta.md",to:"BetaRenamed")
+        try await eventually("Renaming a page rewrites incoming wikilinks across the vault") {
+            (try? String(contentsOf:knowRoot.appendingPathComponent("Notes/Alpha.md"),encoding:.utf8))?.contains("[[BetaRenamed#设计|Beta设计]]") == true
+        }
+        try check(know.templateFiles.map(\.relativePath) == ["Templates/复盘模板.md"],"Templates folder is discovered automatically")
+        know.newPageFromEditor()
+        try await eventually("Draft opens for template test") { know.isDraft }
+        know.draftTitle = "Q4复盘"
+        know.applyTemplate(know.templateFiles[0])
+        try check(know.text.contains("模块：") && !know.text.contains("{{date}}"),"Applying a template populates draft body with substituted variables")
+
         print("Modules: \(checks) checks passed")
     }
 }

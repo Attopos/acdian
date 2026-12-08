@@ -183,6 +183,22 @@
         node.textContent = node.textContent.slice(remove); remaining -= remove;
       }
       if (!first.textContent.trim() && !first.querySelector('img')) first.remove();
+      if (type === 'columns' || type === 'column') {
+        const grid = document.createElement('div'); grid.className = 'columns-grid';
+        let cell = document.createElement('div'); cell.className = 'column-cell'; grid.append(cell);
+        while (quote.firstChild) {
+          const child = quote.firstChild;
+          if (child.nodeType === 1 && child.tagName === 'HR') {
+            child.remove();
+            cell = document.createElement('div'); cell.className = 'column-cell'; grid.append(cell);
+          } else {
+            cell.append(child);
+          }
+        }
+        grid.style.setProperty('--col-count', String(Math.max(2, Math.min(4, grid.children.length))));
+        quote.replaceWith(grid);
+        return;
+      }
       const container = match[2] ? document.createElement('details') : document.createElement('aside');
       container.className = 'callout'; container.dataset.callout = type;
       if (match[2] === '+') container.open = true;

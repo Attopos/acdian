@@ -80,6 +80,18 @@ function addBelow(view,index) {
   view.dispatch({changes:{from:block.to,insert:'\n\n'},selection:EditorSelection.cursor(block.to+2),scrollIntoView:true,userEvent:'input.block'});
   view.focus();return true;
 }
+export function duplicateBlock(view,index) {
+  const {state}=view,blocks=blocksOf(state),block=blocks[index];if(!block||state.readOnly)return false;
+  const text=state.doc.sliceString(block.from,block.to),sep=block.kind==='ListItem'?'\n':'\n\n';
+  view.dispatch({changes:{from:block.to,insert:sep+text},selection:EditorSelection.cursor(block.to+sep.length),scrollIntoView:true,userEvent:'input.duplicate-block'});
+  view.focus();return true;
+}
+export function duplicateCurrentBlock(view) {
+  const {state}=view;if(state.readOnly||state.selection.ranges.length!==1)return false;
+  const blocks=blocksOf(state),index=blockIndexAt(blocks,state.selection.main.head);
+  if(index<0)return false;
+  return duplicateBlock(view,index);
+}
 function copyBlock(view,index) {
   const block=blocksOf(view.state)[index];if(!block)return false;
   view.dispatch({selection:EditorSelection.range(block.from,block.to)});view.focus();
@@ -207,6 +219,7 @@ export const blockHandles=ViewPlugin.fromClass(class {
       parts.push(types);
     }
     parts.push(button('cm-block-menu-item',strings.blockUI.addBelow,()=>addBelow(view,index)));
+    parts.push(button('cm-block-menu-item',strings.blockUI.duplicate,()=>duplicateBlock(view,index)));
     parts.push(button('cm-block-menu-item',strings.blockUI.copy,()=>copyBlock(view,index)));
     parts.push(button('cm-block-menu-item cm-block-menu-danger',strings.blockUI.delete,()=>deleteBlock(view,index)));
     this.menu.replaceChildren(...parts);this.menu.hidden=false;
@@ -221,4 +234,4 @@ export const blockHandles=ViewPlugin.fromClass(class {
     doc.removeEventListener('mousedown',this.outside,true);doc.removeEventListener('keydown',this.key,true);
   }
 });
-export const blockDragTest={blocksOf,moveBlock,moveCurrentBlock};
+export const blockDragTest={blocksOf,moveBlock,moveCurrentBlock,duplicateBlock,duplicateCurrentBlock};

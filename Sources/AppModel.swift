@@ -220,7 +220,20 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     @Published var pdfZoomAction = 0
     @Published var pdfPageCount = 0
-    @Published var fontSize: Double = UserDefaults.standard.double(forKey: "readingFontSize") == 0 ? 16 : UserDefaults.standard.double(forKey: "readingFontSize")
+    @Published var fontSize: Double = UserDefaults.standard.double(forKey: "readingFontSize") == 0 ? 16 : UserDefaults.standard.double(forKey: "readingFontSize") {
+        didSet { preferences.set(fontSize, forKey: "readingFontSize") }
+    }
+    @Published var widePage: Bool = UserDefaults.standard.bool(forKey: "widePage") {
+        didSet { preferences.set(widePage, forKey: "widePage") }
+    }
+    @Published var showBacklinks = false
+    @Published var showingCommands = false
+    @Published var commandInitialQuery = ""
+    func zoomIn() { fontSize = min(28, fontSize + 1) }
+    func zoomOut() { fontSize = max(12, fontSize - 1) }
+    func resetZoom() { fontSize = 16 }
+    func toggleWidePage() { widePage.toggle() }
+    func openCommandPalette(prefill: String = "") { commandInitialQuery = prefill; showingCommands = true }
     private var searchCache: [String:String] = [:] { didSet { searchRevision &+= 1 } }
     private var searchFolded: [String:NSString] = [:]
     private var searchRevision = 0
@@ -318,6 +331,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         else { argumentRoot = nil }
         self.pagesRootOverride = pagesRoot ?? argumentRoot
         self.language = AppLanguage.stored(in:preferences)
+        self.widePage = preferences.bool(forKey:"widePage")
+        if preferences.double(forKey:"readingFontSize") != 0 { self.fontSize = preferences.double(forKey:"readingFontSize") }
         self.pagesBackupPath = preferences.string(forKey:"pagesBackupPath")
         if pagesRootOverride == nil { PageComments.baseStore = .standard; PageComments.history = .standard }
         guard loadInitialVault else { return }
@@ -618,11 +633,13 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 if entry.isDirectory { self.moveFolderStates(from:path,to:newPath); self.moduleFolderMoved(from:path,to:newPath); self.componentSourcesMoved(from:path,to:newPath) }
                 self.roadmapPagesMoved(from:path,to:newPath)
                 self.remapTabs(from:path,to:newPath)
-                guard let newIndex = self.index?.renaming(path,to:newPath) else { return }
+                guard let beforeIndex = self.index else { return }
+                let newIndex = beforeIndex.renaming(path,to:newPath)
+                self.rewriteVaultLinks(from:path,to:newPath,before:beforeIndex,after:newIndex)
                 self.index = newIndex; self.rebuildSearch(); self.rescanInBackground(root)
                 if affectsSelection, let openPath, openPath == path || openPath.hasPrefix(path + "/"),
                    let file = newIndex.files.first(where: { $0.relativePath == newPath + openPath.dropFirst(path.count) }) {
-                    self.open(file,skipConfirmation:true)
+                    self.open(file,skipConfirmation:true,fromDisk:true)
                 }
             } catch { self.error = self.localizedError(error) }
         }
@@ -665,10 +682,11 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                         if entry.isDirectory { self.moveFolderStates(from:relativePath,to:newPath); self.moduleFolderMoved(from:relativePath,to:newPath); self.componentSourcesMoved(from:relativePath,to:newPath) }
                         self.roadmapPagesMoved(from:relativePath,to:newPath)
                         self.remapTabs(from:relativePath,to:newPath); self.searchMoved(from:relativePath,to:newPath)
+                        self.rewriteVaultLinks(from:relativePath,to:newPath,before:before,after:newIndex)
                         self.index = newIndex; self.rebuildSearch()
                         if affectsSelection, let openPath, newPath != relativePath {
                             let moved = openPath == relativePath ? newPath : newPath + openPath.dropFirst(relativePath.count)
-                            if let file = newIndex.files.first(where: { $0.relativePath == moved }) { self.open(file,skipConfirmation:true) }
+                            if let file = newIndex.files.first(where: { $0.relativePath == moved }) { self.open(file,skipConfirmation:true,fromDisk:true) }
                         }
                     case .failure(let error): self.error = self.localizedError(error)
                     }
@@ -1048,10 +1066,49 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         historyStep = (path,back)
         open(entry,inPlace:true)
     }
+    func resolveOrCreateForNavigation(_ raw: String, from sourcePath: String) -> VaultEntry? {
+        guard let index else { return nil }
+        if let url = index.resolve(raw,from:sourcePath),
+           let entry = index.files.first(where: { $0.url.resolvingSymlinksInPath() == url.resolvingSymlinksInPath() }) {
+            return entry
+        }
+        let root = index.root
+        if let missing = index.missingMarkdownPath(for:raw,from:sourcePath),
+           !isReadOnly(missing), !isReadOnly(Self.parentPath(missing)) {
+            let url = root.appendingPathComponent(missing)
+            let title = (missing as NSString).lastPathComponent.replacingOccurrences(of:#"\.(md|markdown)$"#,with:"",options:[.regularExpression,.caseInsensitive])
+            let content = "# \(title)\n\n"
+            do {
+                let parent = url.deletingLastPathComponent()
+                if !FileManager.default.fileExists(atPath:parent.path) {
+                    try FileManager.default.createDirectory(at:parent,withIntermediateDirectories:true)
+                }
+                try VaultFileIO.saveMarkdown(content,at:url,expectedContent:nil,allowedRoot:root)
+                let file = Self.createdEntry(missing,at:url,root:root)
+                if var updated = self.index {
+                    var prefix = ""
+                    for folderName in missing.split(separator:"/").dropLast().map(String.init) {
+                        prefix = prefix.isEmpty ? folderName : prefix + "/" + folderName
+                        if Self.entry(prefix,in:updated.entries) == nil { updated = updated.addingFolder(prefix) }
+                    }
+                    self.index = updated.addingFile(file)
+                }
+                searchSaved(file.id,content)
+                return file
+            } catch {
+                self.error = localizedError(error)
+                return nil
+            }
+        }
+        error = localized("找不到链接的文件：%@\n请检查文件路径；同名文件请使用完整路径。",raw)
+        return nil
+    }
     func navigate(_ raw: String) {
         if raw.hasPrefix("#") { anchor = String(raw.dropFirst()); return }
-        guard let index, let url = index.resolve(raw, from:selected?.relativePath ?? ""), let entry = index.files.first(where: { $0.url.resolvingSymlinksInPath() == url.resolvingSymlinksInPath() }) else { error = localized("找不到链接的文件：%@\n请检查文件路径；同名文件请使用完整路径。",raw); return }
-        let fragment = raw.components(separatedBy:"#").dropFirst().joined(separator:"#")
+        let source = currentPagePath ?? (isDraft && !draftFolder.isEmpty ? draftFolder + "/Draft.md" : (selected?.relativePath ?? ""))
+        guard let entry = resolveOrCreateForNavigation(raw,from:source) else { return }
+        let parsed = MarkdownKnowledge.splitWikiInner(raw.hasPrefix("[[") && raw.hasSuffix("]]") ? String(raw.dropFirst(2).dropLast(2)) : raw)
+        let fragment = parsed.fragment.isEmpty ? raw.components(separatedBy:"#").dropFirst().joined(separator:"#") : parsed.fragment
         open(entry,fragment:fragment.removingPercentEncoding ?? fragment,inPlace:true)
         if currentPagePath == entry.relativePath {
             anchor = fragment.removingPercentEncoding ?? fragment
@@ -1062,12 +1119,61 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         NotificationCenter.default.post(name:Notification.Name("acdianFindInPage"),object:nil,userInfo:["replace":replace,"split":splitFocused && splitEntry != nil])
     }
     func answerEditorRequest(_ value: [String:Any], reply: @escaping (String) -> Void) -> Bool {
-        guard let type = value["type"] as? String, ["listPages","fetchTitle"].contains(type), let id = value["request"] as? Int else { return false }
+        guard let type = value["type"] as? String, ["listPages","fetchTitle","listHeadings","readEmbed","listTemplates"].contains(type), let id = value["request"] as? Int else { return false }
         func send(_ result: Any) {
             guard let data = try? JSONSerialization.data(withJSONObject:["id":id,"result":result]), let json = String(data:data,encoding:.utf8) else { return }
             reply("window.acdianReply&&window.acdianReply(\(json));")
         }
         if type == "listPages" { send(index?.files.filter { $0.ext == "md" }.map { String($0.relativePath.dropLast(3)) } ?? []); return true }
+        if type == "listTemplates" {
+            send(templateFiles.map { ["path":$0.relativePath,"title":Self.editableName($0)] })
+            return true
+        }
+        if type == "listHeadings" {
+            let target = (value["target"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+            let from = value["from"] as? String ?? currentPagePath ?? ""
+            let sourceText: String
+            if target.isEmpty {
+                sourceText = (from == splitPath && splitPath != nil) ? splitText : text
+            } else if let entry = index?.resolvedEntry(target,from:from), entry.ext == "md" {
+                if entry.relativePath == currentPagePath { sourceText = isDraft ? draftContent : text }
+                else if entry.relativePath == splitPath { sourceText = splitText }
+                else { sourceText = searchCache[entry.id] ?? ((try? VaultFileIO.readMarkdown(at:entry.url,allowedRoot:index?.root)) ?? "") }
+            } else {
+                send([])
+                return true
+            }
+            send(MarkdownKnowledge.headings(in:sourceText).map { ["level":$0.level,"title":$0.title] })
+            return true
+        }
+        if type == "readEmbed" {
+            let rawTarget = (value["target"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+            let from = value["from"] as? String ?? currentPagePath ?? ""
+            let parsed = MarkdownKnowledge.splitWikiInner(rawTarget)
+            let entry: VaultEntry?
+            if parsed.target.isEmpty {
+                entry = index?.files.first(where: { $0.relativePath == from })
+            } else {
+                entry = index?.resolvedEntry(parsed.target,from:from)
+            }
+            guard let entry, entry.ext == "md" else {
+                send(["found":false,"target":rawTarget])
+                return true
+            }
+            let rawContent: String
+            if entry.relativePath == currentPagePath { rawContent = isDraft ? draftContent : text }
+            else if entry.relativePath == splitPath { rawContent = splitText }
+            else { rawContent = searchCache[entry.id] ?? ((try? VaultFileIO.readMarkdown(at:entry.url,allowedRoot:index?.root)) ?? "") }
+            let excerpt = MarkdownKnowledge.extractEmbed(from:rawContent,fragment:parsed.fragment,pageName:Self.editableName(entry))
+            send([
+                "found":true,
+                "path":entry.relativePath,
+                "title":Self.editableName(entry),
+                "fragment":parsed.fragment,
+                "markdown":String(excerpt.prefix(12_000))
+            ])
+            return true
+        }
         let raw = value["url"] as? String ?? ""
         Task { @MainActor in send(await Self.webTitle(raw) ?? NSNull()) }
         return true
@@ -1437,6 +1543,34 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         return (tags, cleaned)
     }
     static func tags(of entry: VaultEntry) -> [String] { entry.isDirectory ? [] : titleTags(editableName(entry)).tags }
+    private var contentTagCache: (revision: Int, tags: [String:[String]]) = (-1,[:])
+    func allTags(of entry: VaultEntry) -> [String] {
+        guard !entry.isDirectory else { return [] }
+        var result = Self.tags(of:entry)
+        guard entry.ext == "md" else { return result }
+        if contentTagCache.revision != searchRevision { contentTagCache = (searchRevision,[:]) }
+        let bodyTags: [String]
+        if let cached = contentTagCache.tags[entry.id] {
+            bodyTags = cached
+        } else if let text = searchCache[entry.id] {
+            let parsed = MarkdownKnowledge.tags(in:text)
+            contentTagCache.tags[entry.id] = parsed
+            bodyTags = parsed
+        } else {
+            bodyTags = []
+        }
+        for tag in bodyTags where !result.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) {
+            result.append(tag)
+        }
+        return result
+    }
+    func filterByTag(_ raw: String) {
+        let clean = raw.trimmingCharacters(in:CharacterSet(charactersIn:"# \t\n"))
+        guard !clean.isEmpty else { return }
+        let canonical = scopedTags.first(where: { $0.caseInsensitiveCompare(clean) == .orderedSame }) ?? clean
+        if facetTags == [canonical] { facetTags = [] } else { facetTags = [canonical] }
+        showSidebar = true
+    }
     var scopedFiles: [VaultEntry] {
         guard let index else { return [] }
         let scope = activeModule.map { $0.folder + "/" }, hidden = hiddenFolders, covered = componentHiddenFolders, homes = moduleHomes
@@ -1451,9 +1585,16 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     var scopedTags: [String] {
         let files = scopedFiles
-        return memo("tags:\(activeModuleID ?? "")|\(files.count)") {
+        return memo("tags:\(activeModuleID ?? "")|\(files.count)|\(searchRevision)") {
             var counts: [String:Int] = [:]
-            for file in files { for tag in Self.tags(of:file) { counts[tag,default:0] += 1 } }
+            var canonical: [String:String] = [:]
+            for file in files {
+                for tag in allTags(of:file) {
+                    let key = tag.lowercased()
+                    if canonical[key] == nil { canonical[key] = tag }
+                    counts[canonical[key]!,default:0] += 1
+                }
+            }
             return counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map(\.key)
         }
     }
@@ -1461,7 +1602,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let base = query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? scopedFiles : matches
         return base.filter { file in
             if !facetKinds.isEmpty { guard let kind = Self.kind(of:file), facetKinds.contains(kind) else { return false } }
-            if !facetTags.isEmpty { guard Self.tags(of:file).contains(where:facetTags.contains) else { return false } }
+            if !facetTags.isEmpty {
+                let fileTags = allTags(of:file)
+                guard fileTags.contains(where: { tag in facetTags.contains { $0.caseInsensitiveCompare(tag) == .orderedSame } }) else { return false }
+            }
             return true
         }.sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
     }
@@ -1470,22 +1614,13 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     var linkFacts: [String:LinkFacts] {
         let key = "\(indexGeneration)|\(searchRevision)"
         if let linkMemo, linkMemo.key == key { return linkMemo.facts }
-        var byTitle: [String:String] = [:]
-        for file in index?.files ?? [] where file.ext == "md" {
-            let title = String(file.name.dropLast(3))
-            if byTitle[title] == nil { byTitle[title] = file.relativePath }
-        }
+        guard let index else { return [:] }
         var incoming: [String:[String:Int]] = [:], outgoing: [String:[String:Int]] = [:]
-        for (path,text) in searchCache where text.contains("[[") {
-            var rest = text[...]
-            while let open = rest.range(of:"[["), let close = rest.range(of:"]]",range:open.upperBound..<rest.endIndex) {
-                let inner = rest[open.upperBound..<close.lowerBound]
-                rest = rest[close.upperBound...]
-                let name = inner.split(separator:"|",maxSplits:1,omittingEmptySubsequences:false).first.map { $0.split(separator:"#",maxSplits:1,omittingEmptySubsequences:false).first ?? "" } ?? ""
-                let title = name.trimmingCharacters(in:.whitespaces)
-                guard !title.isEmpty, let target = byTitle[title], target != path else { continue }
-                incoming[target,default:[:]][path,default:0] += 1
-                outgoing[path,default:[:]][target,default:0] += 1
+        for (path,text) in searchCache where text.contains("[") {
+            for link in MarkdownKnowledge.links(in:text) where !link.target.isEmpty {
+                guard let entry = index.resolvedEntry(link.target,from:path), entry.ext == "md", entry.relativePath != path else { continue }
+                incoming[entry.relativePath,default:[:]][path,default:0] += 1
+                outgoing[path,default:[:]][entry.relativePath,default:0] += 1
             }
         }
         func top(_ counts: [String:Int]?) -> String? {
@@ -1497,6 +1632,168 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
         linkMemo = (key,facts)
         return facts
+    }
+    struct BacklinkItem: Identifiable {
+        let id: String
+        let entry: VaultEntry
+        let snippet: String
+        let matchText: String
+        let rangeLocation: Int?
+        let rangeLength: Int?
+    }
+    private var backlinkMemo: (key: String, linked: [BacklinkItem], unlinked: [BacklinkItem])?
+    func backlinks(for targetPath: String) -> (linked: [BacklinkItem], unlinked: [BacklinkItem]) {
+        guard let index, !targetPath.isEmpty, !(targetPath as NSString).lastPathComponent.hasPrefix(".") else { return ([],[]) }
+        let key = "\(targetPath)|\(indexGeneration)|\(searchRevision)"
+        if let backlinkMemo, backlinkMemo.key == key { return (backlinkMemo.linked,backlinkMemo.unlinked) }
+        guard let targetEntry = index.files.first(where: { $0.relativePath == targetPath }) else { return ([],[]) }
+        let fullStem = Self.editableName(targetEntry)
+        let cleanTitle = Self.titleTags(fullStem).title.trimmingCharacters(in:.whitespacesAndNewlines)
+        var candidateNames: [String] = []
+        for candidate in [fullStem, cleanTitle] where candidate.count >= 2 && !candidateNames.contains(where: { $0.caseInsensitiveCompare(candidate) == .orderedSame }) {
+            candidateNames.append(candidate)
+        }
+        let homes = moduleHomes
+        let canReadFallback = index.files.count <= 250
+        var linked: [BacklinkItem] = []
+        var unlinked: [BacklinkItem] = []
+        for file in index.files where file.ext == "md" && file.relativePath != targetPath && !homes.contains(file.relativePath) {
+            let content: String?
+            if let cached = searchCache[file.id] {
+                content = cached
+            } else if canReadFallback, file.size < 500_000, !CloudFiles.isNotDownloaded(file.url) {
+                content = try? VaultFileIO.readMarkdown(at:file.url,allowedRoot:index.root)
+            } else {
+                content = nil
+            }
+            guard let content, !content.isEmpty else { continue }
+            var foundLink: MarkdownKnowledge.LinkOccurrence? = nil
+            if content.contains("[") {
+                for link in MarkdownKnowledge.links(in:content) where !link.target.isEmpty {
+                    if index.resolvedEntry(link.target,from:file.relativePath)?.relativePath == targetPath {
+                        foundLink = link
+                        break
+                    }
+                }
+            }
+            if let foundLink {
+                let needle = (foundLink.alias?.trimmingCharacters(in:.whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? foundLink.target
+                let snip = Self.snippet(in:content,needle:needle)
+                linked.append(BacklinkItem(id:"linked:\(file.relativePath)",entry:file,snippet:snip,matchText:needle,rangeLocation:nil,rangeLength:nil))
+            } else if !candidateNames.isEmpty {
+                let mentions = MarkdownKnowledge.findUnlinkedMentions(of:candidateNames,in:content,limit:2)
+                for mention in mentions {
+                    unlinked.append(BacklinkItem(id:"unlinked:\(file.relativePath):\(mention.location)",entry:file,snippet:mention.snippet,matchText:mention.match,rangeLocation:mention.location,rangeLength:mention.length))
+                }
+            }
+        }
+        linked.sort { ($0.entry.modified ?? .distantPast) > ($1.entry.modified ?? .distantPast) }
+        unlinked.sort { ($0.entry.modified ?? .distantPast) > ($1.entry.modified ?? .distantPast) }
+        backlinkMemo = (key,linked,unlinked)
+        return (linked,unlinked)
+    }
+    private static func snippet(in text: String, needle: String) -> String {
+        let ns = text as NSString
+        let hit = ns.range(of:needle,options:[.caseInsensitive,.diacriticInsensitive])
+        guard hit.location != NSNotFound else { return String(text.prefix(100)).replacingOccurrences(of:"\n",with:" ") }
+        let start = max(0,hit.location - 28), len = min(ns.length - start,hit.length + 76)
+        return (start > 0 ? "…" : "") + ns.substring(with:NSRange(location:start,length:len)).replacingOccurrences(of:"\n",with:" ").trimmingCharacters(in:.whitespaces)
+    }
+    func linkUnlinkedMention(_ item: BacklinkItem, to targetPath: String) {
+        guard let index, !isReadOnly(item.entry.relativePath) else { return }
+        let root = index.root
+        guard let disk = try? VaultFileIO.readMarkdown(at:item.entry.url,allowedRoot:root) else { return }
+        let ns = disk as NSString
+        var replaceRange: NSRange? = nil
+        if let loc = item.rangeLocation, let len = item.rangeLength, loc >= 0, loc + len <= ns.length {
+            let sub = ns.substring(with:NSRange(location:loc,length:len))
+            if sub.compare(item.matchText,options:[.caseInsensitive,.diacriticInsensitive]) == .orderedSame {
+                replaceRange = NSRange(location:loc,length:len)
+            }
+        }
+        if replaceRange == nil, let fallback = MarkdownKnowledge.findUnlinkedMentions(of:[item.matchText],in:disk,limit:1).first {
+            replaceRange = NSRange(location:fallback.location,length:fallback.length)
+        }
+        guard let replaceRange else { return }
+        let matched = ns.substring(with:replaceRange)
+        let wiki = MarkdownKnowledge.shortestWikiTarget(to:targetPath,from:item.entry.relativePath,in:index)
+        let replacement: String
+        if index.resolvedEntry(matched,from:item.entry.relativePath)?.relativePath == targetPath {
+            replacement = "[[\(matched)]]"
+        } else {
+            replacement = "[[\(wiki)|\(matched)]]"
+        }
+        let updated = ns.replacingCharacters(in:replaceRange,with:replacement)
+        do {
+            let outcome = try VaultFileIO.saveMerging(updated,at:item.entry.url,base:disk,allowedRoot:root)
+            let finalText: String
+            if case .merged(let merged) = outcome { finalText = merged } else { finalText = updated }
+            searchSaved(item.entry.id,finalText)
+            backlinkMemo = nil
+            if item.entry.relativePath == currentPagePath, !isDraft {
+                originalText = finalText; text = Self.body(finalText,item.entry); refreshPending = true
+            } else if item.entry.relativePath == splitPath {
+                splitOriginal = finalText; splitText = Self.body(finalText,item.entry); splitDocumentID = UUID()
+            }
+            for tab in tabs where tab.path == item.entry.relativePath {
+                tabMemory[tab.id]?.text = finalText; tabMemory[tab.id]?.stamp = FileStamp(of:item.entry.url)
+            }
+        } catch {
+            self.error = localizedError(error)
+        }
+    }
+    var templateFiles: [VaultEntry] {
+        guard let index else { return [] }
+        let homes = moduleHomes
+        let activePrefix = activeModule.map { $0.folder + "/" }
+        let found = index.files.filter { file in
+            guard file.ext == "md", !homes.contains(file.relativePath) else { return false }
+            let parts = file.relativePath.split(separator:"/").map { $0.lowercased() }
+            let folders = parts.dropLast()
+            if folders.contains(where: { ["templates","template","模板","_templates"].contains($0) }) { return true }
+            let stem = Self.editableName(file).lowercased()
+            return stem == "prompt" || stem == "template" || stem == "模板" || stem.contains("template") || stem.contains("模板")
+        }
+        return found.sorted { a,b in
+            let aInScope = activePrefix.map { a.relativePath.hasPrefix($0) } ?? false
+            let bInScope = activePrefix.map { b.relativePath.hasPrefix($0) } ?? false
+            if aInScope != bInScope { return aInScope }
+            return Self.editableName(a).localizedStandardCompare(Self.editableName(b)) == .orderedAscending
+        }
+    }
+    func applyTemplate(_ template: VaultEntry) {
+        guard let root = index?.root else { return }
+        let raw = searchCache[template.id] ?? ((try? VaultFileIO.readMarkdown(at:template.url,allowedRoot:root)) ?? "")
+        let modName = activeModule?.name ?? (selected.flatMap { module(containing:$0.relativePath)?.name } ?? "")
+        if selected == nil || selected?.ext != "md" || selectedIsReadOnly {
+            newPageFromEditor { [weak self] in
+                guard let self else { return }
+                let rendered = MarkdownKnowledge.substituteTemplate(raw,title:self.localized("新建页面"),moduleName:modName)
+                self.text = rendered
+                self.editorDocumentID = UUID()
+                self.scheduleAutosave()
+            }
+            return
+        }
+        let currentTitle: String
+        if isDraft {
+            let trimmed = draftTitle.trimmingCharacters(in:.whitespacesAndNewlines)
+            currentTitle = trimmed.isEmpty ? localized("新建页面") : trimmed
+        } else {
+            currentTitle = selected.map(Self.editableName) ?? localized("新建页面")
+        }
+        let rendered = MarkdownKnowledge.substituteTemplate(raw,title:currentTitle,moduleName:modName)
+        if text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+            text = rendered
+            editorDocumentID = UUID()
+            scheduleAutosave()
+        } else {
+            insertion = EditorInsertion(text:rendered,block:true)
+        }
+    }
+    func applyTemplate(path: String) {
+        guard let entry = index?.files.first(where: { $0.relativePath == path }) else { return }
+        applyTemplate(entry)
     }
     struct SearchHit: Identifiable { let entry: VaultEntry; let snippet: String; var id: String { entry.relativePath } }
     private func searchSnippet(for path: String, raw: String, before: Int = 30, after: Int = 90) -> String {
@@ -2015,9 +2312,51 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         catch { if reporting { self.error = localizedError(error) }; return nil }
         roadmapPagesMoved(from:entry.relativePath,to:newPath)
         remapTabs(from:entry.relativePath,to:newPath)
-        guard let newIndex = index?.renaming(entry.relativePath,to:newPath) else { return nil }
+        guard let beforeIndex = index else { return nil }
+        let newIndex = beforeIndex.renaming(entry.relativePath,to:newPath)
+        rewriteVaultLinks(from:entry.relativePath,to:newPath,before:beforeIndex,after:newIndex)
         index = newIndex; rebuildSearch()
         return newIndex.files.first { $0.relativePath == newPath }
+    }
+    private func rewriteVaultLinks(from oldPrefix: String, to newPrefix: String, before: VaultIndex, after: VaultIndex) {
+        guard oldPrefix != newPrefix else { return }
+        let root = after.root
+        var moved: [String:String] = [:]
+        for file in before.files where file.relativePath == oldPrefix || file.relativePath.hasPrefix(oldPrefix + "/") {
+            moved[file.relativePath] = newPrefix + file.relativePath.dropFirst(oldPrefix.count)
+        }
+        guard !moved.isEmpty else { return }
+        if selected?.ext == "md", !isDraft, dirty { _ = save() }
+        if splitDirty { _ = saveSplit() }
+        for file in after.files where file.ext == "md" && !isReadOnly(file.relativePath) && file.size < 2_000_000 && !CloudFiles.isNotDownloaded(file.url) {
+            let oldSourcePath: String
+            if file.relativePath == newPrefix || file.relativePath.hasPrefix(newPrefix + "/") {
+                oldSourcePath = oldPrefix + file.relativePath.dropFirst(newPrefix.count)
+            } else {
+                oldSourcePath = file.relativePath
+            }
+            guard let disk = try? VaultFileIO.readMarkdown(at:file.url,allowedRoot:root) else { continue }
+            let updated = MarkdownKnowledge.rewriteLinks(in:disk,oldSourcePath:oldSourcePath,newSourcePath:file.relativePath,before:before,after:after,moved:moved)
+            guard updated != disk else { continue }
+            try? VaultFileIO.saveMarkdown(updated,at:file.url,expectedContent:disk,allowedRoot:root)
+            searchSaved(file.id,updated)
+            for tab in tabs where tab.path == file.relativePath {
+                tabMemory[tab.id]?.text = updated
+                tabMemory[tab.id]?.stamp = FileStamp(of:file.url)
+            }
+            if selected?.relativePath == file.relativePath, !isDraft {
+                originalText = updated
+                text = Self.body(updated,file)
+                refreshPending = true
+            }
+            if splitEntry?.relativePath == file.relativePath {
+                splitOriginal = updated
+                splitText = Self.body(updated,file)
+                splitDocumentID = UUID()
+            }
+        }
+        linkMemo = nil
+        backlinkMemo = nil
     }
     private func followSplitEntry() {
         guard let path = splitPath else { return }

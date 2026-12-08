@@ -122,6 +122,7 @@ struct SplitMarkdownEditor: NSViewRepresentable {
     private var ready = false
     private var installed: UUID?
     private var lastConfig = ""
+    private var sentFilesGeneration = -1
     private var latestRevision = -1
     private var pendingAnchor: String?
     private override init() {
@@ -146,7 +147,7 @@ struct SplitMarkdownEditor: NSViewRepresentable {
         load()
     }
     private func load() {
-        ready = false; installed = nil; lastConfig = ""
+        ready = false; installed = nil; lastConfig = ""; sentFilesGeneration = -1
         if let url = Bundle.main.url(forResource:"live-editor",withExtension:"html") { view.loadFileURL(url,allowingReadAccessTo:url.deletingLastPathComponent()) }
     }
     func attach(to container: NSView) {
@@ -157,19 +158,22 @@ struct SplitMarkdownEditor: NSViewRepresentable {
     func render() {
         guard ready, let model, let entry = model.splitEntry, entry.ext == "md", !model.splitLoading else { return }
         let id = model.splitDocumentID
-        var payload: [String:Any] = ["currentPath":entry.relativePath,"documentID":id.uuidString,"tabID":"split","openTabs":["split"],"title":entry.name,"draft":true,"fontSize":model.fontSize,
+        var payload: [String:Any] = ["currentPath":entry.relativePath,"documentID":id.uuidString,"tabID":"split","openTabs":["split"],"title":entry.name,"draft":true,"fontSize":model.fontSize,"widePage":model.widePage,
                                      "editable":!model.isReadOnly(entry.relativePath),"language":model.language.rawValue,"appearance":appearance,"pageTitle":entry.url.deletingPathExtension().lastPathComponent]
         let newDocument = installed != id
+        let sendFiles = newDocument || sentFilesGeneration != model.indexGeneration
+        if sendFiles { payload["files"] = model.index?.files.map(\.relativePath) ?? [] }
         if newDocument {
             payload["text"] = model.splitText
             if let root = model.index?.root { payload["comments"] = PageComments.read(page:entry.relativePath,root:root) ?? "" }
         }
-        guard let data = try? JSONSerialization.data(withJSONObject:payload,options:[.sortedKeys]), let json = String(data:data,encoding:.utf8), newDocument || json != lastConfig else { return }
+        guard let data = try? JSONSerialization.data(withJSONObject:payload,options:[.sortedKeys]), let json = String(data:data,encoding:.utf8), newDocument || sendFiles || json != lastConfig else { return }
         if newDocument { latestRevision = -1 }
+        if sendFiles { sentFilesGeneration = model.indexGeneration }
         installed = id; lastConfig = json
         view.evaluateJavaScript("window.acdianSetDocument(\(json));") { [weak self] _,error in
             guard let self else { return }
-            if error != nil { if self.installed == id { self.installed = nil; self.lastConfig = "" }; return }
+            if error != nil { if self.installed == id { self.installed = nil; self.lastConfig = ""; self.sentFilesGeneration = -1 }; return }
             if let anchor = self.pendingAnchor { self.pendingAnchor = nil; self.scroll(to:anchor) }
         }
     }
@@ -197,13 +201,13 @@ struct SplitMarkdownEditor: NSViewRepresentable {
         if type == "copy", let text = value["text"] as? String { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text,forType:.string) }
         if type == "titleTyped", let title = value["title"] as? String { model.splitTitleTyped(title) }
         if type == "titleEnded", !model.splitTitleEditEnded() { view.evaluateJavaScript("window.acdianRefreshTitle()",completionHandler:nil) }
+        if type == "tagClicked", let tag = value["tag"] as? String { model.filterByTag(tag) }
+        if type == "openCommands" { model.openCommandPalette(prefill:value["query"] as? String ?? "") }
         if type == "navigate", let target = value["target"] as? String {
             if target.hasPrefix("#") { scroll(to:String(target.dropFirst())); return }
-            guard let index = model.index, let url = index.resolve(target,from:model.splitPath ?? ""),
-                  let entry = index.files.first(where: { $0.url.resolvingSymlinksInPath() == url.resolvingSymlinksInPath() }) else {
-                model.error = model.localized("找不到链接的文件：%@\n请检查文件路径；同名文件请使用完整路径。",target); return
-            }
-            let fragment = target.components(separatedBy:"#").dropFirst().joined(separator:"#")
+            guard let entry = model.resolveOrCreateForNavigation(target,from:model.splitPath ?? "") else { return }
+            let parsed = MarkdownKnowledge.splitWikiInner(target.hasPrefix("[[") && target.hasSuffix("]]") ? String(target.dropFirst(2).dropLast(2)) : target)
+            let fragment = parsed.fragment.isEmpty ? target.components(separatedBy:"#").dropFirst().joined(separator:"#") : parsed.fragment
             if entry.relativePath == model.currentPagePath { if !fragment.isEmpty { model.anchor = fragment.removingPercentEncoding ?? fragment }; return }
             pendingAnchor = fragment.isEmpty ? nil : fragment.removingPercentEncoding ?? fragment
             if entry.relativePath == model.splitPath { if let anchor = pendingAnchor { pendingAnchor = nil; scroll(to:anchor) } }

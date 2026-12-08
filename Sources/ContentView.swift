@@ -75,7 +75,11 @@ struct ContentView: View {
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
             .ignoresSafeArea(.container,edges:.top)
         }
-        .overlay { if model.showingJump { QuickJumpView() } else if model.showingSearch { VaultSearchView() } }
+        .overlay {
+            if model.showingCommands { CommandPaletteView() }
+            else if model.showingJump { QuickJumpView() }
+            else if model.showingSearch { VaultSearchView() }
+        }
         .background(Color.canvas).tint(.acPink)
         .task(id:model.indexGeneration) {
             try? await Task.sleep(nanoseconds:800_000_000)
@@ -134,10 +138,10 @@ struct ContentView: View {
                             let title = model.isDraft ? model.draftTitle : file.url.deletingPathExtension().lastPathComponent
                             ZStack(alignment:.topLeading) {
                                 VStack(spacing:0) {
-                                    if model.isDraft { DraftTitleView(model:model,side:Self.pageSide(width),left:Self.pageLeft(width,shift:layout.shift)).id(model.editorDocumentID) }
+                                    if model.isDraft { DraftTitleView(model:model,side:Self.pageSide(width),left:Self.pageLeft(width,shift:layout.shift,wide:model.widePage)).id(model.editorDocumentID) }
                                     LiveMarkdownEditor(model:model,centerShift:layout.shift,leftEdge:layout.edge,topRightInset:jdFile != nil ? 66 : 0).frame(maxWidth:.infinity,maxHeight:.infinity)
                                 }
-                                if model.showOutline && !model.imageViewerOpen && Self.pageLeft(width,shift:layout.shift) + Self.pageSide(width) > 64 {
+                                if model.showOutline && !model.imageViewerOpen && Self.pageLeft(width,shift:layout.shift,wide:model.widePage) + Self.pageSide(width) > 64 {
                                     FloatingOutline(model:model,title:title,onLeft:model.commentTextLeft != nil,height:geometry.size.height)
                                 }
                                 if jdFile != nil {
@@ -179,6 +183,13 @@ struct ContentView: View {
                     }
                     .frame(width:350)
                 }
+                if model.showBacklinks, file.ext == "md", let pagePath = model.currentPagePath {
+                    Rectangle().fill(Color.faint).frame(width:1)
+                    BacklinksDrawer(path:pagePath) {
+                        withAnimation(.easeOut(duration:0.18)) { model.showBacklinks = false }
+                    }
+                    .frame(width:310)
+                }
             }
         }
     }
@@ -201,7 +212,10 @@ struct ContentView: View {
         OutlineLayout(shift:shift,outline:nil,edge:pageSide(width))
     }
     private var centerShift: CGFloat { 0 }
-    static func pageLeft(_ width: CGFloat, shift: CGFloat) -> CGFloat { max(0,((width - 840) / 2 - shift).rounded(.down)) }
+    static func pageLeft(_ width: CGFloat, shift: CGFloat, wide: Bool = false) -> CGFloat {
+        let col: CGFloat = wide ? min(1260,max(0,width - 32)) : 840
+        return max(0,((width - col) / 2 - shift).rounded(.down))
+    }
     static func pageSide(_ width: CGFloat) -> CGFloat { width > 700 ? 58 : width > 450 ? 28 : 19 }
     private func unsupported(_ file: VaultEntry) -> some View { VStack(spacing:18) { Image(systemName:"doc").font(.system(size:48,weight:.ultraLight)).foregroundStyle(Color.acPink); Text(file.name).font(.title2); Text(model.localized("此类文件可在系统默认应用中打开。")).foregroundStyle(.secondary); Button(model.localized("打开文件")) { NSWorkspace.shared.open(file.url) }.buttonStyle(.bordered) }.frame(maxWidth:.infinity,maxHeight:.infinity) }
     private var statusBar: some View {
@@ -210,7 +224,29 @@ struct ContentView: View {
             if model.loading { ProgressView().controlSize(.mini).scaleEffect(0.7) } else { Circle().fill(Color.acPink).frame(width:5,height:5) }
             Text(model.status).lineLimit(1).truncationMode(.middle)
             Spacer()
-            if model.selected?.ext == "md" { Text(model.language.characterCount(model.wordCount)) }
+            if model.selected?.ext == "md" {
+                if let pagePath = model.currentPagePath {
+                    let bl = model.backlinks(for:pagePath)
+                    Button {
+                        withAnimation(.easeOut(duration:0.18)) { model.showBacklinks.toggle() }
+                    } label: {
+                        HStack(spacing:3.5) {
+                            Image(systemName:"arrow.turn.up.left").font(.system(size:9.5,weight:.semibold))
+                            Text("\(bl.linked.count)").monospacedDigit()
+                            if !bl.unlinked.isEmpty {
+                                Text("+\(bl.unlinked.count)").font(.system(size:9.5).monospacedDigit()).opacity(0.7)
+                            }
+                        }
+                        .foregroundStyle(model.showBacklinks ? Color.acPink : Color.secondary)
+                        .padding(.horizontal,6).padding(.vertical,2)
+                        .background(model.showBacklinks ? Color.acPink.opacity(0.14) : Color.clear,in:Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help(model.localized("反向链接") + " ⇧⌘B")
+                    Text("·").foregroundStyle(.quaternary)
+                }
+                Text(model.language.characterCount(model.wordCount))
+            }
             else if model.selected?.ext == "pdf" { pdfControls.font(.system(size:11)).foregroundStyle(.secondary).buttonStyle(.borderless) }
             else if let file = model.selected, !model.showingTrash { Button { NSWorkspace.shared.activateFileViewerSelecting([file.url]) } label: { Image(systemName:"folder") }.buttonStyle(.borderless).help(model.localized("在 Finder 中显示")) }
         }.font(.system(size:11)).foregroundStyle(.secondary).padding(.horizontal,20).frame(height:29)
@@ -371,20 +407,54 @@ struct DraftTitleView: View {
     var left: CGFloat = 0
     @FocusState private var titleFocused: Bool
     var body: some View {
-        TextField("",text:$model.draftTitle,prompt:Text("New Page").foregroundColor(Color.primary.opacity(0.25)))
-            .textFieldStyle(.plain)
-            .font(.system(size:model.fontSize * 2.125,weight:.bold))
-            .foregroundStyle(Color.ink)
-            .focused($titleFocused)
-            .accessibilityLabel("New Page")
-            .accessibilityIdentifier("draftTitle")
-            .onSubmit { titleFocused = false; model.editorFocus?() }
-            .onChange(of:titleFocused) { _,focused in if !focused { model.draftTitleEnded() } }
-            .padding(.horizontal,side).padding(.top,43).padding(.bottom,8)
-            .frame(maxWidth:840,alignment:.leading)
-            .padding(.leading,left)
-            .frame(maxWidth:.infinity,alignment:.leading)
-            .onAppear { titleFocused = true }
+        let templates = model.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? model.templateFiles : []
+        VStack(alignment:.leading,spacing:6) {
+            TextField("",text:$model.draftTitle,prompt:Text("New Page").foregroundColor(Color.primary.opacity(0.25)))
+                .textFieldStyle(.plain)
+                .font(.system(size:model.fontSize * 2.125,weight:.bold))
+                .foregroundStyle(Color.ink)
+                .focused($titleFocused)
+                .accessibilityLabel("New Page")
+                .accessibilityIdentifier("draftTitle")
+                .onSubmit { titleFocused = false; model.editorFocus?() }
+                .onChange(of:titleFocused) { _,focused in if !focused { model.draftTitleEnded() } }
+            if !templates.isEmpty {
+                ScrollView(.horizontal,showsIndicators:false) {
+                    HStack(spacing:6) {
+                        Image(systemName:"sparkles").font(.system(size:10.5)).foregroundStyle(.tertiary)
+                        ForEach(templates.prefix(4)) { tpl in
+                            Button {
+                                model.applyTemplate(tpl)
+                            } label: {
+                                Text(AppModel.editableName(tpl))
+                                    .font(.system(size:11.5,weight:.medium))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal,9).padding(.vertical,3.5)
+                                    .background(Color.wash,in:Capsule())
+                                    .overlay(Capsule().strokeBorder(Color.faint,lineWidth:1))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        if templates.count > 4 {
+                            Button {
+                                model.openCommandPalette(prefill:"template:")
+                            } label: {
+                                Text(model.localized("更多模板…"))
+                                    .font(.system(size:11.5))
+                                    .foregroundStyle(Color.acPink)
+                                    .padding(.horizontal,8).padding(.vertical,3.5)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal,side).padding(.top,43).padding(.bottom,8)
+        .frame(maxWidth:model.widePage ? 1260 : 840,alignment:.leading)
+        .padding(.leading,left)
+        .frame(maxWidth:.infinity,alignment:.leading)
+        .onAppear { titleFocused = true }
     }
 }
 

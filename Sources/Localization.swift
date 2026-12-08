@@ -263,7 +263,28 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         "无法读取 PDF，文件可能已损坏或受密码保护。": ("Could not read the PDF. It may be damaged or password protected.", "No se pudo leer el PDF. Puede estar dañado o protegido con contraseña."),
         "适应窗口": ("Fit to window", "Ajustar a la ventana"),
         "无法预览图片": ("Cannot preview image", "No se puede mostrar la imagen"),
-        "文件格式可能不受当前 macOS 支持。": ("This file format may not be supported by this version of macOS.", "Es posible que esta versión de macOS no admita el formato del archivo.")
+        "文件格式可能不受当前 macOS 支持。": ("This file format may not be supported by this version of macOS.", "Es posible que esta versión de macOS no admita el formato del archivo."),
+        "反向链接": ("Backlinks", "Enlaces entrantes"),
+        "已链接提及": ("Linked mentions", "Menciones enlazadas"),
+        "未链接提及": ("Unlinked mentions", "Menciones sin enlazar"),
+        "暂无其他页面链接到本页": ("No other pages link to this page yet", "Ninguna otra página enlaza aquí todavía"),
+        "未发现未链接的同名提及": ("No unlinked mentions found", "No se encontraron menciones sin enlazar"),
+        "链接": ("Link", "Enlazar"),
+        "转为双向链接": ("Turn into wikilink", "Convertir en enlace"),
+        "收起": ("Close", "Cerrar"),
+        "命令面板…": ("Command Palette…", "Paleta de comandos…"),
+        "输入命令或搜索操作…": ("Type a command or search actions…", "Escribe un comando o busca acciones…"),
+        "没有匹配的命令": ("No matching commands", "No hay comandos coincidentes"),
+        "显示或隐藏反向链接": ("Show or hide backlinks", "Mostrar u ocultar enlaces entrantes"),
+        "宽版页面": ("Wide page", "Página ancha"),
+        "标准页宽": ("Standard page width", "Ancho de página estándar"),
+        "实际大小": ("Actual size", "Tamaño real"),
+        "套用模板": ("Apply template", "Aplicar plantilla"),
+        "切换到模块": ("Switch to module", "Cambiar al módulo"),
+        "更多模板…": ("More templates…", "Más plantillas…"),
+        "对照岗位 JD": ("Compare with Job Description", "Comparar con la oferta"),
+        "回到模块首页": ("Module home", "Inicio del módulo"),
+        "新建": ("New", "Nuevo")
     ]
 }
 

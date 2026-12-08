@@ -15,9 +15,11 @@ const commands = [
   {id:'code',label:'Code Block',description:'代码块',icon:'{ }',insert:'```\n\n```',caret:4,aliases:'code block fenced 代码块'},
   {id:'callout',label:'Callout',description:'提示块',icon:'▣',insert:'> [!idea|💡] ',aliases:'callout note info 提示块 提示 高亮块'},
   {id:'toggle',label:'Toggle',description:'折叠块',icon:'▸',insert:'> [!toggle] \n> ',caret:12,special:true,aliases:'toggle fold collapse details 折叠 折叠块 折叠列表 展开'},
+  {id:'columns',label:'Columns',description:'分栏布局',icon:'▥',insert:'> [!columns]\n> \n> ---\n> ',caret:15,special:true,aliases:'columns column grid layout side by side 分栏 双栏 多栏 并排 左右'},
   {id:'table',label:'Table',description:'表格',icon:'▦',table:true,aliases:'table grid sheet 表格 表 网格'},
   {id:'divider',label:'Divider',description:'分割线',icon:'—',divider:true,aliases:'divider separator rule line hr 分割线 分隔线 横线 水平线'},
-  {id:'image',label:'Image',description:'图片',icon:'▨',action:'image',aliases:'image picture photo img 图片 图像 照片 插图'}
+  {id:'image',label:'Image',description:'图片',icon:'▨',action:'image',aliases:'image picture photo img 图片 图像 照片 插图'},
+  {id:'template',label:'Template',description:'套用模板',icon:'❖',action:'template',aliases:'template tpl preset 模板 套用模板 模版'}
 ];
 export const newCallout='> [!idea|💡] ';
 export const blockCommands = commands.filter(command=>!command.action&&!command.table&&!command.divider&&!command.special);
@@ -25,7 +27,7 @@ const slashActions = Facet.define({combine:values=>Object.assign({},...values)})
 const selectCommand = StateEffect.define();
 const closeMenu = StateEffect.define();
 const composing = StateEffect.define();
-const spanishAliases={text:'texto párrafo parrafo',h1:'título 1 titulo 1 encabezado 1',h2:'título 2 titulo 2 encabezado 2',h3:'título 3 titulo 3 encabezado 3',h4:'título 4 titulo 4 encabezado 4',quote:'cita',todo:'tareas pendiente casilla',bullet:'lista con viñetas vinetas',number:'lista numerada',code:'bloque de código codigo',callout:'aviso nota consejo',table:'tabla cuadrícula',toggle:'plegable desplegable',divider:'separador línea',image:'imagen foto'};
+const spanishAliases={text:'texto párrafo parrafo',h1:'título 1 titulo 1 encabezado 1',h2:'título 2 titulo 2 encabezado 2',h3:'título 3 titulo 3 encabezado 3',h4:'título 4 titulo 4 encabezado 4',quote:'cita',todo:'tareas pendiente casilla',bullet:'lista con viñetas vinetas',number:'lista numerada',code:'bloque de código codigo',callout:'aviso nota consejo',columns:'columnas paralelo diseño',table:'tabla cuadrícula',toggle:'plegable desplegable',divider:'separador línea',image:'imagen foto',template:'plantilla modelo'};
 
 function context(state) {
   const selection = state.selection.main;

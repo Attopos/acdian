@@ -5,11 +5,11 @@ import { syntaxTree } from '@codemirror/language';
 import { search, searchKeymap, openSearchPanel, closeSearchPanel, SearchQuery, setSearchQuery, getSearchQuery, findNext, findPrevious, replaceNext, replaceAll } from '@codemirror/search';
 import { autocompletion, completionKeymap, startCompletion } from '@codemirror/autocomplete';
 import { editorLanguage } from './ui-language.js';
-import { moveCurrentBlock } from './block-drag.js';
+import { moveCurrentBlock, duplicateCurrentBlock } from './block-drag.js';
 
 let nextRequest=1;const waiting=new Map();
 globalThis.acdianReply=({id,result})=>{const done=waiting.get(id);if(done){waiting.delete(id);done(result);}};
-function ask(post,message,timeout=8000) {
+export function ask(post,message,timeout=8000) {
   return new Promise(resolve=>{
     const id=nextRequest++;waiting.set(id,resolve);
     setTimeout(()=>{if(waiting.delete(id))resolve(null);},timeout);
@@ -94,19 +94,47 @@ export function findInPage(view,replace) {
 }
 
 let pageCache={at:0,list:null};
+export function invalidatePageCache(){pageCache={at:0,list:null};}
 async function pageNames(post) {
   if(pageCache.list&&Date.now()-pageCache.at<20000)return pageCache.list;
   const list=await ask(post,{type:'listPages'},4000);
   if(Array.isArray(list))pageCache={at:Date.now(),list};
   return pageCache.list||[];
 }
-function wikiCompletions(post) {
+function wikiCompletions(post,getPath) {
   return async context=>{
-    const before=context.matchBefore(/\[\[[^\]\[|\n]*$/);
+    const before=context.matchBefore(/!?\[\[[^\]\[|\n]*$/);
     if(!before)return null;
     const tree=syntaxTree(context.state).resolveInner(context.pos,-1);
     for(let node=tree;node;node=node.parent)if(['FencedCode','CodeBlock','InlineCode'].includes(node.name))return null;
-    const query=before.text.slice(2).toLowerCase(),names=await pageNames(post);
+    const prefixLen=before.text.startsWith('!')?3:2;
+    const rawInner=before.text.slice(prefixLen);
+    const after=context.state.sliceDoc(context.pos,context.pos+2)===']]';
+    if(rawInner.includes('#')) {
+      const hashIdx=rawInner.indexOf('#');
+      const target=rawInner.slice(0,hashIdx).trim();
+      const hQuery=rawInner.slice(hashIdx+1).toLowerCase();
+      const headings=await ask(post,{type:'listHeadings',target,from:getPath?getPath():''},3000);
+      if(context.aborted||!Array.isArray(headings))return null;
+      const scored=[];
+      for(const item of headings) {
+        const title=String(item?.title||'').trim();
+        if(!title)continue;
+        const lower=title.toLowerCase();
+        const score=!hQuery?2:lower.startsWith(hQuery)?3:lower.includes(hQuery)?2:0;
+        if(score)scored.push({title,level:item?.level||1,score});
+      }
+      scored.sort((a,b)=>b.score-a.score||a.level-b.level);
+      const fromPos=before.from+prefixLen+hashIdx+1;
+      const options=scored.slice(0,50).map(({title,level})=>({
+        label:title,detail:'H'+level,
+        apply:(view,_completion,from,to)=>{
+          view.dispatch({changes:{from,to:after?to+2:to,insert:title+']]'},selection:{anchor:from+title.length+2},userEvent:'input.complete'});
+        }
+      }));
+      return {from:fromPos,options,filter:false};
+    }
+    const query=rawInner.toLowerCase(),names=await pageNames(post);
     if(context.aborted)return null;
     const base=name=>name.split('/').pop(),counts=new Map();
     for(const name of names)counts.set(base(name),(counts.get(base(name))||0)+1);
@@ -117,7 +145,6 @@ function wikiCompletions(post) {
       if(score)scored.push({name,short,score});
     }
     scored.sort((a,b)=>b.score-a.score||a.short.length-b.short.length||a.short.localeCompare(b.short));
-    const after=context.state.sliceDoc(context.pos,context.pos+2)===']]';
     const options=scored.slice(0,50).map(({name,short})=>({
       label:short,detail:name.includes('/')?name.slice(0,name.length-short.length-1):'',
       apply:(view,completion,from,to)=>{
@@ -125,7 +152,7 @@ function wikiCompletions(post) {
         view.dispatch({changes:{from,to:after?to+2:to,insert:target+']]'},selection:{anchor:from+target.length+2},userEvent:'input.complete'});
       }
     }));
-    return {from:before.from+2,options,filter:false};
+    return {from:before.from+prefixLen,options,filter:false};
   };
 }
 
@@ -173,14 +200,15 @@ function pasteLink(post) {
   }});
 }
 
-export function editorExtras(post) {return [
+export function editorExtras(post,getPath) {return [
   search({top:true,createPanel:view=>new FindPanel(view)}),
   EditorState.phrases.compute([editorLanguage],state=>phrases[languageKey(state)]),
-  autocompletion({override:[wikiCompletions(post)],icons:false,activateOnTyping:true,closeOnBlur:true}),
+  autocompletion({override:[wikiCompletions(post,getPath)],icons:false,activateOnTyping:true,closeOnBlur:true}),
   pastedLinks,pasteLink(post),
   Prec.high(keymap.of([
     {key:'Alt-Shift-ArrowUp',run:view=>moveCurrentBlock(view,-1)},
     {key:'Alt-Shift-ArrowDown',run:view=>moveCurrentBlock(view,1)},
+    {key:'Mod-d',run:view=>duplicateCurrentBlock(view)},
     ...completionKeymap
   ])),
   keymap.of(searchKeymap)

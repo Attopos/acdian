@@ -10,7 +10,8 @@ import AppKit
         }.defaultSize(width:1260,height:840).windowStyle(.hiddenTitleBar).commands {
             CommandGroup(replacing:.newItem) {
                 Button(model.localized("新建页面")) { model.newPageFromEditor() }.keyboardShortcut("n")
-                Button(model.localized("跳转到页面…")) { model.showingSearch = false; model.showingJump = true }.keyboardShortcut("o")
+                Button(model.localized("跳转到页面…")) { model.showingSearch = false; model.showingCommands = false; model.showingJump = true }.keyboardShortcut("o")
+                Button(model.localized("命令面板…")) { model.showingJump = false; model.showingSearch = false; model.openCommandPalette() }.keyboardShortcut("p")
             }
             CommandGroup(replacing:.saveItem) { Button(model.localized("关闭标签页")) { model.closeCurrentTab() }.keyboardShortcut("w"); Button(model.localized("保存页面")) { model.saveFromEditor() }.keyboardShortcut("s").disabled(model.selected?.ext != "md"); Button(model.localized("重新载入文件")) { model.reload() }.disabled(model.persistedPage == nil) }
             CommandGroup(after:.textEditing) { Button(model.localized("在页面中查找")) { model.findInPage(replace:false) }.keyboardShortcut("f").disabled(model.selected?.ext != "md" && model.selected?.ext != ComponentStore.fileExtension); Button(model.localized("查找并替换")) { model.findInPage(replace:true) }.keyboardShortcut("f",modifiers:[.command,.option]).disabled(model.selected?.ext != "md"); Button(model.localized("搜索全部页面")) { model.showingJump = false; model.showingSearch = true }.keyboardShortcut("f",modifiers:[.command,.shift]); Button(model.localized("插入附件…")) { model.importAttachment() }.keyboardShortcut("i",modifiers:[.command,.shift]).disabled(model.selected?.ext != "md") }
@@ -19,6 +20,13 @@ import AppKit
                 Picker(model.localized("外观"),selection:$model.appearance) { ForEach(AppAppearance.allCases) { Text(model.localized($0.title)).tag($0) } }
                 Divider()
                 Button(model.localized("显示或隐藏目录")) { model.showOutline.toggle() }.keyboardShortcut("l",modifiers:[.command,.shift])
+                Button(model.localized("显示或隐藏反向链接")) { withAnimation(.easeOut(duration:0.18)) { model.showBacklinks.toggle() } }.keyboardShortcut("b",modifiers:[.command,.shift]).disabled(model.selected?.ext != "md")
+                Button(model.localized(model.widePage ? "标准页宽" : "宽版页面")) { model.toggleWidePage() }.keyboardShortcut("w",modifiers:[.command,.option])
+                Divider()
+                Button(model.localized("增大字号")) { model.zoomIn() }.keyboardShortcut("=",modifiers:[.command])
+                Button(model.localized("减小字号")) { model.zoomOut() }.keyboardShortcut("-",modifiers:[.command])
+                Button(model.localized("实际大小")) { model.resetZoom() }.keyboardShortcut("0",modifiers:[.command])
+                Divider()
                 Button(model.localized("恢复本页之前的评论")) { model.restoreEarlierComments() }.disabled(model.selected?.ext != "md" || model.isDraft)
                 Button(model.localized("刷新页面")) { model.refresh() }.keyboardShortcut("r")
                 Button(model.localized("所有页面")) { model.goHome() }.keyboardShortcut("a",modifiers:[.command,.shift])

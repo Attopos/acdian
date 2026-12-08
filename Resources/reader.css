@@ -189,3 +189,8 @@ div.math-placeholder { margin: 24px 0; overflow: auto; padding: 5px 0; }
 .code-body { display: flex; align-items: flex-start; }
 .code-gutter { flex: none; padding: 4px 10px 21px 0; min-width: 36px; text-align: right; white-space: pre; color: #85808c; opacity: .7; font-family: var(--code-font); font-size: 13px; line-height: 1.75; user-select: none; -webkit-user-select: none; }
 pre .code-body code { flex: 1; min-width: 0; padding: 4px 20px 21px 0; }
+.columns-grid { display: grid; grid-template-columns: repeat(var(--col-count, 2), minmax(0, 1fr)); gap: 16px; margin: 14px 0; }
+.column-cell { min-width: 0; padding: 12px 14px; border: 1px solid var(--border, rgba(127, 127, 127, .2)); border-radius: 9px; }
+.column-cell > :first-child { margin-top: 0; }
+.column-cell > :last-child { margin-bottom: 0; }
+@media (max-width: 640px) { .columns-grid { grid-template-columns: 1fr; } }

@@ -102,9 +102,9 @@ export function tableDecorations(state,tree) {
   const preview=state.field(tableWidthField,false);
   for(const node of tableNodes(tree)) {
     const table=modelFor(state,node);if(!table)continue;
-    const widths=preview?.from===table.from&&preview.widths.length===table.columns?preview.widths:table.widths,style=rowStyle(widths);
+    const widths=preview?.from===table.from&&preview.widths.length===table.columns?preview.widths:table.widths,style=rowStyle(widths),wide=table.columns>=6?' cm-table-wide':'';
     for(const [index,row] of table.rows.entries()) {
-      result.push(Decoration.line({class:'cm-table-row'+(row.header?' cm-table-header':'')+(index===0?' cm-table-first':'')+(index===table.rows.length-1?' cm-table-last':''),
+      result.push(Decoration.line({class:'cm-table-row'+(row.header?' cm-table-header':'')+(index===0?' cm-table-first':'')+(index===table.rows.length-1?' cm-table-last':'')+wide,
         attributes:{style}}).range(row.line.from));
       for(const cell of row.cells) {
         if(cell.markFrom<cell.rawTo)result.push(Decoration.mark({class:'cm-table-cell',inclusive:true,attributes:{
@@ -284,6 +284,60 @@ function appendColumn(view,table) {
   view.focus();return true;
 }
 
+function alignColumn(view,table,index,align) {
+  if(view.state.readOnly||index<0||index>=table.columns)return false;
+  const {state}=view,sepRaw=state.doc.sliceString(table.separator.from,table.separator.to),compact=!/\s/.test(sepRaw.trim());
+  const parsed=parseRowText(sepRaw,table.separator.from,table.separator.line);
+  const cells=Array.from({length:table.columns},(_,at)=>{
+    const raw=parsed.cells[at]?state.doc.sliceString(parsed.cells[at].rawFrom,parsed.cells[at].rawTo).trim():'---';
+    const dashes='-'.repeat(Math.max(3,(raw.match(/-/g)||[]).length));
+    const current=at===index?align:(raw.startsWith(':')?(raw.endsWith(':')?'center':'left'):(raw.endsWith(':')?'right':'left'));
+    const core=current==='center'?`:${dashes}:`:current==='right'?`${dashes}:`:dashes;
+    return compact?core:` ${core} `;
+  });
+  view.dispatch({changes:{from:table.separator.from,to:table.separator.to,insert:'|'+cells.join('|')+'|'},userEvent:'input.table-align'});
+  view.focus();return true;
+}
+
+function insertRowAt(view,table,index,below) {
+  if(view.state.readOnly||index<0||index>=table.rows.length)return false;
+  if(below)return appendRow(view,{table,row:table.rows[index],cell:{index:0}});
+  const row=table.rows[index],blank='| '+Array(table.columns).fill('').join(' | ')+' |';
+  if(index===0) {
+    const sepText=view.state.doc.sliceString(table.separator.line.from,table.separator.line.to);
+    const insert=row.prefix+blank+'\n'+sepText+'\n'+row.line.text;
+    const parsed=parseRowText(blank,row.line.from+row.prefix.length,{from:row.line.from,text:row.prefix+blank},true);
+    view.dispatch({changes:{from:row.line.from,to:table.separator.line.to,insert},selection:EditorSelection.cursor(parsed.cells[0].contentFrom),scrollIntoView:true,userEvent:'input.table-row'});
+    view.focus();return true;
+  }
+  const insert=row.prefix+blank+'\n';
+  const parsed=parseRowText(blank,row.line.from+row.prefix.length,{from:row.line.from,text:row.prefix+blank});
+  view.dispatch({changes:{from:row.line.from,insert},selection:EditorSelection.cursor(parsed.cells[0].contentFrom),scrollIntoView:true,userEvent:'input.table-row'});
+  view.focus();return true;
+}
+
+function insertColumnAt(view,table,index,right) {
+  if(view.state.readOnly||index<0||index>=table.columns)return false;
+  const {state}=view,at=right?index+1:index,changes=[];
+  const sepRaw=state.doc.sliceString(table.separator.from,table.separator.to),compact=!/\s/.test(sepRaw.trim());
+  const separator=parseRowText(sepRaw,table.separator.from,table.separator.line);
+  const dashCounts=separator.cells.map(c=>(state.doc.sliceString(c.rawFrom,c.rawTo).match(/-/g)||[]).length).filter(Boolean);
+  const avgDashes=dashCounts.length?Math.max(3,Math.round(dashCounts.reduce((a,b)=>a+b,0)/dashCounts.length)):3;
+  const newSepCell=compact?'-'.repeat(avgDashes):' --- ';
+  for(const row of table.rows) {
+    const cells=Array.from({length:table.columns},(_,i)=>row.cells[i]?state.doc.sliceString(row.cells[i].rawFrom,row.cells[i].rawTo):'  ');
+    cells.splice(at,0,'  ');
+    changes.push({from:row.from,to:row.to,insert:'|'+cells.join('|')+'|'});
+  }
+  const sepCells=Array.from({length:table.columns},(_,i)=>separator.cells[i]?state.doc.sliceString(separator.cells[i].rawFrom,separator.cells[i].rawTo):newSepCell);
+  sepCells.splice(at,0,newSepCell);
+  changes.push({from:separator.from,to:separator.to,insert:'|'+sepCells.join('|')+'|'});
+  view.dispatch({changes,scrollIntoView:true,userEvent:'input.table-column'});
+  const now=models(view.state).find(candidate=>candidate.from===table.from);
+  const cell=now?.rows[0]?.cells[at];if(cell)view.dispatch({selection:EditorSelection.cursor(cell.contentFrom)});
+  view.focus();return true;
+}
+
 function tableLines(state,table) {
   const first=state.doc.lineAt(table.from);let last=state.doc.lineAt(table.to);
   if(last.number<state.doc.lines&&!state.doc.line(last.number+1).text.trim()&&first.number>1&&!state.doc.line(first.number-1).text.trim())last=state.doc.line(last.number+1);
@@ -432,14 +486,45 @@ export const tableAddControls=ViewPlugin.fromClass(class {
     window.addEventListener('mousemove',move,true);window.addEventListener('mouseup',up,true);
   }
   openMenu(kind,anchor) {
-    const strings=uiMessages(this.view.state).tableUI,item=document.createElement('button');
+    const strings=uiMessages(this.view.state).tableUI,doc=this.view.dom.ownerDocument;
+    const index=kind==='row'?this.rowIndex:this.columnIndex,parts=[];
+    const actionButton=(label,run)=>{
+      const btn=doc.createElement('button');btn.type='button';btn.tabIndex=-1;btn.className='cm-table-menu-action';btn.setAttribute('role','menuitem');
+      btn.textContent=label;
+      btn.addEventListener('click',()=>{const table=this.current();this.hide();if(table)run(table);});
+      return btn;
+    };
+    if(kind==='column') {
+      const currentTable=this.current(),currentAlign=currentTable?.alignment[index]||'left';
+      const bar=doc.createElement('div');bar.className='cm-table-align-bar';
+      const icons={
+        left:'<svg viewBox="0 0 16 14" aria-hidden="true"><path d="M2 3h12M2 7h8M2 11h10"/></svg>',
+        center:'<svg viewBox="0 0 16 14" aria-hidden="true"><path d="M2 3h12M4 7h8M3 11h10"/></svg>',
+        right:'<svg viewBox="0 0 16 14" aria-hidden="true"><path d="M2 3h12M6 7h8M4 11h10"/></svg>'
+      };
+      for(const [mode,title] of [['left',strings.alignLeft],['center',strings.alignCenter],['right',strings.alignRight]]) {
+        const btn=doc.createElement('button');btn.type='button';btn.tabIndex=-1;btn.className='cm-table-align-btn';
+        btn.title=title;btn.setAttribute('aria-label',title);btn.setAttribute('aria-pressed',String(currentAlign===mode));
+        btn.dataset.align=mode;btn.innerHTML=icons[mode];
+        btn.addEventListener('click',()=>{const table=this.current();this.hide();if(table)alignColumn(this.view,table,index,mode);});
+        bar.append(btn);
+      }
+      parts.push(bar);
+      parts.push(actionButton(strings.insertLeft,table=>insertColumnAt(this.view,table,index,false)));
+      parts.push(actionButton(strings.insertRight,table=>insertColumnAt(this.view,table,index,true)));
+    } else {
+      parts.push(actionButton(strings.insertAbove,table=>insertRowAt(this.view,table,index,false)));
+      parts.push(actionButton(strings.insertBelow,table=>insertRowAt(this.view,table,index,true)));
+    }
+    const sep=doc.createElement('div');sep.className='cm-table-menu-sep';parts.push(sep);
+    const item=doc.createElement('button');
     item.type='button';item.tabIndex=-1;item.className='cm-table-menu-item';item.setAttribute('role','menuitem');
     item.textContent=kind==='row'?strings.deleteRow:strings.deleteColumn;
-    const index=kind==='row'?this.rowIndex:this.columnIndex;
     item.addEventListener('click',()=>{const table=this.current();this.hide();if(table)(kind==='row'?deleteRow:deleteColumn)(this.view,table,index);});
-    this.menu.replaceChildren(item);this.menu.hidden=false;this.menuOpen=true;
+    parts.push(item);
+    this.menu.replaceChildren(...parts);this.menu.hidden=false;this.menuOpen=true;
     const host=this.view.dom.getBoundingClientRect(),box=anchor.getBoundingClientRect();
-    Object.assign(this.menu.style,kind==='row'?{left:(box.left-host.left)+'px',top:(box.bottom-host.top+4)+'px'}:{left:(box.left-host.left)+'px',top:(box.bottom-host.top+4)+'px'});
+    Object.assign(this.menu.style,{left:(box.left-host.left)+'px',top:(box.bottom-host.top+4)+'px'});
   }
   track(event) {
     const view=this.view,line=event.target?.closest?.('.cm-table-row');
@@ -487,4 +572,84 @@ export const tableAddControls=ViewPlugin.fromClass(class {
     this.view.scrollDOM.removeEventListener('scroll',this.scroll);
   }
 });
-export const tableTest={appendColumn,deleteRow,deleteColumn,moveRow,moveColumn,models};
+const cleanTableCell=value=>String(value??'').replace(/\r?\n+/g,' ').replace(/\s+/g,' ').trim().replace(/(?<!\\)\|/g,'\\|');
+function buildMarkdownTable(matrix,alignments=[]) {
+  if(!matrix.length)return null;
+  const cols=Math.max(...matrix.map(r=>r.length));
+  if(cols<2&&matrix.length<2)return null;
+  const norm=matrix.map(row=>Array.from({length:cols},(_,i)=>cleanTableCell(row[i]??'')));
+  const sep=Array.from({length:cols},(_,i)=>{
+    const a=alignments[i]||'left';
+    return a==='center'?' :---: ':a==='right'?' ---: ':' --- ';
+  });
+  const lines=[
+    '| '+norm[0].join(' | ')+' |',
+    '|'+sep.join('|')+'|',
+    ...norm.slice(1).map(r=>'| '+r.join(' | ')+' |')
+  ];
+  if(norm.length===1)lines.push('| '+Array(cols).fill('').join(' | ')+' |');
+  return lines.join('\n');
+}
+export function parseClipboardTable(html,plain,win=globalThis) {
+  if(typeof html==='string'&&/<table[\s>]/i.test(html)&&win?.DOMParser) {
+    try {
+      const parsed=new win.DOMParser().parseFromString(html,'text/html');
+      const tableEl=parsed.querySelector('table');
+      if(tableEl) {
+        const trs=[...tableEl.querySelectorAll('tr')].filter(tr=>tr.closest('table')===tableEl);
+        const matrix=[],alignments=[];
+        for(const tr of trs) {
+          const cells=[...tr.children].filter(el=>el.tagName==='TD'||el.tagName==='TH');
+          if(!cells.length)continue;
+          const row=[];
+          for(const cell of cells) {
+            const align=(cell.getAttribute('align')||cell.style?.textAlign||'').toLowerCase();
+            if((align==='center'||align==='right')&&!alignments[row.length])alignments[row.length]=align;
+            row.push(cell.textContent||'');
+            const span=Math.min(20,Math.max(1,Number(cell.getAttribute('colspan'))||1));
+            for(let k=1;k<span;k++)row.push('');
+          }
+          matrix.push(row);
+        }
+        if(matrix.length&&(Math.max(...matrix.map(r=>r.length))>=2||matrix.length>=2)) {
+          const md=buildMarkdownTable(matrix,alignments);
+          if(md)return md;
+        }
+      }
+    } catch {}
+  }
+  if(typeof plain==='string'&&plain.includes('\t')) {
+    const rawLines=plain.replace(/\r\n|\r/g,'\n').replace(/\n+$/,'').split('\n');
+    if(rawLines.length>=2&&!rawLines.every(l=>/^\t+[^\t]*$/.test(l))) {
+      const rows=rawLines.map(l=>l.split('\t'));
+      if(rows.every(r=>r.length>=2))return buildMarkdownTable(rows);
+    }
+  }
+  return null;
+}
+
+export const tablePaste=EditorView.domEventHandlers({
+  paste(event,view) {
+    const data=event.clipboardData;
+    if(!data||!view.state.facet(EditorView.editable)||view.state.readOnly)return false;
+    if(data.files?.length||[...(data.types||[])].includes('Files'))return false;
+    const range=view.state.selection.main;
+    if(view.state.selection.ranges.length!==1)return false;
+    for(let node=syntaxTree(view.state).resolveInner(range.from,-1);node;node=node.parent) {
+      if(['FencedCode','CodeBlock','InlineCode','Table'].includes(node.name))return false;
+    }
+    const html=data.getData('text/html')||'',plain=data.getData('text/plain')||'';
+    if(!html.includes('<table')&&!html.includes('<TABLE')&&!plain.includes('\t'))return false;
+    const md=parseClipboardTable(html,plain,view.dom.ownerDocument.defaultView||globalThis);
+    if(!md)return false;
+    event.preventDefault();
+    const doc=view.state.doc,startLine=doc.lineAt(range.from),endLine=doc.lineAt(range.to);
+    const before=range.from>startLine.from||startLine.number>1&&doc.line(startLine.number-1).text.trim()?'\n\n':'';
+    const after=range.to<endLine.to||endLine.number<doc.lines&&doc.line(endLine.number+1).text.trim()?'\n\n':'';
+    const insert=before+md+after;
+    view.dispatch({changes:{from:range.from,to:range.to,insert},selection:EditorSelection.cursor(range.from+before.length+2),scrollIntoView:true,userEvent:'input.paste'});
+    return true;
+  }
+});
+
+export const tableTest={appendColumn,deleteRow,deleteColumn,moveRow,moveColumn,alignColumn,insertRowAt,insertColumnAt,parseClipboardTable,models};

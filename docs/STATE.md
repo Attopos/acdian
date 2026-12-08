@@ -5,18 +5,15 @@
 ## 现在
 
 Mac 和 iOS 版 1.7.3（iOS 构建号 1）。
-- Mac 侧栏为筛选式（`Sources/SidebarFacets.swift`）：筛选框 + 模块 / 类型 / 标签；模块标题行（`Sources/ContentView.swift`）已收口为单一「新建（+）」菜单，带 `home` 的模块增加一键回到首页图标（`house` / `house.fill`）。
-- 模块首页（`AppModel.moduleHomes`、`showModuleHome`）：`home` 指向 `.acdian` 组件时点进模块自动显示、不出现在侧栏/搜索/⌘O/标签页。
-- 工作台组件（`Sources/Workspace.swift`、`Sources/WorkspaceView.swift`）：原生 SwiftUI 渲染状态分组的 Pipeline 卡片与底座资产网格，作为 Arena 模块首页默认打开。
-- 原生 JD 对照抽屉（`Sources/JDReferenceDrawer.swift`）：当 `.md` 同级或父级存在 `JD.md` 时，编辑区右上角出现 `JD` 按钮拉出对照面板（支持标题、无序/有序列表、复选框与引用悬挂排版，并与页内查找框/评论折叠入口互不遮挡）。
-- 编辑器与排版（2026-12-08）：表格行列把手改为跨边框紧凑胶囊、移至相邻块立即收起且加行条不再压住下方分割线，补齐表格底角圆角并消去重复右边框；提示块与引用内列表渲染圆点/编号及可勾选复选框；YAML Frontmatter 解析为元数据卡片而不再误判为分割线加二级标题；中文整词装饰避让评论与高亮区间。
-- 知识路线图（CS / Design 首页）：结构图部件 + 手绘连线 + 内置品牌 logo / 节点 24×24 SVG 图形；支持随宽度缩放与详情面板全屏阅读。
+- 知识网络闭环（`Sources/VaultCore.swift`、`Sources/BacklinksView.swift`）：底部状态栏与 `⇧⌘B` 拉出反向链接与未链接提及抽屉（支持一键转为双链）；失效内链以虚线标出且点击自动建页；支持 `[[页面#小节]]` 补全、`![[笔记#小节]]` / `![[笔记^块]]` 行内嵌入卡片，以及改名/移动时全库自动同步重写链接（跳过只读模块与代码区）。
+- 版式、表格与效率中枢（`Sources/CommandPalette.swift`、`Resources/rich-table.js`、`Resources/live-editor.js`）：新增 `⌘P` 全局命令面板与模板引擎（识别 `Templates/` 与 `*模板*.md`，支持 `{{date}}`/`{{title}}`/`{{module}}` 替换、草稿页快捷芯片与 `/模板`）；支持 `> [!columns]` 多栏并排布局、表格列对齐与四向插入、Excel/HTML/TSV 智能粘贴与 6+ 列超宽表横向同步滚动、`⌘D` 块复制、`⌘+`/`⌘-`/`⌘0` 字号缩放及 `⌥⌘W` 宽版页面；侧栏标签筛选统一聚合标题 `【标签】`、YAML `tags` 与正文 `#标签` 胶囊。
+- 模块首页与工作台（`Sources/WorkspaceView.swift`、`Sources/JDReferenceDrawer.swift`）：`home` 指向 `.acdian` 组件时点进模块自动显示；存在同级或父级 `JD.md` 时右上角可拉出原生 JD 对照抽屉；CS / Design 知识路线图常驻缓存渲染。
 
 ## 下一步
 
-- 页面里 18 处坏链接待用户决定怎么改；iPhone 新首页、Workspace 与 JD 对照抽屉的 iOS 适配待看真机。
+- 页面里历史遗留坏链接可按需借助虚线标注逐一清理或点按建页；iPhone 新首页、Workspace、反向链接抽屉与命令面板的 iOS 端交互待真机对齐。
 
 ## 注意
 
-- 编辑器浏览器测试 `node --test live-editor-integration-tests.cjs` 要 Playwright（`ACDIAN_PLAYWRIGHT`、`PLAYWRIGHT_BROWSERS_PATH`）；Swift 测试编译需带上 `Sources/Roadmap.swift`、`Sources/Workspace.swift`、`Sources/JDReferenceDrawer.swift`。
+- 编辑器浏览器测试 `node --test live-editor-integration-tests.cjs` 要 Playwright（`ACDIAN_PLAYWRIGHT`、`PLAYWRIGHT_BROWSERS_PATH`）；Swift 测试编译需带上 `Sources/` 下全部非入口文件（`ls Sources/*.swift | grep -v AcdianApp.swift`）。
 - 旧版本 App 改模块设置会写掉 `home`；旧版本保存路线图会写掉 `flows`、`topic`、`glyph`、`diagram`。
