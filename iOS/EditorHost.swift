@@ -19,6 +19,7 @@ import UniformTypeIdentifiers
     private var lastSent: String?
     private var lastRevision = -1
     private var lastConfig = ""
+    private var sentFilesGeneration = -1
     private var lastAnchor = 0
     private var pendingInsertion: UUID?
     private var tasks = Set<ObjectIdentifier>()
@@ -45,7 +46,7 @@ import UniformTypeIdentifiers
         load()
     }
     private func load() {
-        ready = false; documentID = nil; installed = false; lastSent = nil; lastConfig = ""
+        ready = false; documentID = nil; installed = false; lastSent = nil; lastConfig = ""; sentFilesGeneration = -1
         if let url = Bundle.main.url(forResource:"live-editor",withExtension:"html") { view.loadFileURL(url,allowingReadAccessTo:url.deletingLastPathComponent()) }
     }
     private var isCurrent: Bool {
@@ -83,21 +84,24 @@ import UniformTypeIdentifiers
         } else if let path = model.selected?.relativePath, path != documentPath { documentPath = path }
         guard let documentID else { return }
         var payload: [String:Any] = ["currentPath":documentPath,"documentID":documentID.uuidString,"tabID":model.activeTabID?.uuidString ?? "","openTabs":model.tabs.map(\.id.uuidString),
-                                     "title":model.isDraft ? model.draftTitle : model.selected?.name ?? "","draft":true,"fontSize":model.fontSize,"editable":!model.loading && !model.selectedIsReadOnly,"language":model.language.rawValue,"appearance":appearance,
+                                     "title":model.isDraft ? model.draftTitle : model.selected?.name ?? "","draft":true,"fontSize":model.fontSize,"widePage":model.widePage,"editable":!model.loading && !model.selectedIsReadOnly,"language":model.language.rawValue,"appearance":appearance,
                                      "pageTitle":model.isDraft ? "" : (model.selected?.url.deletingPathExtension().lastPathComponent ?? "")]
         let sendText = !installed || lastSent.map { !model.text.sameBytes($0) } ?? true
+        let sendFiles = sentFilesGeneration != model.indexGeneration
+        if sendFiles { payload["files"] = model.index?.files.map(\.relativePath) ?? [] }
         if model.refreshPending { model.refreshPending = false; if sendText && installed { payload["refresh"] = ["base":lastSent ?? ""] } }
         if sendText {
             payload["text"] = model.text
             if payload["refresh"] == nil, let root = model.index?.root { payload["comments"] = PageComments.read(page:documentPath,root:root) ?? "" }
             if let place = model.frontTabView { payload["view"] = ["anchor":place.anchor,"head":place.head,"scroll":["pos":place.scrollPosition,"offset":place.scrollOffset]] }
         }
-        guard let data = try? JSONSerialization.data(withJSONObject:payload,options:[.sortedKeys]), let json = String(data:data,encoding:.utf8), sendText || json != lastConfig else { afterRender(); return }
+        guard let data = try? JSONSerialization.data(withJSONObject:payload,options:[.sortedKeys]), let json = String(data:data,encoding:.utf8), sendText || sendFiles || json != lastConfig else { afterRender(); return }
         if sendText { lastSent = model.text }
+        if sendFiles { sentFilesGeneration = model.indexGeneration }
         installed = true; lastConfig = json
         view.evaluateJavaScript("window.acdianSetDocument(\(json));") { [weak self] _,error in
             guard let self, self.isCurrent, self.documentID == documentID else { return }
-            if error != nil { self.lastConfig = ""; if sendText { self.installed = false; self.lastSent = nil }; return }
+            if error != nil { self.lastConfig = ""; self.sentFilesGeneration = -1; if sendText { self.installed = false; self.lastSent = nil }; return }
             self.afterRender()
         }
     }

@@ -143,7 +143,7 @@ struct LiveMarkdownEditor: NSViewRepresentable {
         var payload: [String:Any] = ["currentPath":documentPath,"documentID":documentID.uuidString,"tabID":model.activeTabID?.uuidString ?? "","openTabs":model.tabs.map(\.id.uuidString),
                                      "title":model.isDraft ? model.draftTitle : model.selected?.name ?? "","draft":true,"fontSize":model.fontSize,"widePage":model.widePage,"editable":!model.loading && !model.selectedIsReadOnly,"language":model.language.rawValue,"appearance":appearance,"pageTitle":model.isDraft ? "" : (model.selected?.url.deletingPathExtension().lastPathComponent ?? "")]
         let sendText = !documentInstalled || lastJSText.map { !model.text.sameBytes($0) } ?? true
-        let sendFiles = sendText || sentFilesGeneration != model.indexGeneration
+        let sendFiles = sentFilesGeneration != model.indexGeneration
         if sendFiles { payload["files"] = model.index?.files.map(\.relativePath) ?? [] }
         if model.refreshPending { model.refreshPending = false; if sendText && documentInstalled { payload["refresh"] = ["base":lastJSText ?? ""] } }
         if sendText {

@@ -232,8 +232,7 @@ extension AppLanguage {
         return byPath + byText
     }
     func resolve(_ target: String, from path: String) -> VaultEntry? {
-        guard let index, let url = index.resolve(target,from:path) else { return nil }
-        return index.files.first { $0.url == url }
+        index?.resolvedEntry(target,from:path)
     }
 }
 

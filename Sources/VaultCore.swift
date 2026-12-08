@@ -801,7 +801,10 @@ enum VaultFileIO {
     }
 
     static func readMarkdownSynced(at url: URL, allowedRoot: URL? = nil, timeout: TimeInterval = 120) throws -> String {
-        try CloudFiles.coordinatedRead(url, timeout: timeout) { try readMarkdown(at: $0, allowedRoot: allowedRoot) }
+        if !CloudFiles.isNotDownloaded(url), FileManager.default.fileExists(atPath: url.path) {
+            return try readMarkdown(at: url, allowedRoot: allowedRoot)
+        }
+        return try CloudFiles.coordinatedRead(url, timeout: timeout) { try readMarkdown(at: $0, allowedRoot: allowedRoot) }
     }
 
     static func saveMarkdown(_ text: String, at url: URL, expectedContent: String?, allowedRoot: URL? = nil) throws {

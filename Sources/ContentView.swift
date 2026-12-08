@@ -226,16 +226,13 @@ struct ContentView: View {
             Spacer()
             if model.selected?.ext == "md" {
                 if let pagePath = model.currentPagePath {
-                    let bl = model.backlinks(for:pagePath)
+                    let count = model.linkedBacklinkCount(for:pagePath)
                     Button {
                         withAnimation(.easeOut(duration:0.18)) { model.showBacklinks.toggle() }
                     } label: {
                         HStack(spacing:3.5) {
                             Image(systemName:"arrow.turn.up.left").font(.system(size:9.5,weight:.semibold))
-                            Text("\(bl.linked.count)").monospacedDigit()
-                            if !bl.unlinked.isEmpty {
-                                Text("+\(bl.unlinked.count)").font(.system(size:9.5).monospacedDigit()).opacity(0.7)
-                            }
+                            Text("\(count)").monospacedDigit()
                         }
                         .foregroundStyle(model.showBacklinks ? Color.acPink : Color.secondary)
                         .padding(.horizontal,6).padding(.vertical,2)

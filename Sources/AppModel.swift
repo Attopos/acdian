@@ -851,6 +851,12 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             verifyKeptText(entry,tab:tab,text:kept)
             return
         }
+        if !fromDisk, entry.ext == "md", let cached = searchCache[entry.id], let cachedStamp = searchStamps[entry.id], cachedStamp == FileStamp(entry) {
+            install(entry,content:cached,fragment:fragment,tab:tab)
+            keepFrontText(cached,stamp:cachedStamp)
+            if let tab = activeTabID { verifyKeptText(entry,tab:tab,text:cached) }
+            return
+        }
         loading = true; statusValue = .opening(entry.name)
         DispatchQueue.global(qos:.userInitiated).async {
             do {
@@ -1068,8 +1074,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     func resolveOrCreateForNavigation(_ raw: String, from sourcePath: String) -> VaultEntry? {
         guard let index else { return nil }
-        if let url = index.resolve(raw,from:sourcePath),
-           let entry = index.files.first(where: { $0.url.resolvingSymlinksInPath() == url.resolvingSymlinksInPath() }) {
+        if let entry = index.resolvedEntry(raw,from:sourcePath), index.resolve(raw,from:sourcePath) != nil {
             return entry
         }
         let root = index.root
@@ -1641,6 +1646,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let rangeLocation: Int?
         let rangeLength: Int?
     }
+    func linkedBacklinkCount(for targetPath: String) -> Int {
+        guard !targetPath.isEmpty else { return 0 }
+        return linkFacts[targetPath]?.incoming ?? 0
+    }
     private var backlinkMemo: (key: String, linked: [BacklinkItem], unlinked: [BacklinkItem])?
     func backlinks(for targetPath: String) -> (linked: [BacklinkItem], unlinked: [BacklinkItem]) {
         guard let index, !targetPath.isEmpty, !(targetPath as NSString).lastPathComponent.hasPrefix(".") else { return ([],[]) }
@@ -1653,6 +1662,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         for candidate in [fullStem, cleanTitle] where candidate.count >= 2 && !candidateNames.contains(where: { $0.caseInsensitiveCompare(candidate) == .orderedSame }) {
             candidateNames.append(candidate)
         }
+        let foldedCandidates = candidateNames.map(Self.searchFold)
         let homes = moduleHomes
         let canReadFallback = index.files.count <= 250
         var linked: [BacklinkItem] = []
@@ -1681,6 +1691,13 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 let snip = Self.snippet(in:content,needle:needle)
                 linked.append(BacklinkItem(id:"linked:\(file.relativePath)",entry:file,snippet:snip,matchText:needle,rangeLocation:nil,rangeLength:nil))
             } else if !candidateNames.isEmpty {
+                let hasCandidate: Bool
+                if let folded = searchFolded[file.id] {
+                    hasCandidate = foldedCandidates.contains { folded.range(of:$0,options:.literal).location != NSNotFound }
+                } else {
+                    hasCandidate = candidateNames.contains { content.localizedCaseInsensitiveContains($0) }
+                }
+                guard hasCandidate else { continue }
                 let mentions = MarkdownKnowledge.findUnlinkedMentions(of:candidateNames,in:content,limit:2)
                 for mention in mentions {
                     unlinked.append(BacklinkItem(id:"unlinked:\(file.relativePath):\(mention.location)",entry:file,snippet:mention.snippet,matchText:mention.match,rangeLocation:mention.location,rangeLength:mention.length))

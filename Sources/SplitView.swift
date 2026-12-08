@@ -161,7 +161,7 @@ struct SplitMarkdownEditor: NSViewRepresentable {
         var payload: [String:Any] = ["currentPath":entry.relativePath,"documentID":id.uuidString,"tabID":"split","openTabs":["split"],"title":entry.name,"draft":true,"fontSize":model.fontSize,"widePage":model.widePage,
                                      "editable":!model.isReadOnly(entry.relativePath),"language":model.language.rawValue,"appearance":appearance,"pageTitle":entry.url.deletingPathExtension().lastPathComponent]
         let newDocument = installed != id
-        let sendFiles = newDocument || sentFilesGeneration != model.indexGeneration
+        let sendFiles = sentFilesGeneration != model.indexGeneration
         if sendFiles { payload["files"] = model.index?.files.map(\.relativePath) ?? [] }
         if newDocument {
             payload["text"] = model.splitText

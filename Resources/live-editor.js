@@ -788,8 +788,10 @@ function showsSource(state,reuse,from,to) {
 function decorations(state,reuse=new Map(),blocks=[]) {
   const list=[], covered=[],quoteLines=new Set(),calloutLines=new Set(),codeRanges=[],inlineCodeRanges=[],tableRanges=[],frontRanges=[],highlightRanges=[];
   const commentState=state.field(commentsField,false),commentRanges=commentState?commentState.threads.filter(t=>!t.whole&&!t.detached&&!t.solved&&t.to>t.from).map(t=>[t.from,t.to]):[];
-  const tree=ensureSyntaxTree(state,state.doc.length,40)||syntaxTree(state);
-  const interactive=[],ranges=decorationRanges(state);
+  const ranges=decorationRanges(state),minRangeFrom=ranges[0][0],maxRangeTo=ranges.at(-1)[1];
+  const parseLimit=state.doc.lines>400?Math.min(state.doc.length,maxRangeTo):state.doc.length;
+  const tree=ensureSyntaxTree(state,parseLimit,40)||syntaxTree(state);
+  const interactive=[];
   tree.iterate({enter(node){if(node.name==='FrontMatter'){frontRanges.push([node.from,node.to]);return false;}if(node.name==='FencedCode'||node.name==='CodeBlock'){codeRanges.push([node.from,node.to]);if(node.name==='FencedCode')interactive.push(node.node);return false;}return containerNodes.has(node.name);}});
   for(const [from,to] of ranges)tree.iterate({from,to,enter(node){if(node.name==='FencedCode'||node.name==='CodeBlock')return false;if(node.name==='InlineCode')inlineCodeRanges.push([node.from,node.to]);}});
   const addBlock=(from,to,kind)=>{
@@ -824,8 +826,10 @@ function decorations(state,reuse=new Map(),blocks=[]) {
   let code=0;
   for(let n=1;n<=state.doc.lines;n++) {
     const line=state.doc.line(n);
+    if(line.from>maxRangeTo)break;
     while(code<codeRanges.length&&codeRanges[code][1]<=line.from)code++;
     if(code<codeRanges.length&&line.from>=codeRanges[code][0])continue;
+    if(line.to<minRangeFrom&&!/^\s*(?:>|\$\$|<)/.test(line.text))continue;
     if(!/^\s*[$!><[]/.test(line.text))continue;
     if(columnsHeader.test(line.text)) {
       let end=n; while(end<state.doc.lines && /^ {0,3}>/.test(state.doc.line(end+1).text)) end++;
@@ -1501,7 +1505,7 @@ document.addEventListener('contextmenu',event=>event.preventDefault());
 view.contentDOM.addEventListener('mousedown',()=>document.documentElement.classList.add('cm-mouse-selecting'));
 window.addEventListener('mouseup',()=>document.documentElement.classList.remove('cm-mouse-selecting'),true);
 installTouchCommands(view);
-const sessions=new Map(),sessionLimit=12,sessionTextLimit=40_000_000;
+const sessions=new Map(),recentPages=new Map(),sessionLimit=12,recentLimit=8,sessionTextLimit=40_000_000;
 let pendingPlace=null;
 function scrollPlace(){if(pendingPlace)return pendingPlace;const target=view.scrollSnapshot().value;return{pos:target.range.head,offset:target.yMargin};}
 function scrollTo(place){
@@ -1512,18 +1516,28 @@ function scrollTo(place){
   return snapshot.type.of(new snapshot.value.constructor(EditorSelection.cursor(Math.max(0,Math.min(place.pos,view.state.doc.length))),'start','start',place.offset,0,true));
 }
 const editorSettings=()=>JSON.stringify([metadata.editable,metadata.language]);
+const isDraftPath=path=>!path||path.split('/').pop().startsWith('.');
 function stashSession(tabID,path){
   if(!tabID)return;
+  const entry={state:view.state,path,rawSource,lineBreak,rawSnapshots,scroll:scrollPlace(),settings:editorSettings()};
   sessions.delete(tabID);
-  sessions.set(tabID,{state:view.state,path,rawSource,lineBreak,rawSnapshots,scroll:scrollPlace(),settings:editorSettings()});
+  sessions.set(tabID,entry);
   let total=0;for(const session of sessions.values())total+=session.rawSource.length;
   for(const [id,session] of sessions){if(sessions.size<=sessionLimit&&total<=sessionTextLimit)break;if(id===tabID)continue;sessions.delete(id);total-=session.rawSource.length;}
+  if(!isDraftPath(path)&&rawSource.length<4_000_000) {
+    recentPages.delete(path);
+    recentPages.set(path,entry);
+    while(recentPages.size>recentLimit)recentPages.delete(recentPages.keys().next().value);
+  }
 }
 function installDocument(text,remembered,savedComments) {
-  const session=sessions.get(metadata.tabID);
+  const tabSession=sessions.get(metadata.tabID);
   sessions.delete(metadata.tabID);
+  const pathSession=metadata.tabID&&!isDraftPath(metadata.currentPath)?recentPages.get(metadata.currentPath):null;
+  if(pathSession)recentPages.delete(metadata.currentPath);
+  const session=(tabSession&&tabSession.path===metadata.currentPath&&tabSession.rawSource===text)?tabSession:(pathSession&&pathSession.path===metadata.currentPath&&pathSession.rawSource===text)?pathSession:null;
   applyingExternal=true;
-  if(session&&session.path===metadata.currentPath&&session.rawSource===text) {
+  if(session) {
     ({rawSource,lineBreak,rawSnapshots}=session);
     view.setState(session.state);
     const reconfigure=session.settings===editorSettings()&&session.state.facet(EditorView.editable)===metadata.editable?[]:[editability.reconfigure([EditorView.editable.of(metadata.editable),EditorState.readOnly.of(!metadata.editable)]),localization.reconfigure(localeExtensions())];
@@ -1533,7 +1547,7 @@ function installDocument(text,remembered,savedComments) {
     view.setState(EditorState.create({doc:canonical(rawSource),extensions:extensions()}));
     const folded=startFolded(view.state);if(folded.length)view.dispatch({effects:folded});
     if(typeof savedComments==='string'&&savedComments)view.dispatch({effects:loadComments(view.state,savedComments)});
-    const place=session&&session.path===metadata.currentPath?{anchor:session.state.selection.main.anchor,head:session.state.selection.main.head,scroll:session.scroll}:remembered;
+    const place=tabSession&&tabSession.path===metadata.currentPath?{anchor:tabSession.state.selection.main.anchor,head:tabSession.state.selection.main.head,scroll:tabSession.scroll}:remembered;
     const length=view.state.doc.length,clamp=value=>Number.isFinite(value)?Math.max(0,Math.min(value,length)):0;
     view.dispatch({selection:place?EditorSelection.single(clamp(place.anchor),clamp(place.head)):EditorSelection.cursor(0),effects:scrollTo(place?.scroll)});
   }

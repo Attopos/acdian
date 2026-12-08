@@ -16,8 +16,6 @@ enum ReaderFiles {
             let documents = container.appendingPathComponent("Documents",isDirectory:true)
             if !manager.fileExists(atPath:documents.path) { try? manager.createDirectory(at:documents,withIntermediateDirectories:true) }
             try? manager.startDownloadingUbiquitousItem(at:documents)
-            var failure: NSError?
-            NSFileCoordinator(filePresenter:nil).coordinate(readingItemAt:documents,options:[],error:&failure) { _ in }
             return (documents,true)
         }
         return (manager.urls(for:.documentDirectory,in:.userDomainMask)[0],false)
@@ -163,8 +161,43 @@ enum ReaderFiles {
         return try CloudFiles.coordinatedRead(url,timeout:timeout,body)
     }
 
+    private final class CachedData: NSObject {
+        let stamp: FileStamp?
+        let data: Data
+        init(stamp: FileStamp?, data: Data) { self.stamp = stamp; self.data = data }
+    }
+    nonisolated(unsafe) private static let cache: NSCache<NSString,CachedData> = {
+        let store = NSCache<NSString,CachedData>()
+        store.countLimit = 80
+        store.totalCostLimit = 16 * 1024 * 1024
+        return store
+    }()
+
+    static func cachedOrLocalSmallData(_ url: URL, limit: Int = 512_000) -> (data: Data, stamp: FileStamp?)? {
+        guard !CloudFiles.isNotDownloaded(url), FileManager.default.fileExists(atPath:url.path) else { return nil }
+        let stamp = FileStamp(of:url)
+        let key = url.path as NSString
+        if let hit = cache.object(forKey:key), hit.stamp == stamp { return (hit.data,stamp) }
+        guard (stamp?.size ?? 0) <= limit, let data = try? Data(contentsOf:url) else { return nil }
+        cache.setObject(CachedData(stamp:stamp,data:data),forKey:key,cost:data.count)
+        return (data,stamp)
+    }
+
     static func data(_ url: URL, timeout: TimeInterval = 90) async throws -> Data {
-        try await detached { try coordinatedRead(url,timeout:timeout) { try Data(contentsOf:$0) } }
+        try await detached {
+            let key = url.path as NSString
+            if !CloudFiles.isNotDownloaded(url), FileManager.default.fileExists(atPath:url.path) {
+                let stamp = FileStamp(of:url)
+                if let hit = cache.object(forKey:key), hit.stamp == stamp { return hit.data }
+                if let direct = try? Data(contentsOf:url) {
+                    if direct.count <= 2_000_000 { cache.setObject(CachedData(stamp:stamp,data:direct),forKey:key,cost:direct.count) }
+                    return direct
+                }
+            }
+            let loaded = try coordinatedRead(url,timeout:timeout) { try Data(contentsOf:$0) }
+            if loaded.count <= 2_000_000 { cache.setObject(CachedData(stamp:FileStamp(of:url),data:loaded),forKey:key,cost:loaded.count) }
+            return loaded
+        }
     }
     static func materialize(_ url: URL, timeout: TimeInterval = 300) async throws {
         try await detached { try coordinatedRead(url,timeout:timeout) { actual in

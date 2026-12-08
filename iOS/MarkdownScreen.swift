@@ -48,6 +48,7 @@ struct ReaderWebView: UIViewRepresentable {
         PerfLog.mark("web view taken (prewarmed \(relay.ready))")
         view.navigationDelegate = context.coordinator
         context.coordinator.view = view
+        context.coordinator.relay = relay
         context.coordinator.update(self)
         relay.coordinator = context.coordinator
         if relay.ready { context.coordinator.becameReady() }
@@ -55,15 +56,18 @@ struct ReaderWebView: UIViewRepresentable {
     }
     func updateUIView(_ view: WKWebView, context: Context) { context.coordinator.update(self); context.coordinator.render() }
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
-        view.configuration.userContentController.removeAllScriptMessageHandlers()
-        view.stopLoading()
+        if let relay = coordinator.relay {
+            WebViewPool.shared.recycle(view,relay)
+        } else {
+            view.configuration.userContentController.removeAllScriptMessageHandlers()
+            view.stopLoading()
+        }
     }
 
     @MainActor final class WebViewPool {
         static let shared = WebViewPool()
-        private var spare: (WKWebView,Relay)?
-        func warm() {
-            guard spare == nil else { return }
+        private var spares: [(WKWebView,Relay)] = []
+        private func makeSpare() -> (WKWebView,Relay) {
             let relay = Relay()
             let config = WKWebViewConfiguration()
             config.preferences.javaScriptCanOpenWindowsAutomatically = false
@@ -77,13 +81,37 @@ struct ReaderWebView: UIViewRepresentable {
             view.scrollView.contentInsetAdjustmentBehavior = .never
             view.allowsLinkPreview = false
             if let url = Bundle.main.url(forResource:"live-editor",withExtension:"html") { view.loadFileURL(url,allowingReadAccessTo:url.deletingLastPathComponent()) }
-            spare = (view,relay)
+            return (view,relay)
+        }
+        func warm() {
+            guard spares.isEmpty else { return }
+            spares.append(makeSpare())
         }
         func take() -> (WKWebView,Relay) {
-            if spare == nil { warm() }
-            let taken = spare!; spare = nil
+            if let readyIndex = spares.firstIndex(where: { $0.1.ready }) {
+                let taken = spares.remove(at:readyIndex)
+                if spares.isEmpty { DispatchQueue.main.async { self.warm() } }
+                return taken
+            }
+            if !spares.isEmpty {
+                let taken = spares.removeFirst()
+                DispatchQueue.main.async { self.warm() }
+                return taken
+            }
+            let taken = makeSpare()
             DispatchQueue.main.async { self.warm() }
             return taken
+        }
+        func recycle(_ view: WKWebView, _ relay: Relay) {
+            relay.coordinator = nil
+            view.navigationDelegate = nil
+            if spares.count < 2, relay.ready {
+                view.evaluateJavaScript("window.acdianSetDocument&&window.acdianSetDocument({text:'',currentPath:'',documentID:''});",completionHandler:nil)
+                spares.append((view,relay))
+            } else {
+                view.configuration.userContentController.removeAllScriptMessageHandlers()
+                view.stopLoading()
+            }
         }
     }
     final class Relay: NSObject, WKScriptMessageHandler, WKURLSchemeHandler {
@@ -124,6 +152,7 @@ struct ReaderWebView: UIViewRepresentable {
 
     @MainActor final class Coordinator: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WKNavigationDelegate {
         weak var view: WKWebView?
+        weak var relay: Relay?
         private var page: ReaderWebView?
         private var ready = false
         private let documentID = UUID().uuidString
@@ -177,6 +206,30 @@ struct ReaderWebView: UIViewRepresentable {
                 UIApplication.shared.open(url)
             case "copy":
                 if let text = value["text"] as? String { UIPasteboard.general.string = text }
+            case "readEmbed":
+                guard let id = value["request"] as? Int, let page else { return }
+                let rawTarget = (value["target"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+                let from = value["from"] as? String ?? page.path
+                let parsed = MarkdownKnowledge.splitWikiInner(rawTarget)
+                let entry: VaultEntry? = parsed.target.isEmpty ? page.store.file(from) : page.store.resolve(parsed.target,from:from)
+                func reply(_ result: Any) {
+                    guard let data = try? JSONSerialization.data(withJSONObject:["id":id,"result":result]), let json = String(data:data,encoding:.utf8) else { return }
+                    view?.evaluateJavaScript("window.acdianReply&&window.acdianReply(\(json));",completionHandler:nil)
+                }
+                guard let entry, entry.ext == "md" else { reply(["found":false,"target":rawTarget]); return }
+                let title = (entry.name as NSString).deletingPathExtension
+                if let hit = ReaderFiles.cachedOrLocalSmallData(entry.url) {
+                    let excerpt = MarkdownKnowledge.extractEmbed(from:VaultDecode.text(hit.data),fragment:parsed.fragment,pageName:title)
+                    reply(["found":true,"path":entry.relativePath,"title":title,"fragment":parsed.fragment,"markdown":String(excerpt.prefix(12_000))])
+                } else {
+                    Task { [weak self] in
+                        let data = try? await ReaderFiles.data(entry.url,timeout:15)
+                        let excerpt = data.map { MarkdownKnowledge.extractEmbed(from:VaultDecode.text($0),fragment:parsed.fragment,pageName:title) } ?? ""
+                        if let out = try? JSONSerialization.data(withJSONObject:["id":id,"result":["found":data != nil,"path":entry.relativePath,"title":title,"fragment":parsed.fragment,"markdown":String(excerpt.prefix(12_000))]]), let json = String(data:out,encoding:.utf8) {
+                            self?.view?.evaluateJavaScript("window.acdianReply&&window.acdianReply(\(json));",completionHandler:nil)
+                        }
+                    }
+                }
             default: break
             }
         }

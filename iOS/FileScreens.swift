@@ -10,8 +10,18 @@ import WebKit
     private var task: Task<Void,Never>?
     private let url: URL
     private let readsContent: Bool
-    init(url: URL, readsContent: Bool) { self.url = url; self.readsContent = readsContent }
+    init(url: URL, readsContent: Bool, eager: Bool = false) {
+        self.url = url; self.readsContent = readsContent
+        if readsContent, eager, let hit = ReaderFiles.cachedOrLocalSmallData(url) {
+            self.stamp = hit.stamp
+            self.state = .ready(hit.data)
+        }
+    }
     deinit { task?.cancel() }
+    func loadIfNeeded() {
+        if case .ready = state { return }
+        load()
+    }
     func load() {
         task?.cancel()
         let url = url, readsContent = readsContent
@@ -51,14 +61,15 @@ struct FileScreen: View {
     init(file: VaultEntry, fragment: String) {
         self.file = file; self.fragment = fragment
         let quickLook = !["md","markdown",ComponentStore.fileExtension,"pdf"].contains(file.ext) && !Self.isDrawnImage(file.ext)
-        _loader = StateObject(wrappedValue:FileLoader(url:file.url,readsContent:!quickLook))
+        let eager = ["md","markdown",ComponentStore.fileExtension].contains(file.ext)
+        _loader = StateObject(wrappedValue:FileLoader(url:file.url,readsContent:!quickLook,eager:eager))
     }
     private static func isDrawnImage(_ ext: String) -> Bool { MediaKinds.images.contains(ext) }
     private var title: String { ["md","markdown",ComponentStore.fileExtension].contains(file.ext) ? (file.name as NSString).deletingPathExtension : file.name }
     var body: some View {
         content
             .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
-            .onAppear(perform:loader.load)
+            .onAppear(perform:loader.loadIfNeeded)
             .onChange(of:store.changeTick) { loader.folderChanged() }
     }
     @ViewBuilder private var content: some View {

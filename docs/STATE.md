@@ -4,16 +4,17 @@
 
 ## 现在
 
-Mac 和 iOS 版 1.7.3（iOS 构建号 1）。
-- 知识网络闭环（`Sources/VaultCore.swift`、`Sources/BacklinksView.swift`）：底部状态栏与 `⇧⌘B` 拉出反向链接与未链接提及抽屉（支持一键转为双链）；失效内链以虚线标出且点击自动建页；支持 `[[页面#小节]]` 补全、`![[笔记#小节]]` / `![[笔记^块]]` 行内嵌入卡片，以及改名/移动时全库自动同步重写链接（跳过只读模块与代码区）。
-- 版式、表格与效率中枢（`Sources/CommandPalette.swift`、`Resources/rich-table.js`、`Resources/live-editor.js`）：新增 `⌘P` 全局命令面板与模板引擎（识别 `Templates/` 与 `*模板*.md`，支持 `{{date}}`/`{{title}}`/`{{module}}` 替换、草稿页快捷芯片与 `/模板`）；支持 `> [!columns]` 多栏并排布局、表格列对齐与四向插入、Excel/HTML/TSV 智能粘贴与 6+ 列超宽表横向同步滚动、`⌘D` 块复制、`⌘+`/`⌘-`/`⌘0` 字号缩放及 `⌥⌘W` 宽版页面；侧栏标签筛选统一聚合标题 `【标签】`、YAML `tags` 与正文 `#标签` 胶囊。
-- 模块首页与工作台（`Sources/WorkspaceView.swift`、`Sources/JDReferenceDrawer.swift`）：`home` 指向 `.acdian` 组件时点进模块自动显示；存在同级或父级 `JD.md` 时右上角可拉出原生 JD 对照抽屉；CS / Design 知识路线图常驻缓存渲染。
+Mac 和 iOS 版 1.7.3（iOS 构建号 2 已发 TestFlight）。
+- 跳转与加载性能优化（`Sources/VaultCore.swift`、`Sources/AppModel.swift`、`Resources/live-editor.js`、`iOS/`）：本地已下载文件直读绕过 `NSFileCoordinator` IPC；Mac/iPad 命中 `searchCache` 零延迟同步开页，仅在 `indexGeneration` 变化时同步全库 `files`；底部状态栏改用 O(1) `linkedBacklinkCount` 避免切页扫库；编辑器增加 8 页路径级 `EditorState` 缓存与长文视口裁剪解析；iPhone 端 `WKWebView` 改为 2 实例池回收复用、引入 16MB `NSCache` 并在首帧同步加载小文件消除加载闪烁。
+- 知识网络闭环（`Sources/BacklinksView.swift`、`Sources/VaultCore.swift`）：支持反向链接与未链接提及抽屉（`⇧⌘B`）、失效链接虚线标注与点击建页、`[[页面#小节]]` 补全、`![[笔记#小节]]` 嵌入卡片及改名/移动全库自动重写链接。
+- 版式与效率中枢（`Sources/CommandPalette.swift`、`Resources/rich-table.js`）：支持 `⌘P` 全局命令面板、模板引擎、`> [!columns]` 多栏并排、表格对齐/四向插入/HTML+TSV 粘贴/6+ 列横向滚动、`⌘D` 块复制、`⌘+`/`⌘-`/`⌘0` 缩放、`⌥⌘W` 宽版页面与统一标签筛选。
+- 模块首页与工作台（`Sources/WorkspaceView.swift`、`Sources/JDReferenceDrawer.swift`）：`.acdian` 模块首页、原生 JD 对照抽屉与 CS/Design 路线图常驻渲染。
 
 ## 下一步
 
-- 页面里历史遗留坏链接可按需借助虚线标注逐一清理或点按建页；iPhone 新首页、Workspace、反向链接抽屉与命令面板的 iOS 端交互待真机对齐。
+- 在 TestFlight 真机验证 iPhone / iPad 的切页流畅度、WebView 复用与 `![[笔记#小节]]` 嵌入表现；页面历史坏链接按需清理。
 
 ## 注意
 
-- 编辑器浏览器测试 `node --test live-editor-integration-tests.cjs` 要 Playwright（`ACDIAN_PLAYWRIGHT`、`PLAYWRIGHT_BROWSERS_PATH`）；Swift 测试编译需带上 `Sources/` 下全部非入口文件（`ls Sources/*.swift | grep -v AcdianApp.swift`）。
+- 编辑器浏览器测试 `node --test live-editor-integration-tests.cjs` 要 Playwright；Swift 测试编译 `ModuleTests` 需带上 `Sources/Workspace.swift` 等核心文件，`project.yml` 已同步补齐 `Sources/Workspace.swift`。
 - 旧版本 App 改模块设置会写掉 `home`；旧版本保存路线图会写掉 `flows`、`topic`、`glyph`、`diagram`。
