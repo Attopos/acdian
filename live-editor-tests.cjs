@@ -603,15 +603,21 @@ test('emphasis next to Chinese punctuation is parsed while English keeps CommonM
 test('overflowing code blocks share one horizontal scroll width across all lines and clear on wrap',async()=>{
  const r=setup('```js\nconst a = 1;\nconst veryLongLine = "abcdefghijklmnopqrstuvwxyz0123456789";\n```\n');await tick(30);
  const lines=[...r.w.document.querySelectorAll('.cm-code-line')];assert.equal(lines.length,2);
- Object.defineProperty(lines[0],'clientWidth',{configurable:true,get:()=>400});
- Object.defineProperty(lines[0],'scrollWidth',{configurable:true,get:()=>400});
- Object.defineProperty(lines[1],'clientWidth',{configurable:true,get:()=>400});
- Object.defineProperty(lines[1],'scrollWidth',{configurable:true,get:()=>720});
+ const mockWidth=(el,natural)=>{
+  Object.defineProperty(el,'clientWidth',{configurable:true,get:()=>400});
+  Object.defineProperty(el,'scrollWidth',{configurable:true,get:()=>Math.max(natural,parseFloat(el.style.getPropertyValue('--code-w'))||0)});
+ };
+ mockWidth(lines[0],400);mockWidth(lines[1],720);
  r.view.dispatch({changes:{from:r.view.state.doc.length,insert:' '}});await tick(40);
  assert.ok(lines.every(line=>line.classList.contains('cm-code-overflow')),'every line in an overflowing block gets overflow state');
  assert.ok(lines.every(line=>line.style.getPropertyValue('--code-w')==='736px'),'every line shares the widest width plus right padding');
- lines[0].scrollLeft=120;lines[0].dispatchEvent(new r.w.Event('scroll'));
- assert.equal(lines[1].scrollLeft,120,'scrolling a short line syncs the rest of the block');
+ const wheel=new r.w.WheelEvent('wheel',{deltaX:120,deltaY:0,bubbles:true,cancelable:true});
+ lines[0].dispatchEvent(wheel);
+ assert.equal(wheel.defaultPrevented,true,'horizontal wheel is handled on the whole block');
+ assert.equal(lines[0].scrollLeft,120);assert.equal(lines[1].scrollLeft,120,'wheel on a short line moves all lines together');
+ const bounce=new r.w.WheelEvent('wheel',{deltaX:-200,deltaY:0,bubbles:true,cancelable:true});
+ lines[0].dispatchEvent(bounce);
+ assert.equal(lines[0].scrollLeft,0);assert.equal(lines[1].scrollLeft,0,'horizontal scroll clamps cleanly at zero without single-line bounce');
  r.w.document.querySelector('.cm-code-head .cm-code-wrapper').click();await tick(40);
  assert.ok([...r.w.document.querySelectorAll('.cm-code-line')].every(line=>!line.classList.contains('cm-code-overflow')&&!line.style.getPropertyValue('--code-w')),'wrapping clears overflow width');
  r.close();

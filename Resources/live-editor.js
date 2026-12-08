@@ -1141,14 +1141,29 @@ function scheduleCodeWidths(){
   if(codeWidthFrame)return;
   codeWidthFrame=requestAnimationFrame(()=>{codeWidthFrame=0;syncCodeWidths();});
 }
+function codeGroupOf(line){
+  const group=[line];
+  for(let el=line.previousElementSibling;el?.classList.contains('cm-code-line');el=el.previousElementSibling)group.push(el);
+  for(let el=line.nextElementSibling;el?.classList.contains('cm-code-line');el=el.nextElementSibling)group.push(el);
+  return group;
+}
+view.contentDOM.addEventListener('wheel',event=>{
+  const line=event.target?.closest?.('.cm-code-line');
+  if(!line||!line.classList.contains('cm-code-overflow'))return;
+  const scale=event.deltaMode===1?16:1;
+  const dx=(event.deltaX||(event.shiftKey?event.deltaY:0))*scale;
+  if(!dx||(!event.shiftKey&&Math.abs(dx)<Math.abs(event.deltaY*scale)))return;
+  event.preventDefault();
+  const max=Math.max(0,line.scrollWidth-line.clientWidth),next=Math.max(0,Math.min(max,line.scrollLeft+dx));
+  for(const el of codeGroupOf(line)){if(el.scrollLeft!==next){el.scrollLeft=next;el.cmSyncLeft=el.scrollLeft;}}
+},{passive:false});
 view.contentDOM.addEventListener('scroll',event=>{
   const line=event.target;if(!line.classList?.contains('cm-code-line'))return;
   if(line.cmSyncLeft!==undefined&&Math.abs(line.scrollLeft-line.cmSyncLeft)<1){line.cmSyncLeft=undefined;return;}
   line.cmSyncLeft=undefined;
-  const left=line.scrollLeft,group=[line];
-  for(let el=line.previousElementSibling;el?.classList.contains('cm-code-line');el=el.previousElementSibling)group.push(el);
-  for(let el=line.nextElementSibling;el?.classList.contains('cm-code-line');el=el.nextElementSibling)group.push(el);
-  for(const el of group){if(el!==line&&el.scrollLeft!==left){el.scrollLeft=left;el.cmSyncLeft=el.scrollLeft;}}
+  const max=Math.max(0,line.scrollWidth-line.clientWidth),left=Math.max(0,Math.min(max,line.scrollLeft));
+  if(line.scrollLeft!==left){line.scrollLeft=left;line.cmSyncLeft=line.scrollLeft;}
+  for(const el of codeGroupOf(line)){if(el!==line&&el.scrollLeft!==left){el.scrollLeft=left;el.cmSyncLeft=el.scrollLeft;}}
 },true);
 new ResizeObserver(scheduleCodeWidths).observe(view.contentDOM);
 view.scrollDOM.insertBefore(titleBlock,view.contentDOM);

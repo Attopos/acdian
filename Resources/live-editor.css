@@ -360,8 +360,9 @@ body.cm-block-dragging,body.cm-block-dragging * { cursor:grabbing !important; us
 .cm-editor .cm-tooltip.cm-format-toolbar.cm-tooltip-above { margin-top:-8px; }
 .cm-editor .cm-tooltip.cm-format-toolbar.cm-tooltip-below { margin-top:8px; }
 
-.cm-editor .cm-code-line { position:relative; white-space:pre; overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; scrollbar-width:none; word-break:normal; overflow-wrap:normal; }
+.cm-editor .cm-code-line { position:relative; white-space:pre; overflow-x:hidden; overflow-y:hidden; overscroll-behavior-x:none; scrollbar-width:none; word-break:normal; overflow-wrap:normal; }
 .cm-editor .cm-code-line::-webkit-scrollbar { display:none; }
+@media (pointer:coarse) { .cm-editor .cm-code-line { overflow-x:auto; } }
 .cm-editor .cm-image-frame img { cursor:zoom-in; }
 .cm-image-large { overflow:hidden; cursor:default; }
 .cm-image-large img { transition:transform .12s ease-out; cursor:zoom-in; max-width:calc(100vw - 48px); max-height:calc(100vh - 48px); }
@@ -386,7 +387,7 @@ body.cm-block-dragging,body.cm-block-dragging * { cursor:grabbing !important; us
 .cm-editor .cm-code-first { border-radius:0; padding-top:4px; }
 .cm-editor .cm-code-last { border-radius:0 0 8px 8px; border-bottom:1px solid var(--code-edge); }
 .cm-editor .cm-code-first.cm-code-last { border-radius:0 0 8px 8px; }
-.cm-editor .cm-code-line.cm-code-last.cm-code-overflow { scrollbar-width:thin; scrollbar-color:color-mix(in srgb,var(--text) 24%,transparent) transparent; }
+.cm-editor .cm-code-line.cm-code-last.cm-code-overflow { overflow-x:auto; scrollbar-width:thin; scrollbar-color:color-mix(in srgb,var(--text) 24%,transparent) transparent; }
 .cm-editor .cm-code-line.cm-code-last.cm-code-overflow::-webkit-scrollbar { display:block; height:8px; }
 .cm-editor .cm-code-line.cm-code-last.cm-code-overflow::-webkit-scrollbar-track { background:transparent; }
 .cm-editor .cm-code-line.cm-code-last.cm-code-overflow::-webkit-scrollbar-thumb { background:color-mix(in srgb,var(--text) 24%,transparent); border:2px solid transparent; background-clip:content-box; border-radius:999px; }
