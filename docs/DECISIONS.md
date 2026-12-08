@@ -313,3 +313,8 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - 本地已下载的 iCloud 文件直读磁盘跳过 `NSFileCoordinator` XPC，Mac/iPad 命中 `searchCache` 时零延迟同步开页再后台校验；编辑器在单标签原地跳转下额外按路径缓存 8 份 `EditorState`，回跳与前进无需重解析语法树。
 - iPhone 端 `WebViewPool` 改为回收复用 2 个已预热 `WKWebView`（不再每次切页销毁重建进程），配合 `NSCache` 与 512KB 内小文件 `FileLoader.init` 同步就绪消除首帧加载闪烁；底部状态栏只读 O(1) `linkFacts` 计数，展开反向链接抽屉时才跑带前置过滤的未链接提及扫描。
+
+## 2026-12-08 代码复用收口与旧只读渲染器清理
+
+- 从 `VaultCore.swift` 拆出独立 `MarkdownKnowledge.swift` 并统一 `#` 锚点解析与标题提取；`VaultIndex` 的 4 处目录树更新收口到 `updatingFolder`；`ComponentBridge` 统一双端 `interactive` 资源服务、导航策略与 JSON 序列化；Mac 端 3 个模态面板与 5 处关键词高亮统一到 `PaletteOverlay` 与 `Text.highlighted`。
+- Mac 与 iOS 已全面切到 CodeMirror 6 实时编辑器，删掉无人引用的旧只读渲染器（`Resources/renderer.html`、`Resources/renderer.js`、`renderer-tests.cjs`）及 iOS 死代码 `ReaderFiles.walk`，保留 `live-editor.html` 仍加载的 `Resources/reader.css`。

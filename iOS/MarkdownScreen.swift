@@ -12,10 +12,8 @@ struct MarkdownScreen: View {
     @State private var missingLink: String?
     var body: some View {
         ReaderWebView(store:store,path:file.relativePath,name:(file.name as NSString).deletingPathExtension,text:text,fragment:fragment,appearance:colorScheme == .light ? "light" : "dark") { target in
-            let parts = target.components(separatedBy:"#")
             guard let page = store.resolve(target,from:file.relativePath) else { missingLink = target; return }
-            let linked = parts.dropFirst().joined(separator:"#")
-            router.push(page.relativePath,fragment:linked.removingPercentEncoding ?? linked)
+            router.push(page.relativePath,fragment:MarkdownKnowledge.fragment(in:target))
         }
         .ignoresSafeArea(edges:.bottom).background(Color.canvas)
         .toolbar {
@@ -234,15 +232,14 @@ struct ReaderWebView: UIViewRepresentable {
             }
         }
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-            guard let url = action.request.url, action.navigationType != .linkActivated else { decisionHandler(.cancel); return }
-            decisionHandler(url.isFileURL || url.scheme == "acdian-resource" || url.scheme == "about" ? .allow : .cancel)
+            decisionHandler(ComponentBridge.allows(action) ? .allow : .cancel)
         }
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { load() }
 
         func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
             guard let request = task.request.url, let components = URLComponents(url:request,resolvingAgainstBaseURL:false) else { task.didFailWithError(URLError(.badURL)); return }
             let path = String(components.percentEncodedPath.dropFirst())
-            if components.host == "interactive" { Self.serveInteractiveFrame(task,request:request,path:path); return }
+            if components.host == "interactive" { ComponentBridge.serveInteractive(task,request:request,path:path); return }
             let from = components.queryItems?.first { $0.name == "from" }?.value ?? ""
             guard let url = page?.store.index?.resolve(path,from:from) else { task.didFailWithError(URLError(.fileDoesNotExist)); return }
             let id = ObjectIdentifier(task as AnyObject); tasks.insert(id)
@@ -262,22 +259,8 @@ struct ReaderWebView: UIViewRepresentable {
             }
         }
         func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) { tasks.remove(ObjectIdentifier(task as AnyObject)) }
-        private static let interactivePolicy = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' acdian-resource://interactive; style-src 'unsafe-inline' acdian-resource://interactive; img-src data: blob: acdian-resource://interactive; font-src data: acdian-resource://interactive; media-src data: blob:; connect-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'"
-        fileprivate static func serveInteractiveFrame(_ task: WKURLSchemeTask, request: URL, path: String) {
-            let parts = (path.removingPercentEncoding ?? "").split(separator:"/").map(String.init)
-            guard let resources = Bundle.main.resourceURL, !parts.isEmpty, !parts.contains(where:{ $0.hasPrefix(".") }) else { task.didFailWithError(URLError(.badURL)); return }
-            let library = parts[0] == "lib", rest = library ? Array(parts.dropFirst()) : parts
-            let url = rest.reduce(resources.appendingPathComponent(library ? "vendor" : "interactive",isDirectory:true)) { $0.appendingPathComponent($1) }
-            guard !rest.isEmpty, let data = try? Data(contentsOf:url) else { task.didFailWithError(URLError(.fileDoesNotExist)); return }
-            var mime = UTType(filenameExtension:url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-            if ["html","js","css"].contains(url.pathExtension) { mime += "; charset=utf-8" }
-            let headers = ["Content-Type":mime,"Content-Security-Policy":Self.interactivePolicy,"Access-Control-Allow-Origin":"*","Cache-Control":"no-store"]
-            guard let response = HTTPURLResponse(url:request,statusCode:200,httpVersion:"HTTP/1.1",headerFields:headers) else { task.didFailWithError(URLError(.badServerResponse)); return }
-            task.didReceive(response); task.didReceive(data); task.didFinish()
-        }
         private struct PendingTask: @unchecked Sendable { let task: WKURLSchemeTask }
     }
-    @MainActor static func serveInteractive(_ task: WKURLSchemeTask, request: URL, path: String) { Coordinator.serveInteractiveFrame(task,request:request,path:path) }
     private final class MessageRelay: NSObject, WKScriptMessageHandler {
         weak var coordinator: Coordinator?
         init(_ coordinator: Coordinator) { self.coordinator = coordinator }

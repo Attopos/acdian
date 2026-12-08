@@ -167,7 +167,7 @@ struct SplitMarkdownEditor: NSViewRepresentable {
             payload["text"] = model.splitText
             if let root = model.index?.root { payload["comments"] = PageComments.read(page:entry.relativePath,root:root) ?? "" }
         }
-        guard let data = try? JSONSerialization.data(withJSONObject:payload,options:[.sortedKeys]), let json = String(data:data,encoding:.utf8), newDocument || sendFiles || json != lastConfig else { return }
+        guard let json = ComponentBridge.json(payload,sorted:true), newDocument || sendFiles || json != lastConfig else { return }
         if newDocument { latestRevision = -1 }
         if sendFiles { sentFilesGeneration = model.indexGeneration }
         installed = id; lastConfig = json
@@ -178,7 +178,7 @@ struct SplitMarkdownEditor: NSViewRepresentable {
         }
     }
     private func scroll(to anchor: String) {
-        guard let data = try? JSONSerialization.data(withJSONObject:[anchor]), let json = String(data:data,encoding:.utf8) else { return }
+        guard let json = ComponentBridge.json([anchor]) else { return }
         view.evaluateJavaScript("window.acdianScrollTo(\(json)[0]);",completionHandler:nil)
     }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -206,18 +206,15 @@ struct SplitMarkdownEditor: NSViewRepresentable {
         if type == "navigate", let target = value["target"] as? String {
             if target.hasPrefix("#") { scroll(to:String(target.dropFirst())); return }
             guard let entry = model.resolveOrCreateForNavigation(target,from:model.splitPath ?? "") else { return }
-            let parsed = MarkdownKnowledge.splitWikiInner(target.hasPrefix("[[") && target.hasSuffix("]]") ? String(target.dropFirst(2).dropLast(2)) : target)
-            let fragment = parsed.fragment.isEmpty ? target.components(separatedBy:"#").dropFirst().joined(separator:"#") : parsed.fragment
-            if entry.relativePath == model.currentPagePath { if !fragment.isEmpty { model.anchor = fragment.removingPercentEncoding ?? fragment }; return }
-            pendingAnchor = fragment.isEmpty ? nil : fragment.removingPercentEncoding ?? fragment
+            let fragment = MarkdownKnowledge.fragment(in:target)
+            if entry.relativePath == model.currentPagePath { if !fragment.isEmpty { model.anchor = fragment }; return }
+            pendingAnchor = fragment.isEmpty ? nil : fragment
             if entry.relativePath == model.splitPath { if let anchor = pendingAnchor { pendingAnchor = nil; scroll(to:anchor) } }
             else { model.openInSplit(entry) }
         }
     }
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard let url = navigationAction.request.url else { decisionHandler(.cancel); return }
-        if navigationAction.navigationType == .linkActivated { decisionHandler(.cancel); return }
-        if url.isFileURL || url.scheme == "acdian-resource" || url.scheme == "about" { decisionHandler(.allow) } else { decisionHandler(.cancel) }
+        decisionHandler(ComponentBridge.allows(navigationAction) ? .allow : .cancel)
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { load() }
     private final class SchemeRelay: NSObject, WKURLSchemeHandler {

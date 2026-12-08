@@ -35,7 +35,6 @@ enum ReaderFiles {
     }
 
     static func logicalName(ofPlaceholder name: String) -> String? { CloudFiles.logicalName(ofPlaceholder:name) }
-    private static let resourceKeys: Set<URLResourceKey> = [.isDirectoryKey,.isRegularFileKey,.isSymbolicLinkKey,.contentModificationDateKey,.fileSizeKey,.ubiquitousItemDownloadingStatusKey]
     private static func notDownloaded(_ values: URLResourceValues) -> Bool { values.ubiquitousItemDownloadingStatus == .notDownloaded }
 
     static func withoutDeleted(_ scan: Scan, root: URL) -> Scan {
@@ -98,8 +97,7 @@ enum ReaderFiles {
         }
         return result
     }
-    static func scan(root: URL, query: [QueryItem], walkDisk: Bool = true, base: Scan? = nil) -> Scan {
-        let manager = FileManager.default
+    static func scan(root: URL, query: [QueryItem], base: Scan? = nil) -> Scan {
         var result = base ?? Scan()
         var seen = Set(result.listing.map { $0.relativePath.precomposedStringWithCanonicalMapping })
         func add(_ path: String, isDirectory: Bool, modified: Date?, size: Int, remote: Bool) {
@@ -107,27 +105,6 @@ enum ReaderFiles {
             result.listing.append(VaultListing(relativePath:path,isDirectory:isDirectory,modified:modified,size:size))
             if remote { result.remote.insert(path) }
         }
-        func walk(_ directory: URL, prefix: String) {
-            let children = (try? manager.contentsOfDirectory(at:directory,includingPropertiesForKeys:Array(resourceKeys),options:[])) ?? []
-            for child in children {
-                let name = child.lastPathComponent
-                if name.hasPrefix(".") {
-                    let logical = logicalName(ofPlaceholder:name) ?? name
-                    if logical.hasPrefix(".") { if prefix.isEmpty { result.rootConfig.insert(logical) } }
-                    else if logicalName(ofPlaceholder:name) != nil { add(prefix.isEmpty ? logical : prefix + "/" + logical,isDirectory:false,modified:nil,size:0,remote:true) }
-                    continue
-                }
-                guard let values = try? child.resourceValues(forKeys:resourceKeys), values.isSymbolicLink != true else { continue }
-                let path = prefix.isEmpty ? name : prefix + "/" + name
-                if values.isDirectory == true {
-                    add(path,isDirectory:true,modified:values.contentModificationDate,size:0,remote:false)
-                    walk(child,prefix:path)
-                } else if values.isRegularFile == true {
-                    add(path,isDirectory:false,modified:values.contentModificationDate,size:values.fileSize ?? 0,remote:notDownloaded(values))
-                }
-            }
-        }
-        if walkDisk { walk(root,prefix:"") }
         for item in query {
             guard let relative = relativePath(item.path,root:root) else { continue }
             var parts = relative.split(separator:"/").map(String.init)

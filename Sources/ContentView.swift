@@ -809,7 +809,7 @@ struct SidebarSearchHitRow: View {
                         if !folder.isEmpty { Text(folder).font(.system(size:10.5)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle) }
                     }
                     if !hit.snippet.isEmpty {
-                        marked(hit.snippet).font(.system(size:11.5)).foregroundStyle(.secondary).lineLimit(2)
+                        Text.highlighted(hit.snippet,needle:query).font(.system(size:11.5)).foregroundStyle(.secondary).lineLimit(2)
                     }
                 }
                 Spacer(minLength:0)
@@ -826,13 +826,6 @@ struct SidebarSearchHitRow: View {
             MoveToMenu(entry:hit.entry)
             Button(role:.destructive) { model.delete(hit.entry) } label: { Label(model.localized("删除"),systemImage:"trash") }
         }
-    }
-    private func marked(_ text: String) -> Text {
-        var value = AttributedString(text)
-        if !query.isEmpty, let range = value.range(of:query,options:[.caseInsensitive,.diacriticInsensitive]) {
-            value[range].backgroundColor = Color.acPink.opacity(0.28)
-        }
-        return Text(value)
     }
 }
 struct MoveToMenu: View {

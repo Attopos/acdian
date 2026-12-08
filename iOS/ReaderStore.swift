@@ -103,7 +103,7 @@ extension AppLanguage {
         guard pending.put(items,final:final) else { return }
         work.asyncAfter(deadline:.now() + 0.8) { [weak self] in
             guard let self, let (items,final) = self.pending.take() else { return }
-            let scan = ReaderFiles.scan(root:root,query:items,walkDisk:false,base:self.diskScan)
+            let scan = ReaderFiles.scan(root:root,query:items,base:self.diskScan)
             let loaded = Self.load(root:root,scan:scan)
             let complete = self.listed
             if final, complete { IndexSnapshot(scan:scan).save(root:root) }

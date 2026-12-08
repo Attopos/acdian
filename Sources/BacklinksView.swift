@@ -109,7 +109,7 @@ private struct BacklinkCard: View {
                 Text(folder).font(.system(size:10.5)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
             }
             if !item.snippet.isEmpty {
-                highlightedSnippet(item.snippet,needle:item.matchText)
+                Text.highlighted(item.snippet,needle:item.matchText,opacity:0.24,foreground:Color.acPink)
                     .font(.system(size:11.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(3)
@@ -127,15 +127,5 @@ private struct BacklinkCard: View {
             Button { model.openInSplit(item.entry) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
                 .disabled(item.entry.relativePath == model.currentPagePath || item.entry.relativePath == model.splitPath)
         }
-    }
-
-    private func highlightedSnippet(_ text: String, needle: String) -> Text {
-        var attr = AttributedString(text)
-        let clean = needle.trimmingCharacters(in:.whitespacesAndNewlines)
-        if !clean.isEmpty, let range = attr.range(of:clean,options:[.caseInsensitive,.diacriticInsensitive]) {
-            attr[range].backgroundColor = Color.acPink.opacity(0.24)
-            attr[range].foregroundColor = Color.acPink
-        }
-        return Text(attr)
     }
 }

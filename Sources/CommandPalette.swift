@@ -3,7 +3,6 @@ import AppKit
 
 struct CommandPaletteView: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.colorScheme) private var scheme
     @State private var text = ""
     @State private var selection = 0
     @FocusState private var focused: Bool
@@ -20,56 +19,47 @@ struct CommandPaletteView: View {
 
     var body: some View {
         let items = filteredItems()
-        ZStack(alignment:.top) {
-            Color.black.opacity(scheme == .dark ? 0.45 : 0.16)
-                .ignoresSafeArea()
-                .onTapGesture { close() }
-            VStack(spacing:0) {
-                HStack(spacing:10) {
-                    Image(systemName:"command").font(.system(size:15,weight:.medium)).foregroundStyle(Color.acPink)
-                    TextField(model.localized("输入命令或搜索操作…"),text:$text)
-                        .textFieldStyle(.plain)
-                        .font(.system(size:18))
-                        .focused($focused)
-                        .onSubmit { runSelected(items) }
-                        .onExitCommand { close() }
-                    if !text.isEmpty {
-                        Button { text = "" } label: {
-                            Image(systemName:"xmark.circle.fill").font(.system(size:13)).foregroundStyle(.tertiary)
-                        }
-                        .buttonStyle(.plain)
+        PaletteOverlay(width:640,onClose:close) {
+            HStack(spacing:10) {
+                Image(systemName:"command").font(.system(size:15,weight:.medium)).foregroundStyle(Color.acPink)
+                TextField(model.localized("输入命令或搜索操作…"),text:$text)
+                    .textFieldStyle(.plain)
+                    .font(.system(size:18))
+                    .focused($focused)
+                    .onSubmit { runSelected(items) }
+                    .onExitCommand { close() }
+                if !text.isEmpty {
+                    Button { text = "" } label: {
+                        Image(systemName:"xmark.circle.fill").font(.system(size:13)).foregroundStyle(.tertiary)
                     }
-                }
-                .padding(.horizontal,18).frame(height:58)
-
-                Rectangle().fill(Color.faint).frame(height:1)
-
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment:.leading,spacing:0) {
-                            ForEach(Array(items.enumerated()),id:\.element.id) { index,item in
-                                CommandPaletteRow(item:item,query:cleanNeedle,selected:index == selection)
-                                    .id(index)
-                                    .onTapGesture { execute(item) }
-                            }
-                            if items.isEmpty {
-                                Text(model.localized("没有匹配的命令"))
-                                    .font(.system(size:12))
-                                    .foregroundStyle(.tertiary)
-                                    .padding(18)
-                            }
-                        }
-                        .padding(.vertical,6)
-                    }
-                    .frame(maxHeight:480)
-                    .fixedSize(horizontal:false,vertical:true)
-                    .onChange(of:selection) { _,value in proxy.scrollTo(value) }
+                    .buttonStyle(.plain)
                 }
             }
-            .frame(width:640)
-            .background(Color.rail,in:RoundedRectangle(cornerRadius:16,style:.continuous))
-            .overlay(RoundedRectangle(cornerRadius:16,style:.continuous).strokeBorder(Color.acPink,lineWidth:1))
-            .padding(.top,84)
+            .padding(.horizontal,18).frame(height:58)
+
+            Rectangle().fill(Color.faint).frame(height:1)
+
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment:.leading,spacing:0) {
+                        ForEach(Array(items.enumerated()),id:\.element.id) { index,item in
+                            CommandPaletteRow(item:item,query:cleanNeedle,selected:index == selection)
+                                .id(index)
+                                .onTapGesture { execute(item) }
+                        }
+                        if items.isEmpty {
+                            Text(model.localized("没有匹配的命令"))
+                                .font(.system(size:12))
+                                .foregroundStyle(.tertiary)
+                                .padding(18)
+                        }
+                    }
+                    .padding(.vertical,6)
+                }
+                .frame(maxHeight:480)
+                .fixedSize(horizontal:false,vertical:true)
+                .onChange(of:selection) { _,value in proxy.scrollTo(value) }
+            }
         }
         .onAppear {
             if !model.commandInitialQuery.isEmpty {
@@ -82,7 +72,6 @@ struct CommandPaletteView: View {
         .onKeyPress(.downArrow) { selection = min(selection + 1,max(items.count - 1,0)); return .handled }
         .onKeyPress(.upArrow) { selection = max(selection - 1,0); return .handled }
         .onKeyPress(.return) { runSelected(items); return .handled }
-        .onExitCommand { close() }
     }
 
     private var isTemplateOnly: Bool {
@@ -200,7 +189,7 @@ private struct CommandPaletteRow: View {
                 .font(.system(size:13.5,weight:.medium))
                 .foregroundStyle(Color.acPink)
                 .frame(width:18)
-            highlighted(item.title)
+            Text.highlighted(item.title,needle:query)
                 .font(.system(size:13.5,weight:.medium))
                 .lineLimit(1)
             if !item.subtitle.isEmpty {
@@ -223,14 +212,5 @@ private struct CommandPaletteRow: View {
         .frame(maxWidth:.infinity,alignment:.leading)
         .background(selected ? Color.acPink.opacity(0.14) : .clear)
         .contentShape(Rectangle())
-    }
-
-    private func highlighted(_ text: String) -> Text {
-        var attr = AttributedString(text)
-        let clean = query.trimmingCharacters(in:.whitespacesAndNewlines)
-        if !clean.isEmpty, let range = attr.range(of:clean,options:[.caseInsensitive,.diacriticInsensitive]) {
-            attr[range].backgroundColor = Color.acPink.opacity(0.28)
-        }
-        return Text(attr)
     }
 }

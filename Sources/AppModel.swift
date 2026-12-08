@@ -262,7 +262,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         if let textFacts { return textFacts }
         let tab = activeTabID
         if let tab, let kept = tabMemory[tab]?.facts, kept.text.sameBytes(text) { textFacts = kept; return kept }
-        let facts = TextFacts(text:text,headings:Self.headings(in:text),count:text.count); textFacts = facts
+        let facts = TextFacts(text:text,headings:MarkdownKnowledge.headings(in:text),count:text.count); textFacts = facts
         if let tab, tabMemory[tab] != nil { tabMemory[tab]?.facts = facts }
         return facts
     }
@@ -310,16 +310,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         return result
     }
     var headings: [(level: Int,title: String)] { facts.headings }
-    private static func headings(in text: String) -> [(level: Int,title: String)] {
-        var inFence = false
-        return text.components(separatedBy: .newlines).compactMap { line in
-            if line.hasPrefix("```") || line.hasPrefix("~~~") { inFence.toggle(); return nil }
-            guard !inFence else { return nil }
-            let n = line.prefix(while: { $0 == "#" }).count
-            guard (1...6).contains(n), line.count > n, line[line.index(line.startIndex,offsetBy:n)] == " " else { return nil }
-            return (n, String(line.dropFirst(n+1)).trimmingCharacters(in: .whitespaces))
-        }
-    }
     init(loadInitialVault: Bool = true, preferences: UserDefaults = .standard, pagesRoot: URL? = nil, trashNow: @escaping () -> Date = Date.init, autosaveDelay: TimeInterval = 0.5, attachmentCleanupDelay: TimeInterval = 2) {
         self.preferences = preferences
         self.attachmentCleanupDelay = max(0,attachmentCleanupDelay)
@@ -1112,11 +1102,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         if raw.hasPrefix("#") { anchor = String(raw.dropFirst()); return }
         let source = currentPagePath ?? (isDraft && !draftFolder.isEmpty ? draftFolder + "/Draft.md" : (selected?.relativePath ?? ""))
         guard let entry = resolveOrCreateForNavigation(raw,from:source) else { return }
-        let parsed = MarkdownKnowledge.splitWikiInner(raw.hasPrefix("[[") && raw.hasSuffix("]]") ? String(raw.dropFirst(2).dropLast(2)) : raw)
-        let fragment = parsed.fragment.isEmpty ? raw.components(separatedBy:"#").dropFirst().joined(separator:"#") : parsed.fragment
-        open(entry,fragment:fragment.removingPercentEncoding ?? fragment,inPlace:true)
+        let fragment = MarkdownKnowledge.fragment(in:raw)
+        open(entry,fragment:fragment,inPlace:true)
         if currentPagePath == entry.relativePath {
-            anchor = fragment.removingPercentEncoding ?? fragment
+            anchor = fragment
             if fragment.hasPrefix("page="), let n = Int(fragment.dropFirst(5).prefix(while: {$0.isNumber})) { pdfPage = max(1,n) }
         }
     }

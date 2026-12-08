@@ -181,14 +181,13 @@ import UniformTypeIdentifiers
         if type == "pickImage" { model.importAttachment(imagesOnly:true) }
     }
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-        guard let url = action.request.url, action.navigationType != .linkActivated else { decisionHandler(.cancel); return }
-        decisionHandler(url.isFileURL || url.scheme == "acdian-resource" || url.scheme == "about" ? .allow : .cancel)
+        decisionHandler(ComponentBridge.allows(action) ? .allow : .cancel)
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { load() }
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         guard let request = task.request.url, let components = URLComponents(url:request,resolvingAgainstBaseURL:false) else { task.didFailWithError(URLError(.badURL)); return }
         let path = String(components.percentEncodedPath.dropFirst())
-        if components.host == "interactive" { ReaderWebView.serveInteractive(task,request:request,path:path); return }
+        if components.host == "interactive" { ComponentBridge.serveInteractive(task,request:request,path:path); return }
         let from = components.queryItems?.first { $0.name == "from" }?.value ?? ""
         guard let url = model?.index?.resolve(path,from:from) else { task.didFailWithError(URLError(.fileDoesNotExist)); return }
         let id = ObjectIdentifier(task as AnyObject); tasks.insert(id)

@@ -24,6 +24,7 @@ targets:
         - ACdianUITests
     sources:
       - path: Sources/VaultCore.swift
+      - path: Sources/MarkdownKnowledge.swift
       - path: Sources/PageTrash.swift
       - path: Sources/Modules.swift
       - path: Sources/Components.swift
