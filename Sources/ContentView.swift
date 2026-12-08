@@ -121,32 +121,80 @@ struct ContentView: View {
         .frame(maxHeight:.infinity)
         .background(PaneClickWatcher { if model.splitFocused == main { model.splitFocused = !main } })
     }
+    @State private var showJDDrawer = false
     @ViewBuilder private var documentBody: some View {
         if let file = model.selected {
-            VStack(spacing:0) {
-                if file.ext == "md" {
-                    GeometryReader { geometry in
-                        let layout = Self.outlineLayout(geometry.size.width,shift:centerShift,showOutline:model.showOutline)
-                        let width = geometry.size.width
-                        let title = model.isDraft ? model.draftTitle : file.url.deletingPathExtension().lastPathComponent
-                        ZStack(alignment:.topLeading) {
-                            VStack(spacing:0) {
-                                if model.isDraft { DraftTitleView(model:model,side:Self.pageSide(width),left:Self.pageLeft(width,shift:layout.shift)).id(model.editorDocumentID) }
-                                LiveMarkdownEditor(model:model,centerShift:layout.shift,leftEdge:layout.edge).frame(maxWidth:.infinity,maxHeight:.infinity)
-                            }
-                            if model.showOutline && !model.imageViewerOpen && Self.pageLeft(width,shift:layout.shift) + Self.pageSide(width) > 64 {
-                                FloatingOutline(model:model,title:title,onLeft:model.commentTextLeft != nil,height:geometry.size.height)
+            let jdFile = file.ext == "md" ? jdEntry(for:file) : nil
+            HStack(spacing:0) {
+                VStack(spacing:0) {
+                    if file.ext == "md" {
+                        GeometryReader { geometry in
+                            let layout = Self.outlineLayout(geometry.size.width,shift:centerShift,showOutline:model.showOutline)
+                            let width = geometry.size.width
+                            let title = model.isDraft ? model.draftTitle : file.url.deletingPathExtension().lastPathComponent
+                            ZStack(alignment:.topLeading) {
+                                VStack(spacing:0) {
+                                    if model.isDraft { DraftTitleView(model:model,side:Self.pageSide(width),left:Self.pageLeft(width,shift:layout.shift)).id(model.editorDocumentID) }
+                                    LiveMarkdownEditor(model:model,centerShift:layout.shift,leftEdge:layout.edge).frame(maxWidth:.infinity,maxHeight:.infinity)
+                                }
+                                if model.showOutline && !model.imageViewerOpen && Self.pageLeft(width,shift:layout.shift) + Self.pageSide(width) > 64 {
+                                    FloatingOutline(model:model,title:title,onLeft:model.commentTextLeft != nil,height:geometry.size.height)
+                                }
+                                if jdFile != nil {
+                                    HStack {
+                                        Spacer()
+                                        Button {
+                                            withAnimation(.easeOut(duration:0.18)) { showJDDrawer.toggle() }
+                                        } label: {
+                                            HStack(spacing:5) {
+                                                Image(systemName:showJDDrawer ? "sidebar.right" : "doc.text.magnifyingglass").font(.system(size:11,weight:.semibold))
+                                                Text("JD").font(.system(size:11.5,weight:.semibold))
+                                            }
+                                            .foregroundStyle(showJDDrawer ? Color.white : Color.primary)
+                                            .padding(.horizontal,10).padding(.vertical,5)
+                                            .background(showJDDrawer ? Color.acPink : Color.wash,in:Capsule())
+                                            .overlay(Capsule().strokeBorder(showJDDrawer ? Color.acPink : Color.faint,lineWidth:1))
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help(model.localized("对照岗位 JD"))
+                                    }
+                                    .padding(.top,12).padding(.trailing,18)
+                                }
                             }
                         }
+                    } else if file.ext == ComponentStore.fileExtension { ComponentPage(file:file).id(file.id) }
+                    else if file.ext == "pdf" { PDFPane(url:file.url,model:model).id(file.id) }
+                    else if AppModel.images.contains(file.ext) { ImagePane(url:file.url).id(file.id) }
+                    else if AppModel.videos.contains(file.ext) { VideoPane(url:file.url).id(file.id) }
+                    else if !model.text.isEmpty { ScrollView { Text(model.text).font(.system(size:13,design:.monospaced)).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).padding(28) } }
+                    else { unsupported(file) }
+                }
+                .frame(maxWidth:.infinity,maxHeight:.infinity)
+                .id(file.ext == "md" ? "markdown" : file.id)
+
+                if showJDDrawer, let jdFile {
+                    Rectangle().fill(Color.faint).frame(width:1)
+                    JDReferenceDrawer(file:jdFile,close:{ withAnimation(.easeOut(duration:0.18)) { showJDDrawer = false } }) {
+                        model.open(jdFile)
                     }
-                } else if file.ext == ComponentStore.fileExtension { ComponentPage(file:file).id(file.id) }
-                else if file.ext == "pdf" { PDFPane(url:file.url,model:model).id(file.id) }
-                else if AppModel.images.contains(file.ext) { ImagePane(url:file.url).id(file.id) }
-                else if AppModel.videos.contains(file.ext) { VideoPane(url:file.url).id(file.id) }
-                else if !model.text.isEmpty { ScrollView { Text(model.text).font(.system(size:13,design:.monospaced)).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).padding(28) } }
-                else { unsupported(file) }
-            }.id(file.ext == "md" ? "markdown" : file.id)
+                    .frame(width:350)
+                }
+            }
         }
+    }
+    private func jdEntry(for file: VaultEntry) -> VaultEntry? {
+        guard let files = model.index?.files else { return nil }
+        var dir = (file.relativePath as NSString).deletingLastPathComponent
+        while !dir.isEmpty {
+            let candidate = dir + "/JD.md"
+            if candidate != file.relativePath, let match = files.first(where: { $0.relativePath == candidate }) {
+                return match
+            }
+            let next = (dir as NSString).deletingLastPathComponent
+            if next == dir { break }
+            dir = next
+        }
+        return nil
     }
     struct OutlineLayout { var reserve: CGFloat = 0; var shift: CGFloat; var outline: CGFloat?; var edge: CGFloat = 0 }
     static func outlineLayout(_ width: CGFloat, shift: CGFloat, showOutline: Bool, push: Bool = true) -> OutlineLayout {
@@ -354,10 +402,26 @@ struct SidebarView: View {
             SidebarFilterField(focused:$searchFocused).padding(.horizontal,10).padding(.bottom,6)
             if !filtering {
                 ModuleSwitcher(highlighted:rootDropTargeted,edit:{ editingModule = $0 }) {
-                    if model.activeModule != nil {
+                    if let active = model.activeModule {
+                        if active.home != nil {
+                            let atHome = model.selected == nil && !model.showingTrash && !model.showingMarket
+                            Button { model.showModuleHome(active.id) } label: {
+                                Image(systemName:atHome ? "house.fill" : "house")
+                                    .foregroundStyle(atHome ? Color.acPink : Color.secondary)
+                            }
+                            .help(model.localized("回到模块首页"))
+                        }
                         Button { listMode.toggle() } label: { Image(systemName:listMode ? "list.bullet" : "folder") }.help(model.localized(listMode ? "按文件夹显示" : "按修改时间列出"))
-                        Button { model.newFolder(in:model.activeModule?.folder ?? "") } label: { Image(systemName:"folder.badge.plus") }.help(model.localized("新建文件夹"))
-                        Button { model.newPageFromEditor() } label: { Image(systemName:"square.and.pencil") }.help(model.localized("新建页面 ⌘N"))
+                        Menu {
+                            Button { model.newPageFromEditor() } label: { Label(model.localized("新建页面"),systemImage:"doc.badge.plus") }
+                            Button { model.newFolder(in:active.folder) } label: { Label(model.localized("新建文件夹"),systemImage:"folder.badge.plus") }
+                        } label: {
+                            Image(systemName:"plus")
+                        }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .help(model.localized("新建"))
                     }
                 }
                 .padding(.horizontal,4).padding(.bottom,4)
