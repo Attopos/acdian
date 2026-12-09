@@ -35,15 +35,31 @@ struct JDReferenceDrawer: View {
     @Binding var selectedKey: String
     let close: () -> Void
     let openInEditor: (VaultEntry) -> Void
+    @State private var isEditing = false
+    @State private var draftText = ""
+    @State private var loadedPath = ""
 
     private var activeItem: RefDocItem? {
         items.first(where: { $0.key == selectedKey }) ?? items.first
     }
 
     private var lines: [String] {
-        guard let item = activeItem,
-              let raw = try? String(contentsOf:item.file.url,encoding:.utf8) else { return [] }
-        return raw.components(separatedBy:.newlines)
+        draftText.components(separatedBy:.newlines)
+    }
+
+    private func loadActive() {
+        guard let item = activeItem else {
+            draftText = ""
+            loadedPath = ""
+            return
+        }
+        loadedPath = item.file.relativePath
+        draftText = (try? String(contentsOf:item.file.url,encoding:.utf8)) ?? ""
+    }
+
+    private func saveActive(_ text: String) {
+        guard let item = activeItem, loadedPath == item.file.relativePath else { return }
+        try? text.write(to:item.file.url,atomically:true,encoding:.utf8)
     }
 
     var body: some View {
@@ -73,6 +89,17 @@ struct JDReferenceDrawer: View {
                     Text(item.key).font(.system(size:13,weight:.semibold))
                 }
                 Spacer()
+                if activeItem != nil {
+                    Button {
+                        isEditing.toggle()
+                    } label: {
+                        Image(systemName:isEditing ? "checkmark.circle.fill" : "pencil")
+                            .font(.system(size:12.5,weight:.medium))
+                    }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(isEditing ? Color.acPink : .secondary)
+                    .help(isEditing ? "完成编辑" : "编辑")
+                }
                 if let item = activeItem {
                     Button { openInEditor(item.file) } label: {
                         Image(systemName:"arrow.up.forward.square").font(.system(size:12))
@@ -88,18 +115,32 @@ struct JDReferenceDrawer: View {
             .background(Color.wash)
             Rectangle().fill(Color.faint).frame(height:1)
 
-            ScrollView {
-                VStack(alignment:.leading,spacing:8) {
-                    ForEach(Array(lines.enumerated()),id:\.offset) { _, raw in
-                        renderedLine(raw)
+            if isEditing {
+                TextEditor(text:$draftText)
+                    .font(.system(size:12.5))
+                    .lineSpacing(4)
+                    .scrollContentBackground(.hidden)
+                    .padding(12)
+                    .background(Color.canvas)
+                    .onChange(of:draftText) { _, newValue in
+                        saveActive(newValue)
                     }
+            } else {
+                ScrollView {
+                    VStack(alignment:.leading,spacing:8) {
+                        ForEach(Array(lines.enumerated()),id:\.offset) { _, raw in
+                            renderedLine(raw)
+                        }
+                    }
+                    .textSelection(.enabled)
+                    .padding(16)
+                    .frame(maxWidth:.infinity,alignment:.leading)
                 }
-                .textSelection(.enabled)
-                .padding(16)
-                .frame(maxWidth:.infinity,alignment:.leading)
             }
         }
         .background(Color.canvas)
+        .onAppear { loadActive() }
+        .onChange(of:activeItem?.id) { _, _ in loadActive() }
     }
 
     @ViewBuilder private func renderedLine(_ raw: String) -> some View {
