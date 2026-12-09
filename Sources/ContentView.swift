@@ -140,7 +140,7 @@ struct ContentView: View {
                             ZStack(alignment:.topLeading) {
                                 VStack(spacing:0) {
                                     if model.isDraft { DraftTitleView(model:model,side:Self.pageSide(width),left:Self.pageLeft(width,shift:layout.shift,wide:model.widePage)).id(model.editorDocumentID) }
-                                    LiveMarkdownEditor(model:model,centerShift:layout.shift,leftEdge:layout.edge,topRightInset:(!showRefDrawer && !refs.isEmpty) ? CGFloat(refs.count * 76 + 12) : 0).frame(maxWidth:.infinity,maxHeight:.infinity)
+                                    LiveMarkdownEditor(model:model,centerShift:layout.shift,leftEdge:layout.edge,topRightInset:(!showRefDrawer && !refs.isEmpty) ? CGFloat(refs.reduce(0) { $0 + $1.key.count * 8 + 40 } + 12) : 0).frame(maxWidth:.infinity,maxHeight:.infinity)
                                 }
                                 if model.showOutline && !model.imageViewerOpen && Self.pageLeft(width,shift:layout.shift,wide:model.widePage) + Self.pageSide(width) > 64 {
                                     FloatingOutline(model:model,title:title,onLeft:model.commentTextLeft != nil,height:geometry.size.height)
@@ -203,7 +203,8 @@ struct ContentView: View {
         guard let files = model.index?.files else { return [] }
         let specs: [(key: String, filename: String, title: String, icon: String)] = [
             ("JD","JD.md","岗位 JD","doc.text.magnifyingglass"),
-            ("HR Call","HR Call.md","HR Call","phone.bubble.left")
+            ("HR Call","HR Call.md","HR Call","phone.bubble.left"),
+            ("Intro","自我介绍.md","定制自我介绍","person.wave.2")
         ]
         var found: [RefDocItem] = []
         var dir = (file.relativePath as NSString).deletingLastPathComponent
