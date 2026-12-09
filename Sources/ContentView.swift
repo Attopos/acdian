@@ -200,26 +200,7 @@ struct ContentView: View {
         }
     }
     private func refEntries(for file: VaultEntry) -> [RefDocItem] {
-        guard let files = model.index?.files else { return [] }
-        let specs: [(key: String, filename: String, title: String, icon: String)] = [
-            ("JD","JD.md","岗位 JD","doc.text.magnifyingglass"),
-            ("HR Call","HR Call.md","HR Call","phone.bubble.left"),
-            ("Intro","自我介绍.md","定制自我介绍","person.wave.2")
-        ]
-        var found: [RefDocItem] = []
-        var dir = (file.relativePath as NSString).deletingLastPathComponent
-        while !dir.isEmpty {
-            for spec in specs where !found.contains(where: { $0.key == spec.key }) {
-                let candidate = dir + "/" + spec.filename
-                if candidate != file.relativePath, let match = files.first(where: { $0.relativePath == candidate }) {
-                    found.append(RefDocItem(key:spec.key,title:spec.title,icon:spec.icon,file:match))
-                }
-            }
-            let next = (dir as NSString).deletingLastPathComponent
-            if next == dir { break }
-            dir = next
-        }
-        return found
+        RefDocItem.discover(for:file,in:model.index?.files ?? [])
     }
     struct OutlineLayout { var reserve: CGFloat = 0; var shift: CGFloat; var outline: CGFloat?; var edge: CGFloat = 0 }
     static func outlineLayout(_ width: CGFloat, shift: CGFloat, showOutline: Bool, push: Bool = true) -> OutlineLayout {

@@ -5,6 +5,7 @@
 ## 现在
 
 Mac 和 iOS 版 1.7.3（iOS 构建号 2 已发 TestFlight）。
+- iPhone 主框架与工作台/对照抽屉双端对齐（2026-12-09，`iOS/ReaderApp.swift`、`iOS/EditorRoot.swift`、`iOS/WorkspaceScreen.swift`、`Sources/JDReferenceDrawer.swift`、`Sources/WorkspaceView.swift`）：iPhone 切入 `EditorRoot` 并修复 `List` + `.searchable` 与 `.safeAreaInset(edge:.bottom)` 冲突导致的界面悬浮与卡死（窄屏改为列表底部 Section 收纳垃圾桶与设置）；Mac/iOS 工作台对齐 Arena 新结构（`⌘F` 悬浮查找、关联链接检索、卡片日期显示）；`JDReferenceDrawer` 抽离共用 `RefDocItem.discover` 并在 iPad 侧边抽屉 / iPhone 底部弹层中提供 `JD` / `HR Call` / `Intro` 对照。
 - 对照抽屉与工作台（2026-12-09，`Sources/JDReferenceDrawer.swift`、`Sources/ContentView.swift`、`Sources/WorkspaceView.swift`）：`JDReferenceDrawer` 支持同级/上级 `JD.md`、`HR Call.md` 与 `自我介绍.md`（`JD` / `HR Call` / `Intro`），抽屉关闭时在编辑区右上角显示胶囊，打开后直接切换至抽屉顶栏。
 - 代码复用与瘦身（`Sources/MarkdownKnowledge.swift`、`Sources/ComponentBridge.swift`、`Sources/QuickJump.swift`、`iOS/`）：拆出 `MarkdownKnowledge` 独立文件并统一 `#` 锚点解析与标题提取；合并 `VaultIndex` 4 处目录树更新逻辑；`ComponentBridge` 统一双端 `interactive` 资源服务、导航策略与 JSON 序列化；抽象 Mac 端 `PaletteOverlay` 与 `Text.highlighted`；清理未用旧只读渲染器（`renderer.html`/`renderer.js`/`renderer-tests.cjs`）与死代码 `ReaderFiles.walk`。
 - 跳转与加载性能优化（`Sources/VaultCore.swift`、`Sources/AppModel.swift`、`Resources/live-editor.js`、`iOS/`）：本地已下载文件直读绕过 `NSFileCoordinator` IPC；Mac/iPad 命中 `searchCache` 零延迟同步开页，仅在 `indexGeneration` 变化时同步全库 `files`；底部状态栏改用 O(1) `linkedBacklinkCount`；编辑器增加 8 页 `EditorState` 缓存与长文视口裁剪解析；iPhone 端 `WKWebView` 2 实例池复用与 16MB `NSCache`。

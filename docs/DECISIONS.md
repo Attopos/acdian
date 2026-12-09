@@ -322,3 +322,8 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 ## 2026-12-09 对照抽屉扩展支持 HR Call
 
 - 面试准备时常需同时核对岗位 JD 与 HR 电话沟通的一手情报，将 `JDReferenceDrawer` 扩展为同时发现同级或上级 `JD.md` 与 `HR Call.md`，右上角提供 `JD` / `HR` 胶囊按钮与抽屉内分段切换。
+
+## 2026-12-09 iPhone 切入 EditorRoot 与工作台/对照抽屉双端适配
+
+- iOS 26/27 窄屏下 `NavigationSplitView` 侧栏 `List` 同时挂 `.searchable` 与 `.safeAreaInset(edge:.bottom)` 会导致底栏悬浮在屏幕中央并卡死；改为窄屏将垃圾桶与设置放进列表底部 `Section`，仅 iPad 保留底栏 inset。
+- iPhone 与 iPad 共用 `WorkspaceScreen`（原生工作台首页与 `Arena.acdian` 新结构）和 `JDReferenceDrawer`（iPad 侧边抽屉、iPhone 底部弹层），让 Arena 公司页在三端都能对照 `JD.md`、`HR Call.md` 与 `自我介绍.md`。

@@ -30,6 +30,7 @@ targets:
       - path: Sources/Components.swift
       - path: Sources/Roadmap.swift
       - path: Sources/Workspace.swift
+      - path: Sources/JDReferenceDrawer.swift
       - path: Sources/ComponentBridge.swift
       - path: Sources/Localization.swift
       - path: Sources/PagesStorage.swift

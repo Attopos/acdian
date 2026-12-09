@@ -5,6 +5,8 @@ struct WorkspaceView: View {
     let file: VaultEntry
     @State private var selectedGroup = "all"
     @State private var query = ""
+    @State private var showFindBar = false
+    @FocusState private var findFocused: Bool
 
     private var document: WorkspaceDocument? {
         let _ = model.indexGeneration
@@ -13,9 +15,10 @@ struct WorkspaceView: View {
 
     var body: some View {
         if let doc = document {
-            let needle = AppModel.searchFold(query.trimmingCharacters(in:.whitespaces))
+            let needle = showFindBar ? AppModel.searchFold(query.trimmingCharacters(in:.whitespaces)) : ""
             let visibleGroups = filteredGroups(doc.groups,needle:needle)
             let visibleSections = filteredSections(doc.sections,needle:needle)
+            let matchCount = visibleGroups.reduce(0) { $0 + $1.items.count } + visibleSections.reduce(0) { $0 + $1.items.count }
             ScrollView {
                 VStack(alignment:.leading,spacing:24) {
                     header(doc)
@@ -46,6 +49,23 @@ struct WorkspaceView: View {
                 .frame(maxWidth:.infinity)
             }
             .background(Color.canvas)
+            .overlay(alignment:.topTrailing) {
+                if showFindBar {
+                    findBar(matchCount:matchCount,hasQuery:!needle.isEmpty)
+                        .padding(.top,14)
+                        .padding(.trailing,20)
+                        .transition(.move(edge:.top).combined(with:.opacity))
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for:Notification.Name("acdianFindInPage"))) { note in
+                if (note.userInfo?["split"] as? Bool) == true { return }
+                withAnimation(.easeOut(duration:0.14)) { showFindBar = true }
+                DispatchQueue.main.async { findFocused = true }
+            }
+            .onChange(of:file.id) { _, _ in
+                showFindBar = false
+                query = ""
+            }
         } else {
             VStack(spacing:12) {
                 Image(systemName:"square.grid.2x2").font(.system(size:40,weight:.ultraLight)).foregroundStyle(Color.acPink)
@@ -55,26 +75,50 @@ struct WorkspaceView: View {
     }
 
     private func header(_ doc: WorkspaceDocument) -> some View {
-        HStack(alignment:.bottom,spacing:16) {
-            VStack(alignment:.leading,spacing:5) {
-                Text(doc.title).font(.system(size:28,weight:.bold,design:.default)).tracking(-0.4)
-                if let subtitle = doc.subtitle, !subtitle.isEmpty {
-                    Text(subtitle).font(.system(size:13)).foregroundStyle(.secondary)
-                }
+        VStack(alignment:.leading,spacing:5) {
+            Text(doc.title).font(.system(size:28,weight:.bold,design:.default)).tracking(-0.4)
+            if let subtitle = doc.subtitle, !subtitle.isEmpty {
+                Text(subtitle).font(.system(size:13)).foregroundStyle(.secondary)
             }
-            Spacer(minLength:16)
-            HStack(spacing:7) {
-                Image(systemName:"magnifyingglass").font(.system(size:11.5)).foregroundStyle(.tertiary)
-                TextField(model.localized("筛选公司、岗位或资料"),text:$query).textFieldStyle(.plain).font(.system(size:12.5))
-                if !query.isEmpty {
-                    Button { query = "" } label: { Image(systemName:"xmark.circle.fill").font(.system(size:11.5)) }
-                        .buttonStyle(.plain).foregroundStyle(.tertiary)
-                }
-            }
-            .padding(.horizontal,10).frame(width:220,height:30)
-            .background(Color.wash,in:RoundedRectangle(cornerRadius:7,style:.continuous))
-            .overlay(RoundedRectangle(cornerRadius:7,style:.continuous).strokeBorder(Color.faint))
         }
+    }
+
+    private func findBar(matchCount: Int, hasQuery: Bool) -> some View {
+        HStack(spacing:8) {
+            Image(systemName:"magnifyingglass").font(.system(size:12)).foregroundStyle(.secondary)
+            TextField(model.localized("在页面中查找"),text:$query)
+                .textFieldStyle(.plain)
+                .font(.system(size:12.5))
+                .focused($findFocused)
+                .frame(width:190)
+                .onExitCommand { closeFindBar() }
+            if hasQuery {
+                Text("\(matchCount)")
+                    .font(.system(size:11,weight:.medium,design:.monospaced))
+                    .foregroundStyle(matchCount == 0 ? Color.acPink : .secondary)
+                    .padding(.horizontal,6)
+                    .frame(height:18)
+                    .background(Color.wash,in:RoundedRectangle(cornerRadius:4,style:.continuous))
+            }
+            Button { closeFindBar() } label: {
+                Image(systemName:"xmark").font(.system(size:10.5,weight:.semibold)).foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.escape,modifiers:[])
+        }
+        .padding(.horizontal,12)
+        .frame(height:34)
+        .background(.regularMaterial,in:RoundedRectangle(cornerRadius:9,style:.continuous))
+        .overlay(RoundedRectangle(cornerRadius:9,style:.continuous).strokeBorder(Color.faint))
+        .shadow(color:.black.opacity(0.08),radius:8,y:3)
+    }
+
+    private func closeFindBar() {
+        withAnimation(.easeOut(duration:0.14)) {
+            showFindBar = false
+            query = ""
+        }
+        findFocused = false
     }
 
     private func tabBar(_ doc: WorkspaceDocument) -> some View {
@@ -166,12 +210,13 @@ struct WorkspaceView: View {
 
     private func filteredGroups(_ groups: [WorkspaceGroup], needle: String) -> [WorkspaceGroup] {
         groups.compactMap { group in
-            if selectedGroup != "all" && group.id != selectedGroup { return nil }
+            if selectedGroup != "all" && needle.isEmpty && group.id != selectedGroup { return nil }
             let items = (needle.isEmpty ? group.items : group.items.filter { card in
                 AppModel.searchFold(card.title).contains(needle)
                 || AppModel.searchFold(card.role ?? "").contains(needle)
                 || AppModel.searchFold(card.summary ?? "").contains(needle)
                 || (card.tags ?? []).contains { AppModel.searchFold($0).contains(needle) }
+                || (card.links ?? []).contains { AppModel.searchFold($0.title).contains(needle) }
             }).sorted { ($0.date ?? "") > ($1.date ?? "") }
             return items.isEmpty ? nil : WorkspaceGroup(id:group.id,title:group.title,color:group.color,items:items)
         }

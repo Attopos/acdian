@@ -6,6 +6,28 @@ struct RefDocItem: Identifiable {
     let icon: String
     let file: VaultEntry
     var id: String { file.relativePath }
+
+    static func discover(for file: VaultEntry, in files: [VaultEntry]) -> [RefDocItem] {
+        let specs: [(key: String, filename: String, title: String, icon: String)] = [
+            ("JD","JD.md","岗位 JD","doc.text.magnifyingglass"),
+            ("HR Call","HR Call.md","HR Call","phone.bubble.left"),
+            ("Intro","自我介绍.md","定制自我介绍","person.wave.2")
+        ]
+        var found: [RefDocItem] = []
+        var dir = (file.relativePath as NSString).deletingLastPathComponent
+        while !dir.isEmpty {
+            for spec in specs where !found.contains(where: { $0.key == spec.key }) {
+                let candidate = dir + "/" + spec.filename
+                if candidate != file.relativePath, let match = files.first(where: { $0.relativePath == candidate }) {
+                    found.append(RefDocItem(key:spec.key,title:spec.title,icon:spec.icon,file:match))
+                }
+            }
+            let next = (dir as NSString).deletingLastPathComponent
+            if next == dir { break }
+            dir = next
+        }
+        return found
+    }
 }
 
 struct JDReferenceDrawer: View {

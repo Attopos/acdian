@@ -10,7 +10,7 @@ extension Color {
 }
 
 @main struct ReaderApp: App {
-    var body: some Scene { WindowGroup { if UIDevice.current.userInterfaceIdiom == .pad { EditorRoot() } else { RootView() } } }
+    var body: some Scene { WindowGroup { EditorRoot() } }
 }
 
 struct RootView: View {
