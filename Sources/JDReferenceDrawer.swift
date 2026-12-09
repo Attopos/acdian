@@ -1,31 +1,68 @@
 import SwiftUI
 
-struct JDReferenceDrawer: View {
+struct RefDocItem: Identifiable {
+    let key: String
+    let title: String
+    let icon: String
     let file: VaultEntry
+    var id: String { file.relativePath }
+}
+
+struct JDReferenceDrawer: View {
+    let items: [RefDocItem]
+    @Binding var selectedKey: String
     let close: () -> Void
-    let openInEditor: () -> Void
+    let openInEditor: (VaultEntry) -> Void
+
+    private var activeItem: RefDocItem? {
+        items.first(where: { $0.key == selectedKey }) ?? items.first
+    }
 
     private var lines: [String] {
-        guard let raw = try? String(contentsOf:file.url,encoding:.utf8) else { return [] }
+        guard let item = activeItem,
+              let raw = try? String(contentsOf:item.file.url,encoding:.utf8) else { return [] }
         return raw.components(separatedBy:.newlines)
     }
 
     var body: some View {
         VStack(spacing:0) {
             HStack(spacing:8) {
-                Image(systemName:"doc.text.magnifyingglass").font(.system(size:12,weight:.semibold)).foregroundStyle(Color.acPink)
-                Text("岗位 JD").font(.system(size:13,weight:.semibold))
-                Spacer()
-                Button(action:openInEditor) {
-                    Image(systemName:"arrow.up.forward.square").font(.system(size:12))
+                if items.count > 1 {
+                    HStack(spacing:3) {
+                        ForEach(items) { item in
+                            let active = item.id == activeItem?.id
+                            Button { selectedKey = item.key } label: {
+                                HStack(spacing:4) {
+                                    Image(systemName:item.icon).font(.system(size:10.5,weight:.semibold))
+                                    Text(item.title).font(.system(size:11.5,weight:active ? .semibold : .medium))
+                                }
+                                .foregroundStyle(active ? Color.white : Color.secondary)
+                                .padding(.horizontal,8).padding(.vertical,4)
+                                .background(active ? Color.acPink : .clear,in:RoundedRectangle(cornerRadius:6,style:.continuous))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(2)
+                    .background(Color.canvas.opacity(0.65),in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                    .overlay(RoundedRectangle(cornerRadius:8,style:.continuous).strokeBorder(Color.faint))
+                } else if let item = activeItem {
+                    Image(systemName:item.icon).font(.system(size:12,weight:.semibold)).foregroundStyle(Color.acPink)
+                    Text(item.title).font(.system(size:13,weight:.semibold))
                 }
-                .buttonStyle(.borderless).foregroundStyle(.secondary).help("打开 JD.md 编辑")
+                Spacer()
+                if let item = activeItem {
+                    Button { openInEditor(item.file) } label: {
+                        Image(systemName:"arrow.up.forward.square").font(.system(size:12))
+                    }
+                    .buttonStyle(.borderless).foregroundStyle(.secondary).help("在编辑器中打开")
+                }
                 Button(action:close) {
                     Image(systemName:"xmark").font(.system(size:11,weight:.semibold))
                 }
                 .buttonStyle(.borderless).foregroundStyle(.secondary).help("收起")
             }
-            .padding(.horizontal,16).padding(.vertical,12)
+            .padding(.horizontal,14).padding(.vertical,10)
             .background(Color.wash)
             Rectangle().fill(Color.faint).frame(height:1)
 
@@ -55,23 +92,10 @@ struct JDReferenceDrawer: View {
             inlineText(String(line.dropFirst(3))).font(.system(size:13.5,weight:.bold)).foregroundStyle(Color.acPink).padding(.top,6)
         } else if line.hasPrefix("### ") {
             inlineText(String(line.dropFirst(4))).font(.system(size:12.5,weight:.semibold)).padding(.top,4)
-        } else if line.hasPrefix("#### ") {
-            inlineText(String(line.dropFirst(5))).font(.system(size:12,weight:.semibold)).foregroundStyle(.secondary).padding(.top,3)
-        } else if line.hasPrefix("- [x] ") || line.hasPrefix("- [X] ") || line.hasPrefix("- [ ] ") {
-            let done = !line.hasPrefix("- [ ] ")
-            HStack(alignment:.top,spacing:6) {
-                Image(systemName:done ? "checkmark.square.fill" : "square").font(.system(size:12)).foregroundStyle(done ? Color.acPink : Color.secondary).padding(.top,2)
-                inlineText(String(line.dropFirst(6))).font(.system(size:12.5)).foregroundStyle(done ? .secondary : .primary).lineSpacing(3)
-            }
-        } else if line.hasPrefix("- ") || line.hasPrefix("* ") {
+        } else if line.hasPrefix("- ") {
             HStack(alignment:.top,spacing:6) {
                 Circle().fill(Color.acPink.opacity(0.75)).frame(width:4.5,height:4.5).padding(.top,6)
                 inlineText(String(line.dropFirst(2))).font(.system(size:12.5)).lineSpacing(3)
-            }
-        } else if let numbered = numberedParts(line) {
-            HStack(alignment:.top,spacing:5) {
-                Text(numbered.marker).font(.system(size:12,weight:.medium).monospacedDigit()).foregroundStyle(Color.acPink.opacity(0.85)).frame(minWidth:16,alignment:.trailing).padding(.top,0.5)
-                inlineText(numbered.body).font(.system(size:12.5)).lineSpacing(3)
             }
         } else if line.hasPrefix("> ") {
             inlineText(String(line.dropFirst(2))).font(.system(size:12)).foregroundStyle(.secondary)
@@ -80,15 +104,6 @@ struct JDReferenceDrawer: View {
         } else {
             inlineText(line).font(.system(size:12.5)).lineSpacing(3)
         }
-    }
-
-    private func numberedParts(_ line: String) -> (marker: String, body: String)? {
-        guard let dot = line.firstIndex(where: { $0 == "." || $0 == ")" }), dot > line.startIndex else { return nil }
-        let digits = line[..<dot]
-        guard digits.allSatisfy(\.isNumber) else { return nil }
-        let after = line.index(after:dot)
-        guard after < line.endIndex, line[after].isWhitespace else { return nil }
-        return (String(line[...dot]), line[after...].trimmingCharacters(in:.whitespaces))
     }
 
     private func inlineText(_ text: String) -> Text {

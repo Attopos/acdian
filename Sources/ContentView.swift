@@ -125,10 +125,11 @@ struct ContentView: View {
         .frame(maxHeight:.infinity)
         .background(PaneClickWatcher { if model.splitFocused == main { model.splitFocused = !main } })
     }
-    @State private var showJDDrawer = false
+    @State private var showRefDrawer = false
+    @State private var refDrawerKey = "JD"
     @ViewBuilder private var documentBody: some View {
         if let file = model.selected {
-            let jdFile = file.ext == "md" ? jdEntry(for:file) : nil
+            let refs = file.ext == "md" ? refEntries(for:file) : []
             HStack(spacing:0) {
                 VStack(spacing:0) {
                     if file.ext == "md" {
@@ -139,28 +140,34 @@ struct ContentView: View {
                             ZStack(alignment:.topLeading) {
                                 VStack(spacing:0) {
                                     if model.isDraft { DraftTitleView(model:model,side:Self.pageSide(width),left:Self.pageLeft(width,shift:layout.shift,wide:model.widePage)).id(model.editorDocumentID) }
-                                    LiveMarkdownEditor(model:model,centerShift:layout.shift,leftEdge:layout.edge,topRightInset:jdFile != nil ? 66 : 0).frame(maxWidth:.infinity,maxHeight:.infinity)
+                                    LiveMarkdownEditor(model:model,centerShift:layout.shift,leftEdge:layout.edge,topRightInset:refs.isEmpty ? 0 : CGFloat(refs.count * 58 + 12)).frame(maxWidth:.infinity,maxHeight:.infinity)
                                 }
                                 if model.showOutline && !model.imageViewerOpen && Self.pageLeft(width,shift:layout.shift,wide:model.widePage) + Self.pageSide(width) > 64 {
                                     FloatingOutline(model:model,title:title,onLeft:model.commentTextLeft != nil,height:geometry.size.height)
                                 }
-                                if jdFile != nil {
-                                    HStack {
+                                if !refs.isEmpty {
+                                    HStack(spacing:6) {
                                         Spacer()
-                                        Button {
-                                            withAnimation(.easeOut(duration:0.18)) { showJDDrawer.toggle() }
-                                        } label: {
-                                            HStack(spacing:5) {
-                                                Image(systemName:showJDDrawer ? "sidebar.right" : "doc.text.magnifyingglass").font(.system(size:11,weight:.semibold))
-                                                Text("JD").font(.system(size:11.5,weight:.semibold))
+                                        ForEach(refs) { item in
+                                            let active = showRefDrawer && (refs.first(where: { $0.key == refDrawerKey })?.id ?? refs.first?.id) == item.id
+                                            Button {
+                                                withAnimation(.easeOut(duration:0.18)) {
+                                                    if active { showRefDrawer = false }
+                                                    else { refDrawerKey = item.key; showRefDrawer = true }
+                                                }
+                                            } label: {
+                                                HStack(spacing:4) {
+                                                    Image(systemName:item.icon).font(.system(size:10.5,weight:.semibold))
+                                                    Text(item.key).font(.system(size:11.5,weight:.semibold))
+                                                }
+                                                .foregroundStyle(active ? Color.white : Color.primary)
+                                                .padding(.horizontal,9).padding(.vertical,5)
+                                                .background(active ? Color.acPink : Color.wash,in:Capsule())
+                                                .overlay(Capsule().strokeBorder(active ? Color.acPink : Color.faint,lineWidth:1))
                                             }
-                                            .foregroundStyle(showJDDrawer ? Color.white : Color.primary)
-                                            .padding(.horizontal,10).padding(.vertical,5)
-                                            .background(showJDDrawer ? Color.acPink : Color.wash,in:Capsule())
-                                            .overlay(Capsule().strokeBorder(showJDDrawer ? Color.acPink : Color.faint,lineWidth:1))
+                                            .buttonStyle(.plain)
+                                            .help(item.title)
                                         }
-                                        .buttonStyle(.plain)
-                                        .help(model.localized("对照岗位 JD"))
                                     }
                                     .padding(.top,12).padding(.trailing,model.commentTextLeft != nil ? 46 : 18)
                                 }
@@ -176,10 +183,10 @@ struct ContentView: View {
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
                 .id(file.ext == "md" ? "markdown" : file.id)
 
-                if showJDDrawer, let jdFile {
+                if showRefDrawer, !refs.isEmpty {
                     Rectangle().fill(Color.faint).frame(width:1)
-                    JDReferenceDrawer(file:jdFile,close:{ withAnimation(.easeOut(duration:0.18)) { showJDDrawer = false } }) {
-                        model.open(jdFile)
+                    JDReferenceDrawer(items:refs,selectedKey:$refDrawerKey,close:{ withAnimation(.easeOut(duration:0.18)) { showRefDrawer = false } }) { target in
+                        model.open(target)
                     }
                     .frame(width:350)
                 }
@@ -193,19 +200,26 @@ struct ContentView: View {
             }
         }
     }
-    private func jdEntry(for file: VaultEntry) -> VaultEntry? {
-        guard let files = model.index?.files else { return nil }
+    private func refEntries(for file: VaultEntry) -> [RefDocItem] {
+        guard let files = model.index?.files else { return [] }
+        let specs: [(key: String, filename: String, title: String, icon: String)] = [
+            ("JD","JD.md","岗位 JD","doc.text.magnifyingglass"),
+            ("HR","HR Call.md","HR Call","phone.bubble.left")
+        ]
+        var found: [RefDocItem] = []
         var dir = (file.relativePath as NSString).deletingLastPathComponent
         while !dir.isEmpty {
-            let candidate = dir + "/JD.md"
-            if candidate != file.relativePath, let match = files.first(where: { $0.relativePath == candidate }) {
-                return match
+            for spec in specs where !found.contains(where: { $0.key == spec.key }) {
+                let candidate = dir + "/" + spec.filename
+                if candidate != file.relativePath, let match = files.first(where: { $0.relativePath == candidate }) {
+                    found.append(RefDocItem(key:spec.key,title:spec.title,icon:spec.icon,file:match))
+                }
             }
             let next = (dir as NSString).deletingLastPathComponent
             if next == dir { break }
             dir = next
         }
-        return nil
+        return found
     }
     struct OutlineLayout { var reserve: CGFloat = 0; var shift: CGFloat; var outline: CGFloat?; var edge: CGFloat = 0 }
     static func outlineLayout(_ width: CGFloat, shift: CGFloat, showOutline: Bool, push: Bool = true) -> OutlineLayout {

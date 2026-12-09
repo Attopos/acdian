@@ -318,3 +318,7 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - 从 `VaultCore.swift` 拆出独立 `MarkdownKnowledge.swift` 并统一 `#` 锚点解析与标题提取；`VaultIndex` 的 4 处目录树更新收口到 `updatingFolder`；`ComponentBridge` 统一双端 `interactive` 资源服务、导航策略与 JSON 序列化；Mac 端 3 个模态面板与 5 处关键词高亮统一到 `PaletteOverlay` 与 `Text.highlighted`。
 - Mac 与 iOS 已全面切到 CodeMirror 6 实时编辑器，删掉无人引用的旧只读渲染器（`Resources/renderer.html`、`Resources/renderer.js`、`renderer-tests.cjs`）及 iOS 死代码 `ReaderFiles.walk`，保留 `live-editor.html` 仍加载的 `Resources/reader.css`。
+
+## 2026-12-09 对照抽屉扩展支持 HR Call
+
+- 面试准备时常需同时核对岗位 JD 与 HR 电话沟通的一手情报，将 `JDReferenceDrawer` 扩展为同时发现同级或上级 `JD.md` 与 `HR Call.md`，右上角提供 `JD` / `HR` 胶囊按钮与抽屉内分段切换。
