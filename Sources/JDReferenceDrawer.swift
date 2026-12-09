@@ -28,27 +28,27 @@ struct JDReferenceDrawer: View {
         VStack(spacing:0) {
             HStack(spacing:8) {
                 if items.count > 1 {
-                    HStack(spacing:3) {
+                    HStack(spacing:6) {
                         ForEach(items) { item in
                             let active = item.id == activeItem?.id
-                            Button { selectedKey = item.key } label: {
+                            Button {
+                                if active { close() } else { selectedKey = item.key }
+                            } label: {
                                 HStack(spacing:4) {
                                     Image(systemName:item.icon).font(.system(size:10.5,weight:.semibold))
-                                    Text(item.title).font(.system(size:11.5,weight:active ? .semibold : .medium))
+                                    Text(item.key).font(.system(size:11.5,weight:.semibold))
                                 }
-                                .foregroundStyle(active ? Color.white : Color.secondary)
-                                .padding(.horizontal,8).padding(.vertical,4)
-                                .background(active ? Color.acPink : .clear,in:RoundedRectangle(cornerRadius:6,style:.continuous))
+                                .foregroundStyle(active ? Color.white : Color.primary)
+                                .padding(.horizontal,9).padding(.vertical,4.5)
+                                .background(active ? Color.acPink : Color.canvas.opacity(0.7),in:Capsule())
+                                .overlay(Capsule().strokeBorder(active ? Color.acPink : Color.faint,lineWidth:1))
                             }
                             .buttonStyle(.plain)
                         }
                     }
-                    .padding(2)
-                    .background(Color.canvas.opacity(0.65),in:RoundedRectangle(cornerRadius:8,style:.continuous))
-                    .overlay(RoundedRectangle(cornerRadius:8,style:.continuous).strokeBorder(Color.faint))
                 } else if let item = activeItem {
                     Image(systemName:item.icon).font(.system(size:12,weight:.semibold)).foregroundStyle(Color.acPink)
-                    Text(item.title).font(.system(size:13,weight:.semibold))
+                    Text(item.key).font(.system(size:13,weight:.semibold))
                 }
                 Spacer()
                 if let item = activeItem {

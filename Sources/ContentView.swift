@@ -140,30 +140,29 @@ struct ContentView: View {
                             ZStack(alignment:.topLeading) {
                                 VStack(spacing:0) {
                                     if model.isDraft { DraftTitleView(model:model,side:Self.pageSide(width),left:Self.pageLeft(width,shift:layout.shift,wide:model.widePage)).id(model.editorDocumentID) }
-                                    LiveMarkdownEditor(model:model,centerShift:layout.shift,leftEdge:layout.edge,topRightInset:refs.isEmpty ? 0 : CGFloat(refs.count * 58 + 12)).frame(maxWidth:.infinity,maxHeight:.infinity)
+                                    LiveMarkdownEditor(model:model,centerShift:layout.shift,leftEdge:layout.edge,topRightInset:(!showRefDrawer && !refs.isEmpty) ? CGFloat(refs.count * 76 + 12) : 0).frame(maxWidth:.infinity,maxHeight:.infinity)
                                 }
                                 if model.showOutline && !model.imageViewerOpen && Self.pageLeft(width,shift:layout.shift,wide:model.widePage) + Self.pageSide(width) > 64 {
                                     FloatingOutline(model:model,title:title,onLeft:model.commentTextLeft != nil,height:geometry.size.height)
                                 }
-                                if !refs.isEmpty {
+                                if !showRefDrawer, !refs.isEmpty {
                                     HStack(spacing:6) {
                                         Spacer()
                                         ForEach(refs) { item in
-                                            let active = showRefDrawer && (refs.first(where: { $0.key == refDrawerKey })?.id ?? refs.first?.id) == item.id
                                             Button {
                                                 withAnimation(.easeOut(duration:0.18)) {
-                                                    if active { showRefDrawer = false }
-                                                    else { refDrawerKey = item.key; showRefDrawer = true }
+                                                    refDrawerKey = item.key
+                                                    showRefDrawer = true
                                                 }
                                             } label: {
                                                 HStack(spacing:4) {
                                                     Image(systemName:item.icon).font(.system(size:10.5,weight:.semibold))
                                                     Text(item.key).font(.system(size:11.5,weight:.semibold))
                                                 }
-                                                .foregroundStyle(active ? Color.white : Color.primary)
+                                                .foregroundStyle(Color.primary)
                                                 .padding(.horizontal,9).padding(.vertical,5)
-                                                .background(active ? Color.acPink : Color.wash,in:Capsule())
-                                                .overlay(Capsule().strokeBorder(active ? Color.acPink : Color.faint,lineWidth:1))
+                                                .background(Color.wash,in:Capsule())
+                                                .overlay(Capsule().strokeBorder(Color.faint,lineWidth:1))
                                             }
                                             .buttonStyle(.plain)
                                             .help(item.title)
@@ -204,7 +203,7 @@ struct ContentView: View {
         guard let files = model.index?.files else { return [] }
         let specs: [(key: String, filename: String, title: String, icon: String)] = [
             ("JD","JD.md","岗位 JD","doc.text.magnifyingglass"),
-            ("HR","HR Call.md","HR Call","phone.bubble.left")
+            ("HR Call","HR Call.md","HR Call","phone.bubble.left")
         ]
         var found: [RefDocItem] = []
         var dir = (file.relativePath as NSString).deletingLastPathComponent

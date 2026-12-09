@@ -5,7 +5,7 @@
 ## 现在
 
 Mac 和 iOS 版 1.7.3（iOS 构建号 2 已发 TestFlight）。
-- 对照抽屉与工作台（2026-12-09，`Sources/JDReferenceDrawer.swift`、`Sources/ContentView.swift`、`Sources/WorkspaceView.swift`）：`JDReferenceDrawer` 支持同级/上级 `JD.md` 与 `HR Call.md`，右上角提供 `JD` / `HR` 胶囊切换与抽屉内分段对照。
+- 对照抽屉与工作台（2026-12-09，`Sources/JDReferenceDrawer.swift`、`Sources/ContentView.swift`、`Sources/WorkspaceView.swift`）：`JDReferenceDrawer` 支持同级/上级 `JD.md` 与 `HR Call.md`，抽屉关闭时编辑区右上角显示 `JD` / `HR Call` 胶囊，打开后直接切换至抽屉顶栏，不再重复占位。
 - 代码复用与瘦身（`Sources/MarkdownKnowledge.swift`、`Sources/ComponentBridge.swift`、`Sources/QuickJump.swift`、`iOS/`）：拆出 `MarkdownKnowledge` 独立文件并统一 `#` 锚点解析与标题提取；合并 `VaultIndex` 4 处目录树更新逻辑；`ComponentBridge` 统一双端 `interactive` 资源服务、导航策略与 JSON 序列化；抽象 Mac 端 `PaletteOverlay` 与 `Text.highlighted`；清理未用旧只读渲染器（`renderer.html`/`renderer.js`/`renderer-tests.cjs`）与死代码 `ReaderFiles.walk`。
 - 跳转与加载性能优化（`Sources/VaultCore.swift`、`Sources/AppModel.swift`、`Resources/live-editor.js`、`iOS/`）：本地已下载文件直读绕过 `NSFileCoordinator` IPC；Mac/iPad 命中 `searchCache` 零延迟同步开页，仅在 `indexGeneration` 变化时同步全库 `files`；底部状态栏改用 O(1) `linkedBacklinkCount`；编辑器增加 8 页 `EditorState` 缓存与长文视口裁剪解析；iPhone 端 `WKWebView` 2 实例池复用与 16MB `NSCache`。
 - 知识网络与排版中枢（`Sources/BacklinksView.swift`、`Sources/CommandPalette.swift`、`Resources/rich-table.js`）：支持反向链接与未链接提及（`⇧⌘B`）、失效链接虚线标注、`[[页面#小节]]` 补全、`![[笔记#小节]]` 嵌入、改名自动重写链接、`⌘P` 命令面板、模板、`> [!columns]` 多栏与表格增强。
