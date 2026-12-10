@@ -20,32 +20,32 @@ struct WorkspaceView: View {
             let visibleSections = filteredSections(doc.sections,needle:needle)
             let matchCount = visibleGroups.reduce(0) { $0 + $1.items.count } + visibleSections.reduce(0) { $0 + $1.items.count }
             ScrollView {
-                VStack(alignment:.leading,spacing:24) {
+                VStack(alignment:.leading,spacing:28) {
                     header(doc)
                     tabBar(doc)
                     if visibleGroups.isEmpty && visibleSections.isEmpty {
                         emptyState
                     } else {
                         if !visibleGroups.isEmpty {
-                            VStack(alignment:.leading,spacing:20) {
+                            VStack(alignment:.leading,spacing:34) {
                                 ForEach(visibleGroups) { group in
                                     groupBlock(group,showHeader:selectedGroup == "all")
                                 }
                             }
                         }
                         if !visibleSections.isEmpty {
-                            LazyVGrid(columns:[GridItem(.adaptive(minimum:340,maximum:520),spacing:16,alignment:.top)],spacing:16) {
+                            LazyVGrid(columns:[GridItem(.adaptive(minimum:340,maximum:520),spacing:18,alignment:.top)],spacing:18) {
                                 ForEach(visibleSections) { section in
                                     sectionBlock(section)
                                 }
                             }
-                            .padding(.top,visibleGroups.isEmpty ? 0 : 4)
+                            .padding(.top,visibleGroups.isEmpty ? 0 : 10)
                         }
                     }
                 }
-                .padding(.horizontal,44)
-                .padding(.vertical,32)
-                .frame(maxWidth:960,alignment:.leading)
+                .padding(.horizontal,52)
+                .padding(.vertical,40)
+                .frame(maxWidth:1020,alignment:.leading)
                 .frame(maxWidth:.infinity)
             }
             .background(Color.canvas)
@@ -75,10 +75,10 @@ struct WorkspaceView: View {
     }
 
     private func header(_ doc: WorkspaceDocument) -> some View {
-        VStack(alignment:.leading,spacing:5) {
-            Text(doc.title).font(.system(size:28,weight:.bold,design:.default)).tracking(-0.4)
+        VStack(alignment:.leading,spacing:8) {
+            Text(doc.title).font(.system(size:32,weight:.bold,design:.serif)).tracking(-0.3)
             if let subtitle = doc.subtitle, !subtitle.isEmpty {
-                Text(subtitle).font(.system(size:13)).foregroundStyle(.secondary)
+                Text(subtitle).font(.system(size:14)).foregroundStyle(.secondary).lineSpacing(4)
             }
         }
     }
@@ -154,27 +154,21 @@ struct WorkspaceView: View {
     }
 
     private func groupBlock(_ group: WorkspaceGroup, showHeader: Bool) -> some View {
-        VStack(alignment:.leading,spacing:8) {
+        VStack(alignment:.leading,spacing:14) {
             if showHeader {
-                HStack(spacing:6) {
+                HStack(spacing:7) {
                     Circle().fill(accent(group.color)).frame(width:6,height:6)
-                    Text(group.title).font(.system(size:12,weight:.semibold)).foregroundStyle(.secondary)
+                    Text(group.title.uppercased()).font(.system(size:11.5,weight:.semibold)).tracking(0.8).foregroundStyle(.secondary)
                     Text("\(group.items.count)").font(.system(size:11,weight:.medium).monospacedDigit()).foregroundStyle(.tertiary)
                     Spacer()
                 }
                 .padding(.horizontal,2)
             }
-            VStack(spacing:0) {
-                ForEach(Array(group.items.enumerated()),id:\.element.id) { index, card in
-                    if index > 0 {
-                        Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,16)
-                    }
+            LazyVGrid(columns:[GridItem(.adaptive(minimum:340,maximum:520),spacing:16,alignment:.top)],spacing:14) {
+                ForEach(group.items) { card in
                     WorkspacePipelineRow(card:card,groupID:group.id,groupColor:group.color,openPath:openPath)
                 }
             }
-            .background(Color.wash.opacity(0.55),in:RoundedRectangle(cornerRadius:10,style:.continuous))
-            .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
-            .clipShape(RoundedRectangle(cornerRadius:10,style:.continuous))
         }
     }
 
@@ -261,28 +255,36 @@ private struct WorkspacePipelineRow: View {
     private var tint: Color { ModuleStyle.tile(card.color ?? groupColor ?? "pink") }
 
     var body: some View {
-        VStack(alignment:.leading,spacing:6) {
-            HStack(alignment:.firstTextBaseline,spacing:8) {
-                Text(card.title).font(.system(size:14.5,weight:.semibold)).foregroundStyle(.primary).lineLimit(1)
+        VStack(alignment:.leading,spacing:10) {
+            HStack(alignment:.center,spacing:8) {
                 if let role = card.role, !role.isEmpty {
-                    Text(role).font(.system(size:12.5)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(role).font(.system(size:11,weight:.medium)).foregroundStyle(tint)
+                        .padding(.horizontal,7).padding(.vertical,2)
+                        .background(tint.opacity(0.1),in:Capsule())
                 }
-                Spacer(minLength:12)
                 if groupID == "active" && !card.status.isEmpty {
                     Text(card.status).font(.system(size:11,weight:.semibold)).foregroundStyle(tint)
                         .padding(.horizontal,7).padding(.vertical,2)
-                        .background(tint.opacity(0.12),in:Capsule())
+                        .background(tint.opacity(0.14),in:Capsule())
                 }
+                Spacer(minLength:8)
                 if let date = card.date, !date.isEmpty {
-                    Text(date).font(.system(size:11.5).monospacedDigit()).foregroundStyle(.tertiary)
+                    Text(date).font(.system(size:11).monospacedDigit()).foregroundStyle(.tertiary)
                 }
             }
 
+            Text(card.title)
+                .font(.system(size:16,weight:.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+                .fixedSize(horizontal:false,vertical:true)
+
             if let summary = card.summary, !summary.isEmpty {
                 Text(summary)
-                    .font(.system(size:12.5))
+                    .font(.system(size:13))
                     .foregroundStyle(.secondary)
-                    .lineSpacing(3)
+                    .lineSpacing(4)
+                    .lineLimit(3)
                     .fixedSize(horizontal:false,vertical:true)
             }
 
@@ -300,13 +302,14 @@ private struct WorkspacePipelineRow: View {
                         }
                     }
                 }
-                .padding(.top,2)
+                .padding(.top,4)
             }
         }
-        .padding(.horizontal,16).padding(.vertical,13)
-        .frame(maxWidth:.infinity,alignment:.leading)
-        .background(hovered ? Color.wash : .clear)
-        .contentShape(Rectangle())
+        .padding(.horizontal,18).padding(.vertical,16)
+        .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+        .background(hovered ? Color.wash.opacity(0.95) : Color.wash.opacity(0.35),in:RoundedRectangle(cornerRadius:12,style:.continuous))
+        .overlay(RoundedRectangle(cornerRadius:12,style:.continuous).strokeBorder(hovered ? tint.opacity(0.35) : Color.faint,lineWidth:1))
+        .contentShape(RoundedRectangle(cornerRadius:12,style:.continuous))
         .onHover { hovered = $0 }
         .onTapGesture {
             if let page = card.page, !page.isEmpty { openPath(page) }
