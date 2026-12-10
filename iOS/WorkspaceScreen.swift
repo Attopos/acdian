@@ -177,18 +177,10 @@ private struct IOSWorkspaceContent: View {
     }
 
     private func header(_ doc: WorkspaceDocument) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(doc.title)
-                .font(.system(size: isCompact ? 24 : 28, weight: .bold))
-                .tracking(-0.4)
-                .foregroundStyle(Color.ink)
-            if let subtitle = doc.subtitle, !subtitle.isEmpty {
-                Text(subtitle)
-                    .font(.system(size: isCompact ? 13 : 13.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
+        Text(doc.title)
+            .font(.system(size: isCompact ? 24 : 28, weight: .bold))
+            .tracking(-0.4)
+            .foregroundStyle(Color.ink)
     }
 
     private func findBar(matchCount: Int, hasQuery: Bool) -> some View {

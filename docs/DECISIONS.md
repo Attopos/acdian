@@ -347,3 +347,8 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - 背景：任务/列表行内包含多个 `$...$` 化学式时，`keepWords` 侵入公式区间且 `.cm-inline-math` 未设为 `inline-block` 导致 WebKit 换行时公式互相叠字；单击公式即展开 raw LaTeX 严重打断阅读。
 - 决定：`.cm-inline-math` 设为 `inline-block` 并强制 `text-indent: 0`，`skipWord` 排除 `mathRanges`；单击或光标贴边保持渲染态，仅双击公式才将光标落入源码内部编辑。
+
+## 2026-12-11 模块首页名称下方移除介绍行
+
+- 背景：模块名下方的介绍副标题像软件说明书，增加视觉冗余。
+- 决定：Mac `WorkspaceView` 与 iOS `WorkspaceScreen` 页头一律只渲染 `doc.title`，不再渲染 `doc.subtitle`，并将此规范写入 `AGENTS.md`。

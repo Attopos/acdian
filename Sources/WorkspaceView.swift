@@ -75,12 +75,7 @@ struct WorkspaceView: View {
     }
 
     private func header(_ doc: WorkspaceDocument) -> some View {
-        VStack(alignment:.leading,spacing:8) {
-            Text(doc.title).font(.system(size:32,weight:.bold,design:.serif)).tracking(-0.3)
-            if let subtitle = doc.subtitle, !subtitle.isEmpty {
-                Text(subtitle).font(.system(size:14)).foregroundStyle(.secondary).lineSpacing(4)
-            }
-        }
+        Text(doc.title).font(.system(size:32,weight:.bold,design:.serif)).tracking(-0.3)
     }
 
     private func findBar(matchCount: Int, hasQuery: Bool) -> some View {

@@ -21,6 +21,7 @@
 ## 资料库
 
 - 文件夹名一律用英文（项目目录和资料库里都是）；文件名（页面标题）可以用中文。
+- 模块首页标题（module 名称）下方不显示任何介绍/副标题行（Mac `WorkspaceView` 与 iOS `WorkspaceScreen` 均不渲染 `doc.subtitle`，`.acdian` 首页文件也无需填写介绍文案）。
 - 新增模块：在资料库根目录建文件夹，并在 `.acdian-modules.json` 和 `.acdian-order.json` 里登记。
 - 模块可以设 `"readOnly": true`：页面能打开，不能编辑、新建、删除或移入。Atlas 模块就是这样，内容由 `~/Developer/atlas-ac/tools/atlas.py sync` 写入。
 - Teaching 模块：用户提问时，用直观、信息量充足的交互动画（`acdian-interactive`）回答。
