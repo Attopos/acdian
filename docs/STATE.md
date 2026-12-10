@@ -1,15 +1,14 @@
 # 状态
 
-更新：2026-12-09
+更新：2026-12-10
 
 ## 现在
 
 Mac 和 iOS 版 1.7.3（iOS 构建号 2 已发 TestFlight）。
-- iPhone 主框架与工作台/对照抽屉双端对齐（2026-12-09，`iOS/ReaderApp.swift`、`iOS/EditorRoot.swift`、`iOS/WorkspaceScreen.swift`、`Sources/JDReferenceDrawer.swift`、`Sources/WorkspaceView.swift`）：iPhone 切入 `EditorRoot` 并修复 `List` + `.searchable` 与 `.safeAreaInset(edge:.bottom)` 冲突导致的界面悬浮与卡死（窄屏改为列表底部 Section 收纳垃圾桶与设置）；Mac/iOS 工作台对齐 Arena 新结构（`⌘F` 悬浮查找、关联链接检索、卡片日期显示）；`JDReferenceDrawer` 抽离共用 `RefDocItem.discover` 并在 iPad 侧边抽屉 / iPhone 底部弹层中提供 `JD` / `HR Call` / `Intro` 对照。
-- 对照抽屉与工作台（2026-12-09，`Sources/JDReferenceDrawer.swift`、`Sources/ContentView.swift`、`Sources/WorkspaceView.swift`）：`JDReferenceDrawer` 支持同级/上级 `JD.md`、`HR Call.md` 与 `自我介绍.md`（`JD` / `HR Call` / `Intro`），支持抽屉内一键切换就地编辑并自动保存；抽屉关闭时在编辑区右上角显示胶囊，打开后直接切换至抽屉顶栏。
-- 代码复用与瘦身（`Sources/MarkdownKnowledge.swift`、`Sources/ComponentBridge.swift`、`Sources/QuickJump.swift`、`iOS/`）：拆出 `MarkdownKnowledge` 独立文件并统一 `#` 锚点解析与标题提取；合并 `VaultIndex` 4 处目录树更新逻辑；`ComponentBridge` 统一双端 `interactive` 资源服务、导航策略与 JSON 序列化；抽象 Mac 端 `PaletteOverlay` 与 `Text.highlighted`；清理未用旧只读渲染器（`renderer.html`/`renderer.js`/`renderer-tests.cjs`）与死代码 `ReaderFiles.walk`。
-- 跳转与加载性能优化（`Sources/VaultCore.swift`、`Sources/AppModel.swift`、`Resources/live-editor.js`、`iOS/`）：本地已下载文件直读绕过 `NSFileCoordinator` IPC；Mac/iPad 命中 `searchCache` 零延迟同步开页，仅在 `indexGeneration` 变化时同步全库 `files`；底部状态栏改用 O(1) `linkedBacklinkCount`；编辑器增加 8 页 `EditorState` 缓存与长文视口裁剪解析；iPhone 端 `WKWebView` 2 实例池复用与 16MB `NSCache`。
-- 知识网络与排版中枢（`Sources/BacklinksView.swift`、`Sources/CommandPalette.swift`、`Resources/rich-table.js`）：支持反向链接与未链接提及（`⇧⌘B`）、失效链接虚线标注、`[[页面#小节]]` 补全、`![[笔记#小节]]` 嵌入、改名自动重写链接、`⌘P` 命令面板、模板、`> [!columns]` 多栏与表格增强。
+- 待办项勾选自动折叠（2026-12-10，`Resources/rich-text.js`、`Resources/live-editor.js`、`Resources/live-editor.css`）：带缩进子内容的 `- [ ]` 任务项支持折叠，勾选为 `[x]` 时自动折叠仅留首行题干、取消勾选展开并保持内嵌 `> [!toggle]-` 折叠，重新打开页面时已勾选任务与缩进 `> [!toggle]-` 默认折叠。
+- iPhone 主框架与工作台/对照抽屉双端对齐（2026-12-09，`iOS/ReaderApp.swift`、`iOS/EditorRoot.swift`、`iOS/WorkspaceScreen.swift`、`Sources/JDReferenceDrawer.swift`、`Sources/WorkspaceView.swift`）：iPhone 切入 `EditorRoot` 并修复窄屏底栏冲突；Mac/iOS 工作台对齐 Arena 新结构；`JDReferenceDrawer` 抽离共用 `RefDocItem.discover` 并在 iPad/iPhone 提供 `JD` / `HR Call` / `Intro` 对照。
+- 代码复用与性能优化（`Sources/MarkdownKnowledge.swift`、`Sources/VaultCore.swift`、`Resources/live-editor.js`）：统一 `#` 锚点解析与标题提取；本地已下载文件直读、8 页 `EditorState` 缓存、长文视口裁剪解析与 iPhone `WKWebView` 2 实例池复用。
+- 知识网络与排版中枢（`Sources/BacklinksView.swift`、`Sources/CommandPalette.swift`、`Resources/rich-table.js`）：反向链接与未链接提及（`⇧⌘B`）、`[[页面#小节]]` 补全、`![[笔记#小节]]` 嵌入、`⌘P` 命令面板、`> [!columns]` 多栏与表格增强。
 
 ## 下一步
 

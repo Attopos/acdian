@@ -327,3 +327,8 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - iOS 26/27 窄屏下 `NavigationSplitView` 侧栏 `List` 同时挂 `.searchable` 与 `.safeAreaInset(edge:.bottom)` 会导致底栏悬浮在屏幕中央并卡死；改为窄屏将垃圾桶与设置放进列表底部 `Section`，仅 iPad 保留底栏 inset。
 - iPhone 与 iPad 共用 `WorkspaceScreen`（原生工作台首页与 `Arena.acdian` 新结构）和 `JDReferenceDrawer`（iPad 侧边抽屉、iPhone 底部弹层），让 Arena 公司页在三端都能对照 `JD.md`、`HR Call.md` 与 `自我介绍.md`。
+
+## 2026-12-10 待办项勾选自动折叠与缩进折叠块
+
+- 刷题题库需要「做完勾选即自动折叠，只留题干，答案解析默认折叠」。沿用纯 Markdown 的 `- [ ] 题干` + 缩进选项 + 缩进 `> [!toggle]- 答案与解析`，不引入自定义语法，勾选状态 `[x]` 直接写回 `.md` 并随 iCloud 跨端同步。
+- 仅对下方存在更深缩进内容的任务项启用折叠，避免影响普通单行待办；取消勾选或点击折叠箭头展开时，自动重新折叠内部的 `> [!toggle]-` 块，避免答案意外露底。

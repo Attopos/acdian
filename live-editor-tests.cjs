@@ -744,3 +744,27 @@ test('table power tools align columns, insert rows and columns directionally, ma
  wide.close();
  r.close();
 });
+
+test('checking a task with indented body auto-folds to stem, unchecking unfolds while keeping nested toggle folded, and checked tasks start folded', () => {
+ const md='- [ ] **1.** 题干内容\n\n  A. 选项一\n  B. 选项二\n\n  > [!toggle]- 答案与解析\n  > **A**\n  > 详细解析\n';
+ const r=setup(md);
+ assert.ok(r.w.document.body.textContent.includes('选项一'));
+ assert.ok(!r.w.document.body.textContent.includes('详细解析'));
+ const cb=r.w.document.querySelector('.cm-task-widget input');
+ assert.ok(cb);
+ cb.checked=true;
+ cb.dispatchEvent(new r.w.Event('change'));
+ assert.ok(r.get().text.startsWith('- [x] **1.** 题干内容'));
+ assert.ok(!r.w.document.body.textContent.includes('选项一'));
+ assert.ok(r.w.document.body.textContent.includes('题干内容'));
+ cb.checked=false;
+ cb.dispatchEvent(new r.w.Event('change'));
+ assert.ok(r.get().text.startsWith('- [ ] **1.** 题干内容'));
+ assert.ok(r.w.document.body.textContent.includes('选项一'));
+ assert.ok(!r.w.document.body.textContent.includes('详细解析'));
+ r.close();
+ const r2=setup(md.replace('- [ ]','- [x]'));
+ assert.ok(!r2.w.document.body.textContent.includes('选项一'));
+ assert.ok(r2.w.document.body.textContent.includes('题干内容'));
+ r2.close();
+});

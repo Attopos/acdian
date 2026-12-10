@@ -14,7 +14,7 @@ import { comments, commentsField, loadComments, commentsTest } from './comments.
 import { tableDecorations, tableKeymap, tableSelectionFilter, tableWidthField, tableColumnResize, tableAddControls, tablePaste, tableTest } from './rich-table.js';
 import { blockHandles, blockDragTest } from './block-drag.js';
 import { editorExtras, findInPage, findText, ask, invalidatePageCache } from './editor-extras.js';
-import { configureRichText, codeLanguages, codeHighlight, codeHead, codeFolded, codePrefs, codePrefEffect, inlineHTML, safeBlockStyle, MermaidWidget, folding, startFolded, frameImage, parseEmbed, imageWidthless, InlineImageWidget, CalloutIconWidget, calloutHeader, TocWidget, keepWords, wordRanges } from './rich-text.js';
+import { configureRichText, codeLanguages, codeHighlight, codeHead, codeFolded, codePrefs, codePrefEffect, inlineHTML, safeBlockStyle, MermaidWidget, folding, startFolded, taskToggleEffects, frameImage, parseEmbed, imageWidthless, InlineImageWidget, CalloutIconWidget, calloutHeader, TocWidget, keepWords, wordRanges } from './rich-text.js';
 
 const metadata = { currentPath: '', documentID: '', tabID: '', title: '', pageTitle: '', editable: true, resetToken: null, language:'en' };
 const post = message => window.webkit?.messageHandlers?.acdian?.postMessage({...message,documentID:metadata.documentID});
@@ -247,7 +247,7 @@ class TaskWidget extends WidgetType {
       if (!metadata.editable) return;
       const line = view.state.doc.lineAt(Math.min(this.from,view.state.doc.length));
       const match = /^(?: {0,3}(?:>[ \t]*)+)?\s*[-+*]\s+\[([ xX])\]/.exec(line.text);
-      if (match) { const pos = line.from + match[0].lastIndexOf('[') + 1; view.dispatch({changes:{from:pos,to:pos+1,insert:checkbox.checked?'x':' '},userEvent:'input'}); }
+      if (match) { const pos = line.from + match[0].lastIndexOf('[') + 1; view.dispatch({changes:{from:pos,to:pos+1,insert:checkbox.checked?'x':' '},effects:taskToggleEffects(view.state,line,checkbox.checked),userEvent:'input'}); }
     });
     span.append(checkbox); return span;
   }
@@ -849,7 +849,7 @@ function decorations(state,reuse=new Map(),blocks=[]) {
       }
       n=end;
     } else if(calloutHeader.test(line.text)) {
-      let end=n; while(end<state.doc.lines && /^>/.test(state.doc.line(end+1).text)) end++;
+      let end=n; while(end<state.doc.lines && /^[ \t]*>/.test(state.doc.line(end+1).text)) end++;
       if(!inRanges(ranges,line.from,state.doc.line(end).to)){n=end;continue;}
       const match=calloutHeader.exec(line.text),body=line.text.slice(match[0].length),group=calloutGroup(match[1]);
       const hidden=!body&&end>n&&!/[+-]$/.test(match[0].trimEnd()),top=hidden?n+1:n;
@@ -952,7 +952,7 @@ function decorations(state,reuse=new Map(),blocks=[]) {
     if(inFront&&(/^---[ \t]*$|^\.\.\.[ \t]*$/.test(line.text)))continue;
     const inCallout=calloutLines.has(n);
     if(quoteLines.has(n)&&!inCallout)list.push(Decoration.line({class:'cm-quote-line'}).range(line.from));
-    const qPrefix=!inFront&&(quoteLines.has(n)||inCallout)&&!calloutHeader.test(line.text)?/^ {0,3}(?:>[ \t]+)+/.exec(line.text):null;
+    const qPrefix=!inFront&&(quoteLines.has(n)||inCallout)&&!calloutHeader.test(line.text)?/^[ \t]*(?:>[ \t]+)+/.exec(line.text):null;
     const qOffset=qPrefix?qPrefix[0].length:0,bodyText=qPrefix?line.text.slice(qOffset):line.text;
     const task=!inFront?/^(\s*)[-+*]\s+\[([ xX])\]\s*/.exec(bodyText):null;
     const bullet=!inFront&&!task?/^(\s*)(?:([-+*])\s+|(\d+)[.)]\s+)/.exec(bodyText):null;
@@ -1098,7 +1098,7 @@ function boldDelimiters(state,windows=decorationRanges(state)) {
   for(const [windowFrom,windowTo] of windows)for(let n=state.doc.lineAt(windowFrom).number,end=state.doc.lineAt(windowTo).number;n<=end;n++) {
     const line=state.doc.line(n);
     if(code.some(([a,b])=>line.from>=a&&line.from<b))continue;
-    const callout=calloutHeader.exec(line.text),quote=/^ {0,3}(?:>[ \t]+)+/.exec(line.text);
+    const callout=calloutHeader.exec(line.text),quote=/^[ \t]*(?:>[ \t]+)+/.exec(line.text);
     const prefix=callout||quote;if(prefix)add(line.from,line.from+prefix[0].length,{kind:'prefix'});
     const links=/(!?)\[\[([^\]\n]+)\]\]|\[([^\]\n]+)\]\(([^)\n]+)\)/g;let match;
     while((match=links.exec(line.text))) {

@@ -1,6 +1,6 @@
 import { Decoration, EditorView, ViewPlugin, WidgetType } from '@codemirror/view';
 import { StateField, StateEffect } from '@codemirror/state';
-import { LanguageDescription, HighlightStyle, syntaxHighlighting, syntaxTree, foldable, foldedRanges, foldEffect, unfoldEffect, codeFolding } from '@codemirror/language';
+import { LanguageDescription, HighlightStyle, syntaxHighlighting, syntaxTree, foldable, foldedRanges, foldEffect, unfoldEffect, codeFolding, foldService } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { javascript } from '@codemirror/lang-javascript';
 import { html } from '@codemirror/lang-html';
@@ -220,7 +220,55 @@ export class MermaidWidget extends WidgetType {
   ignoreEvent() { return true; }
 }
 
-const foldableLine=/^(?: {0,3}#{1,6}[ \t]+\S|>\s*\[![\w-]+(?:\|[^\]\n]*)?\])/;
+const foldableLine=/^(?: {0,3}#{1,6}[ \t]+\S|[ \t]*>\s*\[![\w-]+(?:\|[^\]\n]*)?\]|[ \t]*[-+*]\s+\[[ xX]\])/;
+const taskLine=/^([ \t]*)[-+*]\s+\[([ xX])\]/;
+const indentOf=text=>{let n=0;for(const c of text){if(c===' ')n++;else if(c==='\t')n+=2;else break;}return n;};
+function calloutFoldRange(doc,number) {
+  const line=doc.line(number),base=indentOf(line.text);
+  let end=number;
+  while(end<doc.lines) {
+    const next=doc.line(end+1).text;
+    if(!/^[ \t]*>/.test(next)||indentOf(next)!==base)break;
+    end++;
+  }
+  return end>number?{from:line.to,to:doc.line(end).to}:null;
+}
+function taskFoldRange(doc,number) {
+  const line=doc.line(number),base=indentOf(line.text);
+  let end=number;
+  for(let k=number+1;k<=doc.lines;k++) {
+    const text=doc.line(k).text;
+    if(!text.trim())continue;
+    if(indentOf(text)>base)end=k;
+    else break;
+  }
+  return end>number?{from:line.to,to:doc.line(end).to}:null;
+}
+function nestedToggleFolds(doc,fromLine,toLine) {
+  const effects=[];
+  for(let n=fromLine+1;n<=toLine;n++) {
+    const line=doc.line(n);
+    if(!/^[ \t]*>\s*\[![\w-]+(?:\|[^\]\n]*)?\]-/.test(line.text))continue;
+    const range=calloutFoldRange(doc,n);
+    if(range) { effects.push(foldEffect.of(range)); n=doc.lineAt(range.to).number; }
+  }
+  return effects;
+}
+export function taskToggleEffects(state,line,checked) {
+  const effects=[];
+  if(checked) {
+    const range=foldable(state,line.from,line.to);
+    if(range)effects.push(foldEffect.of(range));
+  } else {
+    foldedRanges(state).between(line.to,line.to+1,(from,to)=>{
+      if(from===line.to) {
+        effects.push(unfoldEffect.of({from,to}));
+        effects.push(...nestedToggleFolds(state.doc,line.number,state.doc.lineAt(to).number));
+      }
+    });
+  }
+  return effects;
+}
 class FoldToggleWidget extends WidgetType {
   constructor(folded) { super(); this.folded=folded; }
   eq(other) { return this.folded===other.folded; }
@@ -230,7 +278,11 @@ class FoldToggleWidget extends WidgetType {
       event.preventDefault();
       const line=view.state.doc.lineAt(view.posAtDOM(toggle));
       const folded=[];foldedRanges(view.state).between(line.to,line.to+1,(from,to)=>{if(from===line.to)folded.push({from,to});});
-      if(folded.length)view.dispatch({effects:folded.map(range=>unfoldEffect.of(range))});
+      if(folded.length) {
+        const effects=folded.map(range=>unfoldEffect.of(range));
+        if(taskLine.test(line.text))for(const range of folded)effects.push(...nestedToggleFolds(view.state.doc,line.number,view.state.doc.lineAt(range.to).number));
+        view.dispatch({effects});
+      }
       else { const range=foldable(view.state,line.from,line.to); if(range)view.dispatch({effects:foldEffect.of(range)}); }
     });
     return toggle;
@@ -250,6 +302,12 @@ function foldToggles(view) {
   return Decoration.set(list);
 }
 export const folding=[
+  foldService.of((state,from)=>{
+    const line=state.doc.lineAt(from);
+    if(calloutHeader.test(line.text))return calloutFoldRange(state.doc,line.number);
+    if(taskLine.test(line.text))return taskFoldRange(state.doc,line.number);
+    return null;
+  }),
   codeFolding({placeholderText:'…'}),
   ViewPlugin.fromClass(class {
     constructor(view) { this.decorations=foldToggles(view); }
@@ -257,14 +315,19 @@ export const folding=[
   },{decorations:plugin=>plugin.decorations})
 ];
 export function startFolded(state) {
-  const effects=[],doc=state.doc;
-  if(!doc.toString().includes(']-'))return effects;
+  const effects=[],doc=state.doc,text=doc.toString();
+  const hasToggle=text.includes(']-'),hasChecked=/\[[xX]\]/.test(text);
+  if(!hasToggle&&!hasChecked)return effects;
   for(let n=1;n<=doc.lines;n++) {
     const line=doc.line(n);
-    if(!/^>\s*\[![\w-]+(?:\|[^\]\n]*)?\]-/.test(line.text))continue;
-    let end=n; while(end<doc.lines&&/^>/.test(doc.line(end+1).text))end++;
-    if(end>n)effects.push(foldEffect.of({from:line.to,to:doc.line(end).to}));
-    n=end;
+    if(hasChecked&&/^[ \t]*[-+*]\s+\[[xX]\]/.test(line.text)) {
+      const range=taskFoldRange(doc,n);
+      if(range) { effects.push(foldEffect.of(range)); n=doc.lineAt(range.to).number; continue; }
+    }
+    if(hasToggle&&/^[ \t]*>\s*\[![\w-]+(?:\|[^\]\n]*)?\]-/.test(line.text)) {
+      const range=calloutFoldRange(doc,n);
+      if(range) { effects.push(foldEffect.of(range)); n=doc.lineAt(range.to).number; }
+    }
   }
   return effects;
 }
@@ -452,16 +515,16 @@ export class InlineImageWidget extends WidgetType {
   }
 }
 
-export const calloutHeader=/^>\s*\[!([\w-]+)(?:\|([^\]\n]*))?\][+-]?[ \t]*/;
+export const calloutHeader=/^[ \t]*>\s*\[!([\w-]+)(?:\|([^\]\n]*))?\][+-]?[ \t]*/;
 const calloutEmoji='💡 📝 📌 ⭐️ 🔥 ✅ ❌ ⚠️ ❗ ❓ ℹ️ 🔔 🎯 🚀 💬 📖 📚 🧠 🔍 🧪 🧮 🔢 📊 📈 🧬 ⚛️ 🌍 🌱 🕒 📅 🎉 🏆 👍 👎 ❤️ 🙂 🤔 😀 😎 🤖 🛠️ 🔒 🔑 📎 🎵 🎨 ✏️ 🗂️'.split(' ');
 const calloutColors=[['note','#d93b86'],['idea','#e0943a'],['tip','#3fae6b'],['info','#4c9be8'],['danger','#e0524d'],['question','#9b6fe0'],['quote','#8d8695']];
 function headerLine(view,icon) {
   let number=view.state.doc.lineAt(view.posAtDOM(icon)).number;
-  while(number>1&&!calloutHeader.test(view.state.doc.line(number).text)&&/^>/.test(view.state.doc.line(number-1).text))number--;
+  while(number>1&&!calloutHeader.test(view.state.doc.line(number).text)&&/^[ \t]*>/.test(view.state.doc.line(number-1).text))number--;
   return number;
 }
 function setCallout(view,number,kind,emoji) {
-  const line=view.state.doc.line(number),match=/^(>\s*\[!)([\w-]+)(?:\|([^\]\n]*))?\]/.exec(line.text);
+  const line=view.state.doc.line(number),match=/^([ \t]*>\s*\[!)([\w-]+)(?:\|([^\]\n]*))?\]/.exec(line.text);
   if(!match)return;
   const insert=`${match[1]}${kind??match[2]}${emoji??match[3]?`|${emoji??match[3]}`:''}]`;
   view.dispatch({changes:{from:line.from,to:line.from+match[0].length,insert},userEvent:'input'});
