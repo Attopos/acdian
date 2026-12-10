@@ -456,6 +456,8 @@ struct SidebarView: View {
     @FocusState private var searchFocused: Bool
     @State private var rootDropTargeted = false
     @State private var editingModule: ModuleEditorTarget?
+    @State private var searchScope = 0
+    @State private var bodyMatchesExpanded = true
     @AppStorage("sidebarListMode") private var listMode = false
     var body: some View {
         let filtering = !model.query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || model.facetsActive
@@ -533,28 +535,72 @@ struct SidebarView: View {
             }
         } else {
             let grouped = model.sidebarSearchResults()
-            VStack(alignment:.leading,spacing:6) {
-                if !grouped.names.isEmpty {
-                    VStack(alignment:.leading,spacing:1) {
-                        SidebarSectionHeader(title:model.localized("文件名")) { EmptyView() }
+            let showNames = searchScope != 2 && !grouped.names.isEmpty
+            let showBody = searchScope != 1 && !grouped.content.isEmpty
+            VStack(alignment:.leading,spacing:10) {
+                if !grouped.names.isEmpty || !grouped.content.isEmpty {
+                    HStack(spacing:4) {
+                        searchScopeChip(id:0,title:model.localized("全部"),count:grouped.names.count + grouped.content.count)
+                        searchScopeChip(id:1,title:model.localized("文件名"),count:grouped.names.count)
+                        searchScopeChip(id:2,title:model.localized("正文提到"),count:grouped.content.count)
+                        Spacer(minLength:0)
+                    }
+                    .padding(.horizontal,8).padding(.top,2)
+                }
+                if showNames {
+                    VStack(alignment:.leading,spacing:3) {
+                        HStack(spacing:6) {
+                            Circle().fill(Color.acPink).frame(width:5,height:5)
+                            Text(model.localized("文件名")).font(.system(size:11,weight:.semibold)).foregroundStyle(.primary)
+                            Text("\(grouped.names.count)").font(.system(size:10.5,weight:.medium).monospacedDigit()).foregroundStyle(Color.acPink)
+                                .padding(.horizontal,5).padding(.vertical,1).background(Color.acPink.opacity(0.12),in:Capsule())
+                            Spacer(minLength:0)
+                        }
+                        .padding(.horizontal,10).padding(.top,2).padding(.bottom,2)
                         LazyVStack(spacing:2) {
-                            ForEach(grouped.names) { entry in FileRow(entry:entry,indent:0,showPath:true) }
+                            ForEach(grouped.names) { entry in SidebarTitleHitRow(entry:entry,query:needle) }
                         }
                     }
                 }
-                if !grouped.content.isEmpty {
-                    VStack(alignment:.leading,spacing:1) {
-                        SidebarSectionHeader(title:model.localized("正文提到")) { EmptyView() }
-                        LazyVStack(spacing:2) {
-                            ForEach(grouped.content) { hit in SidebarSearchHitRow(hit:hit,query:needle) }
+                if showNames && showBody {
+                    Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,10).padding(.vertical,2)
+                }
+                if showBody {
+                    VStack(alignment:.leading,spacing:3) {
+                        Button { withAnimation(.easeOut(duration:0.14)) { bodyMatchesExpanded.toggle() } } label: {
+                            HStack(spacing:5) {
+                                Image(systemName:bodyMatchesExpanded ? "chevron.down" : "chevron.right").font(.system(size:8.5,weight:.semibold)).foregroundStyle(.tertiary).frame(width:8)
+                                Text(model.localized("正文提到")).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
+                                Text("\(grouped.content.count)").font(.system(size:10.5,weight:.medium).monospacedDigit()).foregroundStyle(.tertiary)
+                                Spacer(minLength:0)
+                            }
+                            .padding(.horizontal,10).padding(.vertical,2)
+                            .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        if bodyMatchesExpanded {
+                            LazyVStack(spacing:1) {
+                                ForEach(grouped.content) { hit in SidebarSearchHitRow(hit:hit,query:needle) }
+                            }
                         }
                     }
                 }
-                if grouped.names.isEmpty && grouped.content.isEmpty {
+                if !showNames && !showBody {
                     Text(model.localized("没有找到匹配的文件")).font(.caption).foregroundStyle(.tertiary).padding(.top,25).padding(.horizontal,10)
                 }
             }
         }
+    }
+    private func searchScopeChip(id: Int, title: String, count: Int) -> some View {
+        let active = searchScope == id
+        return Button { searchScope = id } label: {
+            HStack(spacing:3) {
+                Text(title).font(.system(size:10.5,weight:active ? .semibold : .regular))
+                Text("\(count)").font(.system(size:10,weight:.medium).monospacedDigit()).opacity(active ? 0.9 : 0.55)
+            }
+            .foregroundStyle(active ? Color.acPink : Color.secondary)
+            .padding(.horizontal,7).padding(.vertical,3)
+            .background(active ? Color.acPink.opacity(0.13) : Color.wash,in:Capsule())
+        }.buttonStyle(.plain)
     }
     private var modulePages: some View {
         VStack(alignment:.leading,spacing:1) {
@@ -787,33 +833,95 @@ struct FileRow: View {
         .onDrop(of:SidebarDrops.types,delegate:SidebarDropDelegate(model:model,entry:entry,height:nil))
     }
 }
+struct SidebarTitleHitRow: View {
+    @EnvironmentObject var model: AppModel
+    let entry: VaultEntry
+    let query: String
+    @State private var hovering = false
+    private var isCurrentPage: Bool { model.currentPagePath == entry.relativePath || model.splitPath == entry.relativePath }
+    var body: some View {
+        let folder = (entry.relativePath as NSString).deletingLastPathComponent
+        Button { model.openInFocusedColumn(entry) } label: {
+            HStack(alignment:.center,spacing:8) {
+                Image(systemName:FileRow.symbol(ext:entry.ext)).font(.system(size:12,weight:.medium)).frame(width:14)
+                    .foregroundStyle(Color.acPink)
+                VStack(alignment:.leading,spacing:2) {
+                    Text.highlighted(AppModel.editableName(entry),needle:query)
+                        .font(.system(size:13,weight:.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    if !folder.isEmpty {
+                        Text(folder).font(.system(size:10.5)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
+                    }
+                }
+                Spacer(minLength:4)
+                if let badge = FileRow.badge(ext:entry.ext) {
+                    Text(badge).font(.system(size:9,weight:.semibold)).foregroundStyle(isCurrentPage ? Color.acPink : Color.secondary.opacity(0.75))
+                        .padding(.horizontal,4).frame(height:15)
+                        .background(isCurrentPage ? Color.acPink.opacity(0.12) : Color.wash,in:RoundedRectangle(cornerRadius:3))
+                }
+            }
+            .padding(.leading,10).padding(.trailing,8).padding(.vertical,6)
+            .contentShape(Rectangle())
+            .background(isCurrentPage ? Color.acPink.opacity(0.13) : (hovering ? Color.wash : .clear),in:RoundedRectangle(cornerRadius:6))
+        }.buttonStyle(.plain).help(entry.relativePath)
+        .onHover { hovering = $0 }
+        .contextMenu {
+            Button { model.openInSplit(entry) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
+                .disabled(entry.relativePath == model.currentPagePath || entry.relativePath == model.splitPath)
+            Divider()
+            Button { model.startRenaming(entry) } label: { Label(model.localized("重命名"),systemImage:"pencil") }
+            MoveToMenu(entry:entry)
+            Divider()
+            Button(role:.destructive) { model.delete(entry) } label: { Label(model.localized("删除"),systemImage:"trash") }
+        }
+    }
+}
 struct SidebarSearchHitRow: View {
     @EnvironmentObject var model: AppModel
     let hit: AppModel.SearchHit
     let query: String
+    @State private var hovering = false
     private var isCurrentPage: Bool { model.currentPagePath == hit.entry.relativePath || model.splitPath == hit.entry.relativePath }
+    private static func cleanSnippet(_ raw: String) -> String {
+        let stripped = raw
+            .replacingOccurrences(of:"**",with:"")
+            .replacingOccurrences(of:"`",with:"")
+            .replacingOccurrences(of:"|",with:" · ")
+            .replacingOccurrences(of:"#",with:"")
+            .replacingOccurrences(of:"\\s+",with:" ",options:.regularExpression)
+        return stripped.trimmingCharacters(in:.whitespacesAndNewlines)
+    }
     var body: some View {
         let folder = (hit.entry.relativePath as NSString).deletingLastPathComponent
+        let snippet = Self.cleanSnippet(hit.snippet)
         Button { model.openHit(hit.entry,text:query) } label: {
-            HStack(alignment:.top,spacing:8) {
-                Image(systemName:FileRow.symbol(ext:hit.entry.ext)).font(.system(size:12)).frame(width:14).padding(.top,2)
-                    .foregroundStyle(isCurrentPage ? Color.acPink : Color.secondary.opacity(0.65))
-                VStack(alignment:.leading,spacing:3) {
-                    HStack(spacing:5) {
-                        TaggedTitle(name:AppModel.editableName(hit.entry))
-                        if !folder.isEmpty { Text(folder).font(.system(size:10.5)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle) }
-                    }
-                    if !hit.snippet.isEmpty {
-                        Text.highlighted(hit.snippet,needle:query).font(.system(size:11.5)).foregroundStyle(.secondary).lineLimit(2)
+            VStack(alignment:.leading,spacing:3) {
+                HStack(spacing:6) {
+                    Text(AppModel.editableName(hit.entry))
+                        .font(.system(size:12,weight:isCurrentPage ? .medium : .regular))
+                        .foregroundStyle(isCurrentPage ? .primary : .secondary)
+                        .lineLimit(1)
+                    Spacer(minLength:4)
+                    if !folder.isEmpty {
+                        Text(folder.split(separator:"/").first.map(String.init) ?? folder)
+                            .font(.system(size:9.5,weight:.medium))
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
                     }
                 }
-                Spacer(minLength:0)
+                if !snippet.isEmpty {
+                    Text.highlighted(snippet,needle:query)
+                        .font(.system(size:11))
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
             }
-            .foregroundStyle(isCurrentPage ? Color.primary : Color.secondary)
-            .padding(.leading,12).padding(.trailing,10).padding(.vertical,6)
+            .padding(.leading,12).padding(.trailing,10).padding(.vertical,5)
             .contentShape(Rectangle())
-            .background(isCurrentPage ? Color.acPink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:6))
+            .background(isCurrentPage ? Color.acPink.opacity(0.12) : (hovering ? Color.wash : .clear),in:RoundedRectangle(cornerRadius:6))
         }.buttonStyle(.plain).help(hit.entry.relativePath)
+        .onHover { hovering = $0 }
         .contextMenu {
             Button { model.openInSplit(hit.entry) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
                 .disabled(hit.entry.relativePath == model.currentPagePath || hit.entry.relativePath == model.splitPath)
