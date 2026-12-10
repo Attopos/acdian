@@ -589,10 +589,29 @@ class FootnoteWidget extends WidgetType {
   ignoreEvent() { return true; }
 }
 class InlineMathWidget extends WidgetType {
-  constructor(tex) { super(); this.tex=tex; }
-  eq(other) { return other.tex===this.tex; }
-  toDOM() { const span=document.createElement('span'); span.className='cm-inline-math'; try { katex.render(this.tex,span,{throwOnError:false,trust:false}); } catch { span.textContent='$'+this.tex+'$'; } return span; }
-  ignoreEvent() { return false; }
+  constructor(tex,from,to) { super(); this.tex=tex; this.from=from; this.to=to; }
+  eq(other) { return other.tex===this.tex&&other.from===this.from&&other.to===this.to; }
+  toDOM(view) {
+    const span=document.createElement('span'); span.className='cm-inline-math';
+    try { katex.render(this.tex,span,{throwOnError:false,trust:false}); } catch { span.textContent='$'+this.tex+'$'; }
+    span.addEventListener('mousedown',event=>{
+      if(event.detail>=2)return;
+      event.preventDefault();
+      if(!metadata.editable)return;
+      const target=Math.min(this.to,view.state.doc.length);
+      view.dispatch({selection:EditorSelection.cursor(target)});
+      view.focus();
+    });
+    span.addEventListener('dblclick',event=>{
+      if(!metadata.editable)return;
+      event.preventDefault();
+      const target=Math.min(this.from+1,Math.max(this.from,this.to-1));
+      view.dispatch({selection:EditorSelection.cursor(target)});
+      view.focus();
+    });
+    return span;
+  }
+  ignoreEvent() { return true; }
 }
 class DividerWidget extends WidgetType {
   constructor(from,to,language) { super(); Object.assign(this,{from,to,language}); }
@@ -994,15 +1013,25 @@ function decorations(state,reuse=new Map(),blocks=[]) {
     }
     const highlights=/==([^=\n]+)==/g;
     while((match=highlights.exec(line.text))) {const from=line.from+match.index,to=from+match[0].length;if(inlineCodeRanges.some(([a,b])=>from>=a&&from<b))continue;highlightRanges.push([from,to]);list.push(Decoration.mark({class:'cm-live-highlight'}).range(from,to));}
+    const mathRanges=[];
     const inlineMath=/(?<![\\$])\$(?![\s$])((?:\\.|[^$\\\n])+?)(?<![\s\\])\$(?![$\d])/g;
     while((match=inlineMath.exec(line.text))) {
       const from=line.from+match.index,to=from+match[0].length;
       if(inlineCodeRanges.some(([a,b])=>from<b&&to>a))continue;
-      if(metadata.editable&&state.selection.ranges.some(range=>range.to>=from&&range.from<=to))continue;
-      list.push(Decoration.replace({widget:new InlineMathWidget(match[1])}).range(from,to));
+      mathRanges.push([from,to]);
+      if(metadata.editable&&state.selection.ranges.some(range=>range.from>from&&range.to<to))continue;
+      list.push(Decoration.replace({widget:new InlineMathWidget(match[1],from,to)}).range(from,to));
+    }
+    const textMath=/(?<![\\$])\$\$(?![$\s])((?:\\.|[^$\\\n])+?)\$\$(?!\$)/g;
+    while((match=textMath.exec(line.text))) {
+      const from=line.from+match.index,to=from+match[0].length;
+      if(inlineCodeRanges.some(([a,b])=>from<b&&to>a))continue;
+      mathRanges.push([from,to]);
+      if(metadata.editable&&state.selection.ranges.some(range=>range.from>from&&range.to<to))continue;
+      list.push(Decoration.replace({widget:new InlineMathWidget(match[1].trim(),from,to)}).range(from,to));
     }
     const inCodeSpan=(from,to)=>inlineCodeRanges.some(([a,b])=>from<b&&to>a);
-    const skipWord=(from,to)=>inCodeSpan(from,to)||highlightRanges.some(([a,b])=>from<b&&to>a)||commentRanges.some(([a,b])=>from<b&&to>a)||tagSpans.some(([a,b])=>from<b&&to>a)||linkSpans.some(([a,b])=>from<b&&to>a);
+    const skipWord=(from,to)=>inCodeSpan(from,to)||mathRanges.some(([a,b])=>from<b&&to>a)||highlightRanges.some(([a,b])=>from<b&&to>a)||commentRanges.some(([a,b])=>from<b&&to>a)||tagSpans.some(([a,b])=>from<b&&to>a)||linkSpans.some(([a,b])=>from<b&&to>a);
     inlineHTML(line.text,line.from,()=>false,inCodeSpan,list);
     for(const embed of line.text.matchAll(/!\[\[([^\]\n]+)\]\]|!\[([^\]\n]*)\]\(([^)\s]+)\)/g)) {
       const from=line.from+embed.index,to=from+embed[0].length,parsed=embed[1]?parseEmbed(embed[1]):{target:embed[3],width:/\|(\d+)$/.exec(embed[2])?.[1]},url=isImageTarget(parsed.target)&&resourceURL(parsed.target);
@@ -1018,13 +1047,6 @@ function decorations(state,reuse=new Map(),blocks=[]) {
         if(inCodeSpan(from,to)||(note&&mark.index===0))continue;
         list.push(Decoration.replace({widget:new FootnoteWidget(mark[1])}).range(from,to));
       }
-    }
-    const textMath=/(?<![\\$])\$\$(?![$\s])((?:\\.|[^$\\\n])+?)\$\$(?!\$)/g;
-    while((match=textMath.exec(line.text))) {
-      const from=line.from+match.index,to=from+match[0].length;
-      if(inlineCodeRanges.some(([a,b])=>from<b&&to>a))continue;
-      if(metadata.editable&&state.selection.ranges.some(range=>range.to>=from&&range.from<=to))continue;
-      list.push(Decoration.replace({widget:new InlineMathWidget(match[1].trim())}).range(from,to));
     }
     if(voidLine(line)) {
       const prev=n>1?state.doc.line(n-1).text:'',next=n<state.doc.lines?state.doc.line(n+1).text:'';

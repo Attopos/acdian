@@ -88,8 +88,8 @@ html,body,.cm-editor .cm-scroller { overscroll-behavior:none; }
 .cm-editor .cm-live-block .callout { margin:0; }
 .cm-editor .cm-live-block a { cursor:pointer; }
 .cm-editor .cm-block-math { padding:8px 0; overflow-x:auto; }
-.cm-editor .cm-inline-math { padding:0 1px; }
-.cm-editor .cm-inline-math .katex { font-size:1.05em; }
+.cm-editor .cm-inline-math { display:inline-block; vertical-align:baseline; white-space:nowrap; text-indent:0; padding:0 2px; line-height:1.2; cursor:default; }
+.cm-editor .cm-inline-math .katex { font-size:1.05em; display:inline-block; text-indent:0; }
 .cm-editor .cm-block-interactive { cursor:default; overflow:hidden; background:var(--surface); border:1px solid var(--border); border-radius:10px; }
 .cm-editor .cm-interactive-bar { display:flex; align-items:center; gap:6px; padding:5px 8px 5px 14px; border-bottom:1px solid var(--border); font-size:12px; line-height:1.6; color:var(--muted); user-select:none; }
 .cm-editor .cm-interactive-label { flex:1; color:#e57bad; }
