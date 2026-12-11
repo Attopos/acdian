@@ -65,7 +65,7 @@ enum ModuleStore {
         "star", "flag", "target", "trophy", "checklist", "calendar",
         "clock", "map", "airplane", "car", "house", "gift",
     ]
-    static let colors = ["pink","black","rose","plum","amber","teal","sky","graphite"]
+    static let colors = ["crimson","terracotta","amber","olive","emerald","teal","sky","indigo","plum","pink","rose","graphite","black"]
 
     static func load(root: URL) -> [PageModule] {
         if let data = try? Data(contentsOf:root.appendingPathComponent(fileName)),

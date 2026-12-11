@@ -6,30 +6,36 @@ import QuickLookThumbnailing
 enum ModuleStyle {
     static func tile(_ name: String) -> Color {
         switch name {
-        case "black": return Color.ink
-        case "rose": return Color(.sRGB,red:0.88,green:0.42,blue:0.62,opacity:1)
-        case "plum": return Color(.sRGB,red:0.52,green:0.30,blue:0.70,opacity:1)
-        case "amber": return Color(.sRGB,red:0.93,green:0.62,blue:0.16,opacity:1)
+        case "crimson": return Color(.sRGB,red:0.79,green:0.23,blue:0.29,opacity:1)
+        case "terracotta": return Color(.sRGB,red:0.83,green:0.40,blue:0.24,opacity:1)
+        case "amber": return Color(.sRGB,red:0.83,green:0.53,blue:0.09,opacity:1)
+        case "olive": return Color(.sRGB,red:0.42,green:0.56,blue:0.31,opacity:1)
+        case "emerald": return Color(.sRGB,red:0.18,green:0.55,blue:0.39,opacity:1)
         case "teal": return Color(.sRGB,red:0.12,green:0.62,blue:0.56,opacity:1)
         case "sky": return Color(.sRGB,red:0.22,green:0.50,blue:0.92,opacity:1)
+        case "indigo": return Color(.sRGB,red:0.32,green:0.37,blue:0.77,opacity:1)
+        case "plum": return Color(.sRGB,red:0.52,green:0.30,blue:0.70,opacity:1)
+        case "rose": return Color(.sRGB,red:0.88,green:0.42,blue:0.62,opacity:1)
         case "graphite": return Color(.sRGB,red:0.45,green:0.45,blue:0.50,opacity:1)
+        case "black": return Color.ink
         default: return .acPink
         }
     }
     static func accentColor(_ name: String) -> Color {
-        switch name {
-        case "black": return .acPink
-        case "amber": return Color(.sRGB,red:0.83,green:0.53,blue:0.09,opacity:1)
-        default: return tile(name)
-        }
+        name == "black" ? .acPink : tile(name)
     }
     static func accentHex(_ name: String) -> String {
         switch name {
-        case "rose": return "#e06b9e"
-        case "plum": return "#854cb3"
+        case "crimson": return "#c93b4b"
+        case "terracotta": return "#d4653e"
         case "amber": return "#d48817"
+        case "olive": return "#6b8e4e"
+        case "emerald": return "#2e8b63"
         case "teal": return "#1f9e8f"
         case "sky": return "#3880eb"
+        case "indigo": return "#525ec4"
+        case "plum": return "#854cb3"
+        case "rose": return "#e06b9e"
         case "graphite": return "#737380"
         default: return "#d93b86"
         }
@@ -188,12 +194,12 @@ struct ModuleEditor: View {
                 }.padding(1)
             }.frame(height:180).scrollIndicators(.hidden)
             Text(model.localized("颜色")).font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary)
-            HStack(spacing:10) {
+            HStack(spacing:8) {
                 ForEach(ModuleStore.colors,id:\.self) { option in
                     Button { color = option } label: {
-                        Circle().fill(ModuleStyle.tile(option)).frame(width:22,height:22)
+                        Circle().fill(ModuleStyle.tile(option)).frame(width:20,height:20)
                             .overlay(Circle().strokeBorder(Color.faint))
-                            .padding(3).overlay(Circle().strokeBorder(color == option ? Color.acPink : .clear,lineWidth:2))
+                            .padding(2.5).overlay(Circle().strokeBorder(color == option ? Color.acPink : .clear,lineWidth:2))
                     }.buttonStyle(.plain)
                 }
             }
@@ -1125,29 +1131,10 @@ struct ModuleWheelOverlay: View {
                                     model.showModuleHome(mod.id)
                                     closeWheelImmediately()
                                 }
-                                .contextMenu {
-                                    Button {
+                                .overlay {
+                                    RightClickCatcher {
                                         closeWheelImmediately()
                                         editingModule = .edit(mod)
-                                    } label: { Label(model.localized("编辑模块…"),systemImage:"slider.horizontal.3") }
-                                    Menu(model.localized("颜色")) {
-                                        ForEach(ModuleStore.colors,id:\.self) { option in
-                                            Button {
-                                                model.updateModule(mod.id,name:mod.name,icon:mod.icon,color:option)
-                                            } label: {
-                                                if mod.color == option { Label(option.capitalized,systemImage:"checkmark") }
-                                                else { Text(option.capitalized) }
-                                            }
-                                        }
-                                    }
-                                    Divider()
-                                    if let root = model.index?.root {
-                                        Button { NSWorkspace.shared.activateFileViewerSelecting([root.appendingPathComponent(mod.folder)]) } label: {
-                                            Label(model.localized("在 Finder 中显示"),systemImage:"folder")
-                                        }
-                                    }
-                                    Button { model.setModuleHidden(mod.id,true) } label: {
-                                        Label(model.localized("隐藏"),systemImage:"eye.slash")
                                     }
                                 }
                                 .onHover { inside in
@@ -1242,5 +1229,23 @@ private struct ModuleWheelNode: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+private struct RightClickCatcher: NSViewRepresentable {
+    let action: () -> Void
+    func makeNSView(context: Context) -> CatcherView {
+        let view = CatcherView()
+        view.action = action
+        return view
+    }
+    func updateNSView(_ nsView: CatcherView, context: Context) { nsView.action = action }
+    final class CatcherView: NSView {
+        var action: () -> Void = {}
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard let event = NSApp.currentEvent, event.type == .rightMouseDown || event.type == .rightMouseUp else { return nil }
+            return super.hitTest(point)
+        }
+        override func rightMouseDown(with event: NSEvent) { action() }
     }
 }

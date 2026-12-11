@@ -3,13 +3,18 @@ import SwiftUI
 enum ModuleStyle {
     static func tile(_ name: String) -> Color {
         switch name {
-        case "black": return Color.ink
-        case "rose": return Color(.sRGB,red:0.88,green:0.42,blue:0.62,opacity:1)
-        case "plum": return Color(.sRGB,red:0.52,green:0.30,blue:0.70,opacity:1)
-        case "amber": return Color(.sRGB,red:0.93,green:0.62,blue:0.16,opacity:1)
+        case "crimson": return Color(.sRGB,red:0.79,green:0.23,blue:0.29,opacity:1)
+        case "terracotta": return Color(.sRGB,red:0.83,green:0.40,blue:0.24,opacity:1)
+        case "amber": return Color(.sRGB,red:0.83,green:0.53,blue:0.09,opacity:1)
+        case "olive": return Color(.sRGB,red:0.42,green:0.56,blue:0.31,opacity:1)
+        case "emerald": return Color(.sRGB,red:0.18,green:0.55,blue:0.39,opacity:1)
         case "teal": return Color(.sRGB,red:0.12,green:0.62,blue:0.56,opacity:1)
         case "sky": return Color(.sRGB,red:0.22,green:0.50,blue:0.92,opacity:1)
+        case "indigo": return Color(.sRGB,red:0.32,green:0.37,blue:0.77,opacity:1)
+        case "plum": return Color(.sRGB,red:0.52,green:0.30,blue:0.70,opacity:1)
+        case "rose": return Color(.sRGB,red:0.88,green:0.42,blue:0.62,opacity:1)
         case "graphite": return Color(.sRGB,red:0.45,green:0.45,blue:0.50,opacity:1)
+        case "black": return Color.ink
         default: return .acPink
         }
     }
@@ -18,19 +23,20 @@ enum ModuleStyle {
         return LinearGradient(colors:[base,second],startPoint:.topLeading,endPoint:.bottomTrailing)
     }
     static func accentColor(_ name: String) -> Color {
-        switch name {
-        case "black": return .acPink
-        case "amber": return Color(.sRGB,red:0.83,green:0.53,blue:0.09,opacity:1)
-        default: return tile(name)
-        }
+        name == "black" ? .acPink : tile(name)
     }
     static func accentHex(_ name: String) -> String {
         switch name {
-        case "rose": return "#e06b9e"
-        case "plum": return "#854cb3"
+        case "crimson": return "#c93b4b"
+        case "terracotta": return "#d4653e"
         case "amber": return "#d48817"
+        case "olive": return "#6b8e4e"
+        case "emerald": return "#2e8b63"
         case "teal": return "#1f9e8f"
         case "sky": return "#3880eb"
+        case "indigo": return "#525ec4"
+        case "plum": return "#854cb3"
+        case "rose": return "#e06b9e"
         case "graphite": return "#737380"
         default: return "#d93b86"
         }
