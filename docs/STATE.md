@@ -5,12 +5,13 @@
 ## 现在
 
 Mac 和 iOS 版 **1.8.0**（Mind Palace 架构升级版，iOS Build 5 已发 TestFlight）。
-- 首页留白贴纸（Ex Libris）与增强棉纸肌理（2026-12-11，`Sources/StickerStore.swift`、`Sources/AppModel.swift`、`Sources/ModuleViews.swift`、`Sources/WorkspaceView.swift`、`Sources/CommandPalette.swift`、`Sources/ContentView.swift`、`Resources/light.css`、`Resources/reader.css`）：增强全局暖棉纸纹理与纤维细点；新增「添加贴纸…」与「编辑贴纸」（`⌘P` 或首页空白右键唤起），图片自动存入 `Attachments/stickers/`、布局存于 `.acdian-stickers.json`；严格禁止贴入中间正文与 `INDEX` 索引区，支持自由拖拽、缩放、旋转、印章正片叠底与窄窗自动隐藏。
-- 性能与全套 1.8.0 Mind Palace 体验：单层暖纸合成、Subtag 缓存、`50pt` 无 `NSToolbar` 顶栏、左缘悬停通透轮盘、模块主题色贯通选中/高亮、`⌘,` 玫瑰粉双栏设置弹窗、三语全覆盖、`ACMotion` 动效与富文本嵌套格式修复均已落地。
+- 全局图书花边滚动条（2026-12-11，`Sources/ContentView.swift`、`Sources/ModuleViews.swift`、`Sources/WorkspaceView.swift`、`Resources/reader.css`）：首页与正文阅读/编辑器统一为精装书页边线 + 菱形花饰 + 随模块主题色着色的书签细丝滚动条（支持直接拖拽定位，内容未溢出时自动隐身）。
+- 首页留白贴纸（Ex Libris）与自适应宽表（`Sources/StickerStore.swift`、`Resources/rich-table.js`、`Resources/live-editor.css`）：支持右键/`⌘P` 添加与编辑贴纸（严禁贴入中间正文与 `INDEX`、按留白宽度等比缩放、随页面滚动、异步 `512px` 降采样缓存）；4 列及以上表格居中扩展至 `115%`，超宽自动联动横向滚动。
+- 全局共享唯一底层柔噪棉纸 `PaperSurface`（WebView 透明直透）、`50pt` 无 `NSToolbar` 微暗顶栏、左缘翻倍热区模块轮盘、模块主题色贯通选中/高亮、`⌘,` 玫瑰粉双栏设置弹窗、精简 `⌘P` 与三语覆盖均已落地。
 
 ## 下一步
 
-- 在 ACdian Mac 端体验首页右键或 `⌘P` 添加/编辑留白贴纸（拖拽、缩放、旋转、印章融合）与增强后的暖棉纸质感。
+- 在 ACdian Mac 端核验首页与正文页的图书花边滚动条、贴纸切换稳定性与 115% 宽表体验。
 
 ## 注意
 

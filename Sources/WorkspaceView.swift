@@ -7,6 +7,7 @@ struct WorkspaceView: View {
     @State private var showFindBar = false
     @State private var selectedDomain: String?
     @State private var selectedSub: String?
+    @StateObject private var scrollState = BookScrollState()
     @FocusState private var findFocused: Bool
 
     private var document: WorkspaceDocument? {
@@ -104,9 +105,13 @@ struct WorkspaceView: View {
                         HomepageStickerCanvas(moduleFolder:folder,contentWidth:showRail ? 1020 : 760,viewportHeight:viewport.size.height)
                     }
                 }
+                .trackBookScroll(scrollState)
             }
             .scrollIndicators(.hidden)
             .background(Color.clear)
+            .overlay(alignment:.trailing) {
+                BookOrnamentScrollbar(state:scrollState,accent:accent)
+            }
             .overlay(alignment:.bottom) {
                 if let mod = model.activeModule {
                     HomepageStickerEditBar(moduleFolder:mod.folder)

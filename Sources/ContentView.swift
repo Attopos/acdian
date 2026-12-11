@@ -66,6 +66,158 @@ struct PaperSurface: View {
         .allowsHitTesting(false)
     }
 }
+final class BookScrollState: ObservableObject {
+    @Published var fraction: CGFloat = 0
+    @Published var visibleRatio: CGFloat = 1
+    weak var scrollView: NSScrollView?
+    func scrollTo(fraction target: CGFloat) {
+        guard let sv = scrollView, let doc = sv.documentView else { return }
+        let maxOffset = max(0,doc.bounds.height - sv.contentView.bounds.height)
+        let y = min(maxOffset,max(0,target * maxOffset))
+        sv.contentView.scroll(to:NSPoint(x:sv.contentView.bounds.origin.x,y:y))
+        sv.reflectScrolledClipView(sv.contentView)
+    }
+}
+private struct BookScrollAttach: NSViewRepresentable {
+    let state: BookScrollState
+    func makeNSView(context: Context) -> ObserverView {
+        let view = ObserverView()
+        view.state = state
+        return view
+    }
+    func updateNSView(_ nsView: ObserverView, context: Context) {
+        nsView.state = state
+        nsView.attachIfNeeded()
+    }
+    final class ObserverView: NSView {
+        weak var state: BookScrollState?
+        private weak var observedScroll: NSScrollView?
+        private var boundsToken: NSObjectProtocol?
+        private var frameToken: NSObjectProtocol?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            attachIfNeeded()
+        }
+        override func layout() {
+            super.layout()
+            attachIfNeeded()
+        }
+        func attachIfNeeded() {
+            var cursor: NSView? = superview
+            while let v = cursor, !(v is NSScrollView) { cursor = v.superview }
+            guard let sv = cursor as? NSScrollView else { return }
+            if observedScroll === sv { updateMetrics(sv); return }
+            detach()
+            observedScroll = sv
+            state?.scrollView = sv
+            sv.contentView.postsBoundsChangedNotifications = true
+            boundsToken = NotificationCenter.default.addObserver(forName:NSView.boundsDidChangeNotification,object:sv.contentView,queue:.main) { [weak self, weak sv] _ in
+                if let sv { self?.updateMetrics(sv) }
+            }
+            if let doc = sv.documentView {
+                doc.postsFrameChangedNotifications = true
+                frameToken = NotificationCenter.default.addObserver(forName:NSView.frameDidChangeNotification,object:doc,queue:.main) { [weak self, weak sv] _ in
+                    if let sv { self?.updateMetrics(sv) }
+                }
+            }
+            updateMetrics(sv)
+        }
+        private func updateMetrics(_ sv: NSScrollView) {
+            guard let doc = sv.documentView else { return }
+            let docH = doc.bounds.height
+            let visH = sv.contentView.bounds.height
+            guard docH > 1, visH > 1 else { return }
+            let ratio = min(1,visH / docH)
+            let maxOff = max(0,docH - visH)
+            let off = sv.contentView.bounds.origin.y
+            let frac = maxOff > 1 ? min(1,max(0,off / maxOff)) : 0
+            DispatchQueue.main.async { [weak self] in
+                guard let s = self?.state else { return }
+                if abs(s.visibleRatio - ratio) > 0.002 { s.visibleRatio = ratio }
+                if abs(s.fraction - frac) > 0.001 { s.fraction = frac }
+            }
+        }
+        private func detach() {
+            if let t = boundsToken { NotificationCenter.default.removeObserver(t) }
+            if let t = frameToken { NotificationCenter.default.removeObserver(t) }
+            boundsToken = nil; frameToken = nil; observedScroll = nil
+        }
+        deinit { detach() }
+    }
+}
+struct BookOrnamentScrollbar: View {
+    @ObservedObject var state: BookScrollState
+    let accent: Color
+    @State private var hovering = false
+    @State private var dragging = false
+
+    var body: some View {
+        if state.visibleRatio < 0.995 {
+            GeometryReader { geo in
+                let pad: CGFloat = 18
+                let trackH = max(40,geo.size.height - pad * 2)
+                let thumbH = min(trackH * 0.75,max(42,trackH * state.visibleRatio))
+                let travel = max(0,trackH - thumbH)
+                let topY = pad + state.fraction * travel
+                let lit = hovering || dragging
+                ZStack(alignment:.top) {
+                    VStack(spacing:0) {
+                        ornamentDiamond(size:3.5,color:Color.ink.opacity(lit ? 0.24 : 0.13))
+                        Rectangle()
+                            .fill(Color.ink.opacity(lit ? 0.14 : 0.08))
+                            .frame(width:0.8)
+                            .frame(maxHeight:.infinity)
+                        ornamentDiamond(size:3.5,color:Color.ink.opacity(lit ? 0.24 : 0.13))
+                    }
+                    .frame(height:trackH)
+                    .offset(y:pad)
+                    VStack(spacing:3) {
+                        Circle()
+                            .fill(accent.opacity(lit ? 0.72 : 0.36))
+                            .frame(width:2.5,height:2.5)
+                        Rectangle()
+                            .fill(accent.opacity(lit ? 0.78 : 0.42))
+                            .frame(width:1.4)
+                            .frame(maxHeight:.infinity)
+                        ornamentDiamond(size:lit ? 5.5 : 4.5,color:accent.opacity(lit ? 0.92 : 0.52))
+                        Rectangle()
+                            .fill(accent.opacity(lit ? 0.78 : 0.42))
+                            .frame(width:1.4)
+                            .frame(maxHeight:.infinity)
+                        Circle()
+                            .fill(accent.opacity(lit ? 0.72 : 0.36))
+                            .frame(width:2.5,height:2.5)
+                    }
+                    .frame(width:12,height:thumbH)
+                    .offset(y:topY)
+                }
+                .frame(width:14,height:geo.size.height)
+                .contentShape(Rectangle())
+                .onHover { hovering = $0 }
+                .gesture(DragGesture(minimumDistance:0).onChanged { value in
+                    dragging = true
+                    let target = travel > 0 ? (value.location.y - pad - thumbH / 2) / travel : 0
+                    state.scrollTo(fraction:min(1,max(0,target)))
+                }.onEnded { _ in dragging = false })
+                .animation(ACMotion.gentle,value:lit)
+            }
+            .frame(width:14)
+            .padding(.trailing,6)
+        }
+    }
+
+    private func ornamentDiamond(size: CGFloat, color: Color) -> some View {
+        Rectangle()
+            .fill(color)
+            .frame(width:size,height:size)
+            .rotationEffect(.degrees(45))
+    }
+}
+extension View {
+    func trackBookScroll(_ state: BookScrollState) -> some View {
+        background(BookScrollAttach(state:state).allowsHitTesting(false))
+    }
+}
 struct ACdianGlyph: Shape {
     func path(in rect: CGRect) -> Path {
         var strokes = Path()

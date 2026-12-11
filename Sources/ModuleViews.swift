@@ -468,6 +468,7 @@ struct ModuleHomeView: View {
     let module: PageModule
     @State private var selectedTop: String?
     @State private var selectedSub: String?
+    @StateObject private var scrollState = BookScrollState()
     var body: some View {
         let prefix = module.folder + "/"
         let accent = ModuleStyle.accentColor(module.color)
@@ -567,9 +568,13 @@ struct ModuleHomeView: View {
             .overlay {
                 HomepageStickerCanvas(moduleFolder:module.folder,contentWidth:showRail ? 1020 : 760,viewportHeight:viewport.size.height)
             }
+            .trackBookScroll(scrollState)
         }
         .scrollIndicators(.hidden)
         .background(Color.clear)
+        .overlay(alignment:.trailing) {
+            BookOrnamentScrollbar(state:scrollState,accent:accent)
+        }
         .overlay(alignment:.bottom) {
             HomepageStickerEditBar(moduleFolder:module.folder)
         }
