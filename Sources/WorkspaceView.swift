@@ -5,6 +5,7 @@ struct WorkspaceView: View {
     let file: VaultEntry
     @State private var query = ""
     @State private var showFindBar = false
+    @State private var selectedDomain: String?
     @FocusState private var findFocused: Bool
 
     private var document: WorkspaceDocument? {
@@ -24,12 +25,28 @@ struct WorkspaceView: View {
     var body: some View {
         if let doc = document {
             let needle = showFindBar ? AppModel.searchFold(query.trimmingCharacters(in:.whitespaces)) : ""
-            let items = unifiedItems(doc,needle:needle)
+            let allItems = unifiedItems(doc,needle:needle)
+            let items = selectedDomain == nil ? allItems : allItems.filter { $0.domain == selectedDomain }
             ScrollView {
                 VStack(alignment:.leading,spacing:24) {
                     VStack(alignment:.leading,spacing:6) {
-                        header(doc)
-                        if let mod = model.activeModule, let resume = model.lastReadPage(in:mod) {
+                        HStack(alignment:.firstTextBaseline,spacing:12) {
+                            header(doc)
+                            if let domain = selectedDomain {
+                                Button { withAnimation(.easeOut(duration:0.15)) { selectedDomain = nil } } label: {
+                                    HStack(spacing:4) {
+                                        Text(domain).font(.system(size:11.5,weight:.medium))
+                                        Image(systemName:"xmark").font(.system(size:8.5,weight:.bold))
+                                    }
+                                    .foregroundStyle(Color.acPink)
+                                    .padding(.horizontal,8).padding(.vertical,3.5)
+                                    .background(Color.acPink.opacity(0.11),in:Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            Spacer(minLength:0)
+                        }
+                        if selectedDomain == nil, let mod = model.activeModule, let resume = model.lastReadPage(in:mod) {
                             ContinueReadingRow(title:AppModel.editableName(resume)) { model.open(resume) }
                         }
                     }
@@ -41,9 +58,11 @@ struct WorkspaceView: View {
                                 if index > 0 {
                                     Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,10)
                                 }
-                                WorkspaceIndexRow(title:item.title,domain:item.domain,enabled:!(item.page ?? "").isEmpty) {
+                                WorkspaceIndexRow(title:item.title,domain:item.domain,enabled:!(item.page ?? "").isEmpty,onOpen:{
                                     if let page = item.page, !page.isEmpty { openPath(page) }
-                                }
+                                },onDomain:{ picked in
+                                    withAnimation(.easeOut(duration:0.15)) { selectedDomain = selectedDomain == picked ? nil : picked }
+                                })
                                 .contextMenu {
                                     if let raw = item.page, let entry = resolveEntry(raw) {
                                         Button { model.openInSplit(entry) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
@@ -81,6 +100,7 @@ struct WorkspaceView: View {
             .onChange(of:file.id) { _, _ in
                 showFindBar = false
                 query = ""
+                selectedDomain = nil
             }
         } else {
             VStack(spacing:12) {
@@ -193,33 +213,42 @@ private struct WorkspaceIndexRow: View {
     let title: String
     let domain: String
     let enabled: Bool
-    let action: () -> Void
+    let onOpen: () -> Void
+    let onDomain: (String) -> Void
     @State private var hovered = false
+    @State private var domainHovered = false
 
     var body: some View {
-        Button(action:action) {
-            HStack(alignment:.firstTextBaseline,spacing:16) {
+        HStack(alignment:.firstTextBaseline,spacing:16) {
+            Button(action:onOpen) {
                 Text(title)
                     .font(.system(size:14.5,weight:hovered ? .medium : .regular))
                     .foregroundStyle(hovered ? Color.primary : Color.primary.opacity(0.88))
                     .lineLimit(1)
                     .truncationMode(.tail)
-                Spacer(minLength:12)
-                if !domain.isEmpty {
+                    .frame(maxWidth:.infinity,alignment:.leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!enabled)
+            if !domain.isEmpty {
+                Button { onDomain(domain) } label: {
                     Text(domain)
                         .font(.system(size:12))
-                        .foregroundStyle(hovered ? Color.secondary : Color.secondary.opacity(0.6))
+                        .foregroundStyle(domainHovered ? Color.acPink : (hovered ? Color.secondary : Color.secondary.opacity(0.6)))
                         .lineLimit(1)
+                        .padding(.horizontal,4).padding(.vertical,2)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .onHover { domainHovered = $0 }
             }
-            .padding(.horizontal,10)
-            .padding(.vertical,11)
-            .frame(maxWidth:.infinity,alignment:.leading)
-            .background(hovered ? Color.wash : .clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
-            .contentShape(RoundedRectangle(cornerRadius:8,style:.continuous))
         }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
+        .padding(.horizontal,10)
+        .padding(.vertical,11)
+        .frame(maxWidth:.infinity,alignment:.leading)
+        .background(hovered ? Color.wash : .clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
+        .contentShape(RoundedRectangle(cornerRadius:8,style:.continuous))
         .onHover { hovered = $0 }
     }
 }

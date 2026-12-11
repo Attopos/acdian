@@ -437,22 +437,39 @@ private struct ModuleDropDelegate: DropDelegate {
 struct ModuleHomeView: View {
     @EnvironmentObject var model: AppModel
     let module: PageModule
+    @State private var selectedDomain: String?
     var body: some View {
         let prefix = module.folder + "/"
         let pages: [VaultEntry] = model.memo("pages:" + module.folder) { (model.index?.files ?? []).filter { $0.relativePath.hasPrefix(prefix) && $0.ext == "md" } }
         let sorted: [VaultEntry] = model.memo("sorted:" + module.folder) { Array(pages.sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }.prefix(200)) }
+        let visible = selectedDomain == nil ? sorted : sorted.filter { pageDomain($0,prefix:prefix) == selectedDomain }
         ScrollView {
             VStack(alignment:.leading,spacing:24) {
                 VStack(alignment:.leading,spacing:6) {
-                    Text(module.name)
-                        .font(.system(size:32,weight:.bold,design:.serif))
-                        .tracking(-0.3)
-                        .padding(.horizontal,10)
-                    if let resume = model.lastReadPage(in:module) {
+                    HStack(alignment:.firstTextBaseline,spacing:12) {
+                        Text(module.name)
+                            .font(.system(size:32,weight:.bold,design:.serif))
+                            .tracking(-0.3)
+                        if let domain = selectedDomain {
+                            Button { withAnimation(.easeOut(duration:0.15)) { selectedDomain = nil } } label: {
+                                HStack(spacing:4) {
+                                    Text(domain).font(.system(size:11.5,weight:.medium))
+                                    Image(systemName:"xmark").font(.system(size:8.5,weight:.bold))
+                                }
+                                .foregroundStyle(Color.acPink)
+                                .padding(.horizontal,8).padding(.vertical,3.5)
+                                .background(Color.acPink.opacity(0.11),in:Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Spacer(minLength:0)
+                    }
+                    .padding(.horizontal,10)
+                    if selectedDomain == nil, let resume = model.lastReadPage(in:module) {
                         ContinueReadingRow(title:AppModel.editableName(resume)) { model.open(resume) }
                     }
                 }
-                if sorted.isEmpty {
+                if visible.isEmpty {
                     Text(model.localized("这个模块还没有页面，按 ⌘N 新建。"))
                         .font(.system(size:13.5))
                         .foregroundStyle(.secondary)
@@ -460,12 +477,14 @@ struct ModuleHomeView: View {
                         .padding(.top,24)
                 } else {
                     LazyVStack(alignment:.leading,spacing:0) {
-                        ForEach(Array(sorted.enumerated()),id:\.element.id) { index, page in
+                        ForEach(Array(visible.enumerated()),id:\.element.id) { index, page in
                             if index > 0 {
                                 Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,10)
                             }
-                            let domain = String(page.relativePath.dropFirst(prefix.count)).components(separatedBy:"/").dropLast().joined(separator:" / ")
-                            ModuleIndexRow(title:AppModel.editableName(page),domain:domain) { model.open(page) }
+                            let domain = pageDomain(page,prefix:prefix)
+                            ModuleIndexRow(title:AppModel.editableName(page),domain:domain,onOpen:{ model.open(page) },onDomain:{ picked in
+                                withAnimation(.easeOut(duration:0.15)) { selectedDomain = selectedDomain == picked ? nil : picked }
+                            })
                                 .contextMenu {
                                     Button { model.openInSplit(page) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
                                     Button { model.services.reveal(page.url) } label: { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
@@ -485,6 +504,10 @@ struct ModuleHomeView: View {
             .frame(maxWidth:.infinity)
         }
         .background(Color.canvas)
+        .onChange(of:module.id) { _, _ in selectedDomain = nil }
+    }
+    private func pageDomain(_ page: VaultEntry, prefix: String) -> String {
+        String(page.relativePath.dropFirst(prefix.count)).components(separatedBy:"/").dropLast().joined(separator:" / ")
     }
 }
 
@@ -527,32 +550,41 @@ struct ContinueReadingRow: View {
 private struct ModuleIndexRow: View {
     let title: String
     let domain: String
-    let action: () -> Void
+    let onOpen: () -> Void
+    let onDomain: (String) -> Void
     @State private var hovered = false
+    @State private var domainHovered = false
 
     var body: some View {
-        Button(action:action) {
-            HStack(alignment:.firstTextBaseline,spacing:16) {
+        HStack(alignment:.firstTextBaseline,spacing:16) {
+            Button(action:onOpen) {
                 Text(title)
                     .font(.system(size:14.5,weight:hovered ? .medium : .regular))
                     .foregroundStyle(hovered ? Color.primary : Color.primary.opacity(0.88))
                     .lineLimit(1)
                     .truncationMode(.tail)
-                Spacer(minLength:12)
-                if !domain.isEmpty {
+                    .frame(maxWidth:.infinity,alignment:.leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if !domain.isEmpty {
+                Button { onDomain(domain) } label: {
                     Text(domain)
                         .font(.system(size:12))
-                        .foregroundStyle(hovered ? Color.secondary : Color.secondary.opacity(0.6))
+                        .foregroundStyle(domainHovered ? Color.acPink : (hovered ? Color.secondary : Color.secondary.opacity(0.6)))
                         .lineLimit(1)
+                        .padding(.horizontal,4).padding(.vertical,2)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .onHover { domainHovered = $0 }
             }
-            .padding(.horizontal,10)
-            .padding(.vertical,11)
-            .frame(maxWidth:.infinity,alignment:.leading)
-            .background(hovered ? Color.wash : .clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
-            .contentShape(RoundedRectangle(cornerRadius:8,style:.continuous))
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal,10)
+        .padding(.vertical,11)
+        .frame(maxWidth:.infinity,alignment:.leading)
+        .background(hovered ? Color.wash : .clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
+        .contentShape(RoundedRectangle(cornerRadius:8,style:.continuous))
         .onHover { hovered = $0 }
     }
 }
