@@ -694,27 +694,32 @@ struct AttachmentsView: View {
             case .unused: return counted && model.allPagesSearched && usage[file.relativePath] == nil
             }
         }
-        VStack(alignment:.leading,spacing:16) {
-            HStack(alignment:.firstTextBaseline,spacing:12) {
-                Text(module.name).font(.system(size:28,weight:.bold))
-                Text(ByteCountFormatter.string(fromByteCount:Int64(media.reduce(0) { $0 + $1.size }),countStyle:.file)).font(.system(size:12)).foregroundStyle(.secondary)
-                Spacer()
-                if model.modules.contains(where: { $0.id == module.id }) {
-                    Button { model.setModuleHidden(module.id,!module.hidden) } label: {
-                        Label(module.hidden ? model.localized("取消隐藏") : model.localized("隐藏此模块"),systemImage:module.hidden ? "eye" : "eye.slash").font(.system(size:11))
-                    }.buttonStyle(.bordered).help(model.localized("隐藏后不在模块和侧栏中显示，附件照常使用。"))
+        let accent = ModuleStyle.accentColor(module.color)
+        BookScrollView(accent:accent,inset:22,trailing:6) {
+            VStack(alignment:.leading,spacing:18) {
+                HStack(alignment:.firstTextBaseline,spacing:12) {
+                    Text(module.name).font(.editorial(32,weight:.bold)).tracking(-0.3)
+                    Text(ByteCountFormatter.string(fromByteCount:Int64(media.reduce(0) { $0 + $1.size }),countStyle:.file)).font(.editorial(13)).foregroundStyle(.secondary)
+                    Spacer()
+                    if model.modules.contains(where: { $0.id == module.id }) {
+                        Button { model.setModuleHidden(module.id,!module.hidden) } label: {
+                            Label(module.hidden ? model.localized("取消隐藏") : model.localized("隐藏此模块"),systemImage:module.hidden ? "eye" : "eye.slash").font(.system(size:11))
+                        }.buttonStyle(.bordered).help(model.localized("隐藏后不在模块和侧栏中显示，附件照常使用。"))
+                    }
                 }
-            }
-            Text(model.localized("在页面中删掉图片或视频后，没有其他页面引用的附件会自动移到垃圾桶，15 天内可恢复。")).font(.system(size:11)).foregroundStyle(.secondary)
-            SettingsSegments(options:Filter.allCases,selection:filter,title:{ title($0) }) { filter = $0 }.frame(maxWidth:360)
-            BookScrollView(accent:model.accentColor,inset:18,trailing:6) {
-                LazyVGrid(columns:columns,spacing:16) {
+                Text(model.localized("在页面中删掉图片或视频后，没有其他页面引用的附件会自动移到垃圾桶，15 天内可恢复。")).font(.system(size:11.5)).foregroundStyle(.secondary)
+                SettingsSegments(options:Filter.allCases,selection:filter,title:{ title($0) },choose:{ filter = $0 },accent:accent).frame(maxWidth:360)
+                LazyVGrid(columns:columns,spacing:18) {
                     ForEach(shown) { file in AttachmentCard(file:file,pages:usage[file.relativePath] ?? [],counted:counted) }
-                }.padding(.bottom,20)
+                }
+                .padding(.top,4)
                 if shown.isEmpty { Text(model.localized("没有找到匹配的文件")).font(.system(size:12)).foregroundStyle(.tertiary).frame(maxWidth:.infinity).padding(.top,40) }
             }
+            .padding(.horizontal,48)
+            .padding(.vertical,44)
+            .frame(maxWidth:960,alignment:.leading)
+            .frame(maxWidth:.infinity,alignment:.top)
         }
-        .padding(.horizontal,32).padding(.top,26).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
         .background(Color.clear)
         .task(id:"\(model.index?.files.count ?? 0)-\(model.searchedPageCount)-\(module.folder)") { await countUsage() }
     }
