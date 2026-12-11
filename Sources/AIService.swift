@@ -1,0 +1,194 @@
+import Foundation
+import Security
+import SwiftUI
+import AppKit
+
+enum AIKeychain {
+    private static let service = "com.acdian.reader.ai"
+    private static let account = "apiKey"
+
+    static func load() -> String {
+        let query: [String:Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess, let data = result as? Data, let text = String(data: data, encoding: .utf8) else { return "" }
+        return text
+    }
+
+    static func save(_ value: String) {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let query: [String:Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        SecItemDelete(query as CFDictionary)
+        guard !trimmed.isEmpty, let data = trimmed.data(using: .utf8) else { return }
+        var item = query
+        item[kSecValueData as String] = data
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        SecItemAdd(item as CFDictionary, nil)
+    }
+}
+
+struct AIConfig {
+    static let defaultBaseURL = "https://api.deepseek.com"
+    static let defaultModel = "deepseek-flash"
+
+    var baseURL: String
+    var model: String
+    var apiKey: String
+
+    var isReady: Bool { !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var authorTag: String {
+        let lower = model.lowercased()
+        if lower.contains("deepseek") { return "@deepseek" }
+        if lower.contains("claude") { return "@claude" }
+        if lower.contains("gemini") { return "@gemini" }
+        if lower.contains("gpt") || lower.contains("o1") || lower.contains("o3") { return "@gpt" }
+        let stem = lower.split(whereSeparator: { $0 == "/" || $0 == "-" || $0 == ":" }).first.map(String.init) ?? "ai"
+        return "@" + (stem.isEmpty ? "ai" : stem)
+    }
+
+    var endpointURL: URL? {
+        var clean = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.isEmpty { clean = Self.defaultBaseURL }
+        while clean.hasSuffix("/") { clean.removeLast() }
+        if clean.hasSuffix("/chat/completions") { return URL(string: clean) }
+        if clean.hasSuffix("/v1") { return URL(string: clean + "/chat/completions") }
+        return URL(string: clean + "/v1/chat/completions")
+    }
+}
+
+enum AIServiceError: LocalizedError {
+    case missingKey
+    case invalidURL
+    case httpError(Int, String)
+    case emptyResponse
+
+    var errorDescription: String? {
+        switch self {
+        case .missingKey: return "请先在左下角「设置」中填写 AI API Key。"
+        case .invalidURL: return "AI Base URL 格式无效。"
+        case .httpError(let code, let detail): return "AI 请求失败（HTTP \(code)）：\(detail)"
+        case .emptyResponse: return "AI 未返回有效内容。"
+        }
+    }
+}
+
+enum AIService {
+    static func complete(config: AIConfig, system: String, user: String) async throws -> String {
+        let key = config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { throw AIServiceError.missingKey }
+        guard let url = config.endpointURL else { throw AIServiceError.invalidURL }
+        let model = config.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body: [String:Any] = [
+            "model": model.isEmpty ? AIConfig.defaultModel : model,
+            "messages": [
+                ["role": "system", "content": system],
+                ["role": "user", "content": user]
+            ],
+            "temperature": 0.4
+        ]
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 60
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let text = String(data: data, encoding: .utf8) ?? ""
+            throw AIServiceError.httpError(status, String(text.prefix(200)))
+        }
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String:Any],
+              let choices = json["choices"] as? [[String:Any]],
+              let message = choices.first?["message"] as? [String:Any],
+              let content = message["content"] as? String else {
+            throw AIServiceError.emptyResponse
+        }
+        let cleaned = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { throw AIServiceError.emptyResponse }
+        return cleaned
+    }
+}
+
+struct AISummaryOverlay: View {
+    @EnvironmentObject var model: AppModel
+    @State private var copied = false
+
+    var body: some View {
+        PaletteOverlay(width:620,onClose:{ model.dismissAISummary() }) {
+            HStack(spacing:10) {
+                Image(systemName:"sparkles").font(.system(size:14,weight:.medium)).foregroundStyle(Color.acPink)
+                Text(model.aiSummaryTitle ?? "")
+                    .font(.system(size:15,weight:.semibold,design:.serif))
+                    .lineLimit(1)
+                Spacer()
+                if !model.aiSummaryBody.isEmpty {
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(model.aiSummaryBody,forType:.string)
+                        copied = true
+                        DispatchQueue.main.asyncAfter(deadline:.now() + 1.5) { copied = false }
+                    } label: {
+                        Text(model.localized(copied ? "已复制" : "复制"))
+                            .font(.system(size:11.5,weight:.medium))
+                            .foregroundStyle(copied ? Color.acPink : .secondary)
+                            .padding(.horizontal,9).padding(.vertical,4)
+                            .background(Color.wash,in:Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                Button { model.dismissAISummary() } label: {
+                    Image(systemName:"xmark").font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary)
+                        .frame(width:24,height:24).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal,18).frame(height:50)
+
+            Rectangle().fill(Color.faint).frame(height:1)
+
+            ScrollView {
+                VStack(alignment:.leading,spacing:12) {
+                    if model.aiSummaryLoading {
+                        HStack(spacing:10) {
+                            ProgressView().controlSize(.small)
+                            Text(model.localized("正在提炼…")).font(.system(size:13)).foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical,24)
+                    } else if let error = model.aiSummaryError {
+                        Text(error).font(.system(size:13)).foregroundStyle(Color.acPink).textSelection(.enabled)
+                    } else if let attributed = try? AttributedString(markdown:model.aiSummaryBody,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) {
+                        Text(attributed)
+                            .font(.system(size:14))
+                            .lineSpacing(6)
+                            .foregroundStyle(.primary)
+                            .textSelection(.enabled)
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                    } else {
+                        Text(model.aiSummaryBody)
+                            .font(.system(size:14))
+                            .lineSpacing(6)
+                            .foregroundStyle(.primary)
+                            .textSelection(.enabled)
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                    }
+                }
+                .padding(20)
+            }
+            .frame(maxHeight:460)
+            .fixedSize(horizontal:false,vertical:true)
+        }
+    }
+}

@@ -2,6 +2,7 @@ import { StateField, StateEffect, Transaction, Prec } from '@codemirror/state';
 import { EditorView, Decoration, ViewPlugin, keymap } from '@codemirror/view';
 import { invertedEffects } from '@codemirror/commands';
 import { editorLanguage, messagesForLanguage } from './ui-language.js';
+import { ask } from './editor-extras.js';
 
 const CONTEXT=32;
 const newID=()=>globalThis.crypto?.randomUUID?.()??(Date.now().toString(36)+Math.random().toString(36).slice(2,10));
@@ -182,6 +183,7 @@ export function startComment(view) {
 const svg=paths=>`<svg viewBox="0 0 20 20" aria-hidden="true">${paths.map(d=>`<path d="${d}"/>`).join('')}</svg>`;
 export const commentIcon=svg(['M4 5.5A1.5 1.5 0 0 1 5.5 4h9A1.5 1.5 0 0 1 16 5.5v6a1.5 1.5 0 0 1-1.5 1.5H9l-3.5 3v-3h0A1.5 1.5 0 0 1 4 11.5z','M7.5 7.5h5','M7.5 10h3']);
 const icons={
+  ai:svg(['M10 3l1.4 4.2L15.6 8.6l-4.2 1.4L10 14.2l-1.4-4.2L4.4 8.6l4.2-1.4z','M15.5 13l.6 1.7 1.7.6-1.7.6-.6 1.7-.6-1.7-1.7-.6 1.7-.6z']),
   resolve:svg(['M4.5 10.5l3.5 3.5 7.5-8']),
   reopen:svg(['M5 9a5 5 0 1 1 1.5 4.5','M5 5v4h4']),
   remove:svg(['M5 6h10','M8 6V4.5h4V6','M6.5 6l.7 9.5h5.6l.7-9.5']),
@@ -356,9 +358,10 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     const dom=document.createElement('div');dom.className='cm-comment-card';dom.dataset.id=id;
     const head=document.createElement('div');head.className='cm-comment-head';
     const quote=document.createElement('div');quote.className='cm-comment-quote';
+    const ai=this.tool(()=>this.askAI(id));ai.classList.add('cm-comment-ai');
     const resolve=this.tool(()=>{const thread=this.thread(id);if(!thread)return;if(!thread.replies.length){this.dispatch(removeThread.of(id));return;}this.dispatch(updateThread.of({id,solved:!thread.solved}),setActive.of(null));});
     const remove=this.tool(()=>this.dispatch(removeThread.of(id)));
-    head.append(quote,resolve,remove);
+    head.append(quote,ai,resolve,remove);
     if(globalThis.acdianTouch){const hide=this.tool(()=>this.setCollapsed(true));hide.classList.add('cm-comments-collapse');hide.innerHTML=icons.collapse;hide.title=this.strings().collapse;hide.setAttribute('aria-label',this.strings().collapse);head.append(hide);}
     const replies=document.createElement('div');replies.className='cm-comment-replies';
     const composer=document.createElement('div');composer.className='cm-comment-composer';
@@ -379,7 +382,23 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
       const thread=this.thread(id);
       if(thread&&!thread.replies.length&&!input.value.trim()&&document.activeElement!==input)this.dispatch(removeThread.of(id));
     },200));
-    return {dom,quote,resolve,remove,replies,input,thread:null};
+    return {dom,quote,ai,resolve,remove,replies,input,thread:null};
+  }
+  async askAI(id) {
+    const card=this.cards.get(id),thread=this.thread(id);
+    if(!card||!thread||!thread.replies.length||card.ai.classList.contains('loading'))return;
+    card.ai.classList.add('loading');
+    const quote=thread.whole?'':thread.detached?(thread.quote||''):this.view.state.sliceDoc(thread.from,thread.to);
+    const history=thread.replies.map(r=>r.text).join('\n\n---\n\n');
+    const result=await ask(config.post,{type:'askAIComment',quote,history,context:this.view.state.doc.toString().slice(0,12000)},65000);
+    card.ai.classList.remove('loading');
+    const latest=this.thread(id);
+    if(!latest)return;
+    if(result&&typeof result.answer==='string'&&result.answer.trim()) {
+      this.dispatch(updateThread.of({id,replies:[...latest.replies,{id:newID(),text:result.answer.trim(),created:Date.now()}]}));
+    } else if(result&&typeof result.error==='string'&&result.error.trim()) {
+      this.dispatch(updateThread.of({id,replies:[...latest.replies,{id:newID(),text:'@ai '+result.error.trim(),created:Date.now()}]}));
+    }
   }
   tool(run) {
     const button=document.createElement('button');button.type='button';button.className='cm-comment-tool';
@@ -408,6 +427,7 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     card.dom.classList.toggle('detached',!!thread.detached);
     card.quote.textContent=thread.whole?strings.page:thread.detached?strings.detached.replace('%s',(thread.quote||'').replace(/\s+/g,' ')):this.view.state.sliceDoc(thread.from,thread.to).replace(/\s+/g,' ');
     card.quote.title=card.quote.textContent;
+    card.ai.innerHTML=icons.ai;card.ai.title='AI';card.ai.setAttribute('aria-label','AI');card.ai.hidden=!thread.replies.length;
     card.resolve.innerHTML=thread.solved?icons.reopen:icons.resolve;
     card.resolve.title=thread.solved?strings.reopen:strings.resolve;card.resolve.setAttribute('aria-label',card.resolve.title);
     card.resolve.hidden=!thread.replies.length;

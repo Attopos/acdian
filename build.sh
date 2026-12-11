@@ -6,7 +6,7 @@ APP="${ACDIAN_BUILD_DIR:-/private/tmp/acdian-build-$UID}/ACdian.app"
 MODULE_CACHE="${ACDIAN_MODULE_CACHE:-/private/tmp/acdian-swift-cache-$UID}"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$MODULE_CACHE"
-xcrun swiftc -swift-version 5 -O -module-cache-path "$MODULE_CACHE" -target arm64-apple-macos14.0 -framework SwiftUI -framework AppKit -framework WebKit -framework PDFKit -framework UniformTypeIdentifiers -framework AVKit -framework QuickLookThumbnailing Sources/*.swift -o "$APP/Contents/MacOS/acdian"
+xcrun swiftc -swift-version 5 -O -module-cache-path "$MODULE_CACHE" -target arm64-apple-macos14.0 -framework SwiftUI -framework AppKit -framework WebKit -framework PDFKit -framework UniformTypeIdentifiers -framework AVKit -framework QuickLookThumbnailing -framework Security Sources/*.swift -o "$APP/Contents/MacOS/acdian"
 cp -R Resources/. "$APP/Contents/Resources/"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

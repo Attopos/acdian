@@ -353,6 +353,10 @@ body.cm-block-dragging,body.cm-block-dragging * { cursor:grabbing !important; us
 .cm-comment-tool { display:inline-flex; align-items:center; justify-content:center; flex:0 0 24px; width:24px; height:24px; margin:0; padding:0; border:0; border-radius:5px; background:transparent; color:var(--faint); cursor:pointer; }
 .cm-comment-tool[hidden] { display:none; }
 .cm-comment-tool:hover { background:var(--hover-strong); color:var(--menu-text); }
+.cm-comment-tool.cm-comment-ai { color:var(--list-dot); opacity:.8; }
+.cm-comment-tool.cm-comment-ai:hover { opacity:1; }
+@keyframes cm-ai-pulse { 0%,100% { opacity:.35; } 50% { opacity:1; } }
+.cm-comment-tool.cm-comment-ai.loading { animation:cm-ai-pulse 1s ease-in-out infinite; pointer-events:none; }
 .cm-comment-tool svg, .cm-comment-badge svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
 .cm-comment-replies:not(:empty) { margin-top:4px; }
 .cm-comment-reply { padding:4px 0 6px; }

@@ -127,7 +127,11 @@ struct CommandPaletteView: View {
         list.append(Item(id:"quick-jump",title:model.localized("跳转到页面…"),subtitle:"",icon:"arrow.right.doc.on.clipboard",shortcut:"⌘O",keywords:"jump open quick switcher 跳转 打开") { model.showingJump = true })
         list.append(Item(id:"vault-search",title:model.localized("搜索全部页面"),subtitle:"",icon:"magnifyingglass",shortcut:"⇧⌘F",keywords:"search all global 全局搜索 查找") { model.showingSearch = true })
         if isMD {
+            list.append(Item(id:"ai-summarize-page",title:model.localized("AI 总结当前页"),subtitle:model.aiModel,icon:"sparkles",shortcut:"",keywords:"ai summary summarize deepseek 总结 提炼 摘要") { model.summarizeCurrentPage() })
             list.append(Item(id:"backlinks",title:model.localized("显示或隐藏反向链接"),subtitle:"",icon:"arrow.turn.up.left",shortcut:"⇧⌘B",keywords:"backlinks mentions 反向链接 双链 提及") { withAnimation(.easeOut(duration:0.18)) { model.showBacklinks.toggle() } })
+        }
+        if let mod = model.activeModule {
+            list.append(Item(id:"ai-summarize-module",title:model.localized("AI 总结当前模块"),subtitle:mod.name,icon:"sparkles",shortcut:"",keywords:"ai module summary overview deepseek 模块 总结 导览") { model.summarizeActiveModule() })
         }
         list.append(Item(id:"wide-page",title:model.localized(model.widePage ? "标准页宽" : "宽版页面"),subtitle:"",icon:"arrow.left.and.right.square",shortcut:"⌥⌘W",keywords:"wide page narrow width 宽版 页宽 布局") { model.toggleWidePage() })
         list.append(Item(id:"toggle-sidebar",title:model.localized("显示或隐藏侧栏"),subtitle:"",icon:"sidebar.left",shortcut:"⌃⌘S",keywords:"sidebar toggle 侧栏") { withAnimation(.easeInOut(duration:0.18)) { model.showSidebar.toggle() } })

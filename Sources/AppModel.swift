@@ -184,6 +184,75 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     private var cleanupTimer: Timer?
     private let attachmentCleanupDelay: TimeInterval
     private var draftFolder = ""
+    @Published var aiBaseURL: String = UserDefaults.standard.string(forKey:"aiBaseURL") ?? AIConfig.defaultBaseURL {
+        didSet { UserDefaults.standard.set(aiBaseURL,forKey:"aiBaseURL") }
+    }
+    @Published var aiModel: String = UserDefaults.standard.string(forKey:"aiModel") ?? AIConfig.defaultModel {
+        didSet { UserDefaults.standard.set(aiModel,forKey:"aiModel") }
+    }
+    @Published var aiKeyConfigured: Bool = !AIKeychain.load().isEmpty
+    func saveAIKey(_ key: String) {
+        AIKeychain.save(key)
+        aiKeyConfigured = !AIKeychain.load().isEmpty
+    }
+    var aiConfig: AIConfig { AIConfig(baseURL:aiBaseURL,model:aiModel,apiKey:AIKeychain.load()) }
+    @Published var aiSummaryTitle: String?
+    @Published var aiSummaryBody: String = ""
+    @Published var aiSummaryLoading = false
+    @Published var aiSummaryError: String?
+    private var aiSummaryTask: Task<Void,Never>?
+    func dismissAISummary() {
+        aiSummaryTask?.cancel(); aiSummaryTask = nil
+        aiSummaryTitle = nil; aiSummaryBody = ""; aiSummaryError = nil; aiSummaryLoading = false
+    }
+    func summarizeCurrentPage() {
+        guard let entry = selected, entry.ext == "md" else { return }
+        let title = Self.editableName(entry)
+        let content = String(text.prefix(16000))
+        runAISummary(
+            title:title,
+            system:"你是精炼的知识整理助手。请用中文输出高密度、结构清晰的内容提炼：先用一句话概括核心主旨，再用 3-6 条要点总结关键逻辑与结论。不要寒暄。",
+            user:"文章标题：《\(title)》\n\n正文：\n\(content)"
+        )
+    }
+    func summarizeActiveModule() {
+        guard let mod = activeModule, let index else { return }
+        let prefix = mod.folder + "/"
+        let pages = index.files.filter { $0.relativePath.hasPrefix(prefix) && $0.ext == "md" }
+            .sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
+        var corpus = ""
+        for page in pages.prefix(40) {
+            let sub = String(page.relativePath.dropFirst(prefix.count))
+            let snippet = (searchCache[page.relativePath] ?? "").prefix(240).replacingOccurrences(of:"\n",with:" ")
+            corpus += "- \(sub)：\(snippet)\n"
+        }
+        runAISummary(
+            title:"\(mod.name) · \(localized("模块总览"))",
+            system:"你是个人知识库（Mind Palace）整理助手。请根据该模块下的文件清单与片段，用中文提炼一份安静、高密度的模块导览：1) 这个模块的核心主题与知识脉络（2-3 句）；2) 当前沉淀的 3-5 个重点方向；3) 近期关注点。不要寒暄。",
+            user:"模块名：\(mod.name)（共 \(pages.count) 篇）\n\n文件与摘录：\n\(corpus)"
+        )
+    }
+    private func runAISummary(title: String, system: String, user: String) {
+        let config = aiConfig
+        aiSummaryTask?.cancel()
+        aiSummaryTitle = title; aiSummaryBody = ""; aiSummaryError = nil; aiSummaryLoading = true
+        aiSummaryTask = Task { [weak self] in
+            do {
+                let answer = try await AIService.complete(config:config,system:system,user:user)
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    self?.aiSummaryBody = answer
+                    self?.aiSummaryLoading = false
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    self?.aiSummaryError = error.localizedDescription
+                    self?.aiSummaryLoading = false
+                }
+            }
+        }
+    }
     @Published var showOutline = true
     @Published var imageViewerOpen = false
     @Published var showSidebar = true
@@ -1173,10 +1242,28 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         NotificationCenter.default.post(name:Notification.Name("acdianFindInPage"),object:nil,userInfo:["replace":replace,"split":splitFocused && splitEntry != nil])
     }
     func answerEditorRequest(_ value: [String:Any], reply: @escaping (String) -> Void) -> Bool {
-        guard let type = value["type"] as? String, ["listPages","fetchTitle","listHeadings","readEmbed","listTemplates","completeWord"].contains(type), let id = value["request"] as? Int else { return false }
+        guard let type = value["type"] as? String, ["listPages","fetchTitle","listHeadings","readEmbed","listTemplates","completeWord","askAIComment"].contains(type), let id = value["request"] as? Int else { return false }
         func send(_ result: Any) {
             guard let data = try? JSONSerialization.data(withJSONObject:["id":id,"result":result]), let json = String(data:data,encoding:.utf8) else { return }
             reply("window.acdianReply&&window.acdianReply(\(json));")
+        }
+        if type == "askAIComment" {
+            let quote = (value["quote"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+            let history = (value["history"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+            let context = String((value["context"] as? String ?? text).prefix(12000))
+            let config = aiConfig
+            Task {
+                do {
+                    let system = "你是嵌入在私人阅读器 ACdian 里的思考伙伴。请结合文章上下文，直接、清晰、简洁地解答用户在划选片段处留下的疑惑。使用简洁中文 Markdown（支持加粗、列表、行内代码），不要客套，不要重复原问题。"
+                    let prompt = "文章上下文：\n\(context)\n\n划选原文：\n\(quote)\n\n用户批注与已有讨论：\n\(history)"
+                    let raw = try await AIService.complete(config:config,system:system,user:prompt)
+                    let prefixed = raw.hasPrefix("@") ? raw : "\(config.authorTag) \(raw)"
+                    await MainActor.run { send(["answer":prefixed]) }
+                } catch {
+                    await MainActor.run { send(["error":error.localizedDescription]) }
+                }
+            }
+            return true
         }
         if type == "completeWord" {
             let word = (value["word"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)

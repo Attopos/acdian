@@ -89,6 +89,7 @@ struct ContentView: View {
             if model.showingCommands { CommandPaletteView() }
             else if model.showingJump { QuickJumpView() }
             else if model.showingSearch { VaultSearchView() }
+            else if model.aiSummaryTitle != nil { AISummaryOverlay() }
         }
         .background(Color.canvas).tint(.acPink)
         .task(id:model.indexGeneration) {
@@ -1121,6 +1122,7 @@ struct SettingsButton: View {
 struct SettingsPanel: View {
     @EnvironmentObject var model: AppModel
     @State private var confirmingMove = false
+    @State private var apiKey = AIKeychain.load()
     var body: some View {
         VStack(alignment:.leading,spacing:18) {
             section("图标") {
@@ -1140,6 +1142,31 @@ struct SettingsPanel: View {
             }
             section("外观") {
                 SettingsSegments(options:AppAppearance.allCases,selection:model.appearance,title:{ model.localized($0.title) }) { model.appearance = $0 }
+            }
+            section("AI") {
+                VStack(alignment:.leading,spacing:8) {
+                    HStack(spacing:6) {
+                        Circle().fill(model.aiKeyConfigured ? Color.green : Color.secondary.opacity(0.35)).frame(width:6,height:6)
+                        Text(model.localized(model.aiKeyConfigured ? "已安全存入系统钥匙串" : "未配置 API Key")).font(.system(size:11)).foregroundStyle(.secondary)
+                        Spacer()
+                        if model.aiKeyConfigured {
+                            Button(model.localized("清除")) { apiKey = ""; model.saveAIKey("") }
+                                .buttonStyle(.plain).font(.system(size:11)).foregroundStyle(Color.acPink)
+                        }
+                    }
+                    SecureField("API Key (sk-...)",text:$apiKey)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size:12))
+                        .onChange(of:apiKey) { _, value in model.saveAIKey(value) }
+                    HStack(spacing:6) {
+                        TextField("Model",text:$model.aiModel)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size:11.5))
+                        TextField("Base URL",text:$model.aiBaseURL)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size:11.5))
+                    }
+                }
             }
             if model.canMoveToICloud || model.movingToICloud {
                 section("iCloud") {
