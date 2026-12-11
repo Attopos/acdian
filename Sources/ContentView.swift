@@ -254,8 +254,10 @@ struct TabStrip: View {
     var body: some View {
         GeometryReader { geometry in
             let leading: CGFloat = model.showSidebar || !atWindowEdge || model.fullScreen ? 8 : 76
+            let modules = model.presentModules.filter { !$0.hidden }
+            let moduleReserve: CGFloat = modules.isEmpty ? 0 : min(geometry.size.width * 0.48,CGFloat(modules.count) * 84 + 28)
             let count = CGFloat(model.tabs.count)
-            let room = geometry.size.width - leading - 8 - ChromeTab.newTabWidth
+            let room = max(ChromeTab.minWidth,geometry.size.width - leading - 16 - ChromeTab.newTabWidth - moduleReserve)
             let width = model.tabs.isEmpty ? 0 : min(ChromeTab.maxWidth,max(ChromeTab.minWidth,(room + (count - 1) * ChromeTab.overlap) / count))
             let activeID: UUID? = model.selected != nil && !model.showingTrash && !model.showingMarket ? model.activeTabID : nil
             HStack(alignment:.bottom,spacing:0) {
@@ -268,8 +270,63 @@ struct TabStrip: View {
                     }
                 }
                 NewTabButton().padding(.leading,2).padding(.bottom,(ChromeTab.height - 28) / 2)
+                Spacer(minLength:12)
+                if !modules.isEmpty {
+                    TopBarModuleBar(modules:modules,maxWidth:max(140,geometry.size.width * 0.48))
+                        .padding(.trailing,12)
+                        .padding(.bottom,(ChromeTab.height - 28) / 2)
+                }
             }.padding(.leading,leading).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottomLeading)
         }.background(Color.rail).contentShape(Rectangle()).clipped()
+    }
+}
+private struct TopBarModuleBar: View {
+    @EnvironmentObject var model: AppModel
+    let modules: [PageModule]
+    let maxWidth: CGFloat
+    var body: some View {
+        ScrollView(.horizontal,showsIndicators:false) {
+            HStack(spacing:2) {
+                ForEach(modules) { mod in
+                    TopBarModulePill(module:mod,active:model.activeModuleID == mod.id)
+                }
+            }
+            .padding(3)
+        }
+        .fixedSize(horizontal:true,vertical:false)
+        .frame(maxWidth:maxWidth,alignment:.trailing)
+        .frame(height:28)
+        .background(Color.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:8,style:.continuous))
+        .overlay(RoundedRectangle(cornerRadius:8,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
+    }
+}
+private struct TopBarModulePill: View {
+    @EnvironmentObject var model: AppModel
+    let module: PageModule
+    let active: Bool
+    @State private var hovering = false
+    var body: some View {
+        let tint = ModuleStyle.tile(module.color)
+        Button { model.splitFocused = false; model.showModuleHome(module.id) } label: {
+            HStack(spacing:4) {
+                Image(systemName:module.icon)
+                    .font(.system(size:10.5,weight:.semibold))
+                    .foregroundStyle(active ? tint : (hovering ? tint.opacity(0.85) : Color.secondary.opacity(0.65)))
+                Text(module.name)
+                    .font(.system(size:11.5,weight:active ? .semibold : .regular))
+                    .foregroundStyle(active ? Color.primary : (hovering ? Color.primary.opacity(0.85) : Color.secondary))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal,8)
+            .frame(height:22)
+            .background(active ? Color.canvas : (hovering ? Color.primary.opacity(0.05) : .clear),in:RoundedRectangle(cornerRadius:6,style:.continuous))
+            .overlay(RoundedRectangle(cornerRadius:6,style:.continuous).strokeBorder(active ? Color.faint : .clear,lineWidth:1))
+            .shadow(color:active ? .black.opacity(0.05) : .clear,radius:2,y:1)
+            .contentShape(RoundedRectangle(cornerRadius:6,style:.continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(module.name)
     }
 }
 struct TabButton: View {
