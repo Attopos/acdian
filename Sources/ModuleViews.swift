@@ -440,35 +440,70 @@ struct ModuleHomeView: View {
     var body: some View {
         let prefix = module.folder + "/"
         let pages: [VaultEntry] = model.memo("pages:" + module.folder) { (model.index?.files ?? []).filter { $0.relativePath.hasPrefix(prefix) && $0.ext == "md" } }
-        let recent: [VaultEntry] = model.memo("recent:" + module.folder) { Array(pages.sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }.prefix(12)) }
+        let sorted: [VaultEntry] = model.memo("sorted:" + module.folder) { Array(pages.sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }.prefix(200)) }
         ScrollView {
-            VStack(alignment:.leading,spacing:22) {
-                HStack(spacing:16) {
-                    ModuleTileIcon(icon:module.icon,color:module.color,size:64,active:true)
-                    Text(module.name).font(.system(size:28,weight:.bold,design:.serif))
-                    Spacer()
-                    Button { model.newPageFromEditor() } label: { Label(model.localized("新建页面"),systemImage:"square.and.pencil") }.buttonStyle(.bordered)
-                }
-                if recent.isEmpty {
-                    Text(model.localized("这个模块还没有页面，按 ⌘N 新建。")).font(.system(size:13)).foregroundStyle(.secondary).padding(.top,30)
+            VStack(alignment:.leading,spacing:24) {
+                Text(module.name)
+                    .font(.system(size:32,weight:.bold,design:.serif))
+                    .tracking(-0.3)
+                    .padding(.horizontal,10)
+                if sorted.isEmpty {
+                    Text(model.localized("这个模块还没有页面，按 ⌘N 新建。"))
+                        .font(.system(size:13.5))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal,10)
+                        .padding(.top,24)
                 } else {
-                    Text(model.localized("最近编辑")).font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary)
-                    VStack(spacing:2) {
-                        ForEach(Array(recent)) { page in
-                            Button { model.open(page) } label: {
-                                HStack(spacing:10) {
-                                    Image(systemName:"doc.text").font(.system(size:12)).foregroundStyle(Color.acPink.opacity(0.8)).frame(width:16)
-                                    Text(String(page.name.dropLast(3))).font(.system(size:13)).lineLimit(1)
-                                    Spacer()
-                                    Text(String(page.relativePath.dropFirst(prefix.count)).components(separatedBy:"/").dropLast().joined(separator:" / ")).font(.system(size:10)).foregroundStyle(.tertiary).lineLimit(1)
-                                    if let modified = page.modified { Text(model.language.modifiedDate(modified)).font(.system(size:10)).foregroundStyle(.tertiary) }
-                                }.padding(.horizontal,12).padding(.vertical,9).contentShape(Rectangle())
-                            }.buttonStyle(.plain).background(Color.wash,in:RoundedRectangle(cornerRadius:8))
+                    LazyVStack(alignment:.leading,spacing:0) {
+                        ForEach(Array(sorted.enumerated()),id:\.element.id) { index, page in
+                            if index > 0 {
+                                Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,10)
+                            }
+                            let domain = String(page.relativePath.dropFirst(prefix.count)).components(separatedBy:"/").dropLast().joined(separator:" / ")
+                            ModuleIndexRow(title:AppModel.editableName(page),domain:domain) { model.open(page) }
                         }
                     }
                 }
-            }.padding(.horizontal,48).padding(.vertical,40).frame(maxWidth:820,alignment:.leading).frame(maxWidth:.infinity)
-        }.background(Color.canvas)
+            }
+            .padding(.horizontal,52)
+            .padding(.vertical,44)
+            .frame(maxWidth:760,alignment:.leading)
+            .frame(maxWidth:.infinity)
+        }
+        .background(Color.canvas)
+    }
+}
+
+private struct ModuleIndexRow: View {
+    let title: String
+    let domain: String
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action:action) {
+            HStack(alignment:.firstTextBaseline,spacing:16) {
+                Text(title)
+                    .font(.system(size:14.5,weight:hovered ? .medium : .regular))
+                    .foregroundStyle(hovered ? Color.primary : Color.primary.opacity(0.88))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength:12)
+                if !domain.isEmpty {
+                    Text(domain)
+                        .font(.system(size:12))
+                        .foregroundStyle(hovered ? Color.secondary : Color.secondary.opacity(0.6))
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal,10)
+            .padding(.vertical,11)
+            .frame(maxWidth:.infinity,alignment:.leading)
+            .background(hovered ? Color.wash : .clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
+            .contentShape(RoundedRectangle(cornerRadius:8,style:.continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
     }
 }
 

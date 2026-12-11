@@ -5,12 +5,13 @@
 ## 现在
 
 Mac 和 iOS 版 1.7.3（iOS 构建号 2 已发 TestFlight）。
-- 排版细节调优（2026-12-11，`Resources/live-editor.css`、`Resources/reader.css`、`Sources/WorkspaceView.swift`、`iOS/WorkspaceScreen.swift`、`Sources/ContentView.swift`、`Sources/ModuleViews.swift`）：大标题用苹果原生 `New York` + `PingFang SC`，正文与清单用 `SF Pro` + `PingFang SC` 且正文加粗柔和至 `500`；收紧图片块上下留白（连续图片间距由 ~87px 降至 ~26px）。
-- 工作台首页改版为单列合流清单（左侧标题 + 右侧极淡领域词）；英文单词自动补全（`→` 采纳）与拼写红线、侧栏精简、`⌘P` 统一搜索与居中、批注热重载与 `@AI名称` 轻量渲染、本地每日备份与每周日 21:00 Google Drive 备份自动化均已落地。
+- 全部模块首页统一为单列合流书刊清单（2026-12-11，`Sources/WorkspaceView.swift`、`iOS/WorkspaceScreen.swift`、`Sources/ModuleViews.swift`）：无论是否配置 `.acdian` 工作台，所有模块首页统一采用 32pt New York 模块名 + 居中单列清单（左侧标题 + 右侧极淡目录/领域词 + 细线分隔）。
+- 排版细节调优（2026-12-11，`Resources/live-editor.css`、`Resources/reader.css`）：大标题用苹果原生 `New York` + `PingFang SC`，正文与清单用 `SF Pro` + `PingFang SC` 且正文加粗柔和至 `500`；收紧连续图片间距至 ~26px。
+- 英文单词自动补全（`→` 采纳）与拼写红线、侧栏精简、`⌘P` 统一搜索与居中、批注热重载与 `@AI名称` 轻量渲染、本地每日备份与每周日 21:00 Google Drive 备份自动化均已落地。
 
 ## 下一步
 
-- 在 ACdian Mac 端核验图片间距、标题 New York + 正文苹方（500 加粗）与单列工作台清单；按需打 iOS TestFlight 包同步。
+- 在 ACdian Mac 端核验各模块首页统一样式与排版细节；按需打 iOS TestFlight 包同步。
 
 ## 注意
 
