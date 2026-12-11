@@ -119,7 +119,7 @@ blockquote { margin: 24px 0; padding: 4px 0 4px 20px; color: var(--quote-text); 
 blockquote > :last-child { margin-bottom: 0; }
 :root :is(blockquote, .callout) :is(strong, em, del, mark) { color: inherit; }
 blockquote blockquote { margin-bottom: 5px; }
-mark { background: var(--mark-bg); color: inherit; border-radius: 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+mark { background: var(--mark-bg); color: inherit; border-radius: 3px; padding: 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 code, kbd, pre, samp { font-family: var(--code-font); }
 :not(pre) > code { color: var(--code-text); font-size: .87em; background: var(--code-soft); border: 1px solid var(--code-soft); border-radius: 5px; padding: 2px 5px; word-break: break-word; }
 pre { margin: 24px 0; background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; font-size: 13px; line-height: 1.75; tab-size: 4; }
