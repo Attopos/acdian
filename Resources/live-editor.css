@@ -46,7 +46,7 @@ html,body,.cm-editor .cm-scroller { overscroll-behavior:none; }
 .cm-editor .cm-plain-syntax, .cm-editor .cm-plain-syntax * { color:inherit!important; font-weight:inherit!important; text-decoration:none!important; }
 .cm-editor .cm-divider-line.cm-divider-selected { background:var(--divider-selected); }
 .cm-editor .cm-live-strong { font-weight:600; color:var(--text-strong); }
-.cm-editor .cm-format-delimiter,.cm-editor .cm-live-bold-delimiter { font-size:0; line-height:0; }
+.cm-editor .cm-format-delimiter,.cm-editor .cm-live-bold-delimiter { font-size:0; line-height:0; color:transparent; }
 .cm-editor .cm-hidden-syntax { position:absolute; width:0; height:calc(var(--editor-font-size) * var(--heading-scale,1) * 1.8); }
 .cm-editor .cm-caret-anchor { font-size:calc(var(--editor-font-size) * var(--heading-scale,1)); line-height:normal; color:transparent; }
 .cm-editor .cm-whole-word { white-space:nowrap; }

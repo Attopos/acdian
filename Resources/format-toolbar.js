@@ -143,11 +143,12 @@ function rewrite(state,segment,kind,on) {
   const strip=[...own];
   if(kind==='code'&&on)strip.push(...segment.spans.filter(span=>['bold','italic','strike','highlight'].includes(span.kind)&&span.from>=segment.from&&span.to<=segment.to));
   const from=Math.min(segment.from,...own.map(span=>span.from)),to=Math.max(segment.to,...own.map(span=>span.to));
-  const markers=markerPositions(strip),chars=[];
+  const markers=markerPositions(strip),otherMarkers=markerPositions(segment.spans.filter(span=>!strip.includes(span))),chars=[];
   for(let pos=from;pos<to;pos++) {
     if(markers.has(pos))continue;
     const selected=pos>=segment.from&&pos<segment.to;
-    chars.push({text:state.doc.sliceString(pos,pos+1),selected,on:selected?on:own.some(span=>pos>=span.bodyFrom&&pos<span.bodyTo)});
+    const isOther=otherMarkers.has(pos);
+    chars.push({text:state.doc.sliceString(pos,pos+1),selected,isOther,on:isOther?false:(selected?on:own.some(span=>pos>=span.bodyFrom&&pos<span.bodyTo))});
   }
   let insert='',selFrom=null,selTo=null;
   const emit=char=>{if(char.selected&&selFrom===null)selFrom=insert.length;insert+=char.text;if(char.selected)selTo=insert.length;};

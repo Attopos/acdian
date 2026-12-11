@@ -272,6 +272,7 @@ const cjkEmphasis={parseInline:[{name:'Emphasis',parse(cx,next,start){
   if(next!==95&&next!==42)return -1;
   let end=start+1;
   while(cx.char(end)===next)end++;
+  if(next===95&&end-start>=3)return end;
   const before=[...cx.slice(Math.max(cx.offset,start-2),start)].pop()||'',after=[...cx.slice(end,end+2)][0]||'';
   const {open,close}=globalThis.acdianEmphasis.flags(before,after,String.fromCharCode(next));
   return cx.addDelimiter(next===95?InlineContext.emphasisUnderscore:InlineContext.emphasisAsterisk,start,end,open,close);

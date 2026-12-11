@@ -19,6 +19,7 @@
     const run=/^(\*+|_+)/.exec(src);
     if(!run||run[1].length>3)return false;
     const mark=run[1][0],size=run[1].length;
+    if(mark==='_'&&size>=3)return false;
     const opener=flags(lastChar(prevChar),firstChar(src.slice(size)),mark);
     if(!opener.open)return false;
     const masked=maskedSrc.slice(-src.length);
