@@ -11,7 +11,7 @@ struct SplitTabBar: View {
         GeometryReader { geometry in
             let leading: CGFloat = !atWindowEdge || model.fullScreen ? 8 : 76
             HStack(alignment:.bottom,spacing:0) {
-                ChromeTab(title:AppModel.editableName(entry),symbol:FileRow.symbol(ext:entry.ext.lowercased()),active:true,dimmed:!model.splitFocused,hovering:hovering,width:min(ChromeTab.maxWidth,max(ChromeTab.minWidth,geometry.size.width - leading - 40)),closeLabel:model.localized("关闭分屏")) { model.closeSplit() }
+                ChromeTab(title:AppModel.editableName(entry),symbol:FileRow.symbol(ext:entry.ext.lowercased()),active:true,dimmed:!model.splitFocused,hovering:hovering,width:min(ChromeTab.maxWidth,max(ChromeTab.minWidth,geometry.size.width - leading - 40)),accent:ModuleStyle.accentColor(model.moduleColor(for:entry)),closeLabel:model.localized("关闭分屏")) { model.closeSplit() }
                     .onTapGesture { model.splitFocused = true }
                     .onHover { hovering = $0 }
                     .help(entry.relativePath)
@@ -171,7 +171,8 @@ struct SplitMarkdownEditor: NSViewRepresentable {
         if newDocument { latestRevision = -1 }
         if sendFiles { sentFilesGeneration = model.indexGeneration }
         installed = id; lastConfig = json
-        view.evaluateJavaScript("window.acdianSetDocument(\(json));") { [weak self] _,error in
+        let accentHex = ModuleStyle.accentHex(model.moduleColor(for:entry))
+        view.evaluateJavaScript("document.documentElement.style.setProperty('--pink','\(accentHex)');window.acdianSetDocument(\(json));") { [weak self] _,error in
             guard let self else { return }
             if error != nil { if self.installed == id { self.installed = nil; self.lastConfig = ""; self.sentFilesGeneration = -1 }; return }
             if let anchor = self.pendingAnchor { self.pendingAnchor = nil; self.scroll(to:anchor) }

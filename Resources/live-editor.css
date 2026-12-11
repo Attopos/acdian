@@ -1,5 +1,5 @@
-:root { --editor-font-size:16px; --list-dot:#f0559e; --editorial-font:"New York","Noto Serif SC","Source Han Serif SC","PingFang SC",ui-serif,Georgia,serif; }
-html.light { --list-dot:#d93b86; }
+:root { --editor-font-size:16px; --list-dot:color-mix(in srgb,var(--pink) 75%,#ffffff); --editorial-font:"New York","Noto Serif SC","Source Han Serif SC","PingFang SC",ui-serif,Georgia,serif; }
+html.light { --list-dot:var(--pink); }
 html.wide-page { --column:min(1260px,calc(100% - 32px)); }
 html,body { height:100%; margin:0; }
 html,body,.cm-editor .cm-scroller { overscroll-behavior:none; }

@@ -15,21 +15,21 @@ html.light {
   --placeholder: #a8a3ae;
   --hint: #b4afba;
   --em-text: #4a3d45;
-  --caret: #d93b86;
-  --accent-text: #c4206f;
-  --accent-hover: #c4206f;
-  --link-line: #d93b8660;
+  --caret: var(--pink);
+  --accent-text: color-mix(in srgb, var(--pink) 86%, #151417);
+  --accent-hover: color-mix(in srgb, var(--pink) 86%, #151417);
+  --link-line: color-mix(in srgb, var(--pink) 40%, transparent);
   --code-text: #443e4c;
   --code-soft: #0000000a;
   --code-bg: #f1ede4;
   --code-block-text: #2c2a2e;
   --quote-text: #5f5966;
-  --mark-bg: #f9d8e7;
-  --mark-text: #6b0f3a;
-  --selected-bg: #d93b8624;
-  --editor-selection: #d93b8624;
+  --mark-bg: color-mix(in srgb, var(--pink) 20%, #f8f5ee);
+  --mark-text: color-mix(in srgb, var(--pink) 42%, #151417);
+  --selected-bg: color-mix(in srgb, var(--pink) 16%, transparent);
+  --editor-selection: color-mix(in srgb, var(--pink) 16%, transparent);
   --ai-accent: #5a6b94;
-  --divider-selected: #d93b8640;
+  --divider-selected: color-mix(in srgb, var(--pink) 26%, transparent);
   --scrollbar: #00000026;
   --rule: #00000024;
   --line: #00000024;
@@ -52,8 +52,8 @@ html.light {
   --popover-shadow: #00000033;
   --hover-bg: #0000000a;
   --hover-strong: #0000000d;
-  --pressed-bg: #d93b861f;
-  --pressed-text: #c4206f;
+  --pressed-bg: color-mix(in srgb, var(--pink) 14%, transparent);
+  --pressed-text: color-mix(in srgb, var(--pink) 86%, #151417);
   --toolbar-icon: #3c3842;
   --comment-card: #ffffff;
   --comment-border: #0000001a;
@@ -69,7 +69,7 @@ html.light {
   --comment-mark-active-line: #755c87;
   --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0.38 0 0 0 0 0 0.33 0 0 0 0 0 0.27 0 0 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.048'/%3E%3C/svg%3E");
 }
-html.light ::selection { background: #d93b8630; color: inherit; }
+html.light ::selection { background: color-mix(in srgb, var(--pink) 20%, transparent); color: inherit; }
 html.light .cm-editor ::selection { background: var(--editor-selection); }
 html.light .cm-editor .cm-content ::selection { background: transparent; }
 html.light .empty-note h1 { color: var(--text-strong); }

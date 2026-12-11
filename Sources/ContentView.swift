@@ -166,7 +166,7 @@ struct ContentView: View {
             }
             .animation(ACMotion.overlay,value:overlayKey)
         }
-        .background(PaperSurface()).tint(.acPink)
+        .background(PaperSurface()).tint(model.accentColor)
         .task(id:model.indexGeneration) {
             try? await Task.sleep(nanoseconds:800_000_000)
             let homes = model.moduleHomes
@@ -317,7 +317,7 @@ struct ContentView: View {
     private func unsupported(_ file: VaultEntry) -> some View { VStack(spacing:18) { Image(systemName:"doc").font(.system(size:48,weight:.ultraLight)).foregroundStyle(Color.acPink); Text(file.name).font(.title2); Text(model.localized("此类文件可在系统默认应用中打开。")).foregroundStyle(.secondary); Button(model.localized("打开文件")) { NSWorkspace.shared.open(file.url) }.buttonStyle(.bordered) }.frame(maxWidth:.infinity,maxHeight:.infinity) }
     private var statusBar: some View {
         HStack(spacing:7) {
-            if model.loading { ProgressView().controlSize(.mini).scaleEffect(0.7) } else { Circle().fill(Color.acPink).frame(width:5,height:5) }
+            if model.loading { ProgressView().controlSize(.mini).scaleEffect(0.7) } else { Circle().fill(model.accentColor).frame(width:5,height:5) }
             Text(model.status).lineLimit(1).truncationMode(.middle)
             Spacer()
             if model.selected?.ext == "md" {
@@ -330,9 +330,9 @@ struct ContentView: View {
                             Image(systemName:"arrow.turn.up.left").font(.system(size:9.5,weight:.semibold))
                             Text("\(count)").monospacedDigit()
                         }
-                        .foregroundStyle(model.showBacklinks ? Color.acPink : Color.secondary)
+                        .foregroundStyle(model.showBacklinks ? model.accentColor : Color.secondary)
                         .padding(.horizontal,6).padding(.vertical,2)
-                        .background(model.showBacklinks ? Color.acPink.opacity(0.14) : Color.clear,in:Capsule())
+                        .background(model.showBacklinks ? model.accentColor.opacity(0.14) : Color.clear,in:Capsule())
                     }
                     .buttonStyle(.plain)
                     .help(model.localized("反向链接") + " ⇧⌘B")
@@ -400,7 +400,7 @@ struct TabButton: View {
     @Binding var hovered: UUID?
     var body: some View {
         let hovering = hovered == tab.id
-        ChromeTab(title:model.tabTitle(tab),symbol:FileRow.symbol(ext:((tab.path ?? "x.md") as NSString).pathExtension.lowercased()),active:active,dimmed:dimmed,hovering:hovering,separator:separator,width:width,closeLabel:model.localized("关闭标签页")) { model.closeTab(tab.id) }
+        ChromeTab(title:model.tabTitle(tab),symbol:FileRow.symbol(ext:((tab.path ?? "x.md") as NSString).pathExtension.lowercased()),active:active,dimmed:dimmed,hovering:hovering,separator:separator,width:width,accent:model.accentColor,closeLabel:model.localized("关闭标签页")) { model.closeTab(tab.id) }
             .onTapGesture { model.splitFocused = false; model.selectTab(tab.id) }
             .onHover { inside in if inside { hovered = tab.id } else if hovered == tab.id { hovered = nil } }
             .help(tab.path ?? "")
@@ -420,6 +420,7 @@ struct ChromeTab: View {
     var hovering = false
     var separator = false
     var width: CGFloat = maxWidth
+    var accent: Color = .acPink
     let closeLabel: String
     let close: () -> Void
     @State private var closeHovering = false
@@ -427,7 +428,7 @@ struct ChromeTab: View {
         let showClose = active || hovering || width >= 120
         HStack(spacing:8) {
             Image(systemName:symbol).font(.system(size:12)).frame(width:16,height:16)
-                .foregroundStyle(active && !dimmed ? Color.acPink : Color.secondary.opacity(0.8))
+                .foregroundStyle(active && !dimmed ? accent : Color.secondary.opacity(0.8))
             TaggedTitle(name:title,size:12.5).truncationMode(.tail).frame(maxWidth:.infinity,alignment:.leading)
             if showClose {
                 Button(action:close) { Image(systemName:"xmark").font(.system(size:9,weight:.bold)).frame(width:18,height:18).background(closeHovering ? Color.primary.opacity(0.12) : .clear,in:Circle()).contentShape(Circle()) }
@@ -441,7 +442,7 @@ struct ChromeTab: View {
             if hovering && !active { RoundedRectangle(cornerRadius:6,style:.continuous).fill(Color.wash).padding(.horizontal,Self.flare).padding(.vertical,4) }
         }
         .overlay(alignment:.bottom) {
-            if active { Rectangle().fill(dimmed ? Color.secondary.opacity(0.35) : Color.acPink).frame(height:1.5).padding(.horizontal,Self.flare + 8) }
+            if active { Rectangle().fill(dimmed ? Color.secondary.opacity(0.35) : accent).frame(height:1.5).padding(.horizontal,Self.flare + 8) }
         }
         .overlay(alignment:.leading) { if separator { Rectangle().fill(Color.primary.opacity(0.12)).frame(width:1,height:14).offset(x:Self.flare - 0.5) } }
         .contentShape(Rectangle())
@@ -1122,11 +1123,11 @@ struct SettingsButton: View {
             Image(systemName:"gearshape")
                 .font(.system(size:15.5,weight:.medium))
                 .frame(width:32,height:32)
-                .background(model.showingSettings ? Color.acPink.opacity(0.12) : (hovering ? Color.wash : .clear),in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                .background(model.showingSettings ? model.accentColor.opacity(0.12) : (hovering ? Color.wash : .clear),in:RoundedRectangle(cornerRadius:8,style:.continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(model.showingSettings ? Color.acPink : (hovering ? Color.primary : Color.secondary))
+        .foregroundStyle(model.showingSettings ? model.accentColor : (hovering ? Color.primary : Color.secondary))
         .onHover { hovering = $0 }
         .help(model.localized("设置")).accessibilityLabel(model.localized("设置")).accessibilityIdentifier("settingsButton")
     }

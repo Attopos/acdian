@@ -7,7 +7,7 @@
   --text: #d8d5dc;
   --muted: #929099;
   --pink: #d93b86;
-  --pink-soft: #d93b8615;
+  --pink-soft: color-mix(in srgb, var(--pink) 10%, transparent);
   --text-strong: #f5f3f7;
   --text-soft: #cfc7d2;
   --subtle: #a49da8;
@@ -17,21 +17,21 @@
   --placeholder: #68616e;
   --hint: #68616e;
   --em-text: #e6d3da;
-  --caret: #e57bad;
-  --accent-text: #e57bad;
-  --accent-hover: #eda4c7;
-  --link-line: #d93b8645;
+  --caret: color-mix(in srgb, var(--pink) 72%, #ffffff);
+  --accent-text: color-mix(in srgb, var(--pink) 72%, #ffffff);
+  --accent-hover: color-mix(in srgb, var(--pink) 56%, #ffffff);
+  --link-line: color-mix(in srgb, var(--pink) 30%, transparent);
   --code-text: #d5cedb;
   --code-soft: #ffffff0e;
   --code-bg: #19191e;
   --code-block-text: #d3cdd8;
   --quote-text: #b6abbc;
-  --mark-bg: #d93b8648;
-  --mark-text: #fff0f6;
-  --selected-bg: #d93b8638;
-  --editor-selection: #d93b8630;
+  --mark-bg: color-mix(in srgb, var(--pink) 30%, transparent);
+  --mark-text: color-mix(in srgb, var(--pink) 15%, #ffffff);
+  --selected-bg: color-mix(in srgb, var(--pink) 24%, transparent);
+  --editor-selection: color-mix(in srgb, var(--pink) 22%, transparent);
   --ai-accent: #8ea4d2;
-  --divider-selected: #d93b8650;
+  --divider-selected: color-mix(in srgb, var(--pink) 32%, transparent);
   --scrollbar: #ffffff25;
   --rule: #ffffff29;
   --line: #ffffff24;
@@ -54,8 +54,8 @@
   --popover-shadow: #00000080;
   --hover-bg: #ffffff0d;
   --hover-strong: #ffffff14;
-  --pressed-bg: #d93b8626;
-  --pressed-text: #f3a6c9;
+  --pressed-bg: color-mix(in srgb, var(--pink) 18%, transparent);
+  --pressed-text: color-mix(in srgb, var(--pink) 58%, #ffffff);
   --toolbar-icon: #d9d5dd;
   --comment-card: #1b1a1f;
   --comment-border: #ffffff1c;
@@ -78,7 +78,7 @@
 * { box-sizing: border-box; }
 html { background-color: var(--background); background-image: var(--paper-grain); background-size: 160px 160px; scroll-behavior: smooth; }
 body { margin: 0; color: var(--text); background-color: var(--background); background-image: var(--paper-grain); background-size: 160px 160px; font-size: var(--reader-font-size, 16px); line-height: 1.85; overflow-wrap: break-word; text-autospace: normal; }
-::selection { background: #d93b8645; color: #fff; }
+::selection { background: color-mix(in srgb, var(--pink) 28%, transparent); color: #fff; }
 ::-webkit-scrollbar { width: 9px; height: 8px; }
 ::-webkit-scrollbar-thumb { border: 2px solid var(--background); border-radius: 6px; background: var(--scrollbar); }
 ::-webkit-scrollbar-track { background: transparent; }

@@ -290,6 +290,7 @@ struct WorkspaceView: View {
 }
 
 private struct WorkspaceIndexRow: View {
+    @EnvironmentObject var model: AppModel
     let title: String
     let enabled: Bool
     let onOpen: () -> Void
@@ -299,7 +300,7 @@ private struct WorkspaceIndexRow: View {
         Button(action:onOpen) {
             HStack(spacing:8) {
                 Circle()
-                    .fill(Color.acPink)
+                    .fill(model.accentColor)
                     .frame(width:3.5,height:3.5)
                     .opacity(hovered ? 0.9 : 0)
                 Text(title)

@@ -16,6 +16,24 @@ enum ModuleStyle {
         default: return .acPink
         }
     }
+    static func accentColor(_ name: String) -> Color {
+        switch name {
+        case "black": return .acPink
+        case "amber": return Color(.sRGB,red:0.83,green:0.53,blue:0.09,opacity:1)
+        default: return tile(name)
+        }
+    }
+    static func accentHex(_ name: String) -> String {
+        switch name {
+        case "rose": return "#e06b9e"
+        case "plum": return "#854cb3"
+        case "amber": return "#d48817"
+        case "teal": return "#1f9e8f"
+        case "sky": return "#3880eb"
+        case "graphite": return "#737380"
+        default: return "#d93b86"
+        }
+    }
     static func glyph(_ name: String, active: Bool) -> LinearGradient {
         let base: Color = active && name == "black" ? .acPink : active && name == "graphite" ? .white : tile(name)
         let second: Color = name == "black" ? (active ? Color(.sRGB,red:0.97,green:0.55,blue:0.75,opacity:1) : .acPink) : base.opacity(0.62)
@@ -27,6 +45,17 @@ enum ModuleStyle {
     static let litEdge = Color.adaptive(dark:NSColor.white.withAlphaComponent(0.35),light:NSColor(red:0.85,green:0.23,blue:0.53,alpha:0.35))
     static let dark = Color.adaptive(dark:NSColor(red:0.20,green:0.20,blue:0.23,alpha:1),light:NSColor(red:0.16,green:0.16,blue:0.19,alpha:1))
     static func symbol(_ name: String) -> String { NSImage(systemSymbolName:name,accessibilityDescription:nil) != nil ? name : "folder" }
+}
+extension AppModel {
+    func moduleColor(for entry: VaultEntry?) -> String {
+        if let path = entry?.relativePath,
+           let owner = modules.first(where: { path.hasPrefix($0.folder + "/") }) {
+            return owner.color
+        }
+        return activeModule?.color ?? "pink"
+    }
+    var accentColor: Color { ModuleStyle.accentColor(moduleColor(for:selected)) }
+    var accentHex: String { ModuleStyle.accentHex(moduleColor(for:selected)) }
 }
 
 struct ModuleTileIcon: View {
@@ -635,6 +664,7 @@ struct SubtagGroup: Identifiable {
 }
 
 struct SubtagRail: View {
+    @EnvironmentObject var model: AppModel
     let groups: [SubtagGroup]
     let totalCount: Int
     let allLabel: String
@@ -643,6 +673,7 @@ struct SubtagRail: View {
 
     var body: some View {
         let singleParent = groups.count == 1
+        let accent = model.accentColor
         VStack(alignment:.leading,spacing:0) {
             VStack(alignment:.leading,spacing:8) {
                 Text("INDEX")
@@ -655,7 +686,7 @@ struct SubtagRail: View {
             }
             .padding(.bottom,16)
             VStack(alignment:.leading,spacing:3) {
-                SubtagRailRow(label:allLabel,count:totalCount,active:selectedTop == nil,indented:false) {
+                SubtagRailRow(label:allLabel,count:totalCount,active:selectedTop == nil,indented:false,accent:accent) {
                     withAnimation(ACMotion.silk) {
                         selectedTop = nil
                         selectedSub = nil
@@ -664,7 +695,7 @@ struct SubtagRail: View {
                 ForEach(groups) { group in
                     let isTopActive = selectedTop == group.name && selectedSub == nil
                     let isExpanded = (selectedTop == group.name || singleParent) && !group.children.isEmpty
-                    SubtagRailRow(label:group.name,count:group.count,active:isTopActive,indented:false) {
+                    SubtagRailRow(label:group.name,count:group.count,active:isTopActive,indented:false,accent:accent) {
                         withAnimation(ACMotion.silk) {
                             if selectedTop == group.name && selectedSub == nil {
                                 selectedTop = nil
@@ -678,7 +709,7 @@ struct SubtagRail: View {
                         VStack(alignment:.leading,spacing:2) {
                             ForEach(group.children) { child in
                                 let isSubActive = selectedTop == group.name && selectedSub == child.name
-                                SubtagRailRow(label:child.name,count:child.count,active:isSubActive,indented:true) {
+                                SubtagRailRow(label:child.name,count:child.count,active:isSubActive,indented:true,accent:accent) {
                                     withAnimation(ACMotion.silk) {
                                         if isSubActive {
                                             selectedTop = group.name
@@ -695,7 +726,7 @@ struct SubtagRail: View {
                         .padding(.vertical,3)
                         .overlay(alignment:.leading) {
                             Rectangle()
-                                .fill(Color.acPink.opacity(0.24))
+                                .fill(accent.opacity(0.26))
                                 .frame(width:1)
                                 .padding(.leading,4)
                                 .padding(.vertical,6)
@@ -713,6 +744,7 @@ private struct SubtagRailRow: View {
     let count: Int
     let active: Bool
     let indented: Bool
+    let accent: Color
     let action: () -> Void
     @State private var hovered = false
 
@@ -721,7 +753,7 @@ private struct SubtagRailRow: View {
             HStack(alignment:.firstTextBaseline,spacing:0) {
                 if active {
                     Rectangle()
-                        .fill(Color.acPink)
+                        .fill(accent)
                         .frame(width:indented ? 7 : 10,height:1.2)
                         .offset(y:-3.5)
                         .padding(.trailing,7)
@@ -729,11 +761,11 @@ private struct SubtagRailRow: View {
                 Group {
                     Text(label)
                         .font(.editorial(indented ? 12.5 : 13.5,weight:active ? .medium : .regular))
-                        .foregroundStyle(active ? Color.acPink : (hovered ? Color.ink : Color.secondary.opacity(indented ? 0.68 : 0.78)))
+                        .foregroundStyle(active ? accent : (hovered ? Color.ink : Color.secondary.opacity(indented ? 0.68 : 0.78)))
                     + Text(" \(count)")
                         .font(.editorial(9.5,weight:.regular))
                         .baselineOffset(4)
-                        .foregroundStyle(active ? Color.acPink.opacity(0.72) : Color.secondary.opacity(hovered ? 0.62 : 0.38))
+                        .foregroundStyle(active ? accent.opacity(0.72) : Color.secondary.opacity(hovered ? 0.62 : 0.38))
                 }
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
@@ -761,7 +793,7 @@ struct ContinueReadingRow: View {
             HStack(spacing:6) {
                 Image(systemName:"book.closed")
                     .font(.system(size:10.5))
-                    .foregroundStyle(Color.acPink.opacity(hovered ? 0.9 : 0.6))
+                    .foregroundStyle(model.accentColor.opacity(hovered ? 0.9 : 0.6))
                 Text(model.localized("继续阅读"))
                     .font(.editorial(12))
                     .foregroundStyle(.tertiary)
@@ -773,7 +805,7 @@ struct ContinueReadingRow: View {
                 if hovered {
                     Image(systemName:"arrow.right")
                         .font(.system(size:9.5,weight:.semibold))
-                        .foregroundStyle(Color.acPink.opacity(0.85))
+                        .foregroundStyle(model.accentColor.opacity(0.85))
                 }
             }
             .padding(.vertical,4)
@@ -787,22 +819,24 @@ struct ContinueReadingRow: View {
 }
 
 struct EditorialSectionHeader: View {
+    @EnvironmentObject var model: AppModel
     let title: String
     let count: Int
     let action: () -> Void
     @State private var hovered = false
 
     var body: some View {
+        let accent = model.accentColor
         VStack(alignment:.leading,spacing:7) {
             Button(action:action) {
                 HStack(alignment:.firstTextBaseline,spacing:0) {
                     Text(title)
                         .font(.editorial(13,weight:.medium))
-                        .foregroundStyle(hovered ? Color.acPink : Color.secondary.opacity(0.72))
+                        .foregroundStyle(hovered ? accent : Color.secondary.opacity(0.72))
                     + Text(" \(count)")
                         .font(.editorial(9.5))
                         .baselineOffset(3.5)
-                        .foregroundStyle(hovered ? Color.acPink.opacity(0.7) : Color.secondary.opacity(0.4))
+                        .foregroundStyle(hovered ? accent.opacity(0.7) : Color.secondary.opacity(0.4))
                     Spacer(minLength:0)
                 }
                 .contentShape(Rectangle())
@@ -817,6 +851,7 @@ struct EditorialSectionHeader: View {
 }
 
 private struct ModuleIndexRow: View {
+    @EnvironmentObject var model: AppModel
     let title: String
     let onOpen: () -> Void
     @State private var hovered = false
@@ -825,7 +860,7 @@ private struct ModuleIndexRow: View {
         Button(action:onOpen) {
             HStack(spacing:8) {
                 Circle()
-                    .fill(Color.acPink)
+                    .fill(model.accentColor)
                     .frame(width:3.5,height:3.5)
                     .opacity(hovered ? 0.9 : 0)
                 Text(title)
@@ -999,7 +1034,7 @@ struct ModuleWheelOverlay: View {
                         .contentShape(Rectangle())
                         .overlay(alignment:.leading) {
                             Capsule()
-                                .fill(Color.acPink.opacity(open ? 0 : 0.28))
+                                .fill(model.accentColor.opacity(open ? 0 : 0.34))
                                 .frame(width:2.5,height:42)
                                 .padding(.leading,3)
                                 .animation(ACMotion.gentle,value:open)
@@ -1035,7 +1070,7 @@ struct ModuleWheelOverlay: View {
                                     .tracking(2.4)
                                     .foregroundStyle(Color.secondary.opacity(0.48))
                                 Rectangle()
-                                    .fill(Color.acPink.opacity(0.4))
+                                    .fill(model.accentColor.opacity(0.45))
                                     .frame(width:16,height:1)
                                 if pageCount > 1 {
                                     HStack(spacing:8) {

@@ -5,13 +5,13 @@
 ## 现在
 
 Mac 和 iOS 版 1.7.3（iOS 构建号 2 已发 TestFlight）。
-- 左侧边缘悬停弹出模块轮盘 `ModuleWheelOverlay`（2026-12-11，`Sources/ModuleViews.swift`、`Sources/ContentView.swift`）：移除右上角模块切换条，顶栏仅保留左上角 Logo + 标签页与右上角设置按钮；鼠标移至窗口左缘自动弹簧展开半圆暖纸轮盘（圆形图标徽章 + 衬线模块名，点击即切并自动收起，移出 220ms 柔和回弹，沉浸模式自动隐藏）。
-- 富文本格式切换与 Markdown 隐藏修复（`Resources/format-toolbar.js`、`Resources/live-editor.js`、`Resources/cjk-emphasis.js`、`Resources/live-editor.css`）：修复嵌套加粗/斜体重复点击误叠 `****` 的问题，3 个及以上连续下划线（`_____`）原样保留。
-- 顶栏无遮挡点击（`50pt` 无 `NSToolbar`、红绿灯直排、设置走 `SettingsOverlay`）、全局 `ACMotion` 动效、画册目录排版（`Font.editorial` + 左缘 `INDEX` + 自适应双列/单列分节）与 `#F8F5EE` 暖纸肌理均已落地。
+- 模块级主题强调色联动（2026-12-11，`Sources/ModuleViews.swift`、`Sources/ContentView.swift`、`Sources/WorkspaceView.swift`、`Sources/QuickJump.swift`、`Sources/NativeViews.swift`、`Sources/SplitView.swift`、`Resources/reader.css`、`Resources/light.css`、`Resources/live-editor.css`）：每个模块的主题色自动贯通该模块内所有强调色——左缘 `INDEX` 选中线、文章悬停圆点、标签页底线、命令面板描边，以及正文阅读/编辑器的选中底色、荧光笔高亮、光标、链接与列表圆点（按 `color-mix` 自动衍生柔和高亮）。
+- 左缘悬停通透轮盘 `ModuleWheelOverlay`：等垂直步距圆弧排布、支持窗口自适应与超出分页，选中态随模块主题色。
+- 富文本嵌套格式切换修复（杜绝 `****` 叠加、保留 `___+` 填空下划线）、`50pt` 无 `NSToolbar` 顶栏、`ACMotion` 动效、画册目录排版与 `#F8F5EE` 暖纸肌理均已落地。
 
 ## 下一步
 
-- 在 ACdian Mac 端体验左缘悬停模块轮盘的弧度、半径与触发灵敏度；按需同步打 iOS TestFlight 包。
+- 在 ACdian Mac 端切换 `Design`、`Teaching`、`Arena`、`CS` 与 `wandering-wondering` 核验各模块专属主题强调色与高亮效果；按需同步打 iOS TestFlight 包。
 
 ## 注意
 

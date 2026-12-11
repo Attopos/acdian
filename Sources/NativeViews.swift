@@ -178,7 +178,8 @@ struct LiveMarkdownEditor: NSViewRepresentable {
             if sendFiles { sentFilesGeneration = genSent }
             if sendText || sendComments { sentCommentsGeneration = commentsGenSent }
             documentInstalled = true; lastConfig = json
-            view.evaluateJavaScript("window.acdianSetDocument(\(json));") { [weak self] _,error in
+            let accentHex = model.accentHex
+            view.evaluateJavaScript("document.documentElement.style.setProperty('--pink','\(accentHex)');window.acdianSetDocument(\(json));") { [weak self] _,error in
                 guard let self, self.isCurrent, self.documentID == documentID else { return }
                 if let error {
                     self.lastConfig = ""

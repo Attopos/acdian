@@ -26,7 +26,7 @@ struct PaletteOverlay<Content: View>: View {
             VStack(spacing:0) { content() }
                 .frame(width:width)
                 .background(Color.rail,in:RoundedRectangle(cornerRadius:16,style:.continuous))
-                .overlay(RoundedRectangle(cornerRadius:16,style:.continuous).strokeBorder(Color.acPink,lineWidth:1))
+                .overlay(RoundedRectangle(cornerRadius:16,style:.continuous).strokeBorder(model.accentColor,lineWidth:1))
                 .scaleEffect(appeared ? 1 : 0.975,anchor:.top)
                 .opacity(appeared ? 1 : 0)
                 .offset(y:appeared ? 0 : -8)
