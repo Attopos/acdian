@@ -970,3 +970,149 @@ struct VideoPane: NSViewRepresentable {
     func updateNSView(_ view: AVPlayerView, context: Context) {}
     static func dismantleNSView(_ view: AVPlayerView, coordinator: ()) { view.player?.pause(); view.player = nil }
 }
+
+struct ModuleWheelOverlay: View {
+    @EnvironmentObject var model: AppModel
+    @State private var open = false
+    @State private var hoveredID: String?
+    @State private var closeTask: DispatchWorkItem?
+
+    var body: some View {
+        let modules = model.presentModules.filter { !$0.hidden }
+        if !modules.isEmpty {
+            let radius: CGFloat = modules.count > 7 ? 156 : 132
+            let spread = min(74.0,max(24.0,Double(modules.count - 1) * 9.5))
+            ZStack(alignment:.leading) {
+                Color.clear
+                    .frame(width:16,height:280)
+                    .contentShape(Rectangle())
+                    .overlay(alignment:.leading) {
+                        Capsule()
+                            .fill(Color.secondary.opacity(open ? 0 : 0.22))
+                            .frame(width:3,height:38)
+                            .padding(.leading,3)
+                            .animation(ACMotion.gentle,value:open)
+                    }
+                    .onHover { inside in
+                        if inside { openWheel() } else { scheduleClose() }
+                    }
+                if open {
+                    ZStack(alignment:.leading) {
+                        Circle()
+                            .fill(Color.canvas.opacity(0.92))
+                            .overlay(Circle().strokeBorder(Color.faint,lineWidth:1))
+                            .shadow(color:.black.opacity(0.10),radius:22,x:6,y:0)
+                            .frame(width:radius * 2 + 24,height:radius * 2 + 24)
+                            .offset(x:-(radius + 18))
+                        Circle()
+                            .strokeBorder(Color.faint.opacity(0.65),style:StrokeStyle(lineWidth:1,dash:[2,4]))
+                            .frame(width:radius * 1.35,height:radius * 1.35)
+                            .offset(x:-(radius * 0.675 + 6))
+                        ForEach(Array(modules.enumerated()),id:\.element.id) { index, mod in
+                            let angle = moduleAngle(index:index,count:modules.count,spread:spread)
+                            let rad = angle * .pi / 180
+                            let isHover = hoveredID == mod.id
+                            let isActive = model.activeModuleID == mod.id
+                            let r = radius + (isHover ? 6 : 0)
+                            let x = r * CGFloat(cos(rad)) - 14
+                            let y = r * CGFloat(sin(rad))
+                            ModuleWheelNode(module:mod,active:isActive,hovered:isHover) {
+                                model.splitFocused = false
+                                model.showModuleHome(mod.id)
+                                closeWheelImmediately()
+                            }
+                            .onHover { inside in
+                                withAnimation(ACMotion.gentle) { hoveredID = inside ? mod.id : (hoveredID == mod.id ? nil : hoveredID) }
+                            }
+                            .offset(x:x,y:y)
+                        }
+                    }
+                    .frame(width:radius + 190,height:radius * 2 + 90,alignment:.leading)
+                    .contentShape(Rectangle())
+                    .onHover { inside in
+                        if inside { cancelClose() } else { scheduleClose() }
+                    }
+                    .transition(.asymmetric(
+                        insertion:.opacity.combined(with:.scale(scale:0.86,anchor:.leading)).combined(with:.offset(x:-24)),
+                        removal:.opacity.combined(with:.scale(scale:0.9,anchor:.leading)).combined(with:.offset(x:-18))
+                    ))
+                }
+            }
+            .animation(ACMotion.overlay,value:open)
+        }
+    }
+
+    private func moduleAngle(index: Int, count: Int, spread: Double) -> Double {
+        guard count > 1 else { return 0 }
+        let t = Double(index) / Double(count - 1)
+        return -spread + t * spread * 2
+    }
+
+    private func openWheel() {
+        cancelClose()
+        if !open { withAnimation(ACMotion.overlay) { open = true } }
+    }
+
+    private func cancelClose() {
+        closeTask?.cancel()
+        closeTask = nil
+    }
+
+    private func scheduleClose() {
+        cancelClose()
+        let task = DispatchWorkItem {
+            withAnimation(ACMotion.overlay) {
+                open = false
+                hoveredID = nil
+            }
+        }
+        closeTask = task
+        DispatchQueue.main.asyncAfter(deadline:.now() + 0.22,execute:task)
+    }
+
+    private func closeWheelImmediately() {
+        cancelClose()
+        withAnimation(ACMotion.overlay) {
+            open = false
+            hoveredID = nil
+        }
+    }
+}
+
+private struct ModuleWheelNode: View {
+    let module: PageModule
+    let active: Bool
+    let hovered: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let tint = ModuleStyle.tile(module.color)
+        Button(action:action) {
+            HStack(spacing:8) {
+                ZStack {
+                    Circle()
+                        .fill(active ? tint.opacity(0.16) : (hovered ? tint.opacity(0.12) : Color.canvas))
+                    Circle()
+                        .strokeBorder(active ? tint : (hovered ? tint.opacity(0.6) : Color.faint),lineWidth:active ? 1.5 : 1)
+                    Image(systemName:ModuleStyle.symbol(module.icon))
+                        .font(.system(size:12,weight:.medium))
+                        .foregroundStyle(active || hovered ? tint : Color.secondary)
+                }
+                .frame(width:30,height:30)
+                .shadow(color:.black.opacity(hovered || active ? 0.10 : 0.04),radius:hovered ? 6 : 3,y:1)
+                Text(module.name)
+                    .font(.editorial(13,weight:active || hovered ? .medium : .regular))
+                    .foregroundStyle(active ? Color.acPink : (hovered ? Color.ink : Color.secondary))
+                    .lineLimit(1)
+                    .padding(.horizontal,8)
+                    .padding(.vertical,4)
+                    .background(Color.canvas.opacity(hovered || active ? 0.96 : 0.86),in:Capsule())
+                    .overlay(Capsule().strokeBorder(active ? Color.acPink.opacity(0.35) : (hovered ? Color.faint : .clear),lineWidth:1))
+                    .shadow(color:.black.opacity(hovered ? 0.08 : 0.03),radius:hovered ? 6 : 2,y:1)
+            }
+            .scaleEffect(hovered ? 1.04 : 1,anchor:.leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
