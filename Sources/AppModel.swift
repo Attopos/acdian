@@ -1268,7 +1268,11 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             let word = (value["word"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
             guard word.count >= 3 else { send([]); return true }
             let range = NSRange(location:0,length:(word as NSString).length)
+            #if os(macOS)
             let hits = NSSpellChecker.shared.completions(forPartialWordRange:range,in:word,language:"en",inSpellDocumentWithTag:0) ?? []
+            #else
+            let hits = UITextChecker().completions(forPartialWordRange:range,in:word,language:"en") ?? []
+            #endif
             send(Array(hits.prefix(12)))
             return true
         }
