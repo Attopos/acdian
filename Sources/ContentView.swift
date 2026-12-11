@@ -302,14 +302,26 @@ struct TabStrip: View {
     static let gap: CGFloat = 12
     var body: some View {
         GeometryReader { geometry in
-            let leading: CGFloat = !atWindowEdge || model.fullScreen ? 8 : 78
+            let leading: CGFloat = !atWindowEdge || model.fullScreen ? 10 : 78
+            let logoReserve: CGFloat = 28
             let modules = model.presentModules.filter { !$0.hidden }
             let moduleReserve: CGFloat = modules.isEmpty ? 36 : min(geometry.size.width * 0.48,CGFloat(modules.count) * 84 + 28) + 36
             let count = CGFloat(model.tabs.count)
-            let room = max(ChromeTab.minWidth,geometry.size.width - leading - 16 - moduleReserve)
+            let room = max(ChromeTab.minWidth,geometry.size.width - leading - logoReserve - 16 - moduleReserve)
             let width = model.tabs.isEmpty ? 0 : min(ChromeTab.maxWidth,max(ChromeTab.minWidth,(room + (count - 1) * ChromeTab.overlap) / count))
             let activeID: UUID? = model.selected != nil && !model.showingTrash && !model.showingMarket ? model.activeTabID : nil
             HStack(alignment:.bottom,spacing:0) {
+                Button {
+                    model.splitFocused = false
+                    if let id = model.activeModuleID { model.showModuleHome(id) } else { model.goHome() }
+                } label: {
+                    BrandMark(size:20,style:model.iconStyle)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("ACdian")
+                .padding(.trailing,8)
+                .frame(maxHeight:.infinity,alignment:.center)
                 HStack(alignment:.bottom,spacing:-ChromeTab.overlap) {
                     ForEach(Array(model.tabs.enumerated()),id:\.element.id) { i, tab in
                         let previous: UUID? = i > 0 ? model.tabs[i-1].id : nil
