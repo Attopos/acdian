@@ -54,37 +54,27 @@ struct BrandMark: View {
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
-        HStack(spacing:0) {
-            if model.showSidebar && !model.focusMode {
-                SidebarView().frame(width:model.sidebarWidth)
-                    .overlay(alignment:.trailing) { SidebarResizer().frame(width:8).frame(maxHeight:.infinity).offset(x:4) }
-                    .opacity(model.chromeOpacity)
-                    .offset(x:(1 - model.chromeOpacity) * -10)
-                    .zIndex(1)
-                Rectangle().fill(Color.faint).frame(width:1).opacity(model.chromeOpacity)
-            }
-            VStack(spacing:0) {
-                if model.selected != nil, !model.showingTrash, !model.showingMarket { pageColumns }
-                else {
-                    if !model.focusMode {
-                        TabStrip().frame(height:TabStrip.height)
-                            .opacity(model.chromeOpacity)
-                            .offset(y:(1 - model.chromeOpacity) * -6)
-                        Color.canvas.frame(height:TabStrip.gap)
-                    }
-                    if model.showingTrash { TrashView(model:model) }
-                    else if model.showingMarket { ComponentMarketView() }
-                    else { HomeArea() }
-                }
+        VStack(spacing:0) {
+            if model.selected != nil, !model.showingTrash, !model.showingMarket { pageColumns }
+            else {
                 if !model.focusMode {
-                    Rectangle().fill(Color.faint).frame(height:1).opacity(model.chromeOpacity)
-                    statusBar
+                    TabStrip().frame(height:TabStrip.height)
                         .opacity(model.chromeOpacity)
-                        .offset(y:(1 - model.chromeOpacity) * 6)
+                        .offset(y:(1 - model.chromeOpacity) * -6)
+                    Color.canvas.frame(height:TabStrip.gap)
                 }
-            }.frame(maxWidth:.infinity,maxHeight:.infinity)
-            .ignoresSafeArea(.container,edges:.top)
-        }
+                if model.showingTrash { TrashView(model:model) }
+                else if model.showingMarket { ComponentMarketView() }
+                else { HomeArea() }
+            }
+            if !model.focusMode {
+                Rectangle().fill(Color.faint).frame(height:1).opacity(model.chromeOpacity)
+                statusBar
+                    .opacity(model.chromeOpacity)
+                    .offset(y:(1 - model.chromeOpacity) * 6)
+            }
+        }.frame(maxWidth:.infinity,maxHeight:.infinity)
+        .ignoresSafeArea(.container,edges:.top)
         .overlay {
             if model.showingCommands { CommandPaletteView() }
             else if model.showingJump { QuickJumpView() }
@@ -242,7 +232,6 @@ struct ContentView: View {
     private func unsupported(_ file: VaultEntry) -> some View { VStack(spacing:18) { Image(systemName:"doc").font(.system(size:48,weight:.ultraLight)).foregroundStyle(Color.acPink); Text(file.name).font(.title2); Text(model.localized("此类文件可在系统默认应用中打开。")).foregroundStyle(.secondary); Button(model.localized("打开文件")) { NSWorkspace.shared.open(file.url) }.buttonStyle(.bordered) }.frame(maxWidth:.infinity,maxHeight:.infinity) }
     private var statusBar: some View {
         HStack(spacing:7) {
-            if !model.showSidebar { LanguageMenu().padding(.trailing,5) }
             if model.loading { ProgressView().controlSize(.mini).scaleEffect(0.7) } else { Circle().fill(Color.acPink).frame(width:5,height:5) }
             Text(model.status).lineLimit(1).truncationMode(.middle)
             Spacer()
@@ -280,9 +269,9 @@ struct TabStrip: View {
     static let gap: CGFloat = 14
     var body: some View {
         GeometryReader { geometry in
-            let leading: CGFloat = model.showSidebar || !atWindowEdge || model.fullScreen ? 8 : 76
+            let leading: CGFloat = !atWindowEdge || model.fullScreen ? 8 : 76
             let modules = model.presentModules.filter { !$0.hidden }
-            let moduleReserve: CGFloat = modules.isEmpty ? 0 : min(geometry.size.width * 0.48,CGFloat(modules.count) * 84 + 28)
+            let moduleReserve: CGFloat = modules.isEmpty ? 36 : min(geometry.size.width * 0.48,CGFloat(modules.count) * 84 + 28) + 36
             let count = CGFloat(model.tabs.count)
             let room = max(ChromeTab.minWidth,geometry.size.width - leading - 16 - ChromeTab.newTabWidth - moduleReserve)
             let width = model.tabs.isEmpty ? 0 : min(ChromeTab.maxWidth,max(ChromeTab.minWidth,(room + (count - 1) * ChromeTab.overlap) / count))
@@ -298,11 +287,14 @@ struct TabStrip: View {
                 }
                 NewTabButton().padding(.leading,2).padding(.bottom,(ChromeTab.height - 28) / 2)
                 Spacer(minLength:12)
-                if !modules.isEmpty {
-                    TopBarModuleBar(modules:modules,maxWidth:max(140,geometry.size.width * 0.48))
-                        .padding(.trailing,12)
-                        .padding(.bottom,(ChromeTab.height - 28) / 2)
+                HStack(spacing:8) {
+                    if !modules.isEmpty {
+                        TopBarModuleBar(modules:modules,maxWidth:max(140,geometry.size.width * 0.48))
+                    }
+                    SettingsButton().frame(width:26,height:26)
                 }
+                .padding(.trailing,12)
+                .padding(.bottom,(ChromeTab.height - 28) / 2)
             }.padding(.leading,leading).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottomLeading)
         }.background(Color.rail).contentShape(Rectangle()).clipped()
     }
@@ -1116,7 +1108,7 @@ struct SettingsButton: View {
         Button { open.toggle() } label: { Image(systemName:"gearshape").font(.system(size:15,weight:.medium)).frame(width:22,height:20).contentShape(Rectangle()) }
             .buttonStyle(.plain).foregroundStyle(open ? Color.acPink : Color.secondary)
             .help(model.localized("设置")).accessibilityLabel(model.localized("设置")).accessibilityIdentifier("settingsButton")
-            .popover(isPresented:$open,arrowEdge:.top) { SettingsPanel().environmentObject(model) }
+            .popover(isPresented:$open,arrowEdge:.bottom) { SettingsPanel().environmentObject(model) }
     }
 }
 struct SettingsPanel: View {

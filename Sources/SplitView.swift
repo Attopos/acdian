@@ -9,7 +9,7 @@ struct SplitTabBar: View {
     @State private var hovering = false
     var body: some View {
         GeometryReader { geometry in
-            let leading: CGFloat = model.showSidebar || !atWindowEdge || model.fullScreen ? 8 : 76
+            let leading: CGFloat = !atWindowEdge || model.fullScreen ? 8 : 76
             HStack(alignment:.bottom,spacing:0) {
                 ChromeTab(title:AppModel.editableName(entry),symbol:FileRow.symbol(ext:entry.ext.lowercased()),active:true,dimmed:!model.splitFocused,hovering:hovering,width:min(ChromeTab.maxWidth,max(ChromeTab.minWidth,geometry.size.width - leading - 40)),closeLabel:model.localized("关闭分屏")) { model.closeSplit() }
                     .onTapGesture { model.splitFocused = true }

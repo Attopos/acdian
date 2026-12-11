@@ -466,6 +466,15 @@ struct ModuleHomeView: View {
                             }
                             let domain = String(page.relativePath.dropFirst(prefix.count)).components(separatedBy:"/").dropLast().joined(separator:" / ")
                             ModuleIndexRow(title:AppModel.editableName(page),domain:domain) { model.open(page) }
+                                .contextMenu {
+                                    Button { model.openInSplit(page) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
+                                    Button { model.services.reveal(page.url) } label: { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
+                                    if !model.isReadOnly(page.relativePath) {
+                                        MoveToMenu(entry:page)
+                                        Divider()
+                                        Button(role:.destructive) { model.delete(page) } label: { Label(model.localized("删除"),systemImage:"trash") }
+                                    }
+                                }
                         }
                     }
                 }

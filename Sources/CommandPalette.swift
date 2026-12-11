@@ -136,7 +136,6 @@ struct CommandPaletteView: View {
             list.append(Item(id:"ai-summarize-module",title:model.localized("AI 总结当前模块"),subtitle:mod.name,icon:"sparkles",shortcut:"",keywords:"ai module summary overview deepseek 模块 总结 导览") { model.summarizeActiveModule() })
         }
         list.append(Item(id:"wide-page",title:model.localized(model.widePage ? "标准页宽" : "宽版页面"),subtitle:"",icon:"arrow.left.and.right.square",shortcut:"⌥⌘W",keywords:"wide page narrow width 宽版 页宽 布局") { model.toggleWidePage() })
-        list.append(Item(id:"toggle-sidebar",title:model.localized("显示或隐藏侧栏"),subtitle:"",icon:"sidebar.left",shortcut:"⌃⌘S",keywords:"sidebar toggle 侧栏") { withAnimation(.easeInOut(duration:0.18)) { model.showSidebar.toggle() } })
         list.append(Item(id:"focus-mode",title:model.localized(model.focusMode ? "退出沉浸模式" : "沉浸阅读模式"),subtitle:"",icon:"book.pages",shortcut:"⇧⌘\\",keywords:"focus zen reading immerse 沉浸 专注 阅读") { model.toggleFocusMode() })
         list.append(Item(id:"toggle-outline",title:model.localized("显示或隐藏目录"),subtitle:"",icon:"list.bullet.indent",shortcut:"⇧⌘L",keywords:"outline toc contents 目录 大纲") { model.showOutline.toggle() })
         if isMD {

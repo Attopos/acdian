@@ -44,6 +44,17 @@ struct WorkspaceView: View {
                                 WorkspaceIndexRow(title:item.title,domain:item.domain,enabled:!(item.page ?? "").isEmpty) {
                                     if let page = item.page, !page.isEmpty { openPath(page) }
                                 }
+                                .contextMenu {
+                                    if let raw = item.page, let entry = resolveEntry(raw) {
+                                        Button { model.openInSplit(entry) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
+                                        Button { model.services.reveal(entry.url) } label: { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
+                                        if !model.isReadOnly(entry.relativePath) {
+                                            MoveToMenu(entry:entry)
+                                            Divider()
+                                            Button(role:.destructive) { model.delete(entry) } label: { Label(model.localized("删除"),systemImage:"trash") }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -166,16 +177,15 @@ struct WorkspaceView: View {
         }
     }
 
-    private func openPath(_ raw: String) {
-        guard let files = model.index?.files else { return }
-        if let exact = files.first(where: { $0.relativePath == raw }) {
-            model.open(exact)
-            return
-        }
+    private func resolveEntry(_ raw: String) -> VaultEntry? {
+        guard let files = model.index?.files else { return nil }
+        if let exact = files.first(where: { $0.relativePath == raw }) { return exact }
         let stem = (raw as NSString).lastPathComponent
-        if let match = files.first(where: { $0.name == stem || ($0.name as NSString).deletingPathExtension == stem }) {
-            model.open(match)
-        }
+        return files.first(where: { $0.name == stem || ($0.name as NSString).deletingPathExtension == stem })
+    }
+
+    private func openPath(_ raw: String) {
+        if let match = resolveEntry(raw) { model.open(match) }
     }
 }
 

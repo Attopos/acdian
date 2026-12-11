@@ -32,7 +32,6 @@ struct PaletteOverlay<Content: View>: View {
                 .offset(y:appeared ? 0 : -6)
                 .padding(.top,84)
                 .frame(maxWidth:.infinity,alignment:.top)
-                .padding(.leading,model.showSidebar && !model.focusMode ? model.sidebarWidth + 1 : 0)
         }
         .onAppear { withAnimation(.easeOut(duration:0.15)) { appeared = true } }
         .onExitCommand { onClose() }

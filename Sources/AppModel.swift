@@ -255,23 +255,20 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     @Published var showOutline = true
     @Published var imageViewerOpen = false
-    @Published var showSidebar = true
+    @Published var showSidebar = false
     @Published var focusMode = false
     @Published var chromeOpacity: Double = 1
-    private var sidebarBeforeFocus = true
     private var enteredFullScreenForFocus = false
     private var focusTransitioning = false
     func setFocusMode(_ on: Bool, toggleWindow: Bool = true) {
         guard focusMode != on, !focusTransitioning else { return }
         if on {
             focusTransitioning = true
-            sidebarBeforeFocus = showSidebar
             enteredFullScreenForFocus = !fullScreen
             withAnimation(.easeOut(duration:0.18)) { chromeOpacity = 0 }
             DispatchQueue.main.asyncAfter(deadline:.now() + 0.17) { [weak self] in
                 guard let self else { return }
                 self.focusMode = true
-                self.showSidebar = false
                 self.focusTransitioning = false
                 #if os(macOS)
                 if toggleWindow, !self.fullScreen, let window = NSApp.mainWindow ?? NSApp.windows.first(where: { $0.canBecomeMain }) {
@@ -290,7 +287,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             #endif
             chromeOpacity = 0
             focusMode = false
-            showSidebar = sidebarBeforeFocus
             DispatchQueue.main.async { [weak self] in
                 withAnimation(.easeOut(duration:0.24)) { self?.chromeOpacity = 1 }
             }
