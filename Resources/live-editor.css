@@ -4,7 +4,7 @@ html.wide-page { --column:min(1260px,calc(100% - 32px)); }
 html,body { height:100%; margin:0; }
 html,body,.cm-editor .cm-scroller { overscroll-behavior:none; }
 #editor { min-height:100%; }
-.cm-editor { background:var(--background); color:var(--text); height:100vh; min-height:100vh; font-size:var(--editor-font-size); }
+.cm-editor { background-color:var(--background); background-image:var(--paper-grain); background-size:160px 160px; color:var(--text); height:100vh; min-height:100vh; font-size:var(--editor-font-size); }
 .cm-editor.cm-focused { outline:none; }
 .cm-editor .cm-scroller { font-family:var(--editorial-font); font-size:inherit; line-height:1.85; overflow:auto; }
 .cm-editor .cm-scroller { flex-wrap:wrap; align-content:flex-start; }

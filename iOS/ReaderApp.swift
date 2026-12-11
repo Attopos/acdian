@@ -3,7 +3,7 @@ import SwiftUI
 extension Color {
     static let acPink = Color(.sRGB,red:217.0/255,green:59.0/255,blue:134.0/255,opacity:1)
     static func adaptive(dark: UIColor, light: UIColor) -> Color { Color(uiColor:UIColor { $0.userInterfaceStyle == .light ? light : dark }) }
-    static let canvas = adaptive(dark:UIColor(red:0.065,green:0.065,blue:0.078,alpha:1),light:.white)
+    static let canvas = adaptive(dark:UIColor(red:0.065,green:0.065,blue:0.078,alpha:1),light:UIColor(red:0.973,green:0.961,blue:0.933,alpha:1))
     static let faint = adaptive(dark:UIColor.white.withAlphaComponent(0.07),light:UIColor.black.withAlphaComponent(0.08))
     static let ink = adaptive(dark:UIColor(red:0.96,green:0.95,blue:0.97,alpha:1),light:UIColor(red:0.09,green:0.086,blue:0.106,alpha:1))
     static let wash = adaptive(dark:UIColor.white.withAlphaComponent(0.045),light:UIColor.black.withAlphaComponent(0.04))

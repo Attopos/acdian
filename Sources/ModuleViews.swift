@@ -89,7 +89,7 @@ struct LauncherView: View {
                 }
             }.padding(.horizontal,48).padding(.vertical,40).frame(maxWidth:820,alignment:.leading).frame(maxWidth:.infinity)
         }
-        .background(Color.canvas)
+        .background(PaperSurface())
         .sheet(item:$editing) { target in ModuleEditor(target:target).environmentObject(model) }
     }
 }
@@ -496,7 +496,7 @@ struct ModuleHomeView: View {
             .frame(maxWidth:760,alignment:.leading)
             .frame(maxWidth:.infinity)
         }
-        .background(Color.canvas)
+        .background(PaperSurface())
         .onChange(of:module.id) { _, _ in selectedDomain = nil }
     }
     private func pageDomain(_ page: VaultEntry, prefix: String) -> String {
@@ -680,7 +680,7 @@ struct AttachmentsView: View {
             }
         }
         .padding(.horizontal,32).padding(.top,26).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-        .background(Color.canvas)
+        .background(PaperSurface())
         .task(id:"\(model.index?.files.count ?? 0)-\(model.searchedPageCount)-\(module.folder)") { await countUsage() }
     }
     private func title(_ filter: Filter) -> String {

@@ -1,8 +1,8 @@
 html.light {
   color-scheme: light;
-  --background: #faf9f6;
-  --surface: #f3f1ec;
-  --raised: #ebe8e1;
+  --background: #f8f5ee;
+  --surface: #f1ede4;
+  --raised: #e9e4d9;
   --border: #00000014;
   --text: #2c2a2e;
   --muted: #76717a;
@@ -21,7 +21,7 @@ html.light {
   --link-line: #d93b8660;
   --code-text: #443e4c;
   --code-soft: #0000000a;
-  --code-bg: #f3f1ec;
+  --code-bg: #f1ede4;
   --code-block-text: #2c2a2e;
   --quote-text: #5f5966;
   --mark-bg: #f9d8e7;
@@ -67,6 +67,7 @@ html.light {
   --comment-mark-line: #846b9666;
   --comment-mark-active: #846b9629;
   --comment-mark-active-line: #755c87;
+  --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0.38 0 0 0 0 0 0.33 0 0 0 0 0 0.27 0 0 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.048'/%3E%3C/svg%3E");
 }
 html.light ::selection { background: #d93b8630; color: inherit; }
 html.light .cm-editor ::selection { background: var(--editor-selection); }
@@ -105,4 +106,4 @@ html.light .properties, html.light .properties dt, html.light .properties dd { c
 
 html.light .cm-comment-meta { color: #77727e; }
 html.light .cm-comment-input { background: #f6f5f8; }
-html.light .cm-comment-badge.active { background: var(--comment-accent); border-color: var(--comment-accent); color: #faf9f6; }
+html.light .cm-comment-badge.active { background: var(--comment-accent); border-color: var(--comment-accent); color: #f8f5ee; }

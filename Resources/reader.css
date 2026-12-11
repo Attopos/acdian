@@ -69,14 +69,15 @@
   --comment-mark-line: #b39bc470;
   --comment-mark-active: #b39bc436;
   --comment-mark-active-line: #b39bc4;
+  --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.032'/%3E%3C/svg%3E");
   --code-font: "SFMono-Regular", "SF Mono", Menlo, Consolas, monospace;
   font-family: "New York", "Noto Serif SC", "Source Han Serif SC", "PingFang SC", ui-serif, Georgia, serif;
   -webkit-font-smoothing: antialiased;
 }
 
 * { box-sizing: border-box; }
-html { background: var(--background); scroll-behavior: smooth; }
-body { margin: 0; color: var(--text); background: var(--background); font-size: var(--reader-font-size, 16px); line-height: 1.85; overflow-wrap: break-word; text-autospace: normal; }
+html { background-color: var(--background); background-image: var(--paper-grain); background-size: 160px 160px; scroll-behavior: smooth; }
+body { margin: 0; color: var(--text); background-color: var(--background); background-image: var(--paper-grain); background-size: 160px 160px; font-size: var(--reader-font-size, 16px); line-height: 1.85; overflow-wrap: break-word; text-autospace: normal; }
 ::selection { background: #d93b8645; color: #fff; }
 ::-webkit-scrollbar { width: 9px; height: 8px; }
 ::-webkit-scrollbar-thumb { border: 2px solid var(--background); border-radius: 6px; background: var(--scrollbar); }

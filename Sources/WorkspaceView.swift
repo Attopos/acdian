@@ -76,7 +76,7 @@ struct WorkspaceView: View {
                 .frame(maxWidth:760,alignment:.leading)
                 .frame(maxWidth:.infinity)
             }
-            .background(Color.canvas)
+            .background(PaperSurface())
             .overlay(alignment:.topTrailing) {
                 if showFindBar {
                     findBar(matchCount:items.count,hasQuery:!needle.isEmpty)
@@ -99,7 +99,7 @@ struct WorkspaceView: View {
             VStack(spacing:12) {
                 Image(systemName:"square.grid.2x2").font(.system(size:40,weight:.ultraLight)).foregroundStyle(Color.acPink)
                 Text(model.localized("无法读取这个组件。")).foregroundStyle(.secondary)
-            }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color.canvas)
+            }.frame(maxWidth:.infinity,maxHeight:.infinity).background(PaperSurface())
         }
     }
 

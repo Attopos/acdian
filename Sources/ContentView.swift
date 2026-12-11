@@ -5,11 +5,44 @@ import UniformTypeIdentifiers
 extension Color {
     static let acPink = Color(.sRGB,red:217.0/255,green:59.0/255,blue:134.0/255,opacity:1)
     static func adaptive(dark: NSColor, light: NSColor) -> Color { Color(nsColor:NSColor(name:nil) { $0.bestMatch(from:[.darkAqua,.aqua]) == .aqua ? light : dark }) }
-    static let canvas = adaptive(dark:NSColor(red:0.065,green:0.065,blue:0.078,alpha:1),light:NSColor(red:0.98,green:0.976,blue:0.965,alpha:1))
-    static let rail = adaptive(dark:NSColor(red:0.088,green:0.088,blue:0.104,alpha:1),light:NSColor(red:0.953,green:0.945,blue:0.925,alpha:1))
+    static let canvas = adaptive(dark:NSColor(red:0.065,green:0.065,blue:0.078,alpha:1),light:NSColor(red:0.973,green:0.961,blue:0.933,alpha:1))
+    static let rail = adaptive(dark:NSColor(red:0.088,green:0.088,blue:0.104,alpha:1),light:NSColor(red:0.945,green:0.933,blue:0.906,alpha:1))
     static let faint = adaptive(dark:NSColor.white.withAlphaComponent(0.07),light:NSColor.black.withAlphaComponent(0.08))
     static let ink = adaptive(dark:NSColor(red:0.96,green:0.95,blue:0.97,alpha:1),light:NSColor(red:0.09,green:0.086,blue:0.106,alpha:1))
     static let wash = adaptive(dark:NSColor.white.withAlphaComponent(0.045),light:NSColor.black.withAlphaComponent(0.04))
+}
+struct PaperSurface: View {
+    @Environment(\.colorScheme) private var colorScheme
+    private static let tile: NSImage = {
+        let size = 128
+        var bytes = [UInt8](repeating:0,count:size * size * 4)
+        var seed: UInt32 = 0x51A7F3C9
+        for i in 0..<(size * size) {
+            seed = seed &* 1664525 &+ 1013904223
+            let a1 = Int((seed >> 24) & 0xFF)
+            seed = seed &* 1664525 &+ 1013904223
+            let a2 = Int((seed >> 24) & 0xFF)
+            let alpha = ((a1 + a2) / 2) * 180 / 255
+            let o = i * 4
+            bytes[o] = UInt8(96 * alpha / 255)
+            bytes[o + 1] = UInt8(84 * alpha / 255)
+            bytes[o + 2] = UInt8(68 * alpha / 255)
+            bytes[o + 3] = UInt8(alpha)
+        }
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(data:&bytes,width:size,height:size,bitsPerComponent:8,bytesPerRow:size * 4,space:colorSpace,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue),
+              let cg = ctx.makeImage() else { return NSImage(size:NSSize(width:size,height:size)) }
+        return NSImage(cgImage:cg,size:NSSize(width:size,height:size))
+    }()
+    var body: some View {
+        ZStack {
+            Color.canvas
+            Image(nsImage:Self.tile)
+                .resizable(resizingMode:.tile)
+                .opacity(colorScheme == .dark ? 0.04 : 0.055)
+        }
+        .allowsHitTesting(false)
+    }
 }
 struct ACdianGlyph: Shape {
     func path(in rect: CGRect) -> Path {
@@ -81,7 +114,7 @@ struct ContentView: View {
             else if model.showingSearch { VaultSearchView() }
             else if model.aiSummaryTitle != nil { AISummaryOverlay() }
         }
-        .background(Color.canvas).tint(.acPink)
+        .background(PaperSurface()).tint(.acPink)
         .task(id:model.indexGeneration) {
             try? await Task.sleep(nanoseconds:800_000_000)
             let homes = model.moduleHomes
