@@ -442,31 +442,24 @@ struct ModuleHomeView: View {
         let prefix = module.folder + "/"
         let pages: [VaultEntry] = model.memo("pages:" + module.folder) { (model.index?.files ?? []).filter { $0.relativePath.hasPrefix(prefix) && $0.ext == "md" } }
         let sorted: [VaultEntry] = model.memo("sorted:" + module.folder) { Array(pages.sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }.prefix(200)) }
-        let visible = selectedDomain == nil ? sorted : sorted.filter { pageDomain($0,prefix:prefix) == selectedDomain }
+        let domains = uniqueDomains(sorted,prefix:prefix)
+        let hasRoot = sorted.contains { pageDomain($0,prefix:prefix).isEmpty }
+        let showFilterBar = domains.count > 1 || (domains.count == 1 && hasRoot)
+        let activeDomain = selectedDomain.flatMap { domains.contains($0) ? $0 : nil }
+        let visible = activeDomain == nil ? sorted : sorted.filter { pageDomain($0,prefix:prefix) == activeDomain }
         ScrollView {
-            VStack(alignment:.leading,spacing:24) {
-                VStack(alignment:.leading,spacing:6) {
-                    HStack(alignment:.firstTextBaseline,spacing:12) {
-                        Text(module.name)
-                            .font(.system(size:32,weight:.bold,design:.serif))
-                            .tracking(-0.3)
-                        if let domain = selectedDomain {
-                            Button { withAnimation(.easeOut(duration:0.15)) { selectedDomain = nil } } label: {
-                                HStack(spacing:4) {
-                                    Text(domain).font(.system(size:11.5,weight:.medium))
-                                    Image(systemName:"xmark").font(.system(size:8.5,weight:.bold))
-                                }
-                                .foregroundStyle(Color.acPink)
-                                .padding(.horizontal,8).padding(.vertical,3.5)
-                                .background(Color.acPink.opacity(0.11),in:Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        Spacer(minLength:0)
-                    }
-                    .padding(.horizontal,10)
-                    if selectedDomain == nil, let resume = model.lastReadPage(in:module) {
+            VStack(alignment:.leading,spacing:22) {
+                VStack(alignment:.leading,spacing:8) {
+                    Text(module.name)
+                        .font(.system(size:32,weight:.bold,design:.serif))
+                        .tracking(-0.3)
+                        .padding(.horizontal,10)
+                    if activeDomain == nil, let resume = model.lastReadPage(in:module) {
                         ContinueReadingRow(title:AppModel.editableName(resume)) { model.open(resume) }
+                    }
+                    if showFilterBar {
+                        SubtagFilterBar(domains:domains,allLabel:model.localized("全部"),selected:$selectedDomain)
+                            .padding(.top,4)
                     }
                 }
                 if visible.isEmpty {
@@ -482,7 +475,7 @@ struct ModuleHomeView: View {
                                 Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,10)
                             }
                             let domain = pageDomain(page,prefix:prefix)
-                            ModuleIndexRow(title:AppModel.editableName(page),domain:domain,onOpen:{ model.open(page) },onDomain:{ picked in
+                            ModuleIndexRow(title:AppModel.editableName(page),domain:domain,showDomainOnHover:activeDomain == nil && !domain.isEmpty,onOpen:{ model.open(page) },onDomain:{ picked in
                                 withAnimation(.easeOut(duration:0.15)) { selectedDomain = selectedDomain == picked ? nil : picked }
                             })
                                 .contextMenu {
@@ -508,6 +501,63 @@ struct ModuleHomeView: View {
     }
     private func pageDomain(_ page: VaultEntry, prefix: String) -> String {
         String(page.relativePath.dropFirst(prefix.count)).components(separatedBy:"/").dropLast().joined(separator:" / ")
+    }
+    private func uniqueDomains(_ pages: [VaultEntry], prefix: String) -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for page in pages {
+            let domain = pageDomain(page,prefix:prefix)
+            if !domain.isEmpty && seen.insert(domain).inserted { result.append(domain) }
+        }
+        return result
+    }
+}
+
+struct SubtagFilterBar: View {
+    let domains: [String]
+    let allLabel: String
+    @Binding var selected: String?
+
+    var body: some View {
+        ScrollView(.horizontal,showsIndicators:false) {
+            HStack(spacing:16) {
+                SubtagFilterTab(label:allLabel,active:selected == nil) {
+                    withAnimation(.easeOut(duration:0.15)) { selected = nil }
+                }
+                ForEach(domains,id:\.self) { domain in
+                    SubtagFilterTab(label:domain,active:selected == domain) {
+                        withAnimation(.easeOut(duration:0.15)) { selected = selected == domain ? nil : domain }
+                    }
+                }
+            }
+            .padding(.horizontal,10)
+        }
+    }
+}
+
+private struct SubtagFilterTab: View {
+    let label: String
+    let active: Bool
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action:action) {
+            VStack(spacing:4) {
+                Text(label)
+                    .font(.system(size:12.5,weight:active ? .medium : .regular))
+                    .foregroundStyle(active ? Color.acPink : (hovered ? Color.primary : Color.secondary.opacity(0.72)))
+                    .lineLimit(1)
+                Rectangle()
+                    .fill(active ? Color.acPink : .clear)
+                    .frame(height:1.5)
+            }
+            .fixedSize(horizontal:true,vertical:false)
+            .padding(.top,2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
     }
 }
 
@@ -550,6 +600,7 @@ struct ContinueReadingRow: View {
 private struct ModuleIndexRow: View {
     let title: String
     let domain: String
+    let showDomainOnHover: Bool
     let onOpen: () -> Void
     let onDomain: (String) -> Void
     @State private var hovered = false
@@ -567,11 +618,11 @@ private struct ModuleIndexRow: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if !domain.isEmpty {
+            if showDomainOnHover && hovered {
                 Button { onDomain(domain) } label: {
                     Text(domain)
-                        .font(.system(size:12))
-                        .foregroundStyle(domainHovered ? Color.acPink : (hovered ? Color.secondary : Color.secondary.opacity(0.6)))
+                        .font(.system(size:11.5))
+                        .foregroundStyle(domainHovered ? Color.acPink : Color.secondary.opacity(0.55))
                         .lineLimit(1)
                         .padding(.horizontal,4).padding(.vertical,2)
                         .contentShape(Rectangle())

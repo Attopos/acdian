@@ -26,28 +26,21 @@ struct WorkspaceView: View {
         if let doc = document {
             let needle = showFindBar ? AppModel.searchFold(query.trimmingCharacters(in:.whitespaces)) : ""
             let allItems = unifiedItems(doc,needle:needle)
-            let items = selectedDomain == nil ? allItems : allItems.filter { $0.domain == selectedDomain }
+            let domains = uniqueDomains(allItems)
+            let hasRoot = allItems.contains { $0.domain.isEmpty }
+            let showFilterBar = domains.count > 1 || (domains.count == 1 && hasRoot)
+            let activeDomain = selectedDomain.flatMap { domains.contains($0) ? $0 : nil }
+            let items = activeDomain == nil ? allItems : allItems.filter { $0.domain == activeDomain }
             ScrollView {
-                VStack(alignment:.leading,spacing:24) {
-                    VStack(alignment:.leading,spacing:6) {
-                        HStack(alignment:.firstTextBaseline,spacing:12) {
-                            header(doc)
-                            if let domain = selectedDomain {
-                                Button { withAnimation(.easeOut(duration:0.15)) { selectedDomain = nil } } label: {
-                                    HStack(spacing:4) {
-                                        Text(domain).font(.system(size:11.5,weight:.medium))
-                                        Image(systemName:"xmark").font(.system(size:8.5,weight:.bold))
-                                    }
-                                    .foregroundStyle(Color.acPink)
-                                    .padding(.horizontal,8).padding(.vertical,3.5)
-                                    .background(Color.acPink.opacity(0.11),in:Capsule())
-                                }
-                                .buttonStyle(.plain)
-                            }
-                            Spacer(minLength:0)
-                        }
-                        if selectedDomain == nil, let mod = model.activeModule, let resume = model.lastReadPage(in:mod) {
+                VStack(alignment:.leading,spacing:22) {
+                    VStack(alignment:.leading,spacing:8) {
+                        header(doc)
+                        if activeDomain == nil, let mod = model.activeModule, let resume = model.lastReadPage(in:mod) {
                             ContinueReadingRow(title:AppModel.editableName(resume)) { model.open(resume) }
+                        }
+                        if showFilterBar {
+                            SubtagFilterBar(domains:domains,allLabel:model.localized("全部"),selected:$selectedDomain)
+                                .padding(.top,4)
                         }
                     }
                     if items.isEmpty {
@@ -58,7 +51,7 @@ struct WorkspaceView: View {
                                 if index > 0 {
                                     Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,10)
                                 }
-                                WorkspaceIndexRow(title:item.title,domain:item.domain,enabled:!(item.page ?? "").isEmpty,onOpen:{
+                                WorkspaceIndexRow(title:item.title,domain:item.domain,showDomainOnHover:activeDomain == nil && !item.domain.isEmpty,enabled:!(item.page ?? "").isEmpty,onOpen:{
                                     if let page = item.page, !page.isEmpty { openPath(page) }
                                 },onDomain:{ picked in
                                     withAnimation(.easeOut(duration:0.15)) { selectedDomain = selectedDomain == picked ? nil : picked }
@@ -197,6 +190,15 @@ struct WorkspaceView: View {
         }
     }
 
+    private func uniqueDomains(_ items: [EntryItem]) -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for item in items {
+            if !item.domain.isEmpty && seen.insert(item.domain).inserted { result.append(item.domain) }
+        }
+        return result
+    }
+
     private func resolveEntry(_ raw: String) -> VaultEntry? {
         guard let files = model.index?.files else { return nil }
         if let exact = files.first(where: { $0.relativePath == raw }) { return exact }
@@ -212,6 +214,7 @@ struct WorkspaceView: View {
 private struct WorkspaceIndexRow: View {
     let title: String
     let domain: String
+    let showDomainOnHover: Bool
     let enabled: Bool
     let onOpen: () -> Void
     let onDomain: (String) -> Void
@@ -231,11 +234,11 @@ private struct WorkspaceIndexRow: View {
             }
             .buttonStyle(.plain)
             .disabled(!enabled)
-            if !domain.isEmpty {
+            if showDomainOnHover && hovered {
                 Button { onDomain(domain) } label: {
                     Text(domain)
-                        .font(.system(size:12))
-                        .foregroundStyle(domainHovered ? Color.acPink : (hovered ? Color.secondary : Color.secondary.opacity(0.6)))
+                        .font(.system(size:11.5))
+                        .foregroundStyle(domainHovered ? Color.acPink : Color.secondary.opacity(0.55))
                         .lineLimit(1)
                         .padding(.horizontal,4).padding(.vertical,2)
                         .contentShape(Rectangle())
