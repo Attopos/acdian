@@ -289,6 +289,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         "模块总览": ("Module Overview", "Resumen del módulo"),
         "正在提炼…": ("Distilling…", "Sintetizando…"),
         "已复制": ("Copied", "Copiado"),
+        "问 AI": ("Ask AI", "Preguntar a la IA"),
         "显示或隐藏反向链接": ("Show or hide backlinks", "Mostrar u ocultar enlaces entrantes"),
         "宽版页面": ("Wide page", "Página ancha"),
         "标准页宽": ("Standard page width", "Ancho de página estándar"),

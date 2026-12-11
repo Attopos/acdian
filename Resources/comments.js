@@ -272,6 +272,7 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     this.opener.addEventListener('click',()=>this.setCollapsed(false));
     this.collapsed=storedCollapsed();
     globalThis.acdianToggleComments=()=>this.setCollapsed(!this.collapsed);
+    globalThis.acdianAskAI=()=>this.triggerAI();
     this.dom.append(this.panel,this.footer,this.header,this.opener);
     this.dom.addEventListener('mousedown',event=>event.stopPropagation());
     view.scrollDOM.append(this.dom);
@@ -375,6 +376,7 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     input.addEventListener('input',()=>{this.drafts.set(id,input.value);autosize(input);this.schedule();});
     input.addEventListener('keydown',event=>{
       if(event.isComposing||event.keyCode===229)return;
+      if((event.metaKey||event.ctrlKey)&&!event.shiftKey&&!event.altKey&&event.key.toLowerCase()==='l'){event.preventDefault();event.stopPropagation();this.triggerAI(id);return;}
       if(event.key==='Enter'&&!event.shiftKey&&!event.altKey){event.preventDefault();this.submit(id,input);}
       else if(event.key==='Escape'){event.preventDefault();input.value='';this.drafts.delete(id);this.leave(id);}
     });
@@ -383,6 +385,30 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
       if(thread&&!thread.replies.length&&!input.value.trim()&&document.activeElement!==input)this.dispatch(removeThread.of(id));
     },200));
     return {dom,quote,ai,resolve,remove,replies,input,thread:null};
+  }
+  triggerAI(targetID=null) {
+    if(this.collapsed)this.setCollapsed(false);
+    const state=this.view.state.field(commentsField);
+    const id=targetID||state.active;
+    if(id) {
+      const card=this.cards.get(id);
+      if(card&&card.input.value.trim()) {
+        const text=card.input.value.replace(/\s+$/,'');
+        const thread=this.thread(id);
+        if(thread) {
+          card.input.value='';this.drafts.delete(id);autosize(card.input);
+          this.dispatch(updateThread.of({id,replies:[...thread.replies,{id:newID(),text,created:Date.now()}]}));
+        }
+      }
+      const updated=this.thread(id);
+      if(updated&&updated.replies.length){this.askAI(id);return;}
+      if(card){card.input.focus({preventScroll:true});return;}
+    }
+    const sel=this.view.state.selection.main;
+    if(!sel.empty){startComment(this.view);return;}
+    const open=[...state.threads].reverse().find(t=>!t.solved&&t.replies.length);
+    if(open){this.dispatch(setActive.of(open.id));this.askAI(open.id);return;}
+    startComment(this.view);
   }
   async askAI(id) {
     const card=this.cards.get(id),thread=this.thread(id);
@@ -427,7 +453,7 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     card.dom.classList.toggle('detached',!!thread.detached);
     card.quote.textContent=thread.whole?strings.page:thread.detached?strings.detached.replace('%s',(thread.quote||'').replace(/\s+/g,' ')):this.view.state.sliceDoc(thread.from,thread.to).replace(/\s+/g,' ');
     card.quote.title=card.quote.textContent;
-    card.ai.innerHTML=icons.ai;card.ai.title='AI';card.ai.setAttribute('aria-label','AI');card.ai.hidden=!thread.replies.length;
+    card.ai.innerHTML=icons.ai;card.ai.title='AI (⌘L)';card.ai.setAttribute('aria-label','AI (⌘L)');card.ai.hidden=!thread.replies.length;
     card.resolve.innerHTML=thread.solved?icons.reopen:icons.resolve;
     card.resolve.title=thread.solved?strings.reopen:strings.resolve;card.resolve.setAttribute('aria-label',card.resolve.title);
     card.resolve.hidden=!thread.replies.length;
