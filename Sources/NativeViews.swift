@@ -202,7 +202,7 @@ struct LiveMarkdownEditor: NSViewRepresentable {
     func userContentController(_ userContentController: WKUserContentController,didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let value = message.body as? [String:Any], let type = value["type"] as? String else { return }
         if type == "ready" { ready = true; applyCenterShift(); render(); return }
-        if type == "toggleFocusMode" { withAnimation(.easeInOut(duration:0.2)) { model?.toggleFocusMode() }; return }
+        if type == "toggleFocusMode" { model?.toggleFocusMode(); return }
         if type == "textLeft" { model?.commentTextLeft = (value["left"] as? Double).map { CGFloat($0) }; return }
         if type == "comments" { model?.storeComments(value["data"] as? String,page:value["currentPath"] as? String); return }
         if model?.answerEditorRequest(value,reply:{ [weak self] script in self?.view.evaluateJavaScript(script,completionHandler:nil) }) == true { return }

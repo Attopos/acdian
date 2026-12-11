@@ -189,15 +189,29 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @Published var showSidebar = true
     @Published var focusMode = false
     private var sidebarBeforeFocus = true
-    func setFocusMode(_ on: Bool) {
+    private var enteredFullScreenForFocus = false
+    func setFocusMode(_ on: Bool, toggleWindow: Bool = true) {
         guard focusMode != on else { return }
         if on {
             sidebarBeforeFocus = showSidebar
+            enteredFullScreenForFocus = !fullScreen
             focusMode = true
             showSidebar = false
+            #if os(macOS)
+            if toggleWindow, !fullScreen, let window = NSApp.mainWindow ?? NSApp.windows.first(where: { $0.canBecomeMain }) {
+                window.toggleFullScreen(nil)
+            }
+            #endif
         } else {
+            let shouldExitFullScreen = toggleWindow && enteredFullScreenForFocus && fullScreen
+            enteredFullScreenForFocus = false
             focusMode = false
             showSidebar = sidebarBeforeFocus
+            #if os(macOS)
+            if shouldExitFullScreen, let window = NSApp.mainWindow ?? NSApp.windows.first(where: { $0.canBecomeMain }) {
+                window.toggleFullScreen(nil)
+            }
+            #endif
         }
     }
     func toggleFocusMode() { setFocusMode(!focusMode) }

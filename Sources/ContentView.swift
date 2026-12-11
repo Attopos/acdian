@@ -59,7 +59,6 @@ struct ContentView: View {
                 SidebarView().frame(width:model.sidebarWidth)
                     .overlay(alignment:.trailing) { SidebarResizer().frame(width:8).frame(maxHeight:.infinity).offset(x:4) }
                     .zIndex(1)
-                    .transition(.move(edge:.leading).combined(with:.opacity))
                 Rectangle().fill(Color.faint).frame(width:1)
             }
             VStack(spacing:0) {
@@ -80,7 +79,6 @@ struct ContentView: View {
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
             .ignoresSafeArea(.container,edges:.top)
         }
-        .animation(.easeInOut(duration:0.2),value:model.focusMode)
         .overlay {
             if model.showingCommands { CommandPaletteView() }
             else if model.showingJump { QuickJumpView() }

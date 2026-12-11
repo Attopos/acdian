@@ -17,7 +17,7 @@ import AppKit
             CommandGroup(after:.textEditing) { Button(model.localized("在页面中查找")) { model.findInPage(replace:false) }.keyboardShortcut("f").disabled(model.selected?.ext != "md" && model.selected?.ext != ComponentStore.fileExtension); Button(model.localized("查找并替换")) { model.findInPage(replace:true) }.keyboardShortcut("f",modifiers:[.command,.option]).disabled(model.selected?.ext != "md"); Button(model.localized("搜索全部页面")) { model.showingJump = false; model.showingSearch = true }.keyboardShortcut("f",modifiers:[.command,.shift]); Button(model.localized("插入附件…")) { model.importAttachment() }.keyboardShortcut("i",modifiers:[.command,.shift]).disabled(model.selected?.ext != "md") }
             CommandMenu(model.localized("视图")) {
                 Button(model.localized("显示或隐藏侧栏")) { withAnimation(.easeInOut(duration:0.18)) { model.showSidebar.toggle() } }.keyboardShortcut("s",modifiers:[.control,.command])
-                Button(model.localized(model.focusMode ? "退出沉浸模式" : "沉浸阅读模式")) { withAnimation(.easeInOut(duration:0.2)) { model.toggleFocusMode() } }.keyboardShortcut("\\",modifiers:[.command,.shift])
+                Button(model.localized(model.focusMode ? "退出沉浸模式" : "沉浸阅读模式")) { model.toggleFocusMode() }.keyboardShortcut("\\",modifiers:[.command,.shift])
                 Picker(model.localized("外观"),selection:$model.appearance) { ForEach(AppAppearance.allCases) { Text(model.localized($0.title)).tag($0) } }
                 Divider()
                 Button(model.localized("显示或隐藏目录")) { model.showOutline.toggle() }.keyboardShortcut("l",modifiers:[.command,.shift])
@@ -66,8 +66,9 @@ import AppKit
         NSApp.terminate(nil)
     }
     func applicationDidBecomeActive(_ notification: Notification) { model?.refreshTrash() }
-    func configureWindow() { for window in NSApp.windows where window.canBecomeMain { window.delegate = self; window.title = "ACdian"; window.backgroundColor = NSColor(name:nil) { $0.bestMatch(from:[.darkAqua,.aqua]) == .aqua ? .white : NSColor(red:0.065,green:0.065,blue:0.078,alpha:1) }; window.isMovableByWindowBackground = true; window.tabbingMode = .disallowed } }
+    func configureWindow() { for window in NSApp.windows where window.canBecomeMain { window.delegate = self; window.title = "ACdian"; window.backgroundColor = NSColor(name:nil) { $0.bestMatch(from:[.darkAqua,.aqua]) == .aqua ? NSColor(red:0.98,green:0.976,blue:0.965,alpha:1) : NSColor(red:0.065,green:0.065,blue:0.078,alpha:1) }; window.isMovableByWindowBackground = true; window.tabbingMode = .disallowed } }
     func windowDidEnterFullScreen(_ notification: Notification) { model?.fullScreen = true }
+    func windowWillExitFullScreen(_ notification: Notification) { if model?.focusMode == true { model?.setFocusMode(false,toggleWindow:false) } }
     func windowDidExitFullScreen(_ notification: Notification) { model?.fullScreen = false }
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if closeApproved { return true }
