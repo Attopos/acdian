@@ -43,13 +43,11 @@ struct PaperSurface: View {
             let a1 = Int((seed >> 24) & 0xFF)
             seed = seed &* 1664525 &+ 1013904223
             let a2 = Int((seed >> 24) & 0xFF)
-            seed = seed &* 1664525 &+ 1013904223
-            let speck = ((seed >> 24) & 0xFF) < 7 ? 75 : 0
-            let alpha = min(255,((a1 + a2) / 2) * 210 / 255 + speck)
+            let alpha = ((a1 + a2) / 2) * 165 / 255
             let o = i * 4
-            bytes[o] = UInt8(92 * alpha / 255)
-            bytes[o + 1] = UInt8(79 * alpha / 255)
-            bytes[o + 2] = UInt8(62 * alpha / 255)
+            bytes[o] = UInt8(94 * alpha / 255)
+            bytes[o + 1] = UInt8(82 * alpha / 255)
+            bytes[o + 2] = UInt8(66 * alpha / 255)
             bytes[o + 3] = UInt8(alpha)
         }
         let colorSpace = CGColorSpaceCreateDeviceRGB()
@@ -62,7 +60,7 @@ struct PaperSurface: View {
             Color.canvas
             Image(nsImage:Self.tile)
                 .resizable(resizingMode:.tile)
-                .opacity(colorScheme == .dark ? 0.12 : 0.19)
+                .opacity(colorScheme == .dark ? 0.06 : 0.09)
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)

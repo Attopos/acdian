@@ -27,7 +27,7 @@ struct SplitTabBar: View {
 struct SplitPane: View {
     @EnvironmentObject var model: AppModel
     let entry: VaultEntry
-    var body: some View { content.frame(maxWidth:.infinity,maxHeight:.infinity).background(PaperSurface()) }
+    var body: some View { content.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color.clear) }
     @ViewBuilder private var content: some View {
         if model.splitLoading { ProgressView().controlSize(.small) }
         else if entry.ext == "md" { SplitMarkdownEditor(model:model) }
