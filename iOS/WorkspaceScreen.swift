@@ -267,7 +267,7 @@ private struct IOSWorkspaceIndexRow: View {
         Button(action: action) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(title)
-                    .font(.system(size: isCompact ? 15.5 : 15, weight: .regular, design: .serif))
+                    .font(.system(size: isCompact ? 15 : 14.5, weight: .regular))
                     .foregroundStyle(Color.ink.opacity(0.9))
                     .lineLimit(isCompact ? 2 : 1)
                     .multilineTextAlignment(.leading)

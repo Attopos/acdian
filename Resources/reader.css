@@ -69,7 +69,7 @@
   --comment-mark-active: #f2c94c38;
   --comment-mark-active-line: #f2c94c;
   --code-font: "SFMono-Regular", "SF Mono", Menlo, Consolas, monospace;
-  font-family: ui-serif, "New York", "Source Han Serif SC", "Noto Serif CJK SC", "Songti SC", "STSong", Georgia, serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -85,6 +85,7 @@ body { margin: 0; color: var(--text); background: var(--background); font-size: 
 .markdown-body > h1:first-child { margin-top: 2px; }
 .markdown-body > :last-child { margin-bottom: 0; }
 h1, h2, h3, h4, h5, h6 { color: var(--text-strong); font-weight: 650; line-height: 1.35; letter-spacing: -.01em; scroll-margin-top: 72px; }
+h1, h2, h3 { font-family: ui-serif, "New York", "PingFang SC", "Hiragino Sans GB", serif; }
 h1 { font-size: 1.8em; font-weight: 700; margin: 1.4em 0 .45em; letter-spacing: -.02em; }
 h2 { font-size: 1.42em; margin: 1.65em 0 .5em; letter-spacing: -.015em; }
 h3 { font-size: 1.18em; margin: 1.25em 0 .4em; }
@@ -94,7 +95,7 @@ h6 { font-size: 1em; margin: .7em 0 .3em; letter-spacing: 0; }
 :is(h1, h2, h3, h4, h5, h6) + :is(h1, h2, h3, h4, h5, h6) { margin-top: .35em; }
 h6 { color: var(--muted); }
 p { margin: 0 0 1em; }
-strong { color: var(--text-strong); font-weight: 650; }
+strong { color: var(--text-strong); font-weight: 600; }
 em { color: var(--em-text); }
 a { color: var(--accent-text); text-decoration-color: #d93b8650; text-decoration-thickness: 1px; text-underline-offset: .22em; cursor: pointer; transition: color .15s, text-decoration-color .15s; }
 a:hover { color: var(--accent-hover); text-decoration-color: #e57bad; }
