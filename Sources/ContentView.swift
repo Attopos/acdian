@@ -294,12 +294,6 @@ struct ContentView: View {
                 }
             }
             .animation(ACMotion.silk,value:stageKey)
-            if !model.focusMode {
-                Rectangle().fill(Color.faint).frame(height:1).opacity(model.chromeOpacity)
-                statusBar
-                    .opacity(model.chromeOpacity)
-                    .offset(y:(1 - model.chromeOpacity) * 6)
-            }
         }.frame(maxWidth:.infinity,maxHeight:.infinity)
         .ignoresSafeArea(.container,edges:.top)
         .overlay(alignment:.leading) {
@@ -426,7 +420,21 @@ struct ContentView: View {
                             }
                         }
                     } else if file.ext == ComponentStore.fileExtension { ComponentPage(file:file).id(file.id) }
-                    else if file.ext == "pdf" { PDFPane(url:file.url,model:model).id(file.id) }
+                    else if file.ext == "pdf" {
+                        PDFPane(url:file.url,model:model).id(file.id)
+                            .overlay(alignment:.bottomTrailing) {
+                                if !model.focusMode {
+                                    pdfControls
+                                        .font(.system(size:11.5)).foregroundStyle(.secondary).buttonStyle(.plain)
+                                        .padding(.horizontal,12).padding(.vertical,7)
+                                        .background(.ultraThinMaterial,in:Capsule())
+                                        .overlay(Capsule().strokeBorder(Color.faint,lineWidth:1))
+                                        .shadow(color:.black.opacity(0.08),radius:8,y:2)
+                                        .padding(16)
+                                        .opacity(model.chromeOpacity)
+                                }
+                            }
+                    }
                     else if AppModel.images.contains(file.ext) { ImagePane(url:file.url).id(file.id) }
                     else if AppModel.videos.contains(file.ext) { VideoPane(url:file.url).id(file.id) }
                     else if !model.text.isEmpty { ScrollView { Text(model.text).font(.system(size:13,design:.monospaced)).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).padding(28) } }
@@ -466,35 +474,6 @@ struct ContentView: View {
     }
     static func pageSide(_ width: CGFloat) -> CGFloat { width > 700 ? 58 : width > 450 ? 28 : 19 }
     private func unsupported(_ file: VaultEntry) -> some View { VStack(spacing:18) { Image(systemName:"doc").font(.system(size:48,weight:.ultraLight)).foregroundStyle(Color.acPink); Text(file.name).font(.title2); Text(model.localized("此类文件可在系统默认应用中打开。")).foregroundStyle(.secondary); Button(model.localized("打开文件")) { NSWorkspace.shared.open(file.url) }.buttonStyle(.bordered) }.frame(maxWidth:.infinity,maxHeight:.infinity) }
-    private var statusBar: some View {
-        HStack(spacing:7) {
-            if model.loading { ProgressView().controlSize(.mini).scaleEffect(0.7) } else { Circle().fill(model.accentColor).frame(width:5,height:5) }
-            Text(model.status).lineLimit(1).truncationMode(.middle)
-            Spacer()
-            if model.selected?.ext == "md" {
-                if let pagePath = model.currentPagePath {
-                    let count = model.linkedBacklinkCount(for:pagePath)
-                    Button {
-                        withAnimation(.easeOut(duration:0.18)) { model.showBacklinks.toggle() }
-                    } label: {
-                        HStack(spacing:3.5) {
-                            Image(systemName:"arrow.turn.up.left").font(.system(size:9.5,weight:.semibold))
-                            Text("\(count)").monospacedDigit()
-                        }
-                        .foregroundStyle(model.showBacklinks ? model.accentColor : Color.secondary)
-                        .padding(.horizontal,6).padding(.vertical,2)
-                        .background(model.showBacklinks ? model.accentColor.opacity(0.14) : Color.clear,in:Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .help(model.localized("反向链接") + " ⇧⌘B")
-                    Text("·").foregroundStyle(.quaternary)
-                }
-                Text(model.language.characterCount(model.wordCount))
-            }
-            else if model.selected?.ext == "pdf" { pdfControls.font(.system(size:11)).foregroundStyle(.secondary).buttonStyle(.borderless) }
-            else if let file = model.selected, !model.showingTrash { Button { NSWorkspace.shared.activateFileViewerSelecting([file.url]) } label: { Image(systemName:"folder") }.buttonStyle(.borderless).help(model.localized("在 Finder 中显示")) }
-        }.font(.system(size:11)).foregroundStyle(.secondary).padding(.horizontal,20).frame(height:29)
-    }
 }
 
 struct TabStrip: View {
