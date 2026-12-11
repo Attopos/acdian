@@ -117,11 +117,6 @@ struct WorkspaceView: View {
                     .padding(.leading,max(0,(viewport.size.width - 1020) / 2) + 48)
                 }
             }
-            .overlay(alignment:.bottom) {
-                if let mod = model.activeModule {
-                    HomepageStickerEditBar(moduleFolder:mod.folder)
-                }
-            }
             .contextMenu {
                 if let mod = model.activeModule {
                     Button { model.openStickerLibrary() } label: { Label(model.localized("贴纸库…"),systemImage:"sparkles.rectangle.stack") }

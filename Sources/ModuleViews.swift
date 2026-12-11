@@ -344,9 +344,6 @@ struct ModuleHomeView: View {
                 .padding(.leading,max(0,(viewport.size.width - 1020) / 2) + 48)
             }
         }
-        .overlay(alignment:.bottom) {
-            HomepageStickerEditBar(moduleFolder:module.folder)
-        }
         .contextMenu {
             Button { model.openStickerLibrary() } label: { Label(model.localized("贴纸库…"),systemImage:"sparkles.rectangle.stack") }
             Button { model.pickAndAddSticker(for:module.folder) } label: { Label(model.localized("添加贴纸…"),systemImage:"photo.badge.plus") }

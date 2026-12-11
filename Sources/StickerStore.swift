@@ -162,6 +162,13 @@ struct HomepageStickerCanvas: View {
                         .allowsHitTesting(false)
                         .transition(.opacity)
                     }
+                    if editing {
+                        StickerEditKeyCatcher {
+                            withAnimation(ACMotion.gentle) { model.editingStickers = false }
+                        }
+                        .frame(width:0,height:0)
+                        .allowsHitTesting(false)
+                    }
                     if showStickers, let root = model.index?.root {
                         ForEach(items) { sticker in
                             StickerCanvasItem(
@@ -195,61 +202,40 @@ struct HomepageStickerCanvas: View {
     }
 }
 
-struct HomepageStickerEditBar: View {
-    @EnvironmentObject var model: AppModel
-    let moduleFolder: String
-
-    var body: some View {
-        if model.editingStickers {
-            HStack(spacing:10) {
-                Button { model.openStickerLibrary() } label: {
-                    HStack(spacing:5) {
-                        Image(systemName:"sparkles.rectangle.stack")
-                            .font(.system(size:11,weight:.medium))
-                        Text(model.localized("贴纸库"))
-                            .font(.system(size:12.5,weight:.medium))
-                    }
-                    .foregroundStyle(model.accentColor)
-                    .padding(.horizontal,12)
-                    .padding(.vertical,6)
-                    .background(model.accentColor.opacity(0.11),in:Capsule())
-                }
-                .buttonStyle(.plain)
-                Button { model.pickAndAddSticker(for:moduleFolder) } label: {
-                    HStack(spacing:5) {
-                        Image(systemName:"plus")
-                            .font(.system(size:11,weight:.semibold))
-                        Text(model.localized("添加贴纸"))
-                            .font(.system(size:12.5,weight:.medium))
-                    }
-                    .foregroundStyle(Color.secondary)
-                    .padding(.horizontal,11)
-                    .padding(.vertical,6)
-                    .background(Color.wash,in:Capsule())
-                }
-                .buttonStyle(.plain)
-                Text(model.localized("仅可贴于左右留白 · 拖拽移动 / 缩放 / 旋转"))
-                    .font(.system(size:11.5))
-                    .foregroundStyle(.secondary)
-                Button { withAnimation(ACMotion.gentle) { model.editingStickers = false } } label: {
-                    Text(model.localized("完成"))
-                        .font(.system(size:12.5,weight:.medium))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal,14)
-                        .padding(.vertical,6)
-                        .background(model.accentColor,in:Capsule())
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut(.escape,modifiers:[])
-            }
-            .padding(.horizontal,14)
-            .padding(.vertical,8)
-            .background(.regularMaterial,in:Capsule())
-            .overlay(Capsule().strokeBorder(Color.faint,lineWidth:1))
-            .shadow(color:.black.opacity(0.10),radius:14,y:4)
-            .padding(.bottom,22)
-            .transition(.opacity.combined(with:.move(edge:.bottom)))
+private struct StickerEditKeyCatcher: NSViewRepresentable {
+    let onExit: () -> Void
+    func makeNSView(context: Context) -> KeyView {
+        let view = KeyView()
+        view.onExit = onExit
+        return view
+    }
+    func updateNSView(_ nsView: KeyView, context: Context) {
+        nsView.onExit = onExit
+    }
+    final class KeyView: NSView {
+        var onExit: (() -> Void)?
+        private var monitor: Any?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil { install() } else { remove() }
         }
+        private func install() {
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching:.keyDown) { [weak self] event in
+                guard let self, self.window?.isKeyWindow == true else { return event }
+                if self.window?.firstResponder is NSTextView { return event }
+                if event.keyCode == 36 || event.keyCode == 76 || event.keyCode == 53 {
+                    self.onExit?()
+                    return nil
+                }
+                return event
+            }
+        }
+        private func remove() {
+            if let m = monitor { NSEvent.removeMonitor(m) }
+            monitor = nil
+        }
+        deinit { remove() }
     }
 }
 
