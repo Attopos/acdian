@@ -489,12 +489,13 @@ struct ModuleHomeView: View {
                             .padding(.top,24)
                     } else {
                         let sections = buildSections(visible,prefix:prefix,activeTop:activeTop,activeSub:activeSub)
+                        let filterKey = "\(activeTop ?? "")|\(activeSub ?? "")"
                         VStack(alignment:.leading,spacing:28) {
                             ForEach(sections) { section in
                                 VStack(alignment:.leading,spacing:10) {
                                     if let heading = section.heading {
                                         EditorialSectionHeader(title:heading,count:section.pages.count) {
-                                            withAnimation(.easeOut(duration:0.16)) {
+                                            withAnimation(ACMotion.silk) {
                                                 if activeTop == nil {
                                                     selectedTop = heading
                                                     selectedSub = nil
@@ -521,6 +522,9 @@ struct ModuleHomeView: View {
                                 }
                             }
                         }
+                        .id(filterKey)
+                        .transition(.opacity)
+                        .animation(ACMotion.silk,value:filterKey)
                     }
                 }
                 .frame(maxWidth:.infinity,alignment:.leading)
@@ -652,7 +656,7 @@ struct SubtagRail: View {
             .padding(.bottom,16)
             VStack(alignment:.leading,spacing:3) {
                 SubtagRailRow(label:allLabel,count:totalCount,active:selectedTop == nil,indented:false) {
-                    withAnimation(.easeOut(duration:0.16)) {
+                    withAnimation(ACMotion.silk) {
                         selectedTop = nil
                         selectedSub = nil
                     }
@@ -661,7 +665,7 @@ struct SubtagRail: View {
                     let isTopActive = selectedTop == group.name && selectedSub == nil
                     let isExpanded = (selectedTop == group.name || singleParent) && !group.children.isEmpty
                     SubtagRailRow(label:group.name,count:group.count,active:isTopActive,indented:false) {
-                        withAnimation(.easeOut(duration:0.16)) {
+                        withAnimation(ACMotion.silk) {
                             if selectedTop == group.name && selectedSub == nil {
                                 selectedTop = nil
                             } else {
@@ -675,7 +679,7 @@ struct SubtagRail: View {
                             ForEach(group.children) { child in
                                 let isSubActive = selectedTop == group.name && selectedSub == child.name
                                 SubtagRailRow(label:child.name,count:child.count,active:isSubActive,indented:true) {
-                                    withAnimation(.easeOut(duration:0.16)) {
+                                    withAnimation(ACMotion.silk) {
                                         if isSubActive {
                                             selectedTop = group.name
                                             selectedSub = nil
@@ -696,6 +700,7 @@ struct SubtagRail: View {
                                 .padding(.leading,4)
                                 .padding(.vertical,6)
                         }
+                        .transition(.opacity.combined(with:.move(edge:.top)))
                     }
                 }
             }

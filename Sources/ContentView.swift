@@ -26,6 +26,12 @@ extension Font {
         return Font(NSFont(descriptor:desc,size:size) ?? base)
     }
 }
+enum ACMotion {
+    static let silk = Animation.timingCurve(0.22,1,0.36,1,duration:0.32)
+    static let slow = Animation.timingCurve(0.22,1,0.36,1,duration:0.38)
+    static let gentle = Animation.timingCurve(0.25,0.1,0.25,1,duration:0.26)
+    static let overlay = Animation.spring(response:0.32,dampingFraction:0.88,blendDuration:0.08)
+}
 struct PaperSurface: View {
     @Environment(\.colorScheme) private var colorScheme
     private static let tile: NSImage = {
@@ -101,20 +107,41 @@ struct BrandMark: View {
 }
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
+    private var stageKey: String {
+        if model.selected != nil, !model.showingTrash, !model.showingMarket { return "page" }
+        if model.showingTrash { return "trash" }
+        if model.showingMarket { return "market" }
+        return "home"
+    }
+    private var overlayKey: String {
+        if model.showingCommands { return "commands" }
+        if model.showingJump { return "jump" }
+        if model.showingSearch { return "search" }
+        if model.aiSummaryTitle != nil { return "ai" }
+        return "none"
+    }
     var body: some View {
         VStack(spacing:0) {
-            if model.selected != nil, !model.showingTrash, !model.showingMarket { pageColumns }
-            else {
-                if !model.focusMode {
-                    TabStrip().frame(height:TabStrip.height)
-                        .opacity(model.chromeOpacity)
-                        .offset(y:(1 - model.chromeOpacity) * -6)
-                    Rectangle().fill(Color.faint).frame(height:1).opacity(model.chromeOpacity)
+            ZStack {
+                if model.selected != nil, !model.showingTrash, !model.showingMarket {
+                    pageColumns
+                        .transition(.opacity)
+                } else {
+                    VStack(spacing:0) {
+                        if !model.focusMode {
+                            TabStrip().frame(height:TabStrip.height)
+                                .opacity(model.chromeOpacity)
+                                .offset(y:(1 - model.chromeOpacity) * -6)
+                            Rectangle().fill(Color.faint).frame(height:1).opacity(model.chromeOpacity)
+                        }
+                        if model.showingTrash { TrashView(model:model).transition(.opacity) }
+                        else if model.showingMarket { ComponentMarketView().transition(.opacity) }
+                        else { HomeArea().transition(.opacity) }
+                    }
+                    .transition(.opacity)
                 }
-                if model.showingTrash { TrashView(model:model) }
-                else if model.showingMarket { ComponentMarketView() }
-                else { HomeArea() }
             }
+            .animation(ACMotion.silk,value:stageKey)
             if !model.focusMode {
                 Rectangle().fill(Color.faint).frame(height:1).opacity(model.chromeOpacity)
                 statusBar
@@ -124,10 +151,13 @@ struct ContentView: View {
         }.frame(maxWidth:.infinity,maxHeight:.infinity)
         .ignoresSafeArea(.container,edges:.top)
         .overlay {
-            if model.showingCommands { CommandPaletteView() }
-            else if model.showingJump { QuickJumpView() }
-            else if model.showingSearch { VaultSearchView() }
-            else if model.aiSummaryTitle != nil { AISummaryOverlay() }
+            ZStack {
+                if model.showingCommands { CommandPaletteView().transition(.opacity) }
+                else if model.showingJump { QuickJumpView().transition(.opacity) }
+                else if model.showingSearch { VaultSearchView().transition(.opacity) }
+                else if model.aiSummaryTitle != nil { AISummaryOverlay().transition(.opacity) }
+            }
+            .animation(ACMotion.overlay,value:overlayKey)
         }
         .background(PaperSurface()).tint(.acPink)
         .task(id:model.indexGeneration) {
@@ -404,6 +434,8 @@ private struct TopBarModulePill: View {
             .overlay(RoundedRectangle(cornerRadius:6.5,style:.continuous).strokeBorder(active ? Color.faint : .clear,lineWidth:1))
             .shadow(color:active ? .black.opacity(0.05) : .clear,radius:2,y:1)
             .contentShape(RoundedRectangle(cornerRadius:6.5,style:.continuous))
+            .animation(ACMotion.gentle,value:active)
+            .animation(ACMotion.gentle,value:hovering)
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -713,11 +745,15 @@ struct TreeRow: View {
 struct HomeArea: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
-        if let module = model.activeModule {
-            if module.kind == .attachments { AttachmentsView(module:module) }
-            else if let home = module.home, home.hasSuffix("." + ComponentStore.fileExtension), let file = model.index?.files.first(where: { $0.relativePath == home }) { ComponentPage(file:file).id(file.id) }
-            else { ModuleHomeView(module:module) }
-        } else { LauncherView() }
+        let key = model.activeModule?.id ?? "launcher"
+        ZStack {
+            if let module = model.activeModule {
+                if module.kind == .attachments { AttachmentsView(module:module).id(key).transition(.opacity) }
+                else if let home = module.home, home.hasSuffix("." + ComponentStore.fileExtension), let file = model.index?.files.first(where: { $0.relativePath == home }) { ComponentPage(file:file).id(file.id).transition(.opacity) }
+                else { ModuleHomeView(module:module).id(key).transition(.opacity) }
+            } else { LauncherView().id(key).transition(.opacity) }
+        }
+        .animation(ACMotion.silk,value:key)
     }
 }
 struct RenameRow: View {

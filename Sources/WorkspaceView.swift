@@ -59,12 +59,13 @@ struct WorkspaceView: View {
                             emptyState
                         } else {
                             let sections = buildSections(items,activeDomain:activeDomain)
+                            let filterKey = activeDomain ?? ""
                             VStack(alignment:.leading,spacing:28) {
                                 ForEach(sections) { section in
                                     VStack(alignment:.leading,spacing:10) {
                                         if let heading = section.heading {
                                             EditorialSectionHeader(title:heading,count:section.items.count) {
-                                                withAnimation(.easeOut(duration:0.16)) { selectedDomain = heading }
+                                                withAnimation(ACMotion.silk) { selectedDomain = heading }
                                             }
                                         }
                                         let compact = isCompactGrid(section.items.map(\.title))
@@ -84,6 +85,9 @@ struct WorkspaceView: View {
                                     }
                                 }
                             }
+                            .id(filterKey)
+                            .transition(.opacity)
+                            .animation(ACMotion.silk,value:filterKey)
                         }
                     }
                     .frame(maxWidth:.infinity,alignment:.leading)
@@ -104,7 +108,7 @@ struct WorkspaceView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for:Notification.Name("acdianFindInPage"))) { note in
                 if (note.userInfo?["split"] as? Bool) == true { return }
-                withAnimation(.easeOut(duration:0.14)) { showFindBar = true }
+                withAnimation(ACMotion.silk) { showFindBar = true }
                 DispatchQueue.main.async { findFocused = true }
             }
             .onChange(of:file.id) { _, _ in
@@ -211,7 +215,7 @@ struct WorkspaceView: View {
     }
 
     private func closeFindBar() {
-        withAnimation(.easeOut(duration:0.14)) {
+        withAnimation(ACMotion.silk) {
             showFindBar = false
             query = ""
         }

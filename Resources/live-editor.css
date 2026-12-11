@@ -340,10 +340,10 @@ body.cm-block-dragging,body.cm-block-dragging * { cursor:grabbing !important; us
 .cm-editor .cm-comment-mark .cm-comment-mark { background:var(--comment-mark-bg); }
 .cm-editor .cm-comment-mark.cm-comment-active { background:var(--comment-mark-active); border-bottom-color:var(--comment-mark-active-line); }
 .cm-comments { position:absolute; top:0; left:0; width:0; height:0; z-index:3; font:13px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif; }
-@keyframes cm-page-enter { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:none; } }
-.cm-page-enter { animation:cm-page-enter .16s cubic-bezier(.22,1,.36,1); }
-@keyframes cm-comment-in { from { opacity:0; transform:translateX(6px); } to { opacity:1; transform:none; } }
-.cm-comment-card { position:absolute; z-index:2; box-sizing:border-box; padding:9px 12px 10px; border:1px solid var(--comment-border); border-radius:10px; background:var(--comment-card); color:var(--menu-text); box-shadow:0 2px 10px var(--comment-shadow); cursor:default; animation:cm-comment-in .16s cubic-bezier(.22,1,.36,1); transition:top .18s cubic-bezier(.22,1,.36,1),box-shadow .15s ease,opacity .15s ease; user-select:text; -webkit-user-select:text; }
+@keyframes cm-page-enter { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+.cm-page-enter { animation:cm-page-enter .34s cubic-bezier(.22,1,.36,1); will-change:opacity,transform; }
+@keyframes cm-comment-in { from { opacity:0; transform:translateX(8px); } to { opacity:1; transform:none; } }
+.cm-comment-card { position:absolute; z-index:2; box-sizing:border-box; padding:9px 12px 10px; border:1px solid var(--comment-border); border-radius:10px; background:var(--comment-card); color:var(--menu-text); box-shadow:0 2px 10px var(--comment-shadow); cursor:default; animation:cm-comment-in .28s cubic-bezier(.22,1,.36,1); transition:top .28s cubic-bezier(.22,1,.36,1),box-shadow .22s ease,opacity .22s ease; user-select:text; -webkit-user-select:text; }
 .cm-comment-card.active { border-top:3px solid var(--comment-accent); padding-top:7px; box-shadow:0 10px 30px var(--comment-active-shadow); z-index:3; }
 .cm-comment-card.solved { opacity:.6; }
 .cm-comments-narrow .cm-comment-card:not(.active) { display:none; }

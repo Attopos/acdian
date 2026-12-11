@@ -265,8 +265,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         if on {
             focusTransitioning = true
             enteredFullScreenForFocus = !fullScreen
-            withAnimation(.easeOut(duration:0.18)) { chromeOpacity = 0 }
-            DispatchQueue.main.asyncAfter(deadline:.now() + 0.17) { [weak self] in
+            withAnimation(.timingCurve(0.22,1,0.36,1,duration:0.28)) { chromeOpacity = 0 }
+            DispatchQueue.main.asyncAfter(deadline:.now() + 0.26) { [weak self] in
                 guard let self else { return }
                 self.focusMode = true
                 self.focusTransitioning = false
@@ -288,7 +288,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             chromeOpacity = 0
             focusMode = false
             DispatchQueue.main.async { [weak self] in
-                withAnimation(.easeOut(duration:0.24)) { self?.chromeOpacity = 1 }
+                withAnimation(.timingCurve(0.22,1,0.36,1,duration:0.38)) { self?.chromeOpacity = 1 }
             }
         }
     }
