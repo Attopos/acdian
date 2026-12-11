@@ -169,7 +169,6 @@ struct CommandPaletteView: View {
             list.append(Item(id:"reveal-finder",title:model.localized("在 Finder 中显示"),subtitle:page.name,icon:"folder",shortcut:"",keywords:"finder reveal 打开目录") { model.services.reveal(page.url) })
         }
         list.append(Item(id:"all-pages",title:model.localized("所有页面"),subtitle:"",icon:"square.grid.2x2",shortcut:"⇧⌘A",keywords:"home launcher 所有页面 首页") { model.goHome() })
-        list.append(Item(id:"components",title:model.localized("组件"),subtitle:"",icon:"puzzlepiece.extension",shortcut:"",keywords:"components market roadmap 组件 路线图") { model.showMarket() })
         list.append(Item(id:"trash",title:model.localized("垃圾桶"),subtitle:"",icon:"trash",shortcut:"",keywords:"trash deleted 垃圾桶 回收站") { model.showTrash() })
         list.append(Item(id:"refresh",title:model.localized("刷新页面"),subtitle:"",icon:"arrow.clockwise",shortcut:"⌘R",keywords:"refresh reload 刷新") { model.refresh() })
         for mode in AppAppearance.allCases {

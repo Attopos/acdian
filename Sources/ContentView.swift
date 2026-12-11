@@ -501,8 +501,6 @@ struct SidebarView: View {
             HStack(spacing:2) {
                 SettingsButton().frame(width:30,height:28)
                 Spacer()
-                SidebarFooterButton(symbol:"puzzlepiece.extension",title:model.localized("组件"),active:model.showingMarket) { model.showMarket() }
-                    .accessibilityIdentifier("componentsButton")
                 SidebarFooterButton(symbol:"trash",title:model.localized("垃圾桶"),active:model.showingTrash) { model.showTrash() }
                     .accessibilityIdentifier("trashButton")
                     .contextMenu { Button(role:.destructive) { model.confirmEmptyTrash() } label: { Label(model.localized("清空垃圾桶…"),systemImage:"trash.slash") }.disabled(model.trashEntries.isEmpty) }

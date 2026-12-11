@@ -26,6 +26,7 @@
 - 批注回复（`.<文件名>.md.comments.json`）：AI 回答用户阅读批注时，直接向对应 thread 的 `replies` 追加回复，回复开头必须标注 `@AI名称`（如 `@gemini`、`@claude`、`@codex`），以便区分用户提问与 AI 回答。
 - 抓取外部网页文章、报告或原件存入 ACdian（如 `CS/Sources/Articles/`）时，**禁止只保存纯文字 Markdown**：必须将正文涉及的封面图、插图、架构图、静态图表等图片一并下载至资料库 `Attachments/` 目录并用 `![[文件名]]` 嵌入；若目标页为前端动态渲染图表或有原版 PDF 需求，优先核实官方原版 PDF，若无则将关键图表渲染保存至 `Attachments/` 嵌入或与用户确认处理方式。
 - 新增模块：在资料库根目录建文件夹，并在 `.acdian-modules.json` 和 `.acdian-order.json` 里登记。
+- 内置组件（`.acdian`）：支持 `Card Index`（卡片索引）、`Knowledge Roadmap`（知识路线图）、`Workspace`（工作台）三类内置视图，由 Agent 按需直接创建/维护对应 `.acdian` 文件，不在侧栏和命令面板暴露组件市场入口。
 - 模块可以设 `"readOnly": true`：页面能打开，不能编辑、新建、删除或移入。Atlas 模块就是这样，内容由 `~/Developer/atlas-ac/tools/atlas.py sync` 写入。
 - Teaching 模块：用户提问时，用直观、信息量充足的交互动画（`acdian-interactive`）回答。
 - Antifragile 模块：记录抗风险的网络和金融基础设施，框架见 `Antifragile/总纲.md`。不写密码、恢复码、卡号、助记词等秘密，只写存放位置。
