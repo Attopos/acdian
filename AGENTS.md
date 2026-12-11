@@ -23,6 +23,7 @@
 - 文件夹名一律用英文（项目目录和资料库里都是）；文件名（页面标题）可以用中文。
 - 新建文件或目录时，**禁止在名称前加序号前缀**（如 `00 - `、`01 - `、`1. ` 等），直接采用语义化名称；排序交由 `.acdian-order.json` 或目录结构本身处理。
 - 模块首页标题（module 名称）下方不显示任何介绍/副标题行（Mac `WorkspaceView` 与 iOS `WorkspaceScreen` 均不渲染 `doc.subtitle`，`.acdian` 首页文件也无需填写介绍文案）。
+- 批注回复（`.<文件名>.md.comments.json`）：AI 回答用户阅读批注时，直接向对应 thread 的 `replies` 追加回复，回复开头必须标注 `@AI名称`（如 `@gemini`、`@claude`、`@codex`），以便区分用户提问与 AI 回答。
 - 抓取外部网页文章、报告或原件存入 ACdian（如 `CS/Sources/Articles/`）时，**禁止只保存纯文字 Markdown**：必须将正文涉及的封面图、插图、架构图、静态图表等图片一并下载至资料库 `Attachments/` 目录并用 `![[文件名]]` 嵌入；若目标页为前端动态渲染图表或有原版 PDF 需求，优先核实官方原版 PDF，若无则将关键图表渲染保存至 `Attachments/` 嵌入或与用户确认处理方式。
 - 新增模块：在资料库根目录建文件夹，并在 `.acdian-modules.json` 和 `.acdian-order.json` 里登记。
 - 模块可以设 `"readOnly": true`：页面能打开，不能编辑、新建、删除或移入。Atlas 模块就是这样，内容由 `~/Developer/atlas-ac/tools/atlas.py sync` 写入。
