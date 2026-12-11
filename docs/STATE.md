@@ -5,13 +5,12 @@
 ## 现在
 
 Mac 和 iOS 版 1.7.3（iOS 构建号 2 已发 TestFlight）。
-- 文章标题与正文统一衬线字体（2026-12-11，`Resources/live-editor.css`、`Resources/reader.css`）：正文、标题与批注统一使用 `"New York", "Source Han Serif SC", "Noto Serif SC", "Songti SC", ui-serif, Georgia, serif`，配合 500 柔和加粗与 ~26px 紧凑图片间距。
-- 顶栏右侧常驻模块切换条（2026-12-11，`Sources/ContentView.swift`）：独立分段胶囊条一键切模块，与左侧贴底文档标签页明确区分。
-- 全部模块首页统一单列书刊清单、英文单词自动补全（`→` 采纳）与拼写红线、侧栏精简、`⌘P` 统一搜索与居中、批注热重载与 `@AI名称` 轻量渲染、本地每日备份与每周日 21:00 Google Drive 备份自动化均已落地。
+- 思源宋体 + 顶栏模块条紧凑化（2026-12-11，`Resources/live-editor.css`、`Resources/reader.css`、`Sources/ContentView.swift`）：本机已装 `Noto Serif SC`（思源宋体可变字重），正文与标题统一采用 `"New York", "Noto Serif SC", "Source Han Serif SC", "PingFang SC"`（彻底避免系统华文宋体发虚，无思源宋体的设备回退苹方）并配合 600 加粗；`TopBarModuleBar` 改用 `ViewThatFits` 紧贴胶囊内容消除左侧空白并收紧内边距。
+- 全部模块首页统一单列书刊清单、图片间距收紧至 ~26px、英文单词自动补全（`→` 采纳）与拼写红线、侧栏精简、`⌘P` 统一搜索与居中、批注热重载与 `@AI名称` 轻量渲染、本地每日备份与每周日 21:00 Google Drive 备份自动化均已落地。
 
 ## 下一步
 
-- 在 ACdian Mac 端核验全篇统一衬线排版、顶栏常驻模块条与各模块首页；按需打 iOS TestFlight 包同步。
+- 在 ACdian Mac 端核验思源宋体 + New York 全篇排版与紧贴式顶栏模块条；按需打 iOS TestFlight 包同步。
 
 ## 注意
 

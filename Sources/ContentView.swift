@@ -284,18 +284,21 @@ private struct TopBarModuleBar: View {
     @EnvironmentObject var model: AppModel
     let modules: [PageModule]
     let maxWidth: CGFloat
-    var body: some View {
-        ScrollView(.horizontal,showsIndicators:false) {
-            HStack(spacing:2) {
-                ForEach(modules) { mod in
-                    TopBarModulePill(module:mod,active:model.activeModuleID == mod.id)
-                }
+    private var pillRow: some View {
+        HStack(spacing:1) {
+            ForEach(modules) { mod in
+                TopBarModulePill(module:mod,active:model.activeModuleID == mod.id)
             }
-            .padding(3)
         }
-        .fixedSize(horizontal:true,vertical:false)
-        .frame(maxWidth:maxWidth,alignment:.trailing)
-        .frame(height:28)
+        .padding(2.5)
+    }
+    var body: some View {
+        ViewThatFits(in:.horizontal) {
+            pillRow
+            ScrollView(.horizontal,showsIndicators:false) { pillRow }
+                .frame(maxWidth:maxWidth)
+        }
+        .frame(height:27)
         .background(Color.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:8,style:.continuous))
         .overlay(RoundedRectangle(cornerRadius:8,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
     }
@@ -308,7 +311,7 @@ private struct TopBarModulePill: View {
     var body: some View {
         let tint = ModuleStyle.tile(module.color)
         Button { model.splitFocused = false; model.showModuleHome(module.id) } label: {
-            HStack(spacing:4) {
+            HStack(spacing:3.5) {
                 Image(systemName:module.icon)
                     .font(.system(size:10.5,weight:.semibold))
                     .foregroundStyle(active ? tint : (hovering ? tint.opacity(0.85) : Color.secondary.opacity(0.65)))
@@ -317,7 +320,7 @@ private struct TopBarModulePill: View {
                     .foregroundStyle(active ? Color.primary : (hovering ? Color.primary.opacity(0.85) : Color.secondary))
                     .lineLimit(1)
             }
-            .padding(.horizontal,8)
+            .padding(.horizontal,6.5)
             .frame(height:22)
             .background(active ? Color.canvas : (hovering ? Color.primary.opacity(0.05) : .clear),in:RoundedRectangle(cornerRadius:6,style:.continuous))
             .overlay(RoundedRectangle(cornerRadius:6,style:.continuous).strokeBorder(active ? Color.faint : .clear,lineWidth:1))
