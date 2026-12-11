@@ -345,12 +345,12 @@ struct TabStrip: View {
     @EnvironmentObject var model: AppModel
     var atWindowEdge = true
     @State private var hoveredID: UUID?
-    static let height: CGFloat = 52
+    static let height: CGFloat = 44
     static let gap: CGFloat = 12
     var body: some View {
         GeometryReader { geometry in
-            let leading: CGFloat = !atWindowEdge || model.fullScreen ? 16 : 92
-            let logoReserve: CGFloat = 42
+            let leading: CGFloat = !atWindowEdge || model.fullScreen ? 16 : 86
+            let logoReserve: CGFloat = 40
             let modules = model.presentModules.filter { !$0.hidden }
             let moduleReserve: CGFloat = modules.isEmpty ? 48 : min(geometry.size.width * 0.50,CGFloat(modules.count) * 90 + 36) + 48
             let count = CGFloat(model.tabs.count)
@@ -362,7 +362,7 @@ struct TabStrip: View {
                     model.splitFocused = false
                     if let id = model.activeModuleID { model.showModuleHome(id) } else { model.goHome() }
                 } label: {
-                    BrandMark(size:26,style:model.iconStyle)
+                    BrandMark(size:24,style:model.iconStyle)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
