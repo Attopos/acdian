@@ -99,7 +99,8 @@ import UniformTypeIdentifiers
         if sendText { lastSent = model.text }
         if sendFiles { sentFilesGeneration = model.indexGeneration }
         installed = true; lastConfig = json
-        view.evaluateJavaScript("window.acdianSetDocument(\(json));") { [weak self] _,error in
+        let accentHex = model.accentHex
+        view.evaluateJavaScript("document.documentElement.style.setProperty('--pink','\(accentHex)');window.acdianSetDocument(\(json));") { [weak self] _,error in
             guard let self, self.isCurrent, self.documentID == documentID else { return }
             if error != nil { self.lastConfig = ""; self.sentFilesGeneration = -1; if sendText { self.installed = false; self.lastSent = nil }; return }
             self.afterRender()
@@ -119,7 +120,8 @@ import UniformTypeIdentifiers
         guard let data = try? JSONSerialization.data(withJSONObject:payload,options:[.sortedKeys]), let json = String(data:data,encoding:.utf8), sendText || json != lastConfig else { return }
         if sendText { lastSent = model.splitText }
         installed = true; lastConfig = json
-        view.evaluateJavaScript("window.acdianSetDocument(\(json));") { [weak self] _,error in
+        let accentHex = ModuleStyle.accentHex(model.moduleColor(for:entry))
+        view.evaluateJavaScript("document.documentElement.style.setProperty('--pink','\(accentHex)');window.acdianSetDocument(\(json));") { [weak self] _,error in
             if error != nil { self?.lastConfig = ""; if sendText { self?.installed = false; self?.lastSent = nil } }
         }
     }

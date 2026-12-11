@@ -17,9 +17,38 @@ enum ModuleStyle {
         let base = tile(name), second: Color = name == "black" ? .acPink : base.opacity(0.62)
         return LinearGradient(colors:[base,second],startPoint:.topLeading,endPoint:.bottomTrailing)
     }
+    static func accentColor(_ name: String) -> Color {
+        switch name {
+        case "black": return .acPink
+        case "amber": return Color(.sRGB,red:0.83,green:0.53,blue:0.09,opacity:1)
+        default: return tile(name)
+        }
+    }
+    static func accentHex(_ name: String) -> String {
+        switch name {
+        case "rose": return "#e06b9e"
+        case "plum": return "#854cb3"
+        case "amber": return "#d48817"
+        case "teal": return "#1f9e8f"
+        case "sky": return "#3880eb"
+        case "graphite": return "#737380"
+        default: return "#d93b86"
+        }
+    }
     static let frost = Color.adaptive(dark:UIColor.white.withAlphaComponent(0.07),light:UIColor(red:0.93,green:0.92,blue:0.95,alpha:1))
     static let frostEdge = Color.adaptive(dark:UIColor.white.withAlphaComponent(0.10),light:UIColor.black.withAlphaComponent(0.07))
     static func symbol(_ name: String) -> String { UIImage(systemName:name) != nil ? name : "folder" }
+}
+extension AppModel {
+    func moduleColor(for entry: VaultEntry?) -> String {
+        if let path = entry?.relativePath,
+           let owner = modules.first(where: { path.hasPrefix($0.folder + "/") }) {
+            return owner.color
+        }
+        return activeModule?.color ?? "pink"
+    }
+    var accentColor: Color { ModuleStyle.accentColor(moduleColor(for:selected)) }
+    var accentHex: String { ModuleStyle.accentHex(moduleColor(for:selected)) }
 }
 
 struct ModuleTileIcon: View {

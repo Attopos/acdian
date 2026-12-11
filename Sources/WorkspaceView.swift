@@ -26,6 +26,7 @@ struct WorkspaceView: View {
     var body: some View {
         if let doc = document {
             let needle = showFindBar ? AppModel.searchFold(query.trimmingCharacters(in:.whitespaces)) : ""
+            let accent = ModuleStyle.accentColor(model.moduleColor(for:file))
             let allItems = unifiedItems(doc,needle:needle)
             let groups = buildDomainGroups(allItems)
             let hasRoot = allItems.contains { $0.domain.isEmpty }
@@ -64,7 +65,7 @@ struct WorkspaceView: View {
                                 ForEach(sections) { section in
                                     VStack(alignment:.leading,spacing:10) {
                                         if let heading = section.heading {
-                                            EditorialSectionHeader(title:heading,count:section.items.count) {
+                                            EditorialSectionHeader(title:heading,count:section.items.count,accent:accent) {
                                                 withAnimation(ACMotion.silk) { selectedDomain = heading }
                                             }
                                         }
@@ -72,13 +73,13 @@ struct WorkspaceView: View {
                                         if compact {
                                             LazyVGrid(columns:[GridItem(.flexible(),spacing:32,alignment:.leading),GridItem(.flexible(),spacing:32,alignment:.leading)],alignment:.leading,spacing:2) {
                                                 ForEach(section.items) { item in
-                                                    workspaceItemRow(item)
+                                                    workspaceItemRow(item,accent:accent)
                                                 }
                                             }
                                         } else {
                                             LazyVStack(alignment:.leading,spacing:2) {
                                                 ForEach(section.items) { item in
-                                                    workspaceItemRow(item)
+                                                    workspaceItemRow(item,accent:accent)
                                                 }
                                             }
                                         }
@@ -97,7 +98,7 @@ struct WorkspaceView: View {
                 .frame(maxWidth:showRail ? 1020 : 760,alignment:.leading)
                 .frame(maxWidth:.infinity)
             }
-            .background(PaperSurface())
+            .background(Color.clear)
             .overlay(alignment:.topTrailing) {
                 if showFindBar {
                     findBar(matchCount:items.count,hasQuery:!needle.isEmpty)
@@ -131,8 +132,8 @@ struct WorkspaceView: View {
         let items: [EntryItem]
     }
 
-    private func workspaceItemRow(_ item: EntryItem) -> some View {
-        WorkspaceIndexRow(title:item.title,enabled:!(item.page ?? "").isEmpty) {
+    private func workspaceItemRow(_ item: EntryItem, accent: Color) -> some View {
+        WorkspaceIndexRow(title:item.title,accent:accent,enabled:!(item.page ?? "").isEmpty) {
             if let page = item.page, !page.isEmpty { openPath(page) }
         }
         .contextMenu {
@@ -290,8 +291,8 @@ struct WorkspaceView: View {
 }
 
 private struct WorkspaceIndexRow: View {
-    @EnvironmentObject var model: AppModel
     let title: String
+    let accent: Color
     let enabled: Bool
     let onOpen: () -> Void
     @State private var hovered = false
@@ -301,7 +302,7 @@ private struct WorkspaceIndexRow: View {
             HStack(spacing:9) {
                 Image(systemName:"doc.text")
                     .font(.system(size:11.5,weight:.light))
-                    .foregroundStyle(hovered ? model.accentColor : Color.secondary.opacity(0.38))
+                    .foregroundStyle(hovered ? accent : Color.secondary.opacity(0.38))
                     .frame(width:14,alignment:.center)
                 Text(title)
                     .font(.editorial(14.5,weight:hovered ? .medium : .regular))
@@ -310,7 +311,7 @@ private struct WorkspaceIndexRow: View {
                     .truncationMode(.tail)
                 Image(systemName:"arrow.up.right")
                     .font(.system(size:9,weight:.medium))
-                    .foregroundStyle(model.accentColor.opacity(0.72))
+                    .foregroundStyle(accent.opacity(0.72))
                     .opacity(hovered && enabled ? 1 : 0)
                     .offset(x:hovered ? 0 : -3)
                 Spacer(minLength:0)

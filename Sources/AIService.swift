@@ -1,6 +1,8 @@
 import Foundation
 import SwiftUI
+#if os(macOS)
 import AppKit
+#endif
 
 enum AIKeychain {
     private static var fileURL: URL {
@@ -117,6 +119,7 @@ enum AIService {
     }
 }
 
+#if os(macOS)
 struct AISummaryOverlay: View {
     @EnvironmentObject var model: AppModel
     @State private var copied = false
@@ -187,3 +190,4 @@ struct AISummaryOverlay: View {
         }
     }
 }
+#endif

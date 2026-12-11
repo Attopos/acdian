@@ -12,7 +12,7 @@ settings:
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: DC9UKDP974
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "1.7.3"
+    MARKETING_VERSION: "1.8.0"
     CURRENT_PROJECT_VERSION: "5"
 targets:
   ACdian:
@@ -34,6 +34,7 @@ targets:
       - path: Sources/ComponentBridge.swift
       - path: Sources/Localization.swift
       - path: Sources/PagesStorage.swift
+      - path: Sources/AIService.swift
       - path: Sources/AppModel.swift
       - path: iOS
         excludes:

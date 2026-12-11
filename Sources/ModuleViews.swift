@@ -118,7 +118,7 @@ struct LauncherView: View {
                 }
             }.padding(.horizontal,48).padding(.vertical,40).frame(maxWidth:820,alignment:.leading).frame(maxWidth:.infinity)
         }
-        .background(PaperSurface())
+        .background(Color.clear)
         .sheet(item:$editing) { target in ModuleEditor(target:target).environmentObject(model) }
     }
 }
@@ -470,10 +470,11 @@ struct ModuleHomeView: View {
     @State private var selectedSub: String?
     var body: some View {
         let prefix = module.folder + "/"
+        let accent = ModuleStyle.accentColor(module.color)
         let pages: [VaultEntry] = model.memo("pages:" + module.folder) { (model.index?.files ?? []).filter { $0.relativePath.hasPrefix(prefix) && $0.ext == "md" } }
         let sorted: [VaultEntry] = model.memo("sorted:" + module.folder) { Array(pages.sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }.prefix(200)) }
-        let groups = buildSubtagGroups(sorted,prefix:prefix)
-        let hasRoot = sorted.contains { pageParts($0,prefix:prefix).isEmpty }
+        let groups: [SubtagGroup] = model.memo("subtags:" + module.folder) { buildSubtagGroups(sorted,prefix:prefix) }
+        let hasRoot: Bool = model.memo("hasRoot:" + module.folder) { sorted.contains { pageParts($0,prefix:prefix).isEmpty } }
         let showRail = groups.count > 1 || (groups.count == 1 && (!groups[0].children.isEmpty || hasRoot))
         let activeTop = selectedTop.flatMap { top in groups.contains { $0.name == top } ? top : nil }
         let activeSub = activeTop.flatMap { top in
@@ -523,7 +524,7 @@ struct ModuleHomeView: View {
                             ForEach(sections) { section in
                                 VStack(alignment:.leading,spacing:10) {
                                     if let heading = section.heading {
-                                        EditorialSectionHeader(title:heading,count:section.pages.count) {
+                                        EditorialSectionHeader(title:heading,count:section.pages.count,accent:accent) {
                                             withAnimation(ACMotion.silk) {
                                                 if activeTop == nil {
                                                     selectedTop = heading
@@ -538,13 +539,13 @@ struct ModuleHomeView: View {
                                     if compact {
                                         LazyVGrid(columns:[GridItem(.flexible(),spacing:32,alignment:.leading),GridItem(.flexible(),spacing:32,alignment:.leading)],alignment:.leading,spacing:2) {
                                             ForEach(section.pages) { page in
-                                                modulePageRow(page)
+                                                modulePageRow(page,accent:accent)
                                             }
                                         }
                                     } else {
                                         LazyVStack(alignment:.leading,spacing:2) {
                                             ForEach(section.pages) { page in
-                                                modulePageRow(page)
+                                                modulePageRow(page,accent:accent)
                                             }
                                         }
                                     }
@@ -563,7 +564,7 @@ struct ModuleHomeView: View {
             .frame(maxWidth:showRail ? 1020 : 760,alignment:.leading)
             .frame(maxWidth:.infinity)
         }
-        .background(PaperSurface())
+        .background(Color.clear)
         .onChange(of:module.id) { _, _ in selectedTop = nil; selectedSub = nil }
     }
     private struct PageSection: Identifiable {
@@ -571,8 +572,8 @@ struct ModuleHomeView: View {
         let heading: String?
         let pages: [VaultEntry]
     }
-    private func modulePageRow(_ page: VaultEntry) -> some View {
-        ModuleIndexRow(title:AppModel.editableName(page),onOpen:{ model.open(page) })
+    private func modulePageRow(_ page: VaultEntry, accent: Color) -> some View {
+        ModuleIndexRow(title:AppModel.editableName(page),accent:accent,onOpen:{ model.open(page) })
             .contextMenu {
                 Button { model.openInSplit(page) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
                 Button { model.services.reveal(page.url) } label: { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
@@ -819,14 +820,13 @@ struct ContinueReadingRow: View {
 }
 
 struct EditorialSectionHeader: View {
-    @EnvironmentObject var model: AppModel
     let title: String
     let count: Int
+    let accent: Color
     let action: () -> Void
     @State private var hovered = false
 
     var body: some View {
-        let accent = model.accentColor
         VStack(alignment:.leading,spacing:7) {
             Button(action:action) {
                 HStack(alignment:.firstTextBaseline,spacing:0) {
@@ -851,8 +851,8 @@ struct EditorialSectionHeader: View {
 }
 
 private struct ModuleIndexRow: View {
-    @EnvironmentObject var model: AppModel
     let title: String
+    let accent: Color
     let onOpen: () -> Void
     @State private var hovered = false
 
@@ -861,7 +861,7 @@ private struct ModuleIndexRow: View {
             HStack(spacing:9) {
                 Image(systemName:"doc.text")
                     .font(.system(size:11.5,weight:.light))
-                    .foregroundStyle(hovered ? model.accentColor : Color.secondary.opacity(0.38))
+                    .foregroundStyle(hovered ? accent : Color.secondary.opacity(0.38))
                     .frame(width:14,alignment:.center)
                 Text(title)
                     .font(.editorial(14.5,weight:hovered ? .medium : .regular))
@@ -870,7 +870,7 @@ private struct ModuleIndexRow: View {
                     .truncationMode(.tail)
                 Image(systemName:"arrow.up.right")
                     .font(.system(size:9,weight:.medium))
-                    .foregroundStyle(model.accentColor.opacity(0.72))
+                    .foregroundStyle(accent.opacity(0.72))
                     .opacity(hovered ? 1 : 0)
                     .offset(x:hovered ? 0 : -3)
                 Spacer(minLength:0)
@@ -926,7 +926,7 @@ struct AttachmentsView: View {
             }
         }
         .padding(.horizontal,32).padding(.top,26).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-        .background(PaperSurface())
+        .background(Color.clear)
         .task(id:"\(model.index?.files.count ?? 0)-\(model.searchedPageCount)-\(module.folder)") { await countUsage() }
     }
     private func title(_ filter: Filter) -> String {

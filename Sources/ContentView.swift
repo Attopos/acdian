@@ -60,7 +60,7 @@ struct PaperSurface: View {
             Color.canvas
             Image(nsImage:Self.tile)
                 .resizable(resizingMode:.tile)
-                .opacity(colorScheme == .dark ? 0.04 : 0.055)
+                .opacity(colorScheme == .dark ? 0.075 : 0.11)
         }
         .allowsHitTesting(false)
     }

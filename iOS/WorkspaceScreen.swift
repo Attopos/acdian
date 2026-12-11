@@ -319,15 +319,22 @@ private struct IOSWorkspaceIndexRow: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title)
-                .font(.system(size: isCompact ? 15 : 14.5, weight: .regular))
-                .foregroundStyle(Color.ink.opacity(0.9))
-                .lineLimit(isCompact ? 2 : 1)
-                .multilineTextAlignment(.leading)
-                .padding(.horizontal, isCompact ? 4 : 10)
-                .padding(.vertical, isCompact ? 12 : 11)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+            HStack(spacing: 10) {
+                Image(systemName: "doc.text")
+                    .font(.system(size: 12, weight: .light))
+                    .foregroundStyle(Color.secondary.opacity(0.42))
+                    .frame(width: 15, alignment: .center)
+                Text(title)
+                    .font(.system(size: isCompact ? 15.5 : 14.5, weight: .regular, design: .serif))
+                    .foregroundStyle(Color.ink.opacity(0.88))
+                    .lineLimit(isCompact ? 2 : 1)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, isCompact ? 4 : 10)
+            .padding(.vertical, isCompact ? 12 : 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!enabled)

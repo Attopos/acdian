@@ -4,14 +4,14 @@
 
 ## 现在
 
-Mac 和 iOS 版 1.7.3（iOS 构建号 2 已发 TestFlight）。
-- 独立居中双栏设置弹窗与 `⌘,` 快捷键（2026-12-11，`Sources/ContentView.swift`、`Sources/AcdianApp.swift`）：将设置改为 `680×450pt` 居中暖纸双栏浮窗（左栏分类导航：通用 / AI / 存储与同步 / 快捷键，右栏展开详情，支持 `⌘,` 与右上角齿轮唤起、`Esc`/点外部关闭）。
-- 模块级主题强调色联动（`Sources/ModuleViews.swift`、`Sources/ContentView.swift`、`Sources/NativeViews.swift`、`Sources/SplitView.swift`、`Resources/*.css`）：每个模块的主题色自动贯通左缘 `INDEX`、标签页底线、命令面板描边，以及正文选中底色、荧光笔高亮、光标与列表圆点。
-- 左缘悬停通透轮盘 `ModuleWheelOverlay`、富文本嵌套格式切换修复（杜绝 `****` 叠加与保留 `___+` 填空下划线）、`50pt` 无 `NSToolbar` 顶栏、`ACMotion` 动效与画册目录排版均已落地。
+Mac 和 iOS 版 **1.8.0**（Mind Palace 架构升级版）。
+- 性能与纸纹优化（2026-12-11，`Sources/ContentView.swift`、`Sources/ModuleViews.swift`、`Sources/WorkspaceView.swift`、`Resources/light.css`、`Resources/reader.css`）：恢复并强化暖棉纸纹理可见度（单层无重叠合成）；缓存 `ModuleHomeView` Subtag 分组，剥离列表行 `@EnvironmentObject` 订阅避免无关重绘。
+- iOS 1.8.0 同步适配（`project.yml`、`Sources/AIService.swift`、`iOS/ReaderScreens.swift`、`iOS/EditorHost.swift`、`iOS/WorkspaceScreen.swift`）：接入 `AIService.swift`、同步每模块主题强调色注入编辑器、暖纸衬线列表与极简页签图标，版本号统一升至 `1.8.0`。
+- 1.8.0 全套 Mind Palace 体验：无侧栏纯纸面、`50pt` 无 `NSToolbar` 融合顶栏、左缘悬停通透模块轮盘、首页左缘 `INDEX` 上标两级目录与自适应双列分节、模块主题色贯通选中/高亮、`⌘,` 玫瑰粉双栏设置弹窗、三语全覆盖、`ACMotion` 动效与富文本嵌套格式修复均已落地。
 
 ## 下一步
 
-- 在 ACdian Mac 端核验 `⌘,` 独立设置弹窗各分栏交互；按需同步打 iOS TestFlight 包。
+- 核验 1.8.0 Mac 安装包与 iOS TestFlight 上传包。
 
 ## 注意
 
