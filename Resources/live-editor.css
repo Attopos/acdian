@@ -53,7 +53,7 @@ html,body,.cm-editor .cm-scroller { overscroll-behavior:none; }
 .cm-editor .cm-live-em { font-style:italic; color:var(--em-text); }
 .cm-editor .cm-live-strike { text-decoration:line-through; color:var(--strike); }
 .cm-editor .cm-live-code { font-family:"SFMono-Regular",Menlo,monospace; font-size:.86em; color:var(--code-text); background:var(--code-soft); border-radius:4px; padding:.08em .34em; box-decoration-break:clone; -webkit-box-decoration-break:clone; }
-.cm-editor .cm-live-highlight { background:var(--mark-bg); color:inherit; border-radius:3px; padding:2px; box-decoration-break:clone; -webkit-box-decoration-break:clone; }
+.cm-editor .cm-live-highlight { background:var(--mark-bg); color:inherit; border-radius:2px; padding:1px; box-decoration-break:clone; -webkit-box-decoration-break:clone; }
 .cm-editor .cm-list-line { position:relative; padding-left:var(--cm-list-hang); text-indent:calc(var(--cm-list-hang) * -1); }
 .cm-editor .cm-list-line *, .cm-editor .cm-quote-list-line * { text-indent:0; }
 .cm-editor .cm-list-bullet { display:inline-block; width:var(--cm-list-marker,1.25em); color:var(--marker); text-align:center; font-variant-numeric:tabular-nums; white-space:nowrap; user-select:none; }
