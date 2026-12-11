@@ -63,6 +63,12 @@ struct LiveMarkdownEditor: NSViewRepresentable {
                 self.view.evaluateJavaScript("window.acdianFindText&&window.acdianFindText(\(json)[0])",completionHandler:nil)
             }
         }
+        NotificationCenter.default.addObserver(forName:Notification.Name("acdianStartComment"),object:nil,queue:.main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.isCurrent else { return }
+                self.view.evaluateJavaScript("window.acdianStartComment&&window.acdianStartComment()",completionHandler:nil)
+            }
+        }
         NotificationCenter.default.addObserver(forName:Notification.Name("acdianAskAI"),object:nil,queue:.main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.isCurrent else { return }

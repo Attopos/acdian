@@ -127,7 +127,8 @@ struct CommandPaletteView: View {
         list.append(Item(id:"quick-jump",title:model.localized("跳转到页面…"),subtitle:"",icon:"arrow.right.doc.on.clipboard",shortcut:"⌘O",keywords:"jump open quick switcher 跳转 打开") { model.showingJump = true })
         list.append(Item(id:"vault-search",title:model.localized("搜索全部页面"),subtitle:"",icon:"magnifyingglass",shortcut:"⇧⌘F",keywords:"search all global 全局搜索 查找") { model.showingSearch = true })
         if isMD {
-            list.append(Item(id:"ai-ask-comment",title:model.localized("问 AI"),subtitle:model.aiModel,icon:"sparkles",shortcut:"⌘L",keywords:"ai ask comment question deepseek 问 批注 解答") { NotificationCenter.default.post(name:Notification.Name("acdianAskAI"),object:nil) })
+            list.append(Item(id:"add-comment",title:model.localized("添加批注"),subtitle:"",icon:"text.bubble",shortcut:"⌘L",keywords:"comment note 批注 评论") { NotificationCenter.default.post(name:Notification.Name("acdianStartComment"),object:nil) })
+            list.append(Item(id:"ai-ask-comment",title:model.localized("问 DeepSeek"),subtitle:model.aiModel,icon:"sparkles",shortcut:"⌘E",keywords:"ai ask comment question deepseek 问 批注 解答") { NotificationCenter.default.post(name:Notification.Name("acdianAskAI"),object:nil) })
             list.append(Item(id:"ai-summarize-page",title:model.localized("AI 总结当前页"),subtitle:model.aiModel,icon:"sparkles",shortcut:"",keywords:"ai summary summarize deepseek 总结 提炼 摘要") { model.summarizeCurrentPage() })
             list.append(Item(id:"backlinks",title:model.localized("显示或隐藏反向链接"),subtitle:"",icon:"arrow.turn.up.left",shortcut:"⇧⌘B",keywords:"backlinks mentions 反向链接 双链 提及") { withAnimation(.easeOut(duration:0.18)) { model.showBacklinks.toggle() } })
         }

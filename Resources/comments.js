@@ -182,8 +182,9 @@ export function startComment(view) {
 
 const svg=paths=>`<svg viewBox="0 0 20 20" aria-hidden="true">${paths.map(d=>`<path d="${d}"/>`).join('')}</svg>`;
 export const commentIcon=svg(['M4 5.5A1.5 1.5 0 0 1 5.5 4h9A1.5 1.5 0 0 1 16 5.5v6a1.5 1.5 0 0 1-1.5 1.5H9l-3.5 3v-3h0A1.5 1.5 0 0 1 4 11.5z','M7.5 7.5h5','M7.5 10h3']);
+const deepseekIcon='<svg class="cm-deepseek-logo" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4D6BFE" d="M21.4 10.6c-.9-.6-2.1-.4-2.8.3-.3.3-.6.7-.9 1.1-1.1-2.5-3.4-4.4-6.4-4.7-2.2-.2-4.3.5-5.8 1.9-.6-.6-1.5-.9-2.4-.7-.5.1-.7.7-.4 1.1.4.6.9 1.1 1.4 1.6-.2.8-.3 1.7-.1 2.6.6 3.5 3.8 6 7.4 6 3.7 0 6.8-2.4 7.7-5.8.9-.3 1.8-.9 2.5-1.7.4-.5.3-1.3-.2-1.7zm-9.8 6.9c-2.6 0-4.8-1.8-5.2-4.3-.1-.7 0-1.4.2-2.1.8-2.1 2.9-3.4 5.2-3.2 2.5.2 4.5 2.1 4.9 4.5.3 2.7-1.9 5.1-5.1 5.1z"/><circle fill="#4D6BFE" cx="9.6" cy="12.2" r="1.2"/></svg>';
 const icons={
-  ai:svg(['M10 3l1.4 4.2L15.6 8.6l-4.2 1.4L10 14.2l-1.4-4.2L4.4 8.6l4.2-1.4z','M15.5 13l.6 1.7 1.7.6-1.7.6-.6 1.7-.6-1.7-1.7-.6 1.7-.6z']),
+  ai:deepseekIcon,
   resolve:svg(['M4.5 10.5l3.5 3.5 7.5-8']),
   reopen:svg(['M5 9a5 5 0 1 1 1.5 4.5','M5 5v4h4']),
   remove:svg(['M5 6h10','M8 6V4.5h4V6','M6.5 6l.7 9.5h5.6l.7-9.5']),
@@ -258,7 +259,7 @@ function renderCommentMarkdown(raw) {
 
 function commentsPanel(config) {return ViewPlugin.fromClass(class {
   constructor(view) {
-    this.view=view;this.cards=new Map();this.badges=new Map();this.editing=null;this.drafts=new Map();this.pendingAI=new Set();this.showSolved=false;this.mode=null;
+    this.view=view;this.cards=new Map();this.badges=new Map();this.editing=null;this.drafts=new Map();this.pendingAI=new Set();this.aiThreads=new Set();this.showSolved=false;this.mode=null;
     this.dom=document.createElement('div');this.dom.className='cm-comments';
     this.footer=document.createElement('button');this.footer.type='button';this.footer.className='cm-comments-solved';
     this.footer.addEventListener('click',()=>{this.showSolved=!this.showSolved;this.render(true);});
@@ -272,7 +273,8 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     this.opener.addEventListener('click',()=>this.setCollapsed(false));
     this.collapsed=storedCollapsed();
     globalThis.acdianToggleComments=()=>this.setCollapsed(!this.collapsed);
-    globalThis.acdianAskAI=()=>this.triggerAI();
+    globalThis.acdianStartComment=()=>{if(this.collapsed)this.setCollapsed(false);startComment(this.view);};
+    globalThis.acdianAskAI=()=>this.openAIComment();
     this.dom.append(this.panel,this.footer,this.header,this.opener);
     this.dom.addEventListener('mousedown',event=>event.stopPropagation());
     view.scrollDOM.append(this.dom);
@@ -366,8 +368,10 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     if(globalThis.acdianTouch){const hide=this.tool(()=>this.setCollapsed(true));hide.classList.add('cm-comments-collapse');hide.innerHTML=icons.collapse;hide.title=this.strings().collapse;hide.setAttribute('aria-label',this.strings().collapse);head.append(hide);}
     const replies=document.createElement('div');replies.className='cm-comment-replies';
     const composer=document.createElement('div');composer.className='cm-comment-composer';
+    const aiHeader=document.createElement('div');aiHeader.className='cm-comment-ai-head';aiHeader.hidden=true;
+    aiHeader.innerHTML=deepseekIcon+'<span>@deepseek</span>';
     const input=document.createElement('textarea');input.className='cm-comment-input';input.rows=1;input.spellcheck=false;
-    composer.append(input);
+    composer.append(aiHeader,input);
     dom.append(head,replies,composer);
     dom.addEventListener('mousedown',event=>{
       if(event.target.closest('button'))return;
@@ -376,43 +380,30 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     input.addEventListener('input',()=>{this.drafts.set(id,input.value);autosize(input);this.schedule();});
     input.addEventListener('keydown',event=>{
       if(event.isComposing||event.keyCode===229)return;
-      if((event.metaKey||event.ctrlKey)&&!event.shiftKey&&!event.altKey&&event.key.toLowerCase()==='l'){event.preventDefault();event.stopPropagation();this.triggerAI(id);return;}
-      if(event.key==='Enter'&&!event.shiftKey&&!event.altKey){event.preventDefault();this.submit(id,input);}
-      else if(event.key==='Escape'){event.preventDefault();input.value='';this.drafts.delete(id);this.leave(id);}
+      if((event.metaKey||event.ctrlKey)&&!event.shiftKey&&!event.altKey&&event.key.toLowerCase()==='e'){event.preventDefault();event.stopPropagation();if(input.value.trim())this.submit(id,input,true);else this.openAIComment(id);return;}
+      if(event.key==='Enter'&&!event.shiftKey&&!event.altKey){event.preventDefault();this.submit(id,input,this.aiThreads.has(id));}
+      else if(event.key==='Escape'){event.preventDefault();input.value='';this.drafts.delete(id);this.aiThreads.delete(id);this.leave(id);}
     });
     input.addEventListener('blur',()=>setTimeout(()=>{
       const thread=this.thread(id);
-      if(thread&&!thread.replies.length&&!this.pendingAI.has(id)&&!input.value.trim()&&document.activeElement!==input)this.dispatch(removeThread.of(id));
+      if(thread&&!thread.replies.length&&!this.pendingAI.has(id)&&!input.value.trim()&&document.activeElement!==input){this.aiThreads.delete(id);this.dispatch(removeThread.of(id));}
     },200));
-    return {dom,quote,ai,resolve,remove,replies,input,thread:null};
+    return {dom,quote,ai,aiHeader,resolve,remove,replies,input,thread:null};
   }
-  triggerAI(targetID=null) {
+  openAIComment(targetID=null) {
     if(this.collapsed)this.setCollapsed(false);
     const state=this.view.state.field(commentsField);
-    const id=targetID||state.active;
-    if(id) {
-      const card=this.cards.get(id);
-      if(card&&card.input.value.trim()) {
-        const text=card.input.value.replace(/\s+$/,'');
-        const thread=this.thread(id);
-        if(thread) {
-          card.input.value='';this.drafts.delete(id);autosize(card.input);
-          this.dispatch(updateThread.of({id,replies:[...thread.replies,{id:newID(),text,created:Date.now()}]}));
-        }
-      }
-      this.askAI(id);
-      return;
+    let id=targetID||state.active;
+    if(!id)id=startComment(this.view);
+    this.aiThreads.add(id);
+    const card=this.cards.get(id),thread=this.thread(id);
+    if(card&&thread) {
+      this.fill(card,thread,this.strings(),this.view.state.facet(editorLanguage));
+      this.schedule();
+      requestAnimationFrame(()=>card.input.focus({preventScroll:true}));
+    } else {
+      focusRequest=id;
     }
-    const sel=this.view.state.selection.main;
-    if(!sel.empty) {
-      const created=startComment(this.view);
-      focusRequest=null;
-      requestAnimationFrame(()=>this.askAI(created));
-      return;
-    }
-    const open=[...state.threads].reverse().find(t=>!t.solved&&t.replies.length);
-    if(open){this.dispatch(setActive.of(open.id));this.askAI(open.id);return;}
-    startComment(this.view);
   }
   async askAI(id) {
     const card=this.cards.get(id),thread=this.thread(id);
@@ -442,12 +433,17 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     button.addEventListener('click',event=>{event.stopPropagation();run();});
     return button;
   }
-  submit(id,input) {
+  submit(id,input,callAI=false) {
     const text=input.value.replace(/\s+$/,'');
     if(!text.trim())return;
     const thread=this.thread(id);if(!thread)return;
     input.value='';this.drafts.delete(id);autosize(input);
     const reply=updateThread.of({id,replies:[...thread.replies,{id:newID(),text,created:Date.now()}]});
+    if(callAI) {
+      this.dispatch(reply);
+      requestAnimationFrame(()=>this.askAI(id));
+      return;
+    }
     if(thread.replies.length||globalThis.acdianTouch){this.dispatch(reply);return;}
     this.dispatch(reply,setActive.of(null));this.view.focus();
   }
@@ -464,12 +460,15 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     card.dom.classList.toggle('detached',!!thread.detached);
     card.quote.textContent=thread.whole?strings.page:thread.detached?strings.detached.replace('%s',(thread.quote||'').replace(/\s+/g,' ')):this.view.state.sliceDoc(thread.from,thread.to).replace(/\s+/g,' ');
     card.quote.title=card.quote.textContent;
-    card.ai.innerHTML=icons.ai;card.ai.title='AI (⌘L)';card.ai.setAttribute('aria-label','AI (⌘L)');card.ai.hidden=!thread.replies.length&&!this.pendingAI.has(thread.id);
+    const aiPending=this.aiThreads.has(thread.id);
+    card.dom.classList.toggle('is-ai-mode',aiPending);
+    card.aiHeader.hidden=!aiPending;
+    card.ai.innerHTML=icons.ai;card.ai.title='@deepseek (⌘E)';card.ai.setAttribute('aria-label','@deepseek (⌘E)');card.ai.hidden=!thread.replies.length&&!this.pendingAI.has(thread.id);
     card.resolve.innerHTML=thread.solved?icons.reopen:icons.resolve;
     card.resolve.title=thread.solved?strings.reopen:strings.resolve;card.resolve.setAttribute('aria-label',card.resolve.title);
     card.resolve.hidden=!thread.replies.length;
     card.remove.innerHTML=icons.remove;card.remove.title=strings.deleteThread;card.remove.setAttribute('aria-label',strings.deleteThread);
-    card.input.placeholder=thread.replies.length?strings.reply:strings.placeholder;
+    card.input.placeholder=aiPending?(language.startsWith('zh')?'向 @deepseek 提问，回车发送…':'Ask @deepseek, press Enter…'):(thread.replies.length?strings.reply:strings.placeholder);
     card.input.parentElement.dataset.time=strings.justNow;
     card.input.setAttribute('aria-label',card.input.placeholder);
     if(document.activeElement!==card.input)card.input.value=this.drafts.get(thread.id)||'';
@@ -478,7 +477,7 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
       const parsed=splitAuthor(reply.text);
       const item=document.createElement('div');item.className='cm-comment-reply'+(parsed.author?' is-ai':'');
       const meta=document.createElement('div');meta.className='cm-comment-meta';
-      if(parsed.author){const badge=document.createElement('span');badge.className='cm-comment-author';badge.textContent=parsed.author;meta.append(badge);}
+      if(parsed.author){const badge=document.createElement('span');badge.className='cm-comment-author';if(parsed.author.toLowerCase().includes('deepseek'))badge.innerHTML=deepseekIcon+'<span>'+parsed.author+'</span>';else badge.textContent=parsed.author;meta.append(badge);}
       const time=document.createElement('span');time.textContent=timeLabel(reply.created,language,strings);time.title=new Date(reply.created).toLocaleString(language);
       meta.append(time);
       if(reply.edited){const edited=document.createElement('span');edited.textContent=strings.edited;meta.append(edited);}
@@ -524,7 +523,7 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     }
     if(this.pendingAI.has(thread.id)) {
       const wait=document.createElement('div');wait.className='cm-comment-reply is-ai cm-comment-thinking';
-      wait.textContent=language.startsWith('zh')?'AI 思考中…':'Thinking…';
+      wait.innerHTML=deepseekIcon+'<span>'+(language.startsWith('zh')?'@deepseek 思考中…':'@deepseek thinking…')+'</span>';
       items.push(wait);
     }
     card.replies.replaceChildren(...items);

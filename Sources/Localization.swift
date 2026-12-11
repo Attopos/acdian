@@ -290,6 +290,8 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         "正在提炼…": ("Distilling…", "Sintetizando…"),
         "已复制": ("Copied", "Copiado"),
         "问 AI": ("Ask AI", "Preguntar a la IA"),
+        "添加批注": ("Add Comment", "Añadir comentario"),
+        "问 DeepSeek": ("Ask DeepSeek", "Preguntar a DeepSeek"),
         "未配置": ("Not set", "Sin configurar"),
         "已启用": ("Enabled", "Activado"),
         "测试": ("Test", "Probar"),
