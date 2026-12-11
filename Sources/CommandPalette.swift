@@ -5,12 +5,14 @@ struct CommandPaletteView: View {
     @EnvironmentObject var model: AppModel
     @State private var text = ""
     @State private var selection = 0
+    @State private var scope = 0
     @FocusState private var focused: Bool
 
     struct Item: Identifiable {
         let id: String
         let title: String
         let subtitle: String
+        var snippet: String = ""
         let icon: String
         let shortcut: String
         let keywords: String
@@ -18,24 +20,36 @@ struct CommandPaletteView: View {
     }
 
     var body: some View {
-        let items = filteredItems()
+        let built = buildResults()
+        let items = built.items
         PaletteOverlay(width:640,onClose:close) {
             HStack(spacing:10) {
-                Image(systemName:"command").font(.system(size:15,weight:.medium)).foregroundStyle(Color.acPink)
-                TextField(model.localized("输入命令或搜索操作…"),text:$text)
+                Image(systemName:isTagOnly ? "number" : isCommandOnly ? "command" : "magnifyingglass").font(.system(size:15,weight:.medium)).foregroundStyle(Color.acPink)
+                TextField(model.localized("搜索页面、正文、#标签 或输入命令…"),text:$text)
                     .textFieldStyle(.plain)
                     .font(.system(size:18))
                     .focused($focused)
                     .onSubmit { runSelected(items) }
                     .onExitCommand { close() }
                 if !text.isEmpty {
-                    Button { text = "" } label: {
+                    Button { text = ""; scope = 0 } label: {
                         Image(systemName:"xmark.circle.fill").font(.system(size:13)).foregroundStyle(.tertiary)
                     }
                     .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal,18).frame(height:58)
+
+            if built.showScopes {
+                HStack(spacing:6) {
+                    scopeChip(id:0,title:model.localized("全部"),count:built.pageCount + built.cmdCount + built.bodyCount)
+                    scopeChip(id:1,title:model.localized("文件名"),count:built.pageCount)
+                    scopeChip(id:2,title:model.localized("正文提到"),count:built.bodyCount)
+                    scopeChip(id:3,title:model.localized("命令"),count:built.cmdCount)
+                    Spacer(minLength:0)
+                }
+                .padding(.horizontal,16).padding(.bottom,10)
+            }
 
             Rectangle().fill(Color.faint).frame(height:1)
 
@@ -48,7 +62,7 @@ struct CommandPaletteView: View {
                                 .onTapGesture { execute(item) }
                         }
                         if items.isEmpty {
-                            Text(model.localized("没有匹配的命令"))
+                            Text(model.localized("没有匹配的结果"))
                                 .font(.system(size:12))
                                 .foregroundStyle(.tertiary)
                                 .padding(18)
@@ -68,26 +82,48 @@ struct CommandPaletteView: View {
             }
             DispatchQueue.main.async { focused = true }
         }
-        .onChange(of:text) { _,_ in selection = 0 }
+        .onChange(of:text) { _,_ in selection = 0; scope = 0 }
+        .onChange(of:scope) { _,_ in selection = 0 }
         .onKeyPress(.downArrow) { selection = min(selection + 1,max(items.count - 1,0)); return .handled }
         .onKeyPress(.upArrow) { selection = max(selection - 1,0); return .handled }
         .onKeyPress(.return) { runSelected(items); return .handled }
     }
 
+    private func scopeChip(id: Int, title: String, count: Int) -> some View {
+        let active = scope == id
+        return Button { scope = id } label: {
+            HStack(spacing:4) {
+                Text(title).font(.system(size:11,weight:active ? .semibold : .regular))
+                Text("\(count)").font(.system(size:10.5,weight:.medium).monospacedDigit()).opacity(active ? 0.9 : 0.55)
+            }
+            .foregroundStyle(active ? Color.acPink : Color.secondary)
+            .padding(.horizontal,8).padding(.vertical,3.5)
+            .background(active ? Color.acPink.opacity(0.13) : Color.wash,in:Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var trimmedText: String { text.trimmingCharacters(in:.whitespacesAndNewlines) }
+
     private var isTemplateOnly: Bool {
-        let lower = text.trimmingCharacters(in:.whitespaces).lowercased()
+        let lower = trimmedText.lowercased()
         return lower.hasPrefix("template:") || lower.hasPrefix("模板:") || lower.hasPrefix("模板：")
     }
 
+    private var isCommandOnly: Bool { trimmedText.hasPrefix(">") }
+
+    private var isTagOnly: Bool { trimmedText.hasPrefix("#") }
+
     private var cleanNeedle: String {
-        let trimmed = text.trimmingCharacters(in:.whitespacesAndNewlines)
-        if isTemplateOnly, let colon = trimmed.firstIndex(where: { $0 == ":" || $0 == "：" }) {
-            return trimmed[trimmed.index(after:colon)...].trimmingCharacters(in:.whitespaces)
+        if isTemplateOnly, let colon = trimmedText.firstIndex(where: { $0 == ":" || $0 == "：" }) {
+            return trimmedText[trimmedText.index(after:colon)...].trimmingCharacters(in:.whitespaces)
         }
-        return trimmed
+        if isCommandOnly { return String(trimmedText.dropFirst()).trimmingCharacters(in:.whitespaces) }
+        if isTagOnly { return String(trimmedText.dropFirst()).trimmingCharacters(in:.whitespaces) }
+        return trimmedText
     }
 
-    private func allItems() -> [Item] {
+    private func allCommands() -> [Item] {
         var list: [Item] = []
         let isMD = model.selected?.ext == "md"
         list.append(Item(id:"new-page",title:model.localized("新建页面"),subtitle:"",icon:"doc.badge.plus",shortcut:"⌘N",keywords:"new page create 新建页面 笔记") { model.newPageFromEditor() })
@@ -144,14 +180,10 @@ struct CommandPaletteView: View {
         return list
     }
 
-    private func filteredItems() -> [Item] {
-        var candidates = allItems()
-        if isTemplateOnly {
-            candidates = candidates.filter { $0.id.hasPrefix("tpl:") }
-        }
-        let needle = AppModel.searchFold(cleanNeedle)
-        guard !needle.isEmpty else { return candidates }
-        let words = needle.split(whereSeparator:\.isWhitespace).map(String.init)
+    private func filterCommands(_ candidates: [Item], needle: String) -> [Item] {
+        let folded = AppModel.searchFold(needle)
+        guard !folded.isEmpty else { return candidates }
+        let words = folded.split(whereSeparator:\.isWhitespace).map(String.init)
         return candidates.compactMap { item -> (Item, Int)? in
             let titleFold = AppModel.searchFold(item.title)
             let haystack = titleFold + " " + AppModel.searchFold(item.subtitle) + " " + AppModel.searchFold(item.keywords)
@@ -161,6 +193,68 @@ struct CommandPaletteView: View {
         }
         .sorted { $0.1 > $1.1 }
         .map(\.0)
+    }
+
+    private func pageItem(_ entry: VaultEntry, snippet: String = "", query: String = "") -> Item {
+        let folder = (entry.relativePath as NSString).deletingLastPathComponent
+        return Item(
+            id:"\(snippet.isEmpty ? "page" : "body"):\(entry.relativePath)",
+            title:AppModel.editableName(entry),
+            subtitle:folder == "." ? "" : folder,
+            snippet:snippet,
+            icon:FileRow.symbol(ext:entry.ext),
+            shortcut:"",
+            keywords:""
+        ) {
+            if snippet.isEmpty { model.openInFocusedColumn(entry) }
+            else { model.openHit(entry,text:query) }
+        }
+    }
+
+    private struct BuiltResults {
+        let items: [Item]
+        let showScopes: Bool
+        let pageCount: Int
+        let bodyCount: Int
+        let cmdCount: Int
+    }
+
+    private func buildResults() -> BuiltResults {
+        if isTagOnly {
+            let pages = model.pagesWithTag(cleanNeedle).map { entry -> Item in
+                let tags = model.allTags(of:entry).prefix(4).map { "#\($0)" }.joined(separator:" ")
+                let folder = (entry.relativePath as NSString).deletingLastPathComponent
+                let sub = [folder == "." ? "" : folder, tags].filter { !$0.isEmpty }.joined(separator:"  ·  ")
+                return Item(id:"tag:\(entry.relativePath)",title:AppModel.editableName(entry),subtitle:sub,icon:FileRow.symbol(ext:entry.ext),shortcut:"",keywords:"") {
+                    model.openInFocusedColumn(entry)
+                }
+            }
+            return BuiltResults(items:pages,showScopes:false,pageCount:pages.count,bodyCount:0,cmdCount:0)
+        }
+        if isTemplateOnly {
+            let cmds = filterCommands(allCommands().filter { $0.id.hasPrefix("tpl:") },needle:cleanNeedle)
+            return BuiltResults(items:cmds,showScopes:false,pageCount:0,bodyCount:0,cmdCount:cmds.count)
+        }
+        if isCommandOnly {
+            let cmds = filterCommands(allCommands(),needle:cleanNeedle)
+            return BuiltResults(items:cmds,showScopes:false,pageCount:0,bodyCount:0,cmdCount:cmds.count)
+        }
+        if cleanNeedle.isEmpty {
+            let cmds = allCommands()
+            return BuiltResults(items:cmds,showScopes:false,pageCount:0,bodyCount:0,cmdCount:cmds.count)
+        }
+        let search = model.paletteSearch(cleanNeedle)
+        let pageItems = search.names.map { pageItem($0) }
+        let bodyItems = search.content.map { pageItem($0.entry,snippet:$0.snippet,query:cleanNeedle) }
+        let cmdItems = filterCommands(allCommands(),needle:cleanNeedle)
+        let combined: [Item]
+        switch scope {
+        case 1: combined = pageItems
+        case 2: combined = bodyItems
+        case 3: combined = cmdItems
+        default: combined = pageItems + cmdItems + bodyItems
+        }
+        return BuiltResults(items:combined,showScopes:true,pageCount:pageItems.count,bodyCount:bodyItems.count,cmdCount:cmdItems.count)
     }
 
     private func runSelected(_ items: [Item]) {
@@ -184,20 +278,31 @@ private struct CommandPaletteRow: View {
     let selected: Bool
 
     var body: some View {
-        HStack(spacing:12) {
+        HStack(alignment:item.snippet.isEmpty ? .center : .top,spacing:12) {
             Image(systemName:item.icon)
                 .font(.system(size:13.5,weight:.medium))
                 .foregroundStyle(Color.acPink)
                 .frame(width:18)
-            Text.highlighted(item.title,needle:query)
-                .font(.system(size:13.5,weight:.medium))
-                .lineLimit(1)
-            if !item.subtitle.isEmpty {
-                Text(item.subtitle)
-                    .font(.system(size:11.5))
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                .padding(.top,item.snippet.isEmpty ? 0 : 2)
+            VStack(alignment:.leading,spacing:3) {
+                HStack(spacing:8) {
+                    Text.highlighted(item.title,needle:query)
+                        .font(.system(size:13.5,weight:.medium))
+                        .lineLimit(1)
+                    if !item.subtitle.isEmpty {
+                        Text(item.subtitle)
+                            .font(.system(size:11.5))
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                if !item.snippet.isEmpty {
+                    Text.highlighted(item.snippet,needle:query)
+                        .font(.system(size:12))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
             }
             Spacer(minLength:8)
             if !item.shortcut.isEmpty {

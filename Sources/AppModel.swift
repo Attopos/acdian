@@ -1568,9 +1568,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     func filterByTag(_ raw: String) {
         let clean = raw.trimmingCharacters(in:CharacterSet(charactersIn:"# \t\n"))
         guard !clean.isEmpty else { return }
-        let canonical = scopedTags.first(where: { $0.caseInsensitiveCompare(clean) == .orderedSame }) ?? clean
-        if facetTags == [canonical] { facetTags = [] } else { facetTags = [canonical] }
-        showSidebar = true
+        showingJump = false; showingSearch = false
+        openCommandPalette(prefill:"#\(clean)")
     }
     var scopedFiles: [VaultEntry] {
         guard let index else { return [] }
@@ -1839,6 +1838,68 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             return (a.modified ?? .distantPast) > (b.modified ?? .distantPast)
         }
         return (Array(names.prefix(200)),Array(content.prefix(200)))
+    }
+    func paletteSearch(_ text: String) -> (names: [VaultEntry], content: [SearchHit]) {
+        guard let index else { return ([],[]) }
+        let raw = text.trimmingCharacters(in:.whitespacesAndNewlines), needle = Self.searchFold(raw)
+        guard !needle.isEmpty else { return ([],[]) }
+        let hidden = hiddenFolders, covered = componentHiddenFolders, homes = moduleHomes
+        let activePrefix = activeModule.map { $0.folder + "/" }
+        let files = index.files.filter { file in
+            if hidden.contains(where: { file.relativePath.hasPrefix($0 + "/") }) { return false }
+            if homes.contains(file.relativePath) { return false }
+            return !covered.contains(where: { file.relativePath.hasPrefix($0 + "/") })
+        }
+        var names: [VaultEntry] = [], content: [SearchHit] = []
+        for file in files {
+            let title = Self.searchFold(Self.editableName(file))
+            if title.contains(needle) || Self.searchFold(file.name).contains(needle) {
+                names.append(file)
+            } else if file.ext == "md", let folded = searchFolded[file.relativePath], folded.range(of:needle,options:.literal).location != NSNotFound {
+                content.append(SearchHit(entry:file,snippet:searchSnippet(for:file.relativePath,raw:raw,before:24,after:80)))
+            }
+        }
+        names.sort { a,b in
+            let fa = Self.searchFold(Self.editableName(a)), fb = Self.searchFold(Self.editableName(b))
+            let ea = fa == needle, eb = fb == needle
+            if ea != eb { return ea }
+            let pa = fa.hasPrefix(needle), pb = fb.hasPrefix(needle)
+            if pa != pb { return pa }
+            if let activePrefix {
+                let ia = a.relativePath.hasPrefix(activePrefix), ib = b.relativePath.hasPrefix(activePrefix)
+                if ia != ib { return ia }
+            }
+            return (a.modified ?? .distantPast) > (b.modified ?? .distantPast)
+        }
+        content.sort { a,b in
+            if let activePrefix {
+                let ia = a.entry.relativePath.hasPrefix(activePrefix), ib = b.entry.relativePath.hasPrefix(activePrefix)
+                if ia != ib { return ia }
+            }
+            return (a.entry.modified ?? .distantPast) > (b.entry.modified ?? .distantPast)
+        }
+        return (Array(names.prefix(40)),Array(content.prefix(40)))
+    }
+    func pagesWithTag(_ raw: String) -> [VaultEntry] {
+        guard let index else { return [] }
+        let needle = raw.trimmingCharacters(in:CharacterSet(charactersIn:"# \t\n")).lowercased()
+        let hidden = hiddenFolders, covered = componentHiddenFolders, homes = moduleHomes
+        let activePrefix = activeModule.map { $0.folder + "/" }
+        let matched = index.files.filter { file in
+            if hidden.contains(where: { file.relativePath.hasPrefix($0 + "/") }) { return false }
+            if homes.contains(file.relativePath) { return false }
+            if covered.contains(where: { file.relativePath.hasPrefix($0 + "/") }) { return false }
+            let tags = allTags(of:file)
+            if needle.isEmpty { return !tags.isEmpty }
+            return tags.contains { $0.lowercased().contains(needle) }
+        }
+        return Array(matched.sorted { a,b in
+            if let activePrefix {
+                let ia = a.relativePath.hasPrefix(activePrefix), ib = b.relativePath.hasPrefix(activePrefix)
+                if ia != ib { return ia }
+            }
+            return (a.modified ?? .distantPast) > (b.modified ?? .distantPast)
+        }.prefix(60))
     }
     func searchVault(_ text: String) -> [SearchHit] {
         guard let index else { return [] }

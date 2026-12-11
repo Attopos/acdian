@@ -453,54 +453,46 @@ struct DraftTitleView: View {
 
 struct SidebarView: View {
     @EnvironmentObject var model: AppModel
-    @FocusState private var searchFocused: Bool
     @State private var rootDropTargeted = false
     @State private var editingModule: ModuleEditorTarget?
-    @State private var searchScope = 0
-    @State private var bodyMatchesExpanded = true
     @AppStorage("sidebarListMode") private var listMode = false
     var body: some View {
-        let filtering = !model.query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || model.facetsActive
         VStack(spacing:0) {
             HStack(spacing:9) { BrandMark(size:26,style:model.iconStyle); Text("ACdian").font(.system(size:18,weight:.semibold,design:.rounded)).tracking(-0.4); Spacer(); SidebarToggle() }.padding(.leading,18).padding(.trailing,14).frame(height:52)
-            SidebarFilterField(focused:$searchFocused).padding(.horizontal,10).padding(.bottom,6)
-            if !filtering {
-                ModuleSwitcher(highlighted:rootDropTargeted,edit:{ editingModule = $0 }) {
-                    if let active = model.activeModule {
-                        if active.home != nil {
-                            let atHome = model.selected == nil && !model.showingTrash && !model.showingMarket
-                            Button { model.showModuleHome(active.id) } label: {
-                                Image(systemName:atHome ? "house.fill" : "house")
-                                    .foregroundStyle(atHome ? Color.acPink : Color.secondary)
-                            }
-                            .help(model.localized("回到模块首页"))
+            ModuleSwitcher(highlighted:rootDropTargeted,edit:{ editingModule = $0 }) {
+                if let active = model.activeModule {
+                    if active.home != nil {
+                        let atHome = model.selected == nil && !model.showingTrash && !model.showingMarket
+                        Button { model.showModuleHome(active.id) } label: {
+                            Image(systemName:atHome ? "house.fill" : "house")
+                                .foregroundStyle(atHome ? Color.acPink : Color.secondary)
                         }
-                        Button { listMode.toggle() } label: { Image(systemName:listMode ? "list.bullet" : "folder") }.help(model.localized(listMode ? "按文件夹显示" : "按修改时间列出"))
-                        Menu {
-                            Button { model.newPageFromEditor() } label: { Label(model.localized("新建页面"),systemImage:"doc.badge.plus") }
-                            Button { model.newFolder(in:active.folder) } label: { Label(model.localized("新建文件夹"),systemImage:"folder.badge.plus") }
-                        } label: {
-                            Image(systemName:"plus")
-                        }
-                        .menuStyle(.borderlessButton)
-                        .menuIndicator(.hidden)
-                        .fixedSize()
-                        .help(model.localized("新建"))
+                        .help(model.localized("回到模块首页"))
                     }
+                    Button { listMode.toggle() } label: { Image(systemName:listMode ? "list.bullet" : "folder") }.help(model.localized(listMode ? "按文件夹显示" : "按修改时间列出"))
+                    Menu {
+                        Button { model.newPageFromEditor() } label: { Label(model.localized("新建页面"),systemImage:"doc.badge.plus") }
+                        Button { model.newFolder(in:active.folder) } label: { Label(model.localized("新建文件夹"),systemImage:"folder.badge.plus") }
+                    } label: {
+                        Image(systemName:"plus")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help(model.localized("新建"))
                 }
-                .padding(.horizontal,4).padding(.bottom,4)
-                .onDrop(of:SidebarDrops.types,isTargeted:$rootDropTargeted) { providers in
-                    let target = PageDropTarget(folder:model.activeModule?.folder ?? "")
-                    model.endSidebarDrop()
-                    return SidebarDrops.perform(providers,target:target,model:model) { model.movePage($0,to:target) }
-                }
-                Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,10).padding(.bottom,4)
             }
+            .padding(.horizontal,4).padding(.bottom,4)
+            .onDrop(of:SidebarDrops.types,isTargeted:$rootDropTargeted) { providers in
+                let target = PageDropTarget(folder:model.activeModule?.folder ?? "")
+                model.endSidebarDrop()
+                return SidebarDrops.perform(providers,target:target,model:model) { model.movePage($0,to:target) }
+            }
+            Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,10).padding(.bottom,4)
             ScrollView {
                 ThinScrollBar().frame(width:0,height:0)
                 VStack(alignment:.leading,spacing:6) {
-                    if filtering { results }
-                    else if model.activeModule != nil { modulePages }
+                    if model.activeModule != nil { modulePages }
                     else { ModuleDock { editingModule = $0 } }
                 }.padding(.horizontal,10).padding(.bottom,20)
             }.scrollIndicators(.never)
@@ -518,89 +510,10 @@ struct SidebarView: View {
         }.background(Color.rail)
         .sheet(item:$editingModule) { target in ModuleEditor(target:target).environmentObject(model) }
         .onReceive(NotificationCenter.default.publisher(for:Notification.Name("acdianSearch"))) { _ in
-            model.showSidebar = true
-            DispatchQueue.main.async { searchFocused = true }
+            model.showingJump = false
+            model.showingSearch = false
+            model.openCommandPalette()
         }
-    }
-    @ViewBuilder private var results: some View {
-        let needle = model.query.trimmingCharacters(in:.whitespacesAndNewlines)
-        if needle.isEmpty {
-            let files = model.filteredFiles
-            VStack(alignment:.leading,spacing:1) {
-                SidebarSectionHeader(title:model.activeModule?.name ?? model.localized("全部页面")) { EmptyView() }
-                LazyVStack(spacing:2) {
-                    ForEach(files.prefix(500)) { entry in FileRow(entry:entry,indent:0) }
-                    if files.isEmpty { Text(model.localized("没有找到匹配的文件")).font(.caption).foregroundStyle(.tertiary).padding(.top,25) }
-                }
-            }
-        } else {
-            let grouped = model.sidebarSearchResults()
-            let showNames = searchScope != 2 && !grouped.names.isEmpty
-            let showBody = searchScope != 1 && !grouped.content.isEmpty
-            VStack(alignment:.leading,spacing:10) {
-                if !grouped.names.isEmpty || !grouped.content.isEmpty {
-                    HStack(spacing:4) {
-                        searchScopeChip(id:0,title:model.localized("全部"),count:grouped.names.count + grouped.content.count)
-                        searchScopeChip(id:1,title:model.localized("文件名"),count:grouped.names.count)
-                        searchScopeChip(id:2,title:model.localized("正文提到"),count:grouped.content.count)
-                        Spacer(minLength:0)
-                    }
-                    .padding(.horizontal,8).padding(.top,2)
-                }
-                if showNames {
-                    VStack(alignment:.leading,spacing:3) {
-                        HStack(spacing:6) {
-                            Circle().fill(Color.acPink).frame(width:5,height:5)
-                            Text(model.localized("文件名")).font(.system(size:11,weight:.semibold)).foregroundStyle(.primary)
-                            Text("\(grouped.names.count)").font(.system(size:10.5,weight:.medium).monospacedDigit()).foregroundStyle(Color.acPink)
-                                .padding(.horizontal,5).padding(.vertical,1).background(Color.acPink.opacity(0.12),in:Capsule())
-                            Spacer(minLength:0)
-                        }
-                        .padding(.horizontal,10).padding(.top,2).padding(.bottom,2)
-                        LazyVStack(spacing:2) {
-                            ForEach(grouped.names) { entry in SidebarTitleHitRow(entry:entry,query:needle) }
-                        }
-                    }
-                }
-                if showNames && showBody {
-                    Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,10).padding(.vertical,2)
-                }
-                if showBody {
-                    VStack(alignment:.leading,spacing:3) {
-                        Button { withAnimation(.easeOut(duration:0.14)) { bodyMatchesExpanded.toggle() } } label: {
-                            HStack(spacing:5) {
-                                Image(systemName:bodyMatchesExpanded ? "chevron.down" : "chevron.right").font(.system(size:8.5,weight:.semibold)).foregroundStyle(.tertiary).frame(width:8)
-                                Text(model.localized("正文提到")).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
-                                Text("\(grouped.content.count)").font(.system(size:10.5,weight:.medium).monospacedDigit()).foregroundStyle(.tertiary)
-                                Spacer(minLength:0)
-                            }
-                            .padding(.horizontal,10).padding(.vertical,2)
-                            .contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                        if bodyMatchesExpanded {
-                            LazyVStack(spacing:1) {
-                                ForEach(grouped.content) { hit in SidebarSearchHitRow(hit:hit,query:needle) }
-                            }
-                        }
-                    }
-                }
-                if !showNames && !showBody {
-                    Text(model.localized("没有找到匹配的文件")).font(.caption).foregroundStyle(.tertiary).padding(.top,25).padding(.horizontal,10)
-                }
-            }
-        }
-    }
-    private func searchScopeChip(id: Int, title: String, count: Int) -> some View {
-        let active = searchScope == id
-        return Button { searchScope = id } label: {
-            HStack(spacing:3) {
-                Text(title).font(.system(size:10.5,weight:active ? .semibold : .regular))
-                Text("\(count)").font(.system(size:10,weight:.medium).monospacedDigit()).opacity(active ? 0.9 : 0.55)
-            }
-            .foregroundStyle(active ? Color.acPink : Color.secondary)
-            .padding(.horizontal,7).padding(.vertical,3)
-            .background(active ? Color.acPink.opacity(0.13) : Color.wash,in:Capsule())
-        }.buttonStyle(.plain)
     }
     private var modulePages: some View {
         VStack(alignment:.leading,spacing:1) {
