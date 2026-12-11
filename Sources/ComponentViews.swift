@@ -114,7 +114,7 @@ struct CardIndexView: View {
                         .onSubmit { if let first = shown.first { model.open(first.page) } }
                     if !query.isEmpty { Button { query = "" } label: { Image(systemName:"xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(.secondary) }
                 }.padding(10*zoom).background(Color.wash,in:RoundedRectangle(cornerRadius:9*zoom)).overlay(RoundedRectangle(cornerRadius:9*zoom).strokeBorder(Color.faint))
-                ScrollView {
+                BookScrollView(accent:model.accentColor,inset:18,trailing:6) {
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:10*zoom,alignment:.top),count:perRow),spacing:10*zoom) {
                         ForEach(shown) { card in
                             IndexCard(name:card.name,note:notes[card.id] ?? "",perRow:perRow,saved:savedKeys.contains(card.key),toggleSaved:{ toggleSaved(card.key) }) { model.open(card.page) }
@@ -194,7 +194,7 @@ struct ComponentMarketView: View {
     @State private var adding: ComponentKind?
     private let columns = [GridItem(.adaptive(minimum:240,maximum:320),spacing:16,alignment:.top)]
     var body: some View {
-        ScrollView {
+        BookScrollView(accent:model.accentColor,inset:18,trailing:6) {
             VStack(alignment:.leading,spacing:22) {
                 VStack(alignment:.leading,spacing:6) {
                     Text(model.localized("组件")).font(.system(size:28,weight:.bold))

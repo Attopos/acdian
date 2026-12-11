@@ -91,7 +91,7 @@ struct LauncherView: View {
     var body: some View {
         let present = model.presentModules
         let hidden = present.filter(\.hidden)
-        ScrollView {
+        BookScrollView(accent:model.accentColor,inset:18,trailing:6) {
             VStack(alignment:.leading,spacing:26) {
                 VStack(alignment:.leading,spacing:6) {
                     Text(model.localized("模块")).font(.system(size:28,weight:.bold))
@@ -182,7 +182,7 @@ struct ModuleEditor: View {
             }
             TextField(model.localized("模块名称"),text:$name).textFieldStyle(.roundedBorder).onSubmit(commit)
             Text(model.localized("图标")).font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary)
-            ScrollView {
+            BookScrollView(accent:.acPink,inset:8,trailing:2) {
                 LazyVGrid(columns:Array(repeating:GridItem(.fixed(34),spacing:6),count:10),spacing:6) {
                     ForEach(ModuleStore.icons.filter { NSImage(systemSymbolName:$0,accessibilityDescription:nil) != nil },id:\.self) { symbol in
                         Button { icon = symbol } label: {
@@ -191,8 +191,8 @@ struct ModuleEditor: View {
                                 .overlay(RoundedRectangle(cornerRadius:7).strokeBorder(icon == symbol ? Color.acPink : .clear,lineWidth:1.5))
                         }.buttonStyle(.plain)
                     }
-                }.padding(1)
-            }.frame(height:180).scrollIndicators(.hidden)
+                }.padding(1).padding(.trailing,14)
+            }.frame(height:180)
             Text(model.localized("颜色")).font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary)
             HStack(spacing:8) {
                 ForEach(ModuleStore.colors,id:\.self) { option in
@@ -944,7 +944,7 @@ struct AttachmentsView: View {
             }
             Text(model.localized("在页面中删掉图片或视频后，没有其他页面引用的附件会自动移到垃圾桶，15 天内可恢复。")).font(.system(size:11)).foregroundStyle(.secondary)
             SettingsSegments(options:Filter.allCases,selection:filter,title:{ title($0) }) { filter = $0 }.frame(maxWidth:360)
-            ScrollView {
+            BookScrollView(accent:model.accentColor,inset:18,trailing:6) {
                 LazyVGrid(columns:columns,spacing:16) {
                     ForEach(shown) { file in AttachmentCard(file:file,pages:usage[file.relativePath] ?? [],counted:counted) }
                 }.padding(.bottom,20)

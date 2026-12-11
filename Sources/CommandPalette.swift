@@ -54,7 +54,7 @@ struct CommandPaletteView: View {
             Rectangle().fill(Color.faint).frame(height:1)
 
             ScrollViewReader { proxy in
-                ScrollView {
+                BookScrollView(accent:model.accentColor,inset:12,trailing:4) {
                     VStack(alignment:.leading,spacing:0) {
                         ForEach(Array(items.enumerated()),id:\.element.id) { index,item in
                             CommandPaletteRow(item:item,query:cleanNeedle,selected:index == selection)
@@ -298,7 +298,7 @@ private struct CommandPaletteRow: View {
                     .background(Color.wash,in:RoundedRectangle(cornerRadius:5,style:.continuous))
             }
         }
-        .padding(.horizontal,18).padding(.vertical,9)
+        .padding(.leading,18).padding(.trailing,26).padding(.vertical,9)
         .frame(maxWidth:.infinity,alignment:.leading)
         .background(selected ? Color.acPink.opacity(0.14) : .clear)
         .contentShape(Rectangle())

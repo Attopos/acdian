@@ -94,6 +94,7 @@ private struct BookScrollAttach: NSViewRepresentable {
         private weak var observedScroll: NSScrollView?
         private var boundsToken: NSObjectProtocol?
         private var frameToken: NSObjectProtocol?
+        private var scrollFrameToken: NSObjectProtocol?
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             attachIfNeeded()
@@ -123,6 +124,10 @@ private struct BookScrollAttach: NSViewRepresentable {
             boundsToken = NotificationCenter.default.addObserver(forName:NSView.boundsDidChangeNotification,object:sv.contentView,queue:.main) { [weak self, weak sv] _ in
                 if let sv { self?.updateMetrics(sv) }
             }
+            sv.postsFrameChangedNotifications = true
+            scrollFrameToken = NotificationCenter.default.addObserver(forName:NSView.frameDidChangeNotification,object:sv,queue:.main) { [weak self, weak sv] _ in
+                if let sv { self?.updateMetrics(sv) }
+            }
             if let doc = sv.documentView {
                 doc.postsFrameChangedNotifications = true
                 frameToken = NotificationCenter.default.addObserver(forName:NSView.frameDidChangeNotification,object:doc,queue:.main) { [weak self, weak sv] _ in
@@ -135,11 +140,11 @@ private struct BookScrollAttach: NSViewRepresentable {
             guard let doc = sv.documentView else { return }
             let docH = doc.bounds.height
             let visH = sv.contentView.bounds.height
-            guard docH > 1, visH > 1 else { return }
-            let ratio = min(1,visH / docH)
+            guard visH > 1 else { return }
+            let ratio: CGFloat = docH <= visH + 1 ? 1 : min(1,visH / docH)
             let maxOff = max(0,docH - visH)
             let off = sv.contentView.bounds.origin.y
-            let frac = maxOff > 1 ? min(1,max(0,off / maxOff)) : 0
+            let frac: CGFloat = maxOff > 1 ? min(1,max(0,off / maxOff)) : 0
             DispatchQueue.main.async { [weak self] in
                 guard let s = self?.state else { return }
                 if abs(s.visibleRatio - ratio) > 0.002 { s.visibleRatio = ratio }
@@ -149,7 +154,8 @@ private struct BookScrollAttach: NSViewRepresentable {
         private func detach() {
             if let t = boundsToken { NotificationCenter.default.removeObserver(t) }
             if let t = frameToken { NotificationCenter.default.removeObserver(t) }
-            boundsToken = nil; frameToken = nil; observedScroll = nil
+            if let t = scrollFrameToken { NotificationCenter.default.removeObserver(t) }
+            boundsToken = nil; frameToken = nil; scrollFrameToken = nil; observedScroll = nil
         }
         deinit { detach() }
     }
@@ -157,14 +163,16 @@ private struct BookScrollAttach: NSViewRepresentable {
 struct BookOrnamentScrollbar: View {
     @ObservedObject var state: BookScrollState
     let accent: Color
+    var inset: CGFloat = 22
+    var trailing: CGFloat = 6
     @State private var hovering = false
     @State private var dragging = false
 
     var body: some View {
         if state.visibleRatio < 0.995 {
             GeometryReader { geo in
-                let pad: CGFloat = 22
-                let trackH = max(40,geo.size.height - pad * 2)
+                let pad = min(inset,max(6,geo.size.height * 0.12))
+                let trackH = max(24,geo.size.height - pad * 2)
                 let beadY = pad + state.fraction * trackH
                 let lit = hovering || dragging
                 ZStack(alignment:.top) {
@@ -200,7 +208,7 @@ struct BookOrnamentScrollbar: View {
                 .animation(ACMotion.gentle,value:lit)
             }
             .frame(width:16)
-            .padding(.trailing,6)
+            .padding(.trailing,trailing)
         }
     }
 
@@ -209,6 +217,28 @@ struct BookOrnamentScrollbar: View {
             .fill(color)
             .frame(width:size,height:size)
             .rotationEffect(.degrees(45))
+    }
+}
+struct BookScrollView<Content: View>: View {
+    let accent: Color
+    let inset: CGFloat
+    let trailing: CGFloat
+    let content: Content
+    @StateObject private var scroll = BookScrollState()
+    init(accent: Color = .acPink, inset: CGFloat = 14, trailing: CGFloat = 4, @ViewBuilder content: () -> Content) {
+        self.accent = accent
+        self.inset = inset
+        self.trailing = trailing
+        self.content = content()
+    }
+    var body: some View {
+        ScrollView {
+            content.trackBookScroll(scroll)
+        }
+        .scrollIndicators(.hidden)
+        .overlay(alignment:.trailing) {
+            BookOrnamentScrollbar(state:scroll,accent:accent,inset:inset,trailing:trailing)
+        }
     }
 }
 extension View {
@@ -437,7 +467,7 @@ struct ContentView: View {
                     }
                     else if AppModel.images.contains(file.ext) { ImagePane(url:file.url).id(file.id) }
                     else if AppModel.videos.contains(file.ext) { VideoPane(url:file.url).id(file.id) }
-                    else if !model.text.isEmpty { ScrollView { Text(model.text).font(.system(size:13,design:.monospaced)).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).padding(28) } }
+                    else if !model.text.isEmpty { BookScrollView(accent:model.accentColor,inset:18,trailing:6) { Text(model.text).font(.system(size:13,design:.monospaced)).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).padding(28) } }
                     else { unsupported(file) }
                 }
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -1196,7 +1226,7 @@ struct TrashView: View {
                     Text(model.localized("垃圾桶是空的")).font(.system(size:13)).foregroundStyle(.secondary)
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
             } else {
-                ScrollView {
+                BookScrollView(accent:model.accentColor,inset:16,trailing:6) {
                     LazyVStack(spacing:8) {
                         ForEach(model.trashEntries) { entry in
                             HStack(spacing:13) {
@@ -1384,7 +1414,7 @@ struct SettingsPanel: View {
                 .padding(.top,20)
                 .padding(.bottom,14)
                 Rectangle().fill(Color.faint).frame(height:1)
-                ScrollView {
+                BookScrollView(accent:.acPink,inset:14,trailing:4) {
                     VStack(alignment:.leading,spacing:22) {
                         switch section {
                         case .general: generalSection
@@ -1636,7 +1666,7 @@ struct OutlineFloat: View {
         .accessibilityElement(children:.ignore).accessibilityLabel(model.localized("文章目录"))
     }
     private var panel: some View {
-        ScrollView {
+        BookScrollView(accent:model.accentColor,inset:10,trailing:2) {
             VStack(alignment:.leading,spacing:2) {
                 ForEach(rows,id:\.index) { row in
                     let active = row.index == model.activeHeading
@@ -1653,7 +1683,6 @@ struct OutlineFloat: View {
                 }
             }.padding(6)
         }
-        .scrollIndicators(.never)
         .frame(width:260).frame(maxHeight:maxHeight)
         .background(RoundedRectangle(cornerRadius:12).fill(Color.rail).overlay(RoundedRectangle(cornerRadius:12).strokeBorder(Color.faint,lineWidth:1)))
         .padding(.horizontal,8)
@@ -1701,7 +1730,7 @@ struct OutlineRail: View {
         .accessibilityElement(children:.ignore).accessibilityLabel(model.localized("文章目录"))
     }
     private var panel: some View {
-        ScrollView {
+        BookScrollView(accent:model.accentColor,inset:10,trailing:2) {
             VStack(alignment:.leading,spacing:2) {
                 ForEach(rows,id:\.index) { row in
                     let active = row.index == model.activeHeading
@@ -1718,7 +1747,6 @@ struct OutlineRail: View {
                 }
             }.padding(6)
         }
-        .scrollIndicators(.never)
         .frame(width:260).frame(maxHeight:max(120,min(height - max(4,top + Self.railDrop - 14) - 12,CGFloat(rows.count) * 32 + 14)))
         .fixedSize(horizontal:false,vertical:true)
         .background(RoundedRectangle(cornerRadius:12).fill(Color.rail).overlay(RoundedRectangle(cornerRadius:12).strokeBorder(Color.faint,lineWidth:1)).shadow(color:.black.opacity(0.28),radius:16,y:6))

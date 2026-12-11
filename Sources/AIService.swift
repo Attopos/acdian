@@ -157,7 +157,7 @@ struct AISummaryOverlay: View {
 
             Rectangle().fill(Color.faint).frame(height:1)
 
-            ScrollView {
+            BookScrollView(accent:model.accentColor,inset:12,trailing:4) {
                 VStack(alignment:.leading,spacing:12) {
                     if model.aiSummaryLoading {
                         HStack(spacing:10) {

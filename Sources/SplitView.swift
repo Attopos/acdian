@@ -35,7 +35,7 @@ struct SplitPane: View {
         else if entry.ext == "pdf" { SplitPDFView(url:entry.url).id(entry.id) }
         else if AppModel.images.contains(entry.ext) { ImagePane(url:entry.url).id(entry.id) }
         else if AppModel.videos.contains(entry.ext) { VideoPane(url:entry.url).id(entry.id) }
-        else if AppModel.textExtensions.contains(entry.ext) { ScrollView { Text(model.splitText).font(.system(size:13,design:.monospaced)).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).padding(28) } }
+        else if AppModel.textExtensions.contains(entry.ext) { BookScrollView(accent:model.accentColor,inset:18,trailing:6) { Text(model.splitText).font(.system(size:13,design:.monospaced)).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).padding(28) } }
         else {
             VStack(spacing:14) {
                 Image(systemName:"doc").font(.system(size:40,weight:.ultraLight)).foregroundStyle(Color.acPink)

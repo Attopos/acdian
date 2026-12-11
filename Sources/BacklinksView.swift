@@ -26,7 +26,7 @@ struct BacklinksDrawer: View {
             .background(Color.wash)
             Rectangle().fill(Color.faint).frame(height:1)
 
-            ScrollView {
+            BookScrollView(accent:model.accentColor,inset:12,trailing:3) {
                 VStack(alignment:.leading,spacing:16) {
                     VStack(alignment:.leading,spacing:8) {
                         HStack(spacing:6) {

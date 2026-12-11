@@ -126,7 +126,7 @@ struct JDReferenceDrawer: View {
                         saveActive(newValue)
                     }
             } else {
-                ScrollView {
+                BookScrollView(accent:.acPink,inset:12,trailing:3) {
                     VStack(alignment:.leading,spacing:8) {
                         ForEach(Array(lines.enumerated()),id:\.offset) { _, raw in
                             renderedLine(raw)

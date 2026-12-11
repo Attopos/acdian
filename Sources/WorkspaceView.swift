@@ -35,7 +35,7 @@ struct WorkspaceView: View {
             let activeDomain = selectedDomain.flatMap { top in groups.contains { $0.name == top } ? top : nil }
             let items = activeDomain == nil ? allItems : allItems.filter { $0.domain == activeDomain }
             GeometryReader { viewport in
-                ScrollView {
+                BookScrollView(accent:accent,inset:22,trailing:6) {
                     HStack(alignment:.top,spacing:48) {
                     if showRail {
                         SubtagRail(groups:groups,totalCount:allItems.count,allLabel:model.localized("全部"),selectedTop:$selectedDomain,selectedSub:$selectedSub)

@@ -52,7 +52,7 @@ struct QuickJumpView: View {
             field
             Rectangle().fill(Color.faint).frame(height:1)
             ScrollViewReader { proxy in
-                ScrollView {
+                BookScrollView(accent:model.accentColor,inset:12,trailing:4) {
                     VStack(alignment:.leading,spacing:0) {
                         ForEach(Array(results.titles.enumerated()),id:\.element.id) { i,entry in
                             JumpRow(entry:entry,query:text,chain:true,selected:i == selection).id(i).onTapGesture { open(entry,split:false) }
@@ -181,7 +181,7 @@ struct VaultSearchView: View {
             if !text.trimmingCharacters(in:.whitespaces).isEmpty {
                 Rectangle().fill(Color.faint).frame(height:1)
                 ScrollViewReader { proxy in
-                    ScrollView {
+                    BookScrollView(accent:model.accentColor,inset:12,trailing:4) {
                         VStack(alignment:.leading,spacing:0) {
                             ForEach(Array(hits.enumerated()),id:\.element.id) { i,hit in
                                 SearchHitRow(hit:hit,query:text,selected:i == selection).id(i).onTapGesture { model.openHit(hit.entry,text:text) }
