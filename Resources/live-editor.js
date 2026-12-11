@@ -987,7 +987,7 @@ function decorations(state,reuse=new Map(),blocks=[]) {
       list.push(Decoration.replace({widget:new BulletWidget(bullet[3]?bullet[3]+'.':'•',(Math.max(1,depth)-1)%3+1)}).range(line.from+qOffset+bullet[1].length,line.from+qOffset+bullet[0].length));
     }
     const links=/(!?)\[\[([^\]\n]+)\]\]|\[([^\]\n]+)\]\(([^)\n]+)\)/g; let match;
-    const linkSpans=[],tagSpans=[];
+    const linkSpans=[];
     while((match=links.exec(line.text))) {
       const fullFrom=line.from+match.index,fullTo=fullFrom+match[0].length;
       if(inlineCodeRanges.some(([a,b])=>fullFrom>=a&&fullFrom<b))continue;
@@ -1000,17 +1000,6 @@ function decorations(state,reuse=new Map(),blocks=[]) {
       if(length)list.push(Decoration.mark({class:'cm-live-link'+(broken?' cm-broken-link':''),attributes:{'data-live-target':target,title:uiText(state,broken?'createPage':'openLink')}}).range(fullFrom+offset,fullFrom+offset+length));
     }
     if(inFront)continue;
-    if(line.text.includes('#')) {
-      const tagRe=/(^|[\s(\[>，「『【（：；，。])(#([\p{L}\p{N}_\-/]+))/gu;
-      while((match=tagRe.exec(line.text))) {
-        const cleanTag=isValidInlineTag(match[3]);
-        if(!cleanTag)continue;
-        const tagFrom=line.from+match.index+match[1].length,tagTo=tagFrom+match[2].length;
-        if(inlineCodeRanges.some(([a,b])=>tagFrom<b&&tagTo>a)||linkSpans.some(([a,b])=>tagFrom<b&&tagTo>a))continue;
-        tagSpans.push([tagFrom,tagTo]);
-        list.push(Decoration.mark({class:'cm-live-tag',attributes:{'data-live-tag':cleanTag}}).range(tagFrom,tagTo));
-      }
-    }
     const highlights=/==([^=\n]+)==/g;
     while((match=highlights.exec(line.text))) {const from=line.from+match.index,to=from+match[0].length;if(inlineCodeRanges.some(([a,b])=>from>=a&&from<b))continue;highlightRanges.push([from,to]);list.push(Decoration.mark({class:'cm-live-highlight'}).range(from,to));}
     const mathRanges=[];
@@ -1031,7 +1020,7 @@ function decorations(state,reuse=new Map(),blocks=[]) {
       list.push(Decoration.replace({widget:new InlineMathWidget(match[1].trim(),from,to)}).range(from,to));
     }
     const inCodeSpan=(from,to)=>inlineCodeRanges.some(([a,b])=>from<b&&to>a);
-    const skipWord=(from,to)=>inCodeSpan(from,to)||mathRanges.some(([a,b])=>from<b&&to>a)||highlightRanges.some(([a,b])=>from<b&&to>a)||commentRanges.some(([a,b])=>from<b&&to>a)||tagSpans.some(([a,b])=>from<b&&to>a)||linkSpans.some(([a,b])=>from<b&&to>a);
+    const skipWord=(from,to)=>inCodeSpan(from,to)||mathRanges.some(([a,b])=>from<b&&to>a)||highlightRanges.some(([a,b])=>from<b&&to>a)||commentRanges.some(([a,b])=>from<b&&to>a)||linkSpans.some(([a,b])=>from<b&&to>a);
     inlineHTML(line.text,line.from,()=>false,inCodeSpan,list);
     for(const embed of line.text.matchAll(/!\[\[([^\]\n]+)\]\]|!\[([^\]\n]*)\]\(([^)\s]+)\)/g)) {
       const from=line.from+embed.index,to=from+embed[0].length,parsed=embed[1]?parseEmbed(embed[1]):{target:embed[3],width:/\|(\d+)$/.exec(embed[2])?.[1]},url=isImageTarget(parsed.target)&&resourceURL(parsed.target);
@@ -1422,8 +1411,6 @@ function extensions() {return [
   EditorView.domEventHandlers({click(event,view){
     const link=event.target.closest?.('[data-live-target]');
     if(link&&(view.state.selection.main.empty||event.metaKey||event.ctrlKey||!metadata.editable)){event.preventDefault();navigate(link.dataset.liveTarget);return true;}
-    const tag=event.target.closest?.('[data-live-tag]');
-    if(tag&&(event.metaKey||event.ctrlKey||!metadata.editable||view.state.selection.main.empty)){event.preventDefault();post({type:'tagClicked',tag:tag.dataset.liveTag,currentPath:metadata.currentPath});return true;}
     return false;
   }})
 ];}

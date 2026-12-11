@@ -274,7 +274,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         "收起": ("Close", "Cerrar"),
         "命令面板…": ("Command Palette…", "Paleta de comandos…"),
         "输入命令或搜索操作…": ("Type a command or search actions…", "Escribe un comando o busca acciones…"),
-        "搜索页面、正文、#标签 或输入命令…": ("Search pages, text, #tags, or commands…", "Buscar páginas, texto, #etiquetas o comandos…"),
+        "搜索页面、正文或输入命令…": ("Search pages, text, or commands…", "Buscar páginas, texto o comandos…"),
         "没有匹配的命令": ("No matching commands", "No hay comandos coincidentes"),
         "没有匹配的结果": ("No matching results", "No hay resultados coincidentes"),
         "命令": ("Commands", "Comandos"),

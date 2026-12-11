@@ -24,8 +24,8 @@ struct CommandPaletteView: View {
         let items = built.items
         PaletteOverlay(width:640,onClose:close) {
             HStack(spacing:10) {
-                Image(systemName:isTagOnly ? "number" : isCommandOnly ? "command" : "magnifyingglass").font(.system(size:15,weight:.medium)).foregroundStyle(Color.acPink)
-                TextField(model.localized("搜索页面、正文、#标签 或输入命令…"),text:$text)
+                Image(systemName:isCommandOnly ? "command" : "magnifyingglass").font(.system(size:15,weight:.medium)).foregroundStyle(Color.acPink)
+                TextField(model.localized("搜索页面、正文或输入命令…"),text:$text)
                     .textFieldStyle(.plain)
                     .font(.system(size:18))
                     .focused($focused)
@@ -112,14 +112,11 @@ struct CommandPaletteView: View {
 
     private var isCommandOnly: Bool { trimmedText.hasPrefix(">") }
 
-    private var isTagOnly: Bool { trimmedText.hasPrefix("#") }
-
     private var cleanNeedle: String {
         if isTemplateOnly, let colon = trimmedText.firstIndex(where: { $0 == ":" || $0 == "：" }) {
             return trimmedText[trimmedText.index(after:colon)...].trimmingCharacters(in:.whitespaces)
         }
         if isCommandOnly { return String(trimmedText.dropFirst()).trimmingCharacters(in:.whitespaces) }
-        if isTagOnly { return String(trimmedText.dropFirst()).trimmingCharacters(in:.whitespaces) }
         return trimmedText
     }
 
@@ -220,17 +217,6 @@ struct CommandPaletteView: View {
     }
 
     private func buildResults() -> BuiltResults {
-        if isTagOnly {
-            let pages = model.pagesWithTag(cleanNeedle).map { entry -> Item in
-                let tags = model.allTags(of:entry).prefix(4).map { "#\($0)" }.joined(separator:" ")
-                let folder = (entry.relativePath as NSString).deletingLastPathComponent
-                let sub = [folder == "." ? "" : folder, tags].filter { !$0.isEmpty }.joined(separator:"  ·  ")
-                return Item(id:"tag:\(entry.relativePath)",title:AppModel.editableName(entry),subtitle:sub,icon:FileRow.symbol(ext:entry.ext),shortcut:"",keywords:"") {
-                    model.openInFocusedColumn(entry)
-                }
-            }
-            return BuiltResults(items:pages,showScopes:false,pageCount:pages.count,bodyCount:0,cmdCount:0)
-        }
         if isTemplateOnly {
             let cmds = filterCommands(allCommands().filter { $0.id.hasPrefix("tpl:") },needle:cleanNeedle)
             return BuiltResults(items:cmds,showScopes:false,pageCount:0,bodyCount:0,cmdCount:cmds.count)
