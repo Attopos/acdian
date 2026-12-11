@@ -13,6 +13,7 @@ extension Text {
 }
 
 struct PaletteOverlay<Content: View>: View {
+    @EnvironmentObject private var model: AppModel
     @Environment(\.colorScheme) private var scheme
     var width: CGFloat = 680
     let onClose: () -> Void
@@ -26,6 +27,8 @@ struct PaletteOverlay<Content: View>: View {
                 .background(Color.rail,in:RoundedRectangle(cornerRadius:16,style:.continuous))
                 .overlay(RoundedRectangle(cornerRadius:16,style:.continuous).strokeBorder(Color.acPink,lineWidth:1))
                 .padding(.top,84)
+                .frame(maxWidth:.infinity,alignment:.top)
+                .padding(.leading,model.showSidebar ? model.sidebarWidth + 1 : 0)
         }
         .onExitCommand { onClose() }
     }
