@@ -858,21 +858,26 @@ private struct ModuleIndexRow: View {
 
     var body: some View {
         Button(action:onOpen) {
-            HStack(spacing:8) {
-                Circle()
-                    .fill(model.accentColor)
-                    .frame(width:3.5,height:3.5)
-                    .opacity(hovered ? 0.9 : 0)
+            HStack(spacing:9) {
+                Image(systemName:"doc.text")
+                    .font(.system(size:11.5,weight:.light))
+                    .foregroundStyle(hovered ? model.accentColor : Color.secondary.opacity(0.38))
+                    .frame(width:14,alignment:.center)
                 Text(title)
                     .font(.editorial(14.5,weight:hovered ? .medium : .regular))
                     .foregroundStyle(hovered ? Color.ink : Color.ink.opacity(0.84))
                     .lineLimit(1)
                     .truncationMode(.tail)
+                Image(systemName:"arrow.up.right")
+                    .font(.system(size:9,weight:.medium))
+                    .foregroundStyle(model.accentColor.opacity(0.72))
+                    .opacity(hovered ? 1 : 0)
+                    .offset(x:hovered ? 0 : -3)
                 Spacer(minLength:0)
             }
-            .padding(.vertical,7)
-            .offset(x:hovered ? 2.5 : -11.5)
-            .animation(.easeOut(duration:0.15),value:hovered)
+            .padding(.vertical,7.5)
+            .offset(x:hovered ? 2.5 : 0)
+            .animation(.easeOut(duration:0.16),value:hovered)
             .frame(maxWidth:.infinity,alignment:.leading)
             .contentShape(Rectangle())
         }
