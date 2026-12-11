@@ -106,10 +106,19 @@ private struct BookScrollAttach: NSViewRepresentable {
             var cursor: NSView? = superview
             while let v = cursor, !(v is NSScrollView) { cursor = v.superview }
             guard let sv = cursor as? NSScrollView else { return }
-            if observedScroll === sv { updateMetrics(sv); return }
+            if observedScroll === sv {
+                sv.hasVerticalScroller = false
+                sv.hasHorizontalScroller = false
+                updateMetrics(sv)
+                return
+            }
             detach()
             observedScroll = sv
             state?.scrollView = sv
+            sv.hasVerticalScroller = false
+            sv.hasHorizontalScroller = false
+            sv.verticalScroller?.isHidden = true
+            sv.horizontalScroller?.isHidden = true
             sv.contentView.postsBoundsChangedNotifications = true
             boundsToken = NotificationCenter.default.addObserver(forName:NSView.boundsDidChangeNotification,object:sv.contentView,queue:.main) { [weak self, weak sv] _ in
                 if let sv { self?.updateMetrics(sv) }

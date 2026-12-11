@@ -1037,6 +1037,7 @@ struct ModuleWheelOverlay: View {
     @State private var hoveredID: String?
     @State private var pageIndex = 0
     @State private var closeTask: DispatchWorkItem?
+    @State private var editingModule: ModuleEditorTarget?
 
     var body: some View {
         let modules = model.presentModules.filter { !$0.hidden }
@@ -1124,6 +1125,31 @@ struct ModuleWheelOverlay: View {
                                     model.showModuleHome(mod.id)
                                     closeWheelImmediately()
                                 }
+                                .contextMenu {
+                                    Button {
+                                        closeWheelImmediately()
+                                        editingModule = .edit(mod)
+                                    } label: { Label(model.localized("编辑模块…"),systemImage:"slider.horizontal.3") }
+                                    Menu(model.localized("颜色")) {
+                                        ForEach(ModuleStore.colors,id:\.self) { option in
+                                            Button {
+                                                model.updateModule(mod.id,name:mod.name,icon:mod.icon,color:option)
+                                            } label: {
+                                                if mod.color == option { Label(option.capitalized,systemImage:"checkmark") }
+                                                else { Text(option.capitalized) }
+                                            }
+                                        }
+                                    }
+                                    Divider()
+                                    if let root = model.index?.root {
+                                        Button { NSWorkspace.shared.activateFileViewerSelecting([root.appendingPathComponent(mod.folder)]) } label: {
+                                            Label(model.localized("在 Finder 中显示"),systemImage:"folder")
+                                        }
+                                    }
+                                    Button { model.setModuleHidden(mod.id,true) } label: {
+                                        Label(model.localized("隐藏"),systemImage:"eye.slash")
+                                    }
+                                }
                                 .onHover { inside in
                                     withAnimation(ACMotion.gentle) { hoveredID = inside ? mod.id : (hoveredID == mod.id ? nil : hoveredID) }
                                 }
@@ -1143,6 +1169,7 @@ struct ModuleWheelOverlay: View {
                 }
                 .frame(maxHeight:.infinity,alignment:.leading)
                 .animation(ACMotion.overlay,value:open)
+                .sheet(item:$editingModule) { target in ModuleEditor(target:target).environmentObject(model) }
             }
         }
     }
