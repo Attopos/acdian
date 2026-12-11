@@ -158,20 +158,6 @@ struct CommandPaletteView: View {
         list.append(Item(id:"zoom-out",title:model.localized("减小字号"),subtitle:"\(Int(model.fontSize)) px",icon:"minus.magnifyingglass",shortcut:"⌘-",keywords:"zoom out font size 缩小 字号") { model.zoomOut() })
         list.append(Item(id:"zoom-reset",title:model.localized("实际大小"),subtitle:"16 px",icon:"textformat.size",shortcut:"⌘0",keywords:"reset zoom font 默认字号 实际大小") { model.resetZoom() })
 
-        for tpl in model.templateFiles {
-            let name = AppModel.editableName(tpl)
-            let folder = (tpl.relativePath as NSString).deletingLastPathComponent
-            list.append(Item(id:"tpl:\(tpl.relativePath)",title:"\(model.localized("套用模板"))：\(name)",subtitle:folder,icon:"sparkles",shortcut:"",keywords:"template tpl 模板 套用 \(name) \(tpl.relativePath)") {
-                model.applyTemplate(tpl)
-            })
-        }
-
-        for mod in model.presentModules where !mod.hidden {
-            list.append(Item(id:"mod:\(mod.id)",title:"\(model.localized("切换到模块"))：\(mod.name)",subtitle:mod.folder,icon:mod.icon,shortcut:"",keywords:"module switch 模块 切换 \(mod.name) \(mod.folder)") {
-                model.enterModule(mod.id)
-            })
-        }
-
         if model.splitEntry != nil {
             list.append(Item(id:"swap-split",title:model.localized("左右互换"),subtitle:"",icon:"arrow.left.arrow.right.square",shortcut:"",keywords:"split swap 分屏 互换") { model.swapSplitSides() })
             list.append(Item(id:"close-split",title:model.localized("关闭分屏"),subtitle:"",icon:"rectangle.portrait",shortcut:"",keywords:"close split 关闭分屏") { _ = model.closeSplit() })
