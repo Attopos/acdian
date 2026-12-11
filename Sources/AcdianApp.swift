@@ -68,14 +68,14 @@ import AppKit
     func configureWindow() {
         for window in NSApp.windows where window.canBecomeMain {
             window.delegate = self; window.title = "ACdian"; window.titleVisibility = .hidden
-            window.backgroundColor = NSColor(name:nil) { $0.bestMatch(from:[.darkAqua,.aqua]) == .aqua ? NSColor(red:0.98,green:0.976,blue:0.965,alpha:1) : NSColor(red:0.065,green:0.065,blue:0.078,alpha:1) }
+            window.backgroundColor = NSColor(name:nil) { $0.bestMatch(from:[.darkAqua,.aqua]) == .aqua ? NSColor(red:0.973,green:0.961,blue:0.933,alpha:1) : NSColor(red:0.065,green:0.065,blue:0.078,alpha:1) }
             window.isMovableByWindowBackground = true; window.tabbingMode = .disallowed
             if window.toolbar == nil {
                 let toolbar = NSToolbar(identifier:"acdianToolbar")
                 toolbar.showsBaselineSeparator = false
                 window.toolbar = toolbar
             }
-            window.toolbarStyle = .unifiedCompact
+            window.toolbarStyle = .unified
         }
     }
     func windowDidEnterFullScreen(_ notification: Notification) { model?.fullScreen = true }

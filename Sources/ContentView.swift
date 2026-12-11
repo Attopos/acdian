@@ -313,16 +313,16 @@ struct TabStrip: View {
     @EnvironmentObject var model: AppModel
     var atWindowEdge = true
     @State private var hoveredID: UUID?
-    static let height: CGFloat = 38
+    static let height: CGFloat = 52
     static let gap: CGFloat = 12
     var body: some View {
         GeometryReader { geometry in
-            let leading: CGFloat = !atWindowEdge || model.fullScreen ? 10 : 78
-            let logoReserve: CGFloat = 28
+            let leading: CGFloat = !atWindowEdge || model.fullScreen ? 16 : 92
+            let logoReserve: CGFloat = 42
             let modules = model.presentModules.filter { !$0.hidden }
-            let moduleReserve: CGFloat = modules.isEmpty ? 36 : min(geometry.size.width * 0.48,CGFloat(modules.count) * 84 + 28) + 36
+            let moduleReserve: CGFloat = modules.isEmpty ? 48 : min(geometry.size.width * 0.50,CGFloat(modules.count) * 90 + 36) + 48
             let count = CGFloat(model.tabs.count)
-            let room = max(ChromeTab.minWidth,geometry.size.width - leading - logoReserve - 16 - moduleReserve)
+            let room = max(ChromeTab.minWidth,geometry.size.width - leading - logoReserve - 24 - moduleReserve)
             let width = model.tabs.isEmpty ? 0 : min(ChromeTab.maxWidth,max(ChromeTab.minWidth,(room + (count - 1) * ChromeTab.overlap) / count))
             let activeID: UUID? = model.selected != nil && !model.showingTrash && !model.showingMarket ? model.activeTabID : nil
             HStack(alignment:.bottom,spacing:0) {
@@ -330,12 +330,12 @@ struct TabStrip: View {
                     model.splitFocused = false
                     if let id = model.activeModuleID { model.showModuleHome(id) } else { model.goHome() }
                 } label: {
-                    BrandMark(size:20,style:model.iconStyle)
+                    BrandMark(size:26,style:model.iconStyle)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("ACdian")
-                .padding(.trailing,8)
+                .padding(.trailing,14)
                 .frame(maxHeight:.infinity,alignment:.center)
                 HStack(alignment:.bottom,spacing:-ChromeTab.overlap) {
                     ForEach(Array(model.tabs.enumerated()),id:\.element.id) { i, tab in
@@ -345,14 +345,14 @@ struct TabStrip: View {
                             .zIndex(tab.id == activeID ? 2 : tab.id == hoveredID ? 1 : 0)
                     }
                 }
-                Spacer(minLength:12)
-                HStack(spacing:8) {
+                Spacer(minLength:16)
+                HStack(spacing:12) {
                     if !modules.isEmpty {
-                        TopBarModuleBar(modules:modules,maxWidth:max(140,geometry.size.width * 0.48))
+                        TopBarModuleBar(modules:modules,maxWidth:max(160,geometry.size.width * 0.50))
                     }
-                    SettingsButton().frame(width:26,height:26)
+                    SettingsButton().frame(width:28,height:28)
                 }
-                .padding(.trailing,12)
+                .padding(.trailing,20)
                 .frame(maxHeight:.infinity,alignment:.center)
             }.padding(.leading,leading).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottomLeading)
         }.contentShape(Rectangle()).clipped()
@@ -363,12 +363,12 @@ private struct TopBarModuleBar: View {
     let modules: [PageModule]
     let maxWidth: CGFloat
     private var pillRow: some View {
-        HStack(spacing:1) {
+        HStack(spacing:2) {
             ForEach(modules) { mod in
                 TopBarModulePill(module:mod,active:model.activeModuleID == mod.id)
             }
         }
-        .padding(2.5)
+        .padding(3)
     }
     var body: some View {
         ViewThatFits(in:.horizontal) {
@@ -376,9 +376,9 @@ private struct TopBarModuleBar: View {
             ScrollView(.horizontal,showsIndicators:false) { pillRow }
                 .frame(maxWidth:maxWidth)
         }
-        .frame(height:27)
-        .background(Color.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:8,style:.continuous))
-        .overlay(RoundedRectangle(cornerRadius:8,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
+        .frame(height:31)
+        .background(Color.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:9,style:.continuous))
+        .overlay(RoundedRectangle(cornerRadius:9,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
     }
 }
 private struct TopBarModulePill: View {
@@ -389,21 +389,21 @@ private struct TopBarModulePill: View {
     var body: some View {
         let tint = ModuleStyle.tile(module.color)
         Button { model.splitFocused = false; model.showModuleHome(module.id) } label: {
-            HStack(spacing:3.5) {
+            HStack(spacing:4) {
                 Image(systemName:module.icon)
                     .font(.system(size:10.5,weight:.semibold))
                     .foregroundStyle(active ? tint : (hovering ? tint.opacity(0.85) : Color.secondary.opacity(0.65)))
                 Text(module.name)
-                    .font(.system(size:11.5,weight:active ? .semibold : .regular))
+                    .font(.system(size:12,weight:active ? .semibold : .regular))
                     .foregroundStyle(active ? Color.primary : (hovering ? Color.primary.opacity(0.85) : Color.secondary))
                     .lineLimit(1)
             }
-            .padding(.horizontal,6.5)
-            .frame(height:22)
-            .background(active ? Color.canvas : (hovering ? Color.primary.opacity(0.05) : .clear),in:RoundedRectangle(cornerRadius:6,style:.continuous))
-            .overlay(RoundedRectangle(cornerRadius:6,style:.continuous).strokeBorder(active ? Color.faint : .clear,lineWidth:1))
+            .padding(.horizontal,8.5)
+            .frame(height:25)
+            .background(active ? Color.canvas : (hovering ? Color.primary.opacity(0.05) : .clear),in:RoundedRectangle(cornerRadius:6.5,style:.continuous))
+            .overlay(RoundedRectangle(cornerRadius:6.5,style:.continuous).strokeBorder(active ? Color.faint : .clear,lineWidth:1))
             .shadow(color:active ? .black.opacity(0.05) : .clear,radius:2,y:1)
-            .contentShape(RoundedRectangle(cornerRadius:6,style:.continuous))
+            .contentShape(RoundedRectangle(cornerRadius:6.5,style:.continuous))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
