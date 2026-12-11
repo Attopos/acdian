@@ -12,44 +12,46 @@ struct WorkspaceView: View {
         return WorkspaceDocument.read(file.url)
     }
 
+    private struct EntryItem: Identifiable {
+        let id: String
+        let title: String
+        let domain: String
+        let page: String?
+        let date: String
+        let order: Int
+    }
+
     var body: some View {
         if let doc = document {
             let needle = showFindBar ? AppModel.searchFold(query.trimmingCharacters(in:.whitespaces)) : ""
-            let visibleGroups = filteredGroups(doc.groups,needle:needle)
-            let visibleSections = filteredSections(doc.sections,needle:needle)
-            let matchCount = visibleGroups.reduce(0) { $0 + $1.items.count } + visibleSections.reduce(0) { $0 + $1.items.count }
+            let items = unifiedItems(doc,needle:needle)
             ScrollView {
-                VStack(alignment:.leading,spacing:28) {
+                VStack(alignment:.leading,spacing:24) {
                     header(doc)
-                    if visibleGroups.isEmpty && visibleSections.isEmpty {
+                    if items.isEmpty {
                         emptyState
                     } else {
-                        if !visibleGroups.isEmpty {
-                            LazyVGrid(columns:[GridItem(.adaptive(minimum:270,maximum:360),spacing:20,alignment:.top)],spacing:20) {
-                                ForEach(visibleGroups) { group in
-                                    groupColumn(group)
+                        LazyVStack(alignment:.leading,spacing:0) {
+                            ForEach(Array(items.enumerated()),id:\.element.id) { index, item in
+                                if index > 0 {
+                                    Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,10)
+                                }
+                                WorkspaceIndexRow(title:item.title,domain:item.domain,enabled:!(item.page ?? "").isEmpty) {
+                                    if let page = item.page, !page.isEmpty { openPath(page) }
                                 }
                             }
-                        }
-                        if !visibleSections.isEmpty {
-                            LazyVGrid(columns:[GridItem(.adaptive(minimum:270,maximum:360),spacing:20,alignment:.top)],spacing:20) {
-                                ForEach(visibleSections) { section in
-                                    sectionColumn(section)
-                                }
-                            }
-                            .padding(.top,visibleGroups.isEmpty ? 0 : 4)
                         }
                     }
                 }
                 .padding(.horizontal,52)
-                .padding(.vertical,40)
-                .frame(maxWidth:1120,alignment:.leading)
+                .padding(.vertical,44)
+                .frame(maxWidth:760,alignment:.leading)
                 .frame(maxWidth:.infinity)
             }
             .background(Color.canvas)
             .overlay(alignment:.topTrailing) {
                 if showFindBar {
-                    findBar(matchCount:matchCount,hasQuery:!needle.isEmpty)
+                    findBar(matchCount:items.count,hasQuery:!needle.isEmpty)
                         .padding(.top,14)
                         .padding(.trailing,20)
                         .transition(.move(edge:.top).combined(with:.opacity))
@@ -73,7 +75,7 @@ struct WorkspaceView: View {
     }
 
     private func header(_ doc: WorkspaceDocument) -> some View {
-        Text(doc.title).font(.system(size:32,weight:.bold,design:.serif)).tracking(-0.3)
+        Text(doc.title).font(.system(size:32,weight:.bold,design:.serif)).tracking(-0.3).padding(.horizontal,10)
     }
 
     private func findBar(matchCount: Int, hasQuery: Bool) -> some View {
@@ -114,73 +116,6 @@ struct WorkspaceView: View {
         findFocused = false
     }
 
-    private func groupColumn(_ group: WorkspaceGroup) -> some View {
-        VStack(alignment:.leading,spacing:0) {
-            HStack(spacing:7) {
-                Circle().fill(accent(group.color)).frame(width:6,height:6)
-                Text(group.title)
-                    .font(.system(size:13,weight:.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Spacer(minLength:4)
-                Text("\(group.items.count)")
-                    .font(.system(size:11,weight:.medium).monospacedDigit())
-                    .foregroundStyle(.tertiary)
-            }
-            .padding(.horizontal,14)
-            .padding(.top,13)
-            .padding(.bottom,10)
-
-            Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,12)
-
-            VStack(alignment:.leading,spacing:2) {
-                ForEach(group.items) { card in
-                    WorkspaceTitleRow(title:card.title,enabled:!(card.page ?? "").isEmpty) {
-                        if let page = card.page, !page.isEmpty { openPath(page) }
-                    }
-                }
-            }
-            .padding(.horizontal,6)
-            .padding(.vertical,8)
-        }
-        .frame(maxWidth:.infinity,alignment:.topLeading)
-        .background(Color.wash.opacity(0.4),in:RoundedRectangle(cornerRadius:12,style:.continuous))
-        .overlay(RoundedRectangle(cornerRadius:12,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
-    }
-
-    private func sectionColumn(_ section: WorkspaceSection) -> some View {
-        VStack(alignment:.leading,spacing:0) {
-            HStack(spacing:7) {
-                Text(section.title)
-                    .font(.system(size:13,weight:.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Spacer(minLength:4)
-                Text("\(section.items.count)")
-                    .font(.system(size:11,weight:.medium).monospacedDigit())
-                    .foregroundStyle(.tertiary)
-            }
-            .padding(.horizontal,14)
-            .padding(.top,13)
-            .padding(.bottom,10)
-
-            Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,12)
-
-            VStack(alignment:.leading,spacing:2) {
-                ForEach(section.items) { asset in
-                    WorkspaceTitleRow(title:asset.title,enabled:!asset.page.isEmpty) {
-                        openPath(asset.page)
-                    }
-                }
-            }
-            .padding(.horizontal,6)
-            .padding(.vertical,8)
-        }
-        .frame(maxWidth:.infinity,alignment:.topLeading)
-        .background(Color.wash.opacity(0.4),in:RoundedRectangle(cornerRadius:12,style:.continuous))
-        .overlay(RoundedRectangle(cornerRadius:12,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
-    }
-
     private var emptyState: some View {
         VStack(spacing:8) {
             Image(systemName:"magnifyingglass").font(.system(size:26,weight:.light)).foregroundStyle(.secondary)
@@ -189,27 +124,40 @@ struct WorkspaceView: View {
         .frame(maxWidth:.infinity).padding(.vertical,48)
     }
 
-    private func filteredGroups(_ groups: [WorkspaceGroup], needle: String) -> [WorkspaceGroup] {
-        groups.compactMap { group in
-            let items = (needle.isEmpty ? group.items : group.items.filter { card in
-                AppModel.searchFold(card.title).contains(needle)
-                || AppModel.searchFold(card.role ?? "").contains(needle)
-                || AppModel.searchFold(card.summary ?? "").contains(needle)
-                || (card.tags ?? []).contains { AppModel.searchFold($0).contains(needle) }
-                || (card.links ?? []).contains { AppModel.searchFold($0.title).contains(needle) }
-            }).sorted { ($0.date ?? "") > ($1.date ?? "") }
-            return items.isEmpty ? nil : WorkspaceGroup(id:group.id,title:group.title,color:group.color,items:items)
-        }
-    }
-
-    private func filteredSections(_ sections: [WorkspaceSection], needle: String) -> [WorkspaceSection] {
-        sections.compactMap { section in
-            let items = needle.isEmpty ? section.items : section.items.filter { asset in
-                AppModel.searchFold(asset.title).contains(needle)
-                || AppModel.searchFold(asset.subtitle ?? "").contains(needle)
-                || AppModel.searchFold(asset.badge ?? "").contains(needle)
+    private func unifiedItems(_ doc: WorkspaceDocument, needle: String) -> [EntryItem] {
+        var list: [EntryItem] = []
+        var order = 0
+        for group in doc.groups {
+            for card in group.items {
+                order += 1
+                let match = needle.isEmpty
+                    || AppModel.searchFold(card.title).contains(needle)
+                    || AppModel.searchFold(group.title).contains(needle)
+                    || AppModel.searchFold(card.role ?? "").contains(needle)
+                    || AppModel.searchFold(card.summary ?? "").contains(needle)
+                    || (card.tags ?? []).contains { AppModel.searchFold($0).contains(needle) }
+                    || (card.links ?? []).contains { AppModel.searchFold($0.title).contains(needle) }
+                if match {
+                    list.append(EntryItem(id:"g:\(group.id):\(card.id)",title:card.title,domain:group.title,page:card.page,date:card.date ?? "",order:order))
+                }
             }
-            return items.isEmpty ? nil : WorkspaceSection(id:section.id,title:section.title,items:items)
+        }
+        for section in doc.sections {
+            for asset in section.items {
+                order += 1
+                let match = needle.isEmpty
+                    || AppModel.searchFold(asset.title).contains(needle)
+                    || AppModel.searchFold(section.title).contains(needle)
+                    || AppModel.searchFold(asset.subtitle ?? "").contains(needle)
+                    || AppModel.searchFold(asset.badge ?? "").contains(needle)
+                if match {
+                    list.append(EntryItem(id:"s:\(section.id):\(asset.id)",title:asset.title,domain:section.title,page:asset.page,date:"",order:order))
+                }
+            }
+        }
+        return list.sorted { a, b in
+            if a.date != b.date { return a.date > b.date }
+            return a.order < b.order
         }
     }
 
@@ -224,38 +172,36 @@ struct WorkspaceView: View {
             model.open(match)
         }
     }
-
-    private func accent(_ name: String?) -> Color {
-        ModuleStyle.tile(name ?? "pink")
-    }
 }
 
-private struct WorkspaceTitleRow: View {
+private struct WorkspaceIndexRow: View {
     let title: String
+    let domain: String
     let enabled: Bool
     let action: () -> Void
     @State private var hovered = false
 
     var body: some View {
         Button(action:action) {
-            HStack(spacing:8) {
+            HStack(alignment:.firstTextBaseline,spacing:16) {
                 Text(title)
-                    .font(.system(size:13.5,weight:hovered ? .medium : .regular))
-                    .foregroundStyle(hovered ? Color.primary : Color.primary.opacity(0.84))
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength:4)
-                if hovered && enabled {
-                    Image(systemName:"chevron.right")
-                        .font(.system(size:9.5,weight:.semibold))
-                        .foregroundStyle(Color.acPink)
+                    .font(.system(size:14.5,weight:hovered ? .medium : .regular))
+                    .foregroundStyle(hovered ? Color.primary : Color.primary.opacity(0.88))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength:12)
+                if !domain.isEmpty {
+                    Text(domain)
+                        .font(.system(size:12))
+                        .foregroundStyle(hovered ? Color.secondary : Color.secondary.opacity(0.6))
+                        .lineLimit(1)
                 }
             }
-            .padding(.horizontal,8)
-            .padding(.vertical,7)
+            .padding(.horizontal,10)
+            .padding(.vertical,11)
             .frame(maxWidth:.infinity,alignment:.leading)
-            .background(hovered ? Color.wash : .clear,in:RoundedRectangle(cornerRadius:7,style:.continuous))
-            .contentShape(RoundedRectangle(cornerRadius:7,style:.continuous))
+            .background(hovered ? Color.wash : .clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
+            .contentShape(RoundedRectangle(cornerRadius:8,style:.continuous))
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
