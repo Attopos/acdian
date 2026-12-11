@@ -58,14 +58,18 @@ struct ContentView: View {
             if model.showSidebar && !model.focusMode {
                 SidebarView().frame(width:model.sidebarWidth)
                     .overlay(alignment:.trailing) { SidebarResizer().frame(width:8).frame(maxHeight:.infinity).offset(x:4) }
+                    .opacity(model.chromeOpacity)
+                    .offset(x:(1 - model.chromeOpacity) * -10)
                     .zIndex(1)
-                Rectangle().fill(Color.faint).frame(width:1)
+                Rectangle().fill(Color.faint).frame(width:1).opacity(model.chromeOpacity)
             }
             VStack(spacing:0) {
                 if model.selected != nil, !model.showingTrash, !model.showingMarket { pageColumns }
                 else {
                     if !model.focusMode {
                         TabStrip().frame(height:TabStrip.height)
+                            .opacity(model.chromeOpacity)
+                            .offset(y:(1 - model.chromeOpacity) * -6)
                         Color.canvas.frame(height:TabStrip.gap)
                     }
                     if model.showingTrash { TrashView(model:model) }
@@ -73,8 +77,10 @@ struct ContentView: View {
                     else { HomeArea() }
                 }
                 if !model.focusMode {
-                    Rectangle().fill(Color.faint).frame(height:1)
+                    Rectangle().fill(Color.faint).frame(height:1).opacity(model.chromeOpacity)
                     statusBar
+                        .opacity(model.chromeOpacity)
+                        .offset(y:(1 - model.chromeOpacity) * 6)
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
             .ignoresSafeArea(.container,edges:.top)
@@ -126,6 +132,8 @@ struct ContentView: View {
             if main {
                 if !model.focusMode {
                     TabStrip(atWindowEdge:atWindowEdge).frame(height:TabStrip.height)
+                        .opacity(model.chromeOpacity)
+                        .offset(y:(1 - model.chromeOpacity) * -6)
                     Color.canvas.frame(height:TabStrip.gap)
                 }
                 documentBody
@@ -133,6 +141,8 @@ struct ContentView: View {
             else if let split {
                 if !model.focusMode {
                     SplitTabBar(entry:split,atWindowEdge:atWindowEdge).frame(height:TabStrip.height)
+                        .opacity(model.chromeOpacity)
+                        .offset(y:(1 - model.chromeOpacity) * -6)
                     Color.canvas.frame(height:TabStrip.gap)
                 }
                 SplitPane(entry:split)
