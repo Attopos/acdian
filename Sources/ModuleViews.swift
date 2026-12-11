@@ -1091,12 +1091,11 @@ struct ModuleWheelOverlay: View {
                                 .offset(x:-(radius * 0.54 + inset))
                             VStack(alignment:.leading,spacing:6) {
                                 Text(model.localized("模块目录"))
-                                    .font(.system(size:8.5,weight:.medium))
-                                    .tracking(2.4)
-                                    .foregroundStyle(Color.secondary.opacity(0.48))
+                                    .font(.editorial(15,weight:.semibold))
+                                    .foregroundStyle(Color.ink.opacity(0.68))
                                 Rectangle()
                                     .fill(model.accentColor.opacity(0.45))
-                                    .frame(width:16,height:1)
+                                    .frame(width:18,height:1)
                                 if pageCount > 1 {
                                     HStack(spacing:8) {
                                         Button { withAnimation(ACMotion.silk) { pageIndex = (safePage - 1 + pageCount) % pageCount } } label: {

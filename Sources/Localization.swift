@@ -319,7 +319,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         "接口地址": ("Base URL", "URL base"),
         "没有匹配的项目": ("No matching items", "No hay elementos coincidentes"),
         "索引": ("INDEX", "ÍNDICE"),
-        "模块目录": ("MODULES", "MÓDULOS"),
+        "模块目录": ("Modules", "Módulos"),
         "添加贴纸": ("Add Sticker", "Añadir pegatina"),
         "添加贴纸…": ("Add Sticker…", "Añadir pegatina…"),
         "编辑贴纸": ("Edit Stickers", "Editar pegatinas"),
