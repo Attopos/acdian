@@ -163,54 +163,43 @@ struct BookOrnamentScrollbar: View {
     var body: some View {
         if state.visibleRatio < 0.995 {
             GeometryReader { geo in
-                let pad: CGFloat = 18
+                let pad: CGFloat = 22
                 let trackH = max(40,geo.size.height - pad * 2)
-                let thumbH = min(trackH * 0.75,max(42,trackH * state.visibleRatio))
-                let travel = max(0,trackH - thumbH)
-                let topY = pad + state.fraction * travel
+                let beadY = pad + state.fraction * trackH
                 let lit = hovering || dragging
                 ZStack(alignment:.top) {
                     VStack(spacing:0) {
-                        ornamentDiamond(size:3.5,color:Color.ink.opacity(lit ? 0.24 : 0.13))
+                        ornamentDiamond(size:3,color:Color.ink.opacity(lit ? 0.24 : 0.13))
                         Rectangle()
-                            .fill(Color.ink.opacity(lit ? 0.14 : 0.08))
+                            .fill(Color.ink.opacity(lit ? 0.15 : 0.08))
                             .frame(width:0.8)
                             .frame(maxHeight:.infinity)
-                        ornamentDiamond(size:3.5,color:Color.ink.opacity(lit ? 0.24 : 0.13))
+                        ornamentDiamond(size:3,color:Color.ink.opacity(lit ? 0.24 : 0.13))
                     }
                     .frame(height:trackH)
                     .offset(y:pad)
-                    VStack(spacing:3) {
-                        Circle()
-                            .fill(accent.opacity(lit ? 0.72 : 0.36))
-                            .frame(width:2.5,height:2.5)
-                        Rectangle()
-                            .fill(accent.opacity(lit ? 0.78 : 0.42))
-                            .frame(width:1.4)
-                            .frame(maxHeight:.infinity)
-                        ornamentDiamond(size:lit ? 5.5 : 4.5,color:accent.opacity(lit ? 0.92 : 0.52))
-                        Rectangle()
-                            .fill(accent.opacity(lit ? 0.78 : 0.42))
-                            .frame(width:1.4)
-                            .frame(maxHeight:.infinity)
-                        Circle()
-                            .fill(accent.opacity(lit ? 0.72 : 0.36))
-                            .frame(width:2.5,height:2.5)
+                    ZStack {
+                        if lit {
+                            Circle()
+                                .fill(accent.opacity(0.16))
+                                .frame(width:14,height:14)
+                        }
+                        ornamentDiamond(size:lit ? 7 : 5.5,color:accent.opacity(lit ? 0.95 : 0.65))
                     }
-                    .frame(width:12,height:thumbH)
-                    .offset(y:topY)
+                    .frame(width:14,height:14)
+                    .offset(y:beadY - 7)
                 }
-                .frame(width:14,height:geo.size.height)
+                .frame(width:16,height:geo.size.height)
                 .contentShape(Rectangle())
                 .onHover { hovering = $0 }
                 .gesture(DragGesture(minimumDistance:0).onChanged { value in
                     dragging = true
-                    let target = travel > 0 ? (value.location.y - pad - thumbH / 2) / travel : 0
+                    let target = trackH > 0 ? (value.location.y - pad) / trackH : 0
                     state.scrollTo(fraction:min(1,max(0,target)))
                 }.onEnded { _ in dragging = false })
                 .animation(ACMotion.gentle,value:lit)
             }
-            .frame(width:14)
+            .frame(width:16)
             .padding(.trailing,6)
         }
     }
