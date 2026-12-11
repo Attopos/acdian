@@ -76,7 +76,6 @@ private struct IOSWorkspaceContent: View {
     let openPath: (String) -> Void
 
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var selectedGroup = "all"
     @State private var query = ""
     @State private var showFindBar = false
     @FocusState private var findFocused: Bool
@@ -93,14 +92,21 @@ private struct IOSWorkspaceContent: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: isCompact ? 18 : 24) {
                     header(doc)
-                    tabBar(doc)
                     if visibleGroups.isEmpty && visibleSections.isEmpty {
                         emptyState
                     } else {
                         if !visibleGroups.isEmpty {
-                            VStack(alignment: .leading, spacing: isCompact ? 16 : 20) {
-                                ForEach(visibleGroups) { group in
-                                    groupBlock(group, showHeader: selectedGroup == "all" || !needle.isEmpty)
+                            if isCompact {
+                                VStack(alignment: .leading, spacing: 14) {
+                                    ForEach(visibleGroups) { group in
+                                        groupColumn(group)
+                                    }
+                                }
+                            } else {
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 260, maximum: 360), spacing: 18, alignment: .top)], spacing: 18) {
+                                    ForEach(visibleGroups) { group in
+                                        groupColumn(group)
+                                    }
                                 }
                             }
                         }
@@ -108,13 +114,13 @@ private struct IOSWorkspaceContent: View {
                             if isCompact {
                                 VStack(alignment: .leading, spacing: 14) {
                                     ForEach(visibleSections) { section in
-                                        sectionBlock(section)
+                                        sectionColumn(section)
                                     }
                                 }
                             } else {
-                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 320, maximum: 500), spacing: 16, alignment: .top)], spacing: 16) {
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 260, maximum: 360), spacing: 18, alignment: .top)], spacing: 18) {
                                     ForEach(visibleSections) { section in
-                                        sectionBlock(section)
+                                        sectionColumn(section)
                                     }
                                 }
                                 .padding(.top, visibleGroups.isEmpty ? 0 : 4)
@@ -125,7 +131,7 @@ private struct IOSWorkspaceContent: View {
                 .padding(.horizontal, isCompact ? 16 : 36)
                 .padding(.vertical, isCompact ? 16 : 28)
                 .padding(.top, showFindBar ? 48 : 0)
-                .frame(maxWidth: isCompact ? .infinity : 920, alignment: .leading)
+                .frame(maxWidth: isCompact ? .infinity : 1040, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
             .background(Color.canvas)
@@ -154,7 +160,6 @@ private struct IOSWorkspaceContent: View {
             .onChange(of: fileID) { _, _ in
                 showFindBar = false
                 query = ""
-                selectedGroup = "all"
             }
         } else {
             ReaderEmptyState(icon: "square.grid.2x2", message: localized("无法读取这个组件。"))
@@ -178,8 +183,8 @@ private struct IOSWorkspaceContent: View {
 
     private func header(_ doc: WorkspaceDocument) -> some View {
         Text(doc.title)
-            .font(.system(size: isCompact ? 24 : 28, weight: .bold))
-            .tracking(-0.4)
+            .font(.system(size: isCompact ? 26 : 30, weight: .bold, design: .serif))
+            .tracking(-0.3)
             .foregroundStyle(Color.ink)
     }
 
@@ -218,86 +223,71 @@ private struct IOSWorkspaceContent: View {
         .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
     }
 
-    private func tabBar(_ doc: WorkspaceDocument) -> some View {
+    private func groupColumn(_ group: WorkspaceGroup) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: isCompact ? 16 : 20) {
-                    tabButton(id: "all", title: localized("全部"), count: doc.groups.reduce(0) { $0 + $1.items.count })
-                    ForEach(doc.groups) { group in
-                        tabButton(id: group.id, title: group.title, count: group.items.count)
+            HStack(spacing: 7) {
+                Circle().fill(accent(group.color)).frame(width: 6, height: 6)
+                Text(group.title)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text("\(group.items.count)")
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 13)
+            .padding(.bottom, 10)
+
+            Rectangle().fill(Color.faint).frame(height: 1).padding(.horizontal, 12)
+
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(group.items) { card in
+                    IOSWorkspaceTitleRow(title: card.title, enabled: !(card.page ?? "").isEmpty) {
+                        if let page = card.page, !page.isEmpty { openPath(page) }
                     }
                 }
             }
-            Rectangle().fill(Color.faint).frame(height: 1)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 8)
         }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(Color.wash.opacity(0.45), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.faint, lineWidth: 1))
     }
 
-    private func tabButton(id: String, title: String, count: Int) -> some View {
-        let active = selectedGroup == id
-        return Button {
-            withAnimation(.easeOut(duration: 0.15)) { selectedGroup = id }
-        } label: {
-            VStack(spacing: 8) {
-                HStack(spacing: 5) {
-                    Text(title)
-                        .font(.system(size: isCompact ? 13.5 : 13, weight: active ? .semibold : .regular))
-                        .foregroundStyle(active ? Color.ink : .secondary)
-                    Text("\(count)")
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundStyle(active ? Color.acPink : .secondary.opacity(0.7))
-                }
-                Rectangle()
-                    .fill(active ? Color.acPink : .clear)
-                    .frame(height: 2)
+    private func sectionColumn(_ section: WorkspaceSection) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 7) {
+                Text(section.title)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text("\(section.items.count)")
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.tertiary)
             }
-            .padding(.top, 4)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
+            .padding(.horizontal, 14)
+            .padding(.top, 13)
+            .padding(.bottom, 10)
 
-    private func groupBlock(_ group: WorkspaceGroup, showHeader: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if showHeader {
-                HStack(spacing: 7) {
-                    Circle().fill(accent(group.color)).frame(width: 6, height: 6)
-                    Text(group.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
-                    Text("\(group.items.count)").font(.system(size: 11, design: .monospaced)).foregroundStyle(.tertiary)
-                }
-                .padding(.leading, 2)
-            }
-            VStack(spacing: 0) {
-                ForEach(Array(group.items.enumerated()), id: \.element.id) { idx, card in
-                    IOSWorkspaceCardRow(card: card, isCompact: isCompact, accent: accent(card.color ?? group.color), openPath: openPath)
-                    if idx < group.items.count - 1 {
-                        Rectangle().fill(Color.faint).frame(height: 1).padding(.horizontal, isCompact ? 14 : 16)
+            Rectangle().fill(Color.faint).frame(height: 1).padding(.horizontal, 12)
+
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(section.items) { asset in
+                    IOSWorkspaceTitleRow(title: asset.title, enabled: !asset.page.isEmpty) {
+                        openPath(asset.page)
                     }
                 }
             }
-            .background(Color.canvas, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.faint))
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 8)
         }
-    }
-
-    private func sectionBlock(_ section: WorkspaceSection) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(section.title)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .padding(.leading, 2)
-            VStack(spacing: 0) {
-                ForEach(Array(section.items.enumerated()), id: \.element.id) { idx, asset in
-                    IOSWorkspaceAssetRow(asset: asset, isCompact: isCompact, openPath: openPath)
-                    if idx < section.items.count - 1 {
-                        Rectangle().fill(Color.faint).frame(height: 1).padding(.leading, 40)
-                    }
-                }
-            }
-            .background(Color.canvas, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.faint))
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(Color.wash.opacity(0.45), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.faint, lineWidth: 1))
     }
 
     private var emptyState: some View {
@@ -305,13 +295,11 @@ private struct IOSWorkspaceContent: View {
             Image(systemName: "magnifyingglass").font(.system(size: 26, weight: .light)).foregroundStyle(.secondary)
             Text(localized("没有匹配的项目")).font(.system(size: 13.5)).foregroundStyle(.secondary)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 48)
+        .frame(maxWidth: .infinity).padding(.vertical, 48)
     }
 
     private func filteredGroups(_ groups: [WorkspaceGroup], needle: String) -> [WorkspaceGroup] {
         groups.compactMap { group in
-            if selectedGroup != "all" && needle.isEmpty && group.id != selectedGroup { return nil }
             let items = (needle.isEmpty ? group.items : group.items.filter { card in
                 AppModel.searchFold(card.title).contains(needle)
                 || AppModel.searchFold(card.role ?? "").contains(needle)
@@ -324,8 +312,7 @@ private struct IOSWorkspaceContent: View {
     }
 
     private func filteredSections(_ sections: [WorkspaceSection], needle: String) -> [WorkspaceSection] {
-        if selectedGroup != "all" && needle.isEmpty { return [] }
-        return sections.compactMap { section in
+        sections.compactMap { section in
             let items = needle.isEmpty ? section.items : section.items.filter { asset in
                 AppModel.searchFold(asset.title).contains(needle)
                 || AppModel.searchFold(asset.subtitle ?? "").contains(needle)
@@ -340,172 +327,27 @@ private struct IOSWorkspaceContent: View {
     }
 }
 
-private struct IOSWorkspaceCardRow: View {
-    let card: WorkspaceCard
-    let isCompact: Bool
-    let accent: Color
-    let openPath: (String) -> Void
+private struct IOSWorkspaceTitleRow: View {
+    let title: String
+    let enabled: Bool
+    let action: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(card.title)
-                    .font(.system(size: isCompact ? 15.5 : 15, weight: .semibold))
-                    .foregroundStyle(Color.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !isCompact, let role = card.role, !role.isEmpty {
-                    Text(role)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 6)
-                if !isCompact, let date = card.date, !date.isEmpty {
-                    Text(date)
-                        .font(.system(size: 11.5, design: .monospaced))
-                        .foregroundStyle(.tertiary)
-                }
-                if !card.status.isEmpty {
-                    Text(card.status)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(accent)
-                        .padding(.horizontal, 7)
-                        .frame(height: 20)
-                        .background(accent.opacity(0.12), in: Capsule())
-                }
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(title)
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundStyle(Color.ink.opacity(0.88))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 4)
             }
-
-            if isCompact, ((card.role?.isEmpty == false) || (card.date?.isEmpty == false)) {
-                HStack(spacing: 8) {
-                    if let role = card.role, !role.isEmpty {
-                        Text(role).font(.system(size: 12)).foregroundStyle(.secondary)
-                    }
-                    if let date = card.date, !date.isEmpty {
-                        Text(date).font(.system(size: 11, design: .monospaced)).foregroundStyle(.tertiary)
-                    }
-                }
-            }
-
-            if let summary = card.summary, !summary.isEmpty {
-                Text(summary)
-                    .font(.system(size: isCompact ? 13.5 : 13))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(isCompact ? 3 : 2)
-                    .lineSpacing(2.5)
-            }
-
-            let tags = card.tags ?? []
-            let links = card.links ?? []
-            if !tags.isEmpty || !links.isEmpty {
-                if isCompact {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if !tags.isEmpty {
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 8) {
-                                    ForEach(tags, id: \.self) { tag in
-                                        Text("#" + tag).font(.system(size: 11.5)).foregroundStyle(.tertiary)
-                                    }
-                                }
-                            }
-                        }
-                        if !links.isEmpty {
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 8) {
-                                    ForEach(links) { link in
-                                        Button { openPath(link.page) } label: {
-                                            HStack(spacing: 4) {
-                                                Text(link.title).font(.system(size: 12, weight: .medium))
-                                                Image(systemName: "arrow.up.right").font(.system(size: 9.5, weight: .semibold))
-                                            }
-                                            .foregroundStyle(Color.acPink)
-                                            .padding(.horizontal, 9)
-                                            .frame(height: 28)
-                                            .background(Color.wash, in: Capsule())
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    .padding(.top, 2)
-                } else {
-                    HStack(spacing: 12) {
-                        HStack(spacing: 8) {
-                            ForEach(tags, id: \.self) { tag in
-                                Text("#" + tag).font(.system(size: 11.5)).foregroundStyle(.tertiary)
-                            }
-                        }
-                        Spacer(minLength: 8)
-                        HStack(spacing: 12) {
-                            ForEach(links) { link in
-                                Button { openPath(link.page) } label: {
-                                    HStack(spacing: 3) {
-                                        Text(link.title).font(.system(size: 12, weight: .medium))
-                                        Image(systemName: "arrow.up.right").font(.system(size: 9.5, weight: .semibold))
-                                    }
-                                    .foregroundStyle(.secondary)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                    .padding(.top, 2)
-                }
-            }
-        }
-        .padding(.horizontal, isCompact ? 14 : 16)
-        .padding(.vertical, isCompact ? 13 : 13)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            if let page = card.page, !page.isEmpty { openPath(page) }
-        }
-    }
-}
-
-private struct IOSWorkspaceAssetRow: View {
-    let asset: WorkspaceAsset
-    let isCompact: Bool
-    let openPath: (String) -> Void
-
-    var body: some View {
-        Button { openPath(asset.page) } label: {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: asset.icon ?? "doc.text")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(.secondary.opacity(0.75))
-                    .frame(width: 20, height: 22)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(asset.title)
-                            .font(.system(size: isCompact ? 14 : 13.5, weight: .medium))
-                            .foregroundStyle(Color.ink)
-                            .lineLimit(1)
-                        Spacer(minLength: 4)
-                        if let badge = asset.badge, !badge.isEmpty {
-                            Text(badge)
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 5)
-                                .frame(height: 17)
-                                .background(Color.wash, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                        }
-                    }
-                    if let subtitle = asset.subtitle, !subtitle.isEmpty {
-                        Text(subtitle)
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(.tertiary)
-                            .lineLimit(2)
-                            .lineSpacing(2)
-                    }
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, isCompact ? 12 : 11)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 9)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(!enabled)
     }
 }

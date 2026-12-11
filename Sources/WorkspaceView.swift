@@ -3,7 +3,6 @@ import SwiftUI
 struct WorkspaceView: View {
     @EnvironmentObject var model: AppModel
     let file: VaultEntry
-    @State private var selectedGroup = "all"
     @State private var query = ""
     @State private var showFindBar = false
     @FocusState private var findFocused: Bool
@@ -22,30 +21,29 @@ struct WorkspaceView: View {
             ScrollView {
                 VStack(alignment:.leading,spacing:28) {
                     header(doc)
-                    tabBar(doc)
                     if visibleGroups.isEmpty && visibleSections.isEmpty {
                         emptyState
                     } else {
                         if !visibleGroups.isEmpty {
-                            VStack(alignment:.leading,spacing:34) {
+                            LazyVGrid(columns:[GridItem(.adaptive(minimum:270,maximum:360),spacing:20,alignment:.top)],spacing:20) {
                                 ForEach(visibleGroups) { group in
-                                    groupBlock(group,showHeader:selectedGroup == "all")
+                                    groupColumn(group)
                                 }
                             }
                         }
                         if !visibleSections.isEmpty {
-                            LazyVGrid(columns:[GridItem(.adaptive(minimum:340,maximum:520),spacing:18,alignment:.top)],spacing:18) {
+                            LazyVGrid(columns:[GridItem(.adaptive(minimum:270,maximum:360),spacing:20,alignment:.top)],spacing:20) {
                                 ForEach(visibleSections) { section in
-                                    sectionBlock(section)
+                                    sectionColumn(section)
                                 }
                             }
-                            .padding(.top,visibleGroups.isEmpty ? 0 : 10)
+                            .padding(.top,visibleGroups.isEmpty ? 0 : 4)
                         }
                     }
                 }
                 .padding(.horizontal,52)
                 .padding(.vertical,40)
-                .frame(maxWidth:1020,alignment:.leading)
+                .frame(maxWidth:1120,alignment:.leading)
                 .frame(maxWidth:.infinity)
             }
             .background(Color.canvas)
@@ -116,77 +114,71 @@ struct WorkspaceView: View {
         findFocused = false
     }
 
-    private func tabBar(_ doc: WorkspaceDocument) -> some View {
+    private func groupColumn(_ group: WorkspaceGroup) -> some View {
         VStack(alignment:.leading,spacing:0) {
-            HStack(spacing:20) {
-                tabButton(id:"all",title:model.localized("全部"),count:doc.groups.reduce(0) { $0 + $1.items.count })
-                ForEach(doc.groups) { group in
-                    tabButton(id:group.id,title:group.title,count:group.items.count)
-                }
-                Spacer(minLength:0)
+            HStack(spacing:7) {
+                Circle().fill(accent(group.color)).frame(width:6,height:6)
+                Text(group.title)
+                    .font(.system(size:13,weight:.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Spacer(minLength:4)
+                Text("\(group.items.count)")
+                    .font(.system(size:11,weight:.medium).monospacedDigit())
+                    .foregroundStyle(.tertiary)
             }
-            Rectangle().fill(Color.faint).frame(height:1)
-        }
-    }
+            .padding(.horizontal,14)
+            .padding(.top,13)
+            .padding(.bottom,10)
 
-    private func tabButton(id: String, title: String, count: Int) -> some View {
-        let active = selectedGroup == id
-        return Button {
-            withAnimation(.easeOut(duration:0.15)) { selectedGroup = id }
-        } label: {
-            VStack(spacing:8) {
-                HStack(spacing:5) {
-                    Text(title).font(.system(size:13,weight:active ? .semibold : .regular))
-                        .foregroundStyle(active ? Color.primary : Color.secondary)
-                    Text("\(count)").font(.system(size:11.5,weight:.medium).monospacedDigit())
-                        .foregroundStyle(active ? Color.acPink : Color.secondary.opacity(0.6))
-                }
-                Rectangle().fill(active ? Color.acPink : .clear).frame(height:2)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
+            Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,12)
 
-    private func groupBlock(_ group: WorkspaceGroup, showHeader: Bool) -> some View {
-        VStack(alignment:.leading,spacing:14) {
-            if showHeader {
-                HStack(spacing:7) {
-                    Circle().fill(accent(group.color)).frame(width:6,height:6)
-                    Text(group.title.uppercased()).font(.system(size:11.5,weight:.semibold)).tracking(0.8).foregroundStyle(.secondary)
-                    Text("\(group.items.count)").font(.system(size:11,weight:.medium).monospacedDigit()).foregroundStyle(.tertiary)
-                    Spacer()
-                }
-                .padding(.horizontal,2)
-            }
-            LazyVGrid(columns:[GridItem(.adaptive(minimum:340,maximum:520),spacing:16,alignment:.top)],spacing:14) {
+            VStack(alignment:.leading,spacing:2) {
                 ForEach(group.items) { card in
-                    WorkspacePipelineRow(card:card,groupID:group.id,groupColor:group.color,openPath:openPath)
+                    WorkspaceTitleRow(title:card.title,enabled:!(card.page ?? "").isEmpty) {
+                        if let page = card.page, !page.isEmpty { openPath(page) }
+                    }
                 }
             }
+            .padding(.horizontal,6)
+            .padding(.vertical,8)
         }
+        .frame(maxWidth:.infinity,alignment:.topLeading)
+        .background(Color.wash.opacity(0.4),in:RoundedRectangle(cornerRadius:12,style:.continuous))
+        .overlay(RoundedRectangle(cornerRadius:12,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
     }
 
-    private func sectionBlock(_ section: WorkspaceSection) -> some View {
-        VStack(alignment:.leading,spacing:8) {
-            HStack(spacing:6) {
-                Text(section.title).font(.system(size:12,weight:.semibold)).foregroundStyle(.secondary)
-                Text("\(section.items.count)").font(.system(size:11,weight:.medium).monospacedDigit()).foregroundStyle(.tertiary)
-                Spacer()
+    private func sectionColumn(_ section: WorkspaceSection) -> some View {
+        VStack(alignment:.leading,spacing:0) {
+            HStack(spacing:7) {
+                Text(section.title)
+                    .font(.system(size:13,weight:.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Spacer(minLength:4)
+                Text("\(section.items.count)")
+                    .font(.system(size:11,weight:.medium).monospacedDigit())
+                    .foregroundStyle(.tertiary)
             }
-            .padding(.horizontal,2)
-            VStack(spacing:0) {
-                ForEach(Array(section.items.enumerated()),id:\.element.id) { index, asset in
-                    if index > 0 {
-                        Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,14)
+            .padding(.horizontal,14)
+            .padding(.top,13)
+            .padding(.bottom,10)
+
+            Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,12)
+
+            VStack(alignment:.leading,spacing:2) {
+                ForEach(section.items) { asset in
+                    WorkspaceTitleRow(title:asset.title,enabled:!asset.page.isEmpty) {
+                        openPath(asset.page)
                     }
-                    WorkspaceAssetRow(asset:asset,openPath:openPath)
                 }
             }
-            .background(Color.wash.opacity(0.55),in:RoundedRectangle(cornerRadius:10,style:.continuous))
-            .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
-            .clipShape(RoundedRectangle(cornerRadius:10,style:.continuous))
+            .padding(.horizontal,6)
+            .padding(.vertical,8)
         }
+        .frame(maxWidth:.infinity,alignment:.topLeading)
+        .background(Color.wash.opacity(0.4),in:RoundedRectangle(cornerRadius:12,style:.continuous))
+        .overlay(RoundedRectangle(cornerRadius:12,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
     }
 
     private var emptyState: some View {
@@ -199,7 +191,6 @@ struct WorkspaceView: View {
 
     private func filteredGroups(_ groups: [WorkspaceGroup], needle: String) -> [WorkspaceGroup] {
         groups.compactMap { group in
-            if selectedGroup != "all" && needle.isEmpty && group.id != selectedGroup { return nil }
             let items = (needle.isEmpty ? group.items : group.items.filter { card in
                 AppModel.searchFold(card.title).contains(needle)
                 || AppModel.searchFold(card.role ?? "").contains(needle)
@@ -212,8 +203,7 @@ struct WorkspaceView: View {
     }
 
     private func filteredSections(_ sections: [WorkspaceSection], needle: String) -> [WorkspaceSection] {
-        if selectedGroup != "all" && needle.isEmpty { return [] }
-        return sections.compactMap { section in
+        sections.compactMap { section in
             let items = needle.isEmpty ? section.items : section.items.filter { asset in
                 AppModel.searchFold(asset.title).contains(needle)
                 || AppModel.searchFold(asset.subtitle ?? "").contains(needle)
@@ -240,131 +230,35 @@ struct WorkspaceView: View {
     }
 }
 
-private struct WorkspacePipelineRow: View {
-    let card: WorkspaceCard
-    let groupID: String
-    let groupColor: String?
-    let openPath: (String) -> Void
-    @State private var hovered = false
-
-    private var tint: Color { ModuleStyle.tile(card.color ?? groupColor ?? "pink") }
-
-    var body: some View {
-        VStack(alignment:.leading,spacing:10) {
-            HStack(alignment:.center,spacing:8) {
-                if let role = card.role, !role.isEmpty {
-                    Text(role).font(.system(size:11,weight:.medium)).foregroundStyle(tint)
-                        .padding(.horizontal,7).padding(.vertical,2)
-                        .background(tint.opacity(0.1),in:Capsule())
-                }
-                if groupID == "active" && !card.status.isEmpty {
-                    Text(card.status).font(.system(size:11,weight:.semibold)).foregroundStyle(tint)
-                        .padding(.horizontal,7).padding(.vertical,2)
-                        .background(tint.opacity(0.14),in:Capsule())
-                }
-                Spacer(minLength:8)
-                if let date = card.date, !date.isEmpty {
-                    Text(date).font(.system(size:11).monospacedDigit()).foregroundStyle(.tertiary)
-                }
-            }
-
-            Text(card.title)
-                .font(.system(size:16,weight:.semibold))
-                .foregroundStyle(.primary)
-                .lineLimit(2)
-                .fixedSize(horizontal:false,vertical:true)
-
-            if let summary = card.summary, !summary.isEmpty {
-                Text(summary)
-                    .font(.system(size:13))
-                    .foregroundStyle(.secondary)
-                    .lineSpacing(4)
-                    .lineLimit(3)
-                    .fixedSize(horizontal:false,vertical:true)
-            }
-
-            if !(card.tags ?? []).isEmpty || !(card.links ?? []).isEmpty {
-                HStack(alignment:.center,spacing:10) {
-                    HStack(spacing:8) {
-                        ForEach(card.tags ?? [],id:\.self) { tag in
-                            Text("#\(tag)").font(.system(size:11.5)).foregroundStyle(.tertiary)
-                        }
-                    }
-                    Spacer(minLength:8)
-                    HStack(spacing:12) {
-                        ForEach(card.links ?? []) { link in
-                            WorkspaceInlineLink(link:link,openPath:openPath)
-                        }
-                    }
-                }
-                .padding(.top,4)
-            }
-        }
-        .padding(.horizontal,18).padding(.vertical,16)
-        .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-        .background(hovered ? Color.wash.opacity(0.95) : Color.wash.opacity(0.35),in:RoundedRectangle(cornerRadius:12,style:.continuous))
-        .overlay(RoundedRectangle(cornerRadius:12,style:.continuous).strokeBorder(hovered ? tint.opacity(0.35) : Color.faint,lineWidth:1))
-        .contentShape(RoundedRectangle(cornerRadius:12,style:.continuous))
-        .onHover { hovered = $0 }
-        .onTapGesture {
-            if let page = card.page, !page.isEmpty { openPath(page) }
-        }
-    }
-}
-
-private struct WorkspaceInlineLink: View {
-    let link: WorkspaceLink
-    let openPath: (String) -> Void
+private struct WorkspaceTitleRow: View {
+    let title: String
+    let enabled: Bool
+    let action: () -> Void
     @State private var hovered = false
 
     var body: some View {
-        Button { openPath(link.page) } label: {
-            HStack(spacing:3) {
-                Text(link.title).font(.system(size:11.5,weight:.medium))
-                Image(systemName:"arrow.up.right").font(.system(size:9.5,weight:.semibold))
-            }
-            .foregroundStyle(hovered ? Color.acPink : Color.secondary)
-        }
-        .buttonStyle(.plain)
-        .onHover { hovered = $0 }
-    }
-}
-
-private struct WorkspaceAssetRow: View {
-    let asset: WorkspaceAsset
-    let openPath: (String) -> Void
-    @State private var hovered = false
-
-    var body: some View {
-        Button { openPath(asset.page) } label: {
-            HStack(alignment:.top,spacing:10) {
-                Image(systemName:asset.icon ?? "doc.text")
-                    .font(.system(size:13,weight:.medium))
-                    .foregroundStyle(hovered ? Color.acPink : Color.secondary.opacity(0.65))
-                    .frame(width:18,height:20)
-                VStack(alignment:.leading,spacing:3) {
-                    HStack(spacing:6) {
-                        Text(asset.title).font(.system(size:13,weight:.medium)).foregroundStyle(.primary).lineLimit(1)
-                        Spacer(minLength:4)
-                        if let badge = asset.badge, !badge.isEmpty {
-                            Text(badge)
-                                .font(.system(size:9.5,weight:.semibold))
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal,5).frame(height:16)
-                                .background(Color.wash,in:RoundedRectangle(cornerRadius:4,style:.continuous))
-                        }
-                    }
-                    if let subtitle = asset.subtitle, !subtitle.isEmpty {
-                        Text(subtitle).font(.system(size:12)).foregroundStyle(.tertiary).lineLimit(2).lineSpacing(2)
-                    }
+        Button(action:action) {
+            HStack(spacing:8) {
+                Text(title)
+                    .font(.system(size:13.5,weight:hovered ? .medium : .regular))
+                    .foregroundStyle(hovered ? Color.primary : Color.primary.opacity(0.84))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength:4)
+                if hovered && enabled {
+                    Image(systemName:"chevron.right")
+                        .font(.system(size:9.5,weight:.semibold))
+                        .foregroundStyle(Color.acPink)
                 }
             }
-            .padding(.horizontal,14).padding(.vertical,11)
+            .padding(.horizontal,8)
+            .padding(.vertical,7)
             .frame(maxWidth:.infinity,alignment:.leading)
-            .background(hovered ? Color.wash : .clear)
-            .contentShape(Rectangle())
+            .background(hovered ? Color.wash : .clear,in:RoundedRectangle(cornerRadius:7,style:.continuous))
+            .contentShape(RoundedRectangle(cornerRadius:7,style:.continuous))
         }
         .buttonStyle(.plain)
+        .disabled(!enabled)
         .onHover { hovered = $0 }
     }
 }
