@@ -135,9 +135,9 @@ th:first-child, td:first-child { padding-left: 4px; }
 th:last-child, td:last-child { padding-right: 4px; border-right: 0; }
 tr:last-child td { border-bottom: 0; }
 tr:nth-child(even) td { background: var(--row-alt); }
-img { max-width: 100%; height: auto; object-fit: contain; border-radius: 8px; display: block; margin: 23px auto; cursor: pointer; }
+img { max-width: 100%; height: auto; object-fit: contain; border-radius: 8px; display: block; margin: 14px auto; cursor: pointer; }
 img[width] { max-width: 100%; }
-p > img:only-child { margin: 25px auto; }
+p > img:only-child { margin: 14px auto; }
 .missing-image { display: block; padding: 18px; border: 1px dashed #d93b8640; border-radius: 8px; color: var(--muted); font-size: 13px; text-decoration: none; background: #d93b8606; }
 .file-embed { display: flex; align-items: center; gap: 11px; margin: 16px 0; padding: 14px 17px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); text-decoration: none; font-size: 14px; }
 .embed-symbol { color: var(--pink); font-size: 20px; }

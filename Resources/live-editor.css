@@ -409,7 +409,8 @@ body.cm-block-dragging,body.cm-block-dragging * { cursor:grabbing !important; us
 .cm-image-large img { transition:transform .12s ease-out; cursor:zoom-in; max-width:calc(100vw - 48px); max-height:calc(100vh - 48px); }
 .cm-image-large.cm-image-zoomed img { cursor:grab; transition:none; }
 
-.cm-editor .cm-live-block:has(.cm-image-frame) { padding-top:calc(var(--editor-font-size) * 1.8)!important; padding-bottom:calc(var(--editor-font-size) * 2.65)!important; }
+.cm-editor .cm-live-block-wrap:has(.cm-image-frame) { padding:4px 0 6px; }
+.cm-editor .cm-live-block:has(.cm-image-frame) { padding-top:calc(var(--editor-font-size) * .45)!important; padding-bottom:calc(var(--editor-font-size) * .55)!important; }
 
 .cm-editor { --code-edge:color-mix(in srgb, var(--text) 12%, transparent); }
 .cm-editor .cm-code-head { counter-reset:cmcode; display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:6px; padding:6px 10px 6px 8px; background:var(--code-bg); border:1px solid var(--code-edge); border-bottom-color:transparent; border-radius:8px 8px 0 0; font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif; font-size:12.5px; line-height:20px; color:var(--marker); user-select:none; -webkit-user-select:none; }
