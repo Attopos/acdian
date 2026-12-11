@@ -273,7 +273,7 @@ struct TabStrip: View {
             let modules = model.presentModules.filter { !$0.hidden }
             let moduleReserve: CGFloat = modules.isEmpty ? 36 : min(geometry.size.width * 0.48,CGFloat(modules.count) * 84 + 28) + 36
             let count = CGFloat(model.tabs.count)
-            let room = max(ChromeTab.minWidth,geometry.size.width - leading - 16 - ChromeTab.newTabWidth - moduleReserve)
+            let room = max(ChromeTab.minWidth,geometry.size.width - leading - 16 - moduleReserve)
             let width = model.tabs.isEmpty ? 0 : min(ChromeTab.maxWidth,max(ChromeTab.minWidth,(room + (count - 1) * ChromeTab.overlap) / count))
             let activeID: UUID? = model.selected != nil && !model.showingTrash && !model.showingMarket ? model.activeTabID : nil
             HStack(alignment:.bottom,spacing:0) {
@@ -285,7 +285,6 @@ struct TabStrip: View {
                             .zIndex(tab.id == activeID ? 2 : tab.id == hoveredID ? 1 : 0)
                     }
                 }
-                NewTabButton().padding(.leading,2).padding(.bottom,(ChromeTab.height - 28) / 2)
                 Spacer(minLength:12)
                 HStack(spacing:8) {
                     if !modules.isEmpty {
@@ -478,7 +477,6 @@ struct DraftTitleView: View {
     var left: CGFloat = 0
     @FocusState private var titleFocused: Bool
     var body: some View {
-        let templates = model.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? model.templateFiles : []
         VStack(alignment:.leading,spacing:6) {
             TextField("",text:$model.draftTitle,prompt:Text("New Page").foregroundColor(Color.primary.opacity(0.25)))
                 .textFieldStyle(.plain)
@@ -489,37 +487,6 @@ struct DraftTitleView: View {
                 .accessibilityIdentifier("draftTitle")
                 .onSubmit { titleFocused = false; model.editorFocus?() }
                 .onChange(of:titleFocused) { _,focused in if !focused { model.draftTitleEnded() } }
-            if !templates.isEmpty {
-                ScrollView(.horizontal,showsIndicators:false) {
-                    HStack(spacing:6) {
-                        Image(systemName:"sparkles").font(.system(size:10.5)).foregroundStyle(.tertiary)
-                        ForEach(templates.prefix(4)) { tpl in
-                            Button {
-                                model.applyTemplate(tpl)
-                            } label: {
-                                Text(AppModel.editableName(tpl))
-                                    .font(.system(size:11.5,weight:.medium))
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal,9).padding(.vertical,3.5)
-                                    .background(Color.wash,in:Capsule())
-                                    .overlay(Capsule().strokeBorder(Color.faint,lineWidth:1))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        if templates.count > 4 {
-                            Button {
-                                model.openCommandPalette(prefill:"template:")
-                            } label: {
-                                Text(model.localized("更多模板…"))
-                                    .font(.system(size:11.5))
-                                    .foregroundStyle(Color.acPink)
-                                    .padding(.horizontal,8).padding(.vertical,3.5)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-            }
         }
         .padding(.horizontal,side).padding(.top,43).padding(.bottom,8)
         .frame(maxWidth:model.widePage ? 1260 : 900,alignment:.leading)
