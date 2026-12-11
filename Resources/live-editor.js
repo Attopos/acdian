@@ -1483,7 +1483,7 @@ function tableGroupOf(row){
   return group;
 }
 view.contentDOM.addEventListener('wheel',event=>{
-  const wideRow=event.target?.closest?.('.cm-table-row.cm-table-wide');
+  const wideRow=event.target?.closest?.('.cm-table-row.cm-table-bleed,.cm-table-row.cm-table-wide');
   if(wideRow&&wideRow.scrollWidth>wideRow.clientWidth+1){
     const scale=event.deltaMode===1?16:1,dx=(event.deltaX||(event.shiftKey?event.deltaY:0))*scale;
     if(dx&&(event.shiftKey||Math.abs(dx)>=Math.abs(event.deltaY*scale))){
@@ -1504,7 +1504,7 @@ view.contentDOM.addEventListener('wheel',event=>{
 },{passive:false});
 view.contentDOM.addEventListener('scroll',event=>{
   const target=event.target;
-  if(target?.classList?.contains('cm-table-wide')){
+  if(target?.classList?.contains('cm-table-bleed')||target?.classList?.contains('cm-table-wide')){
     if(target.cmSyncLeft!==undefined&&Math.abs(target.scrollLeft-target.cmSyncLeft)<1){target.cmSyncLeft=undefined;return;}
     target.cmSyncLeft=undefined;
     const max=Math.max(0,target.scrollWidth-target.clientWidth),left=Math.max(0,Math.min(max,target.scrollLeft));

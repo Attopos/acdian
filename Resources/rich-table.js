@@ -102,7 +102,7 @@ export function tableDecorations(state,tree) {
   const preview=state.field(tableWidthField,false);
   for(const node of tableNodes(tree)) {
     const table=modelFor(state,node);if(!table)continue;
-    const widths=preview?.from===table.from&&preview.widths.length===table.columns?preview.widths:table.widths,style=rowStyle(widths),wide=table.columns>=6?' cm-table-wide':'';
+    const widths=preview?.from===table.from&&preview.widths.length===table.columns?preview.widths:table.widths,style=rowStyle(widths),wide=(table.columns>=4?' cm-table-bleed':'')+(table.columns>=6?' cm-table-wide':'');
     for(const [index,row] of table.rows.entries()) {
       result.push(Decoration.line({class:'cm-table-row'+(row.header?' cm-table-header':'')+(index===0?' cm-table-first':'')+(index===table.rows.length-1?' cm-table-last':'')+wide,
         attributes:{style}}).range(row.line.from));
