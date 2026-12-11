@@ -95,7 +95,7 @@ h6 { font-size: 1em; margin: .7em 0 .3em; letter-spacing: 0; }
 :is(h1, h2, h3, h4, h5, h6) + :is(h1, h2, h3, h4, h5, h6) { margin-top: .35em; }
 h6 { color: var(--muted); }
 p { margin: 0 0 1em; }
-strong { color: var(--text-strong); font-weight: 600; }
+strong { color: var(--text-strong); font-weight: 500; }
 em { color: var(--em-text); }
 a { color: var(--accent-text); text-decoration-color: #d93b8650; text-decoration-thickness: 1px; text-underline-offset: .22em; cursor: pointer; transition: color .15s, text-decoration-color .15s; }
 a:hover { color: var(--accent-hover); text-decoration-color: #e57bad; }
