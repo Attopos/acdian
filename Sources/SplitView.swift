@@ -20,14 +20,14 @@ struct SplitTabBar: View {
                     .buttonStyle(.plain).foregroundStyle(.secondary).padding(.bottom,(ChromeTab.height - 28) / 2)
                     .help(model.localized("左右互换")).accessibilityLabel(model.localized("左右互换"))
             }.padding(.leading,leading).padding(.trailing,8).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottomLeading)
-        }.background(Color.rail).contentShape(Rectangle()).clipped()
+        }.contentShape(Rectangle()).clipped()
     }
 }
 
 struct SplitPane: View {
     @EnvironmentObject var model: AppModel
     let entry: VaultEntry
-    var body: some View { content.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color.canvas) }
+    var body: some View { content.frame(maxWidth:.infinity,maxHeight:.infinity).background(PaperSurface()) }
     @ViewBuilder private var content: some View {
         if model.splitLoading { ProgressView().controlSize(.small) }
         else if entry.ext == "md" { SplitMarkdownEditor(model:model) }

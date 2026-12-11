@@ -94,7 +94,7 @@ struct ContentView: View {
                     TabStrip().frame(height:TabStrip.height)
                         .opacity(model.chromeOpacity)
                         .offset(y:(1 - model.chromeOpacity) * -6)
-                    Color.canvas.frame(height:TabStrip.gap)
+                    Rectangle().fill(Color.faint).frame(height:1).opacity(model.chromeOpacity)
                 }
                 if model.showingTrash { TrashView(model:model) }
                 else if model.showingMarket { ComponentMarketView() }
@@ -158,7 +158,7 @@ struct ContentView: View {
                     TabStrip(atWindowEdge:atWindowEdge).frame(height:TabStrip.height)
                         .opacity(model.chromeOpacity)
                         .offset(y:(1 - model.chromeOpacity) * -6)
-                    Color.canvas.frame(height:TabStrip.gap)
+                    Rectangle().fill(Color.faint).frame(height:1).opacity(model.chromeOpacity)
                 }
                 documentBody
             }
@@ -167,7 +167,7 @@ struct ContentView: View {
                     SplitTabBar(entry:split,atWindowEdge:atWindowEdge).frame(height:TabStrip.height)
                         .opacity(model.chromeOpacity)
                         .offset(y:(1 - model.chromeOpacity) * -6)
-                    Color.canvas.frame(height:TabStrip.gap)
+                    Rectangle().fill(Color.faint).frame(height:1).opacity(model.chromeOpacity)
                 }
                 SplitPane(entry:split)
             }
@@ -340,7 +340,7 @@ struct TabStrip: View {
                 .padding(.trailing,12)
                 .frame(maxHeight:.infinity,alignment:.center)
             }.padding(.leading,leading).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottomLeading)
-        }.background(Color.rail).contentShape(Rectangle()).clipped()
+        }.contentShape(Rectangle()).clipped()
     }
 }
 private struct TopBarModuleBar: View {
@@ -443,11 +443,13 @@ struct ChromeTab: View {
         .padding(.leading,Self.flare + 10).padding(.trailing,Self.flare + 6)
         .frame(width:width,height:Self.height)
         .background {
-            if active { ChromeTabShape(flare:Self.flare).fill(Color.canvas) }
-            else if hovering { RoundedRectangle(cornerRadius:8).fill(Color.primary.opacity(0.06)).padding(.horizontal,Self.flare).padding(.vertical,4) }
+            if hovering && !active { RoundedRectangle(cornerRadius:6,style:.continuous).fill(Color.wash).padding(.horizontal,Self.flare).padding(.vertical,4) }
         }
-        .overlay(alignment:.leading) { if separator { Rectangle().fill(Color.primary.opacity(0.15)).frame(width:1,height:18).offset(x:Self.flare - 0.5) } }
-        .contentShape(ChromeTabShape(flare:Self.flare))
+        .overlay(alignment:.bottom) {
+            if active { Rectangle().fill(dimmed ? Color.secondary.opacity(0.35) : Color.acPink).frame(height:1.5).padding(.horizontal,Self.flare + 8) }
+        }
+        .overlay(alignment:.leading) { if separator { Rectangle().fill(Color.primary.opacity(0.12)).frame(width:1,height:14).offset(x:Self.flare - 0.5) } }
+        .contentShape(Rectangle())
     }
 }
 struct ChromeTabShape: Shape {
