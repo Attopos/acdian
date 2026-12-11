@@ -5,13 +5,13 @@
 ## 现在
 
 Mac 和 iOS 版 1.7.3（iOS 构建号 2 已发 TestFlight）。
-- 工作台首页改版为单列合流书刊清单（2026-12-11，`Sources/WorkspaceView.swift`、`iOS/WorkspaceScreen.swift`）：不拆板块、无卡片框与 Tab 栏，按最近更新倒序将全部文章合为居中单列清单（左侧标题 + 右侧极淡领域词）。
-- 英文单词自动补全与拼写纠错（2026-12-11，`Sources/AppModel.swift`、`Resources/editor-extras.js`、`Resources/live-editor.js`）：输入 ≥ 3 字母英文单词时调用 `NSSpellChecker` + 当页词表弹出候选，按 `→` 补全，并开启原生拼写红线提示。
-- 侧栏精简（去搜索框、去组件入口、缩进修复）、`⌘P` 统一搜索与居中、批注外部热重载与 `@AI名称` 轻量 Markdown 渲染均已落地；本机已配每日本地镜像 `launchd` 与每周日 21:00 Google Drive 备份自动化。
+- 内容区全局衬线书刊字体（2026-12-11，`Resources/live-editor.css`、`Resources/reader.css`、`Sources/WorkspaceView.swift`、`iOS/WorkspaceScreen.swift`、`Sources/ContentView.swift`、`Sources/ModuleViews.swift`）：正文、标题、工作台清单与批注统一采用 `New York` + `Source Han Serif SC` / `Songti SC` 衬线栈，侧栏与按钮保持无衬线。
+- 工作台首页改版为单列合流清单（2026-12-11）：不拆板块、无卡片框，按最近更新倒序排列（左侧标题 + 右侧极淡领域词）。
+- 英文单词自动补全（`→` 采纳）与拼写红线、侧栏精简（去搜索框/组件入口/缩进修复）、`⌘P` 统一搜索与居中、批注热重载与 `@AI名称` 轻量渲染、本地每日备份与每周日 21:00 Google Drive 备份自动化均已落地。
 
 ## 下一步
 
-- 在 ACdian Mac 端核验单列工作台清单、英文单词补全（`→`）与 `⌘P` 统一搜索；按需打 iOS TestFlight 包同步。
+- 在 ACdian Mac 端核验 New York + 宋体全内容区衬线排版、单列工作台清单与单词自动补全；按需打 iOS TestFlight 包同步。
 
 ## 注意
 

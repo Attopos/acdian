@@ -185,7 +185,7 @@ private struct WorkspaceIndexRow: View {
         Button(action:action) {
             HStack(alignment:.firstTextBaseline,spacing:16) {
                 Text(title)
-                    .font(.system(size:14.5,weight:hovered ? .medium : .regular))
+                    .font(.system(size:15,weight:hovered ? .medium : .regular,design:.serif))
                     .foregroundStyle(hovered ? Color.primary : Color.primary.opacity(0.88))
                     .lineLimit(1)
                     .truncationMode(.tail)

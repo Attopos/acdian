@@ -69,7 +69,7 @@
   --comment-mark-active: #f2c94c38;
   --comment-mark-active-line: #f2c94c;
   --code-font: "SFMono-Regular", "SF Mono", Menlo, Consolas, monospace;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  font-family: ui-serif, "New York", "Source Han Serif SC", "Noto Serif CJK SC", "Songti SC", "STSong", Georgia, serif;
   -webkit-font-smoothing: antialiased;
 }
 

@@ -445,7 +445,7 @@ struct ModuleHomeView: View {
             VStack(alignment:.leading,spacing:22) {
                 HStack(spacing:16) {
                     ModuleTileIcon(icon:module.icon,color:module.color,size:64,active:true)
-                    Text(module.name).font(.system(size:26,weight:.bold))
+                    Text(module.name).font(.system(size:28,weight:.bold,design:.serif))
                     Spacer()
                     Button { model.newPageFromEditor() } label: { Label(model.localized("新建页面"),systemImage:"square.and.pencil") }.buttonStyle(.bordered)
                 }

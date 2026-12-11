@@ -403,7 +403,7 @@ struct DraftTitleView: View {
         VStack(alignment:.leading,spacing:6) {
             TextField("",text:$model.draftTitle,prompt:Text("New Page").foregroundColor(Color.primary.opacity(0.25)))
                 .textFieldStyle(.plain)
-                .font(.system(size:model.fontSize * 2.125,weight:.bold))
+                .font(.system(size:model.fontSize * 2.125,weight:.bold,design:.serif))
                 .foregroundStyle(Color.ink)
                 .focused($titleFocused)
                 .accessibilityLabel("New Page")
