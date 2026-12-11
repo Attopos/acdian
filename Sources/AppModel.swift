@@ -293,6 +293,35 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
     }
     func toggleFocusMode() { setFocusMode(!focusMode) }
+    func updateSticker(_ updated: HomepageSticker) {
+        guard let idx = stickers.firstIndex(where: { $0.id == updated.id }) else { return }
+        stickers[idx] = updated
+        if let root = index?.root { StickerStore.save(stickers,root:root) }
+    }
+    func deleteSticker(_ id: String) {
+        stickers.removeAll { $0.id == id }
+        if let root = index?.root { StickerStore.save(stickers,root:root) }
+    }
+    #if os(macOS)
+    func pickAndAddSticker(for moduleFolder: String) {
+        guard let root = index?.root else { return }
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [.png,.jpeg,.webP,.heic,.gif,.svg,.image]
+        panel.prompt = localized("添加贴纸")
+        guard panel.runModal() == .OK, let url = panel.url,
+              let relPath = StickerStore.importImage(from:url,root:root) else { return }
+        let existing = stickers.filter { $0.module == moduleFolder }
+        let side: HomepageSticker.Side = existing.count % 2 == 0 ? .right : .left
+        let relY = min(0.82,max(0.18,0.28 + Double(existing.count % 4) * 0.16))
+        let sticker = HomepageSticker(id:UUID().uuidString.lowercased(),module:moduleFolder,file:relPath,side:side,relX:0.5,relY:relY,size:132,rotation:Double(existing.count % 2 == 0 ? -3 : 3),multiply:false)
+        stickers.append(sticker)
+        StickerStore.save(stickers,root:root)
+        editingStickers = true
+        refresh()
+    }
+    #endif
     @Published private(set) var lastPageByModule: [String:String] = UserDefaults.standard.dictionary(forKey:"lastPageByModule") as? [String:String] ?? [:]
     func recordModuleLastPage(_ entry: VaultEntry) {
         guard let mod = modules.first(where: { entry.relativePath.hasPrefix($0.folder + "/") }),
@@ -347,6 +376,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @Published var showBacklinks = false
     @Published var showingCommands = false
     @Published var showingSettings = false
+    @Published var stickers: [HomepageSticker] = []
+    @Published var editingStickers = false
     @Published var commandInitialQuery = ""
     func zoomIn() { fontSize = min(28, fontSize + 1) }
     func zoomOut() { fontSize = max(12, fontSize - 1) }
@@ -1543,6 +1574,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     private func loadModules() {
         guard let root = index?.root else { return }
         modules = ModuleStore.load(root:root); moduleBase = modules
+        stickers = StickerStore.load(root:root)
         let stored = preferences.string(forKey:activeModuleKey)
         activeModuleID = modules.contains { $0.id == stored } ? stored : nil
     }

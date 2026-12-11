@@ -35,7 +35,7 @@ enum ACMotion {
 struct PaperSurface: View {
     @Environment(\.colorScheme) private var colorScheme
     private static let tile: NSImage = {
-        let size = 128
+        let size = 160
         var bytes = [UInt8](repeating:0,count:size * size * 4)
         var seed: UInt32 = 0x51A7F3C9
         for i in 0..<(size * size) {
@@ -43,11 +43,13 @@ struct PaperSurface: View {
             let a1 = Int((seed >> 24) & 0xFF)
             seed = seed &* 1664525 &+ 1013904223
             let a2 = Int((seed >> 24) & 0xFF)
-            let alpha = ((a1 + a2) / 2) * 180 / 255
+            seed = seed &* 1664525 &+ 1013904223
+            let speck = ((seed >> 24) & 0xFF) < 7 ? 75 : 0
+            let alpha = min(255,((a1 + a2) / 2) * 210 / 255 + speck)
             let o = i * 4
-            bytes[o] = UInt8(96 * alpha / 255)
-            bytes[o + 1] = UInt8(84 * alpha / 255)
-            bytes[o + 2] = UInt8(68 * alpha / 255)
+            bytes[o] = UInt8(92 * alpha / 255)
+            bytes[o + 1] = UInt8(79 * alpha / 255)
+            bytes[o + 2] = UInt8(62 * alpha / 255)
             bytes[o + 3] = UInt8(alpha)
         }
         let colorSpace = CGColorSpaceCreateDeviceRGB()
@@ -60,7 +62,7 @@ struct PaperSurface: View {
             Color.canvas
             Image(nsImage:Self.tile)
                 .resizable(resizingMode:.tile)
-                .opacity(colorScheme == .dark ? 0.075 : 0.11)
+                .opacity(colorScheme == .dark ? 0.12 : 0.19)
         }
         .allowsHitTesting(false)
     }

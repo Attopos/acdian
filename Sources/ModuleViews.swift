@@ -565,7 +565,16 @@ struct ModuleHomeView: View {
             .frame(maxWidth:.infinity)
         }
         .background(Color.clear)
-        .onChange(of:module.id) { _, _ in selectedTop = nil; selectedSub = nil }
+        .overlay {
+            HomepageStickerLayer(moduleFolder:module.folder,contentWidth:showRail ? 1020 : 760)
+        }
+        .contextMenu {
+            Button { model.pickAndAddSticker(for:module.folder) } label: { Label(model.localized("添加贴纸…"),systemImage:"photo.badge.plus") }
+            Button { withAnimation(ACMotion.gentle) { model.editingStickers.toggle() } } label: {
+                Label(model.localized(model.editingStickers ? "完成贴纸编辑" : "编辑贴纸"),systemImage:model.editingStickers ? "checkmark.circle" : "slider.horizontal.below.square.and.square.filled")
+            }
+        }
+        .onChange(of:module.id) { _, _ in selectedTop = nil; selectedSub = nil; model.editingStickers = false }
     }
     private struct PageSection: Identifiable {
         let id: String

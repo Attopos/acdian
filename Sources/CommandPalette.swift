@@ -133,6 +133,14 @@ struct CommandPaletteView: View {
             list.append(Item(id:"backlinks",title:model.localized("显示或隐藏反向链接"),subtitle:"",icon:"arrow.turn.up.left",shortcut:"⇧⌘B",keywords:"backlinks mentions 反向链接 双链 提及") { withAnimation(.easeOut(duration:0.18)) { model.showBacklinks.toggle() } })
         }
         if let mod = model.activeModule {
+            list.append(Item(id:"add-sticker",title:model.localized("添加贴纸…"),subtitle:mod.name,icon:"photo.badge.plus",shortcut:"",keywords:"sticker add image ex libris 贴纸 添加 装饰") {
+                model.showModuleHome(mod.id)
+                DispatchQueue.main.async { model.pickAndAddSticker(for:mod.folder) }
+            })
+            list.append(Item(id:"edit-stickers",title:model.localized(model.editingStickers ? "完成贴纸编辑" : "编辑贴纸"),subtitle:mod.name,icon:"slider.horizontal.below.square.and.square.filled",shortcut:"",keywords:"sticker edit move resize rotate 贴纸 编辑 缩放 旋转") {
+                if model.selected != nil { model.showModuleHome(mod.id) }
+                withAnimation(ACMotion.gentle) { model.editingStickers.toggle() }
+            })
             list.append(Item(id:"ai-summarize-module",title:model.localized("AI 总结当前模块"),subtitle:mod.name,icon:"sparkles",shortcut:"",keywords:"ai module summary overview deepseek 模块 总结 导览") { model.summarizeActiveModule() })
         }
         list.append(Item(id:"wide-page",title:model.localized(model.widePage ? "标准页宽" : "宽版页面"),subtitle:"",icon:"arrow.left.and.right.square",shortcut:"⌥⌘W",keywords:"wide page narrow width 宽版 页宽 布局") { model.toggleWidePage() })

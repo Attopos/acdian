@@ -319,7 +319,16 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         "接口地址": ("Base URL", "URL base"),
         "没有匹配的项目": ("No matching items", "No hay elementos coincidentes"),
         "索引": ("INDEX", "ÍNDICE"),
-        "模块目录": ("MODULES", "MÓDULOS")
+        "模块目录": ("MODULES", "MÓDULOS"),
+        "添加贴纸": ("Add Sticker", "Añadir pegatina"),
+        "添加贴纸…": ("Add Sticker…", "Añadir pegatina…"),
+        "编辑贴纸": ("Edit Stickers", "Editar pegatinas"),
+        "完成贴纸编辑": ("Done Editing Stickers", "Terminar edición de pegatinas"),
+        "完成": ("Done", "Listo"),
+        "仅可贴于左右留白 · 拖拽移动 / 缩放 / 旋转": ("Margins only · Drag to move, resize, or rotate", "Solo en los márgenes · Arrastra para mover, escalar o rotar"),
+        "印章模式": ("Stamp Blend", "Modo sello"),
+        "普通模式": ("Normal Blend", "Modo normal"),
+        "重置角度": ("Reset Rotation", "Restablecer rotación")
     ]
 }
 

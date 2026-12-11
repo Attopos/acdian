@@ -99,6 +99,19 @@ struct WorkspaceView: View {
                 .frame(maxWidth:.infinity)
             }
             .background(Color.clear)
+            .overlay {
+                if let mod = model.activeModule {
+                    HomepageStickerLayer(moduleFolder:mod.folder,contentWidth:showRail ? 1020 : 760)
+                }
+            }
+            .contextMenu {
+                if let mod = model.activeModule {
+                    Button { model.pickAndAddSticker(for:mod.folder) } label: { Label(model.localized("添加贴纸…"),systemImage:"photo.badge.plus") }
+                    Button { withAnimation(ACMotion.gentle) { model.editingStickers.toggle() } } label: {
+                        Label(model.localized(model.editingStickers ? "完成贴纸编辑" : "编辑贴纸"),systemImage:model.editingStickers ? "checkmark.circle" : "slider.horizontal.below.square.and.square.filled")
+                    }
+                }
+            }
             .overlay(alignment:.topTrailing) {
                 if showFindBar {
                     findBar(matchCount:items.count,hasQuery:!needle.isEmpty)
