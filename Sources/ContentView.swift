@@ -310,6 +310,7 @@ struct ContentView: View {
         if model.showingSearch { return "search" }
         if model.aiSummaryTitle != nil { return "ai" }
         if model.showingSettings { return "settings" }
+        if model.showingStickerLibrary { return "stickers" }
         return "none"
     }
     var body: some View {
@@ -348,6 +349,7 @@ struct ContentView: View {
                 else if model.showingSearch { VaultSearchView().transition(.opacity) }
                 else if model.aiSummaryTitle != nil { AISummaryOverlay().transition(.opacity) }
                 else if model.showingSettings { SettingsOverlay().transition(.opacity) }
+                else if model.showingStickerLibrary { StickerLibraryOverlay().transition(.opacity) }
             }
             .animation(ACMotion.overlay,value:overlayKey)
         }

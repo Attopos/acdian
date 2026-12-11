@@ -348,6 +348,7 @@ struct ModuleHomeView: View {
             HomepageStickerEditBar(moduleFolder:module.folder)
         }
         .contextMenu {
+            Button { model.openStickerLibrary() } label: { Label(model.localized("贴纸库…"),systemImage:"sparkles.rectangle.stack") }
             Button { model.pickAndAddSticker(for:module.folder) } label: { Label(model.localized("添加贴纸…"),systemImage:"photo.badge.plus") }
             Button { withAnimation(ACMotion.gentle) { model.editingStickers.toggle() } } label: {
                 Label(model.localized(model.editingStickers ? "完成贴纸编辑" : "编辑贴纸"),systemImage:model.editingStickers ? "checkmark.circle" : "slider.horizontal.below.square.and.square.filled")

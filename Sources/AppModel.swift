@@ -303,6 +303,50 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         if let root = index?.root { StickerStore.save(stickers,root:root) }
     }
     #if os(macOS)
+    func openStickerLibrary() {
+        showingCommands = false
+        showingJump = false
+        showingSearch = false
+        showingSettings = false
+        showingStickerLibrary = true
+    }
+    func placeStickerFromLibrary(_ relativePath: String, for moduleFolder: String) {
+        guard let root = index?.root else { return }
+        let existing = stickers.filter { $0.module == moduleFolder }
+        let side: HomepageSticker.Side = existing.count % 2 == 0 ? .right : .left
+        let relY = min(0.82,max(0.18,0.28 + Double(existing.count % 4) * 0.16))
+        let sticker = HomepageSticker(id:UUID().uuidString.lowercased(),module:moduleFolder,file:relativePath,side:side,relX:0.5,relY:relY,size:0.58,rotation:Double(existing.count % 2 == 0 ? -3 : 3),multiply:false)
+        stickers.append(sticker)
+        StickerStore.save(stickers,root:root)
+        showingStickerLibrary = false
+        editingStickers = true
+    }
+    func importStickersToLibrary(urls: [URL]) {
+        guard let root = index?.root else { return }
+        let imported = StickerStore.importImages(from:urls,root:root)
+        if !imported.isEmpty {
+            stickerLibraryRevision += 1
+            refresh()
+        }
+    }
+    func pickStickersForLibrary() {
+        guard index?.root != nil else { return }
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [.png,.jpeg,.webP,.heic,.gif,.svg,.image]
+        panel.prompt = localized("导入图片")
+        guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
+        importStickersToLibrary(urls:panel.urls)
+    }
+    func deleteStickerFromLibrary(_ relativePath: String) {
+        guard let root = index?.root else { return }
+        stickers.removeAll { $0.file == relativePath }
+        StickerStore.save(stickers,root:root)
+        StickerStore.deleteFromLibrary(relativePath:relativePath,root:root)
+        stickerLibraryRevision += 1
+        refresh()
+    }
     func pickAndAddSticker(for moduleFolder: String) {
         guard let root = index?.root else { return }
         let panel = NSOpenPanel()
@@ -312,13 +356,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         panel.prompt = localized("添加贴纸")
         guard panel.runModal() == .OK, let url = panel.url,
               let relPath = StickerStore.importImage(from:url,root:root) else { return }
-        let existing = stickers.filter { $0.module == moduleFolder }
-        let side: HomepageSticker.Side = existing.count % 2 == 0 ? .right : .left
-        let relY = min(0.82,max(0.18,0.28 + Double(existing.count % 4) * 0.16))
-        let sticker = HomepageSticker(id:UUID().uuidString.lowercased(),module:moduleFolder,file:relPath,side:side,relX:0.5,relY:relY,size:0.58,rotation:Double(existing.count % 2 == 0 ? -3 : 3),multiply:false)
-        stickers.append(sticker)
-        StickerStore.save(stickers,root:root)
-        editingStickers = true
+        stickerLibraryRevision += 1
+        placeStickerFromLibrary(relPath,for:moduleFolder)
         refresh()
     }
     #endif
@@ -376,6 +415,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @Published var showBacklinks = false
     @Published var showingCommands = false
     @Published var showingSettings = false
+    @Published var showingStickerLibrary = false
+    @Published var stickerLibraryRevision = 0
     @Published var stickers: [HomepageSticker] = []
     @Published var editingStickers = false
     @Published var commandInitialQuery = ""

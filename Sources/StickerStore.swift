@@ -39,17 +39,56 @@ enum StickerStore {
         }
     }
 
+    static let imageExtensions: Set<String> = ["png","webp","jpg","jpeg","gif","svg","heic","tiff","tif"]
+
+    static func libraryFiles(root: URL) -> [String] {
+        let dir = root.appendingPathComponent(folderPath,isDirectory:true)
+        guard let urls = try? FileManager.default.contentsOfDirectory(
+            at:dir,
+            includingPropertiesForKeys:[.contentModificationDateKey,.isRegularFileKey],
+            options:[.skipsHiddenFiles]
+        ) else { return [] }
+        let items = urls.compactMap { url -> (String, Date)? in
+            guard imageExtensions.contains(url.pathExtension.lowercased()) else { return nil }
+            let vals = try? url.resourceValues(forKeys:[.contentModificationDateKey,.isRegularFileKey])
+            guard vals?.isRegularFile != false else { return nil }
+            return ("\(folderPath)/\(url.lastPathComponent)",vals?.contentModificationDate ?? .distantPast)
+        }
+        return items.sorted { $0.1 > $1.1 }.map(\.0)
+    }
+
     static func importImage(from source: URL, root: URL) -> String? {
         let ext = source.pathExtension.isEmpty ? "png" : source.pathExtension.lowercased()
+        let rawBase = source.deletingPathExtension().lastPathComponent
+        let cleanBase = rawBase.replacingOccurrences(of:"/",with:"-").trimmingCharacters(in:.whitespacesAndNewlines)
+        let stem = cleanBase.isEmpty ? UUID().uuidString.lowercased() : cleanBase
         let dir = root.appendingPathComponent(folderPath,isDirectory:true)
         do {
             try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
-            let name = "\(UUID().uuidString.lowercased()).\(ext)"
-            let dest = dir.appendingPathComponent(name)
+            var candidate = "\(stem).\(ext)"
+            var dest = dir.appendingPathComponent(candidate)
+            if FileManager.default.fileExists(atPath:dest.path) {
+                candidate = "\(stem)-\(UUID().uuidString.prefix(6).lowercased()).\(ext)"
+                dest = dir.appendingPathComponent(candidate)
+            }
             try FileManager.default.copyItem(at:source,to:dest)
-            return "\(folderPath)/\(name)"
+            return "\(folderPath)/\(candidate)"
         } catch {
             return nil
+        }
+    }
+
+    static func importImages(from sources: [URL], root: URL) -> [String] {
+        sources.compactMap { url in
+            guard imageExtensions.contains(url.pathExtension.lowercased()) else { return nil }
+            return importImage(from:url,root:root)
+        }
+    }
+
+    static func deleteFromLibrary(relativePath: String, root: URL) {
+        let url = root.appendingPathComponent(relativePath)
+        if (try? FileManager.default.trashItem(at:url,resultingItemURL:nil)) == nil {
+            try? FileManager.default.removeItem(at:url)
         }
     }
 }
@@ -162,7 +201,20 @@ struct HomepageStickerEditBar: View {
 
     var body: some View {
         if model.editingStickers {
-            HStack(spacing:12) {
+            HStack(spacing:10) {
+                Button { model.openStickerLibrary() } label: {
+                    HStack(spacing:5) {
+                        Image(systemName:"sparkles.rectangle.stack")
+                            .font(.system(size:11,weight:.medium))
+                        Text(model.localized("贴纸库"))
+                            .font(.system(size:12.5,weight:.medium))
+                    }
+                    .foregroundStyle(model.accentColor)
+                    .padding(.horizontal,12)
+                    .padding(.vertical,6)
+                    .background(model.accentColor.opacity(0.11),in:Capsule())
+                }
+                .buttonStyle(.plain)
                 Button { model.pickAndAddSticker(for:moduleFolder) } label: {
                     HStack(spacing:5) {
                         Image(systemName:"plus")
@@ -170,10 +222,10 @@ struct HomepageStickerEditBar: View {
                         Text(model.localized("添加贴纸"))
                             .font(.system(size:12.5,weight:.medium))
                     }
-                    .foregroundStyle(Color.acPink)
-                    .padding(.horizontal,12)
+                    .foregroundStyle(Color.secondary)
+                    .padding(.horizontal,11)
                     .padding(.vertical,6)
-                    .background(Color.acPink.opacity(0.10),in:Capsule())
+                    .background(Color.wash,in:Capsule())
                 }
                 .buttonStyle(.plain)
                 Text(model.localized("仅可贴于左右留白 · 拖拽移动 / 缩放 / 旋转"))
@@ -185,7 +237,7 @@ struct HomepageStickerEditBar: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal,14)
                         .padding(.vertical,6)
-                        .background(Color.acPink,in:Capsule())
+                        .background(model.accentColor,in:Capsule())
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.escape,modifiers:[])
@@ -396,6 +448,221 @@ private struct StickerCanvasItem: View {
             let cx = min(maxX,max(minX,raw.x))
             let relX = maxX > minX ? Double((cx - minX) / (maxX - minX)) : 0.5
             return (CGPoint(x:cx,y:cy),.right,relX,relY)
+        }
+    }
+}
+
+struct StickerLibraryOverlay: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.colorScheme) private var scheme
+    @State private var appeared = false
+    @State private var dropTargeted = false
+    private let columns = [GridItem(.adaptive(minimum:118,maximum:142),spacing:22,alignment:.center)]
+
+    var body: some View {
+        let _ = model.stickerLibraryRevision
+        let root = model.index?.root
+        let files = root.map { StickerStore.libraryFiles(root:$0) } ?? []
+        let accent = model.accentColor
+        ZStack {
+            Color.black.opacity(appeared ? (scheme == .dark ? 0.50 : 0.16) : 0)
+                .ignoresSafeArea()
+                .onTapGesture { close() }
+            VStack(spacing:0) {
+                HStack(alignment:.center,spacing:10) {
+                    HStack(alignment:.firstTextBaseline,spacing:8) {
+                        Text(model.localized("贴纸库"))
+                            .font(.editorial(21,weight:.semibold))
+                            .foregroundStyle(Color.ink)
+                        if !files.isEmpty {
+                            Text("\(files.count)")
+                                .font(.editorial(12))
+                                .foregroundStyle(Color.secondary.opacity(0.55))
+                        }
+                    }
+                    Spacer()
+                    Button { model.pickStickersForLibrary() } label: {
+                        HStack(spacing:5) {
+                            Image(systemName:"plus")
+                                .font(.system(size:10.5,weight:.semibold))
+                            Text(model.localized("导入图片"))
+                                .font(.system(size:12,weight:.medium))
+                        }
+                        .foregroundStyle(accent)
+                        .padding(.horizontal,11)
+                        .padding(.vertical,5.5)
+                        .background(accent.opacity(0.11),in:Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    Button { close() } label: {
+                        Image(systemName:"xmark")
+                            .font(.system(size:11,weight:.semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width:26,height:26)
+                            .background(Color.wash,in:Circle())
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Esc")
+                }
+                .padding(.horizontal,24)
+                .padding(.top,18)
+                .padding(.bottom,14)
+
+                Rectangle().fill(Color.faint).frame(height:1)
+
+                if let root {
+                    if files.isEmpty {
+                        VStack(spacing:12) {
+                            Image(systemName:"sparkles.rectangle.stack")
+                                .font(.system(size:32,weight:.ultraLight))
+                                .foregroundStyle(accent.opacity(0.55))
+                            Text(model.localized("把透明 PNG、胶片照或印章拖到这里"))
+                                .font(.editorial(14.5))
+                                .foregroundStyle(Color.ink.opacity(0.75))
+                            Text(model.localized("收藏的贴纸会存在 Attachments/stickers，随时贴到任意模块首页"))
+                                .font(.system(size:11.5))
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth:.infinity,maxHeight:.infinity)
+                        .padding(32)
+                    } else {
+                        BookScrollView(accent:accent,inset:14,trailing:5) {
+                            LazyVGrid(columns:columns,spacing:26) {
+                                ForEach(files,id:\.self) { relPath in
+                                    StickerTrayItem(
+                                        relativePath:relPath,
+                                        root:root,
+                                        accent:accent,
+                                        onPlace:{ place(relPath) },
+                                        onReveal:{ model.services.reveal(root.appendingPathComponent(relPath)) },
+                                        onDelete:{ model.deleteStickerFromLibrary(relPath) }
+                                    )
+                                }
+                            }
+                            .padding(.horizontal,28)
+                            .padding(.vertical,26)
+                        }
+                    }
+                }
+            }
+            .frame(width:680,height:490)
+            .background(PaperSurface())
+            .clipShape(RoundedRectangle(cornerRadius:16,style:.continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius:16,style:.continuous)
+                    .strokeBorder(
+                        dropTargeted ? accent.opacity(0.65) : Color.faint,
+                        style:dropTargeted ? StrokeStyle(lineWidth:1.8,dash:[6,5]) : StrokeStyle(lineWidth:1)
+                    )
+            )
+            .shadow(color:.black.opacity(scheme == .dark ? 0.50 : 0.16),radius:30,y:12)
+            .scaleEffect(appeared ? 1 : 0.965)
+            .opacity(appeared ? 1 : 0)
+            .onDrop(of:[.fileURL],isTargeted:$dropTargeted) { providers in
+                handleDrop(providers)
+            }
+        }
+        .onAppear { withAnimation(ACMotion.overlay) { appeared = true } }
+        .onExitCommand { close() }
+    }
+
+    private func close() {
+        model.showingStickerLibrary = false
+    }
+
+    private func place(_ relativePath: String) {
+        if let mod = model.activeModule {
+            if model.selected != nil { model.showModuleHome(mod.id) }
+            model.placeStickerFromLibrary(relativePath,for:mod.folder)
+        } else {
+            close()
+        }
+    }
+
+    private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
+        let items = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+        guard !items.isEmpty else { return false }
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var urls: [URL] = []
+        for provider in items {
+            group.enter()
+            _ = provider.loadObject(ofClass:URL.self) { url, _ in
+                if let url, url.isFileURL {
+                    lock.lock()
+                    urls.append(url)
+                    lock.unlock()
+                }
+                group.leave()
+            }
+        }
+        group.notify(queue:.main) {
+            if !urls.isEmpty { model.importStickersToLibrary(urls:urls) }
+        }
+        return true
+    }
+}
+
+private struct StickerTrayItem: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.colorScheme) private var colorScheme
+    let relativePath: String
+    let root: URL
+    let accent: Color
+    let onPlace: () -> Void
+    let onReveal: () -> Void
+    let onDelete: () -> Void
+    @State private var loadedImage: NSImage?
+    @State private var hovering = false
+
+    private var baseAngle: Double {
+        var h: UInt64 = 1469598103934665603
+        for b in relativePath.utf8 { h = (h ^ UInt64(b)) &* 1099511628211 }
+        return Double(Int(h % 9) - 4) * 1.15
+    }
+
+    var body: some View {
+        Button(action:onPlace) {
+            ZStack {
+                if let image = loadedImage ?? StickerImages.cached(for:relativePath,root:root) {
+                    Image(nsImage:image)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth:106,maxHeight:106)
+                        .saturation(colorScheme == .dark ? 0.92 : 1)
+                        .brightness(colorScheme == .dark ? -0.05 : 0)
+                        .shadow(
+                            color:.black.opacity(hovering ? (colorScheme == .dark ? 0.52 : 0.22) : (colorScheme == .dark ? 0.36 : 0.13)),
+                            radius:hovering ? 12 : 5,
+                            y:hovering ? 6 : 2.5
+                        )
+                        .rotationEffect(.degrees(hovering ? 0 : baseAngle))
+                        .scaleEffect(hovering ? 1.09 : 1)
+                        .offset(y:hovering ? -3 : 0)
+                        .animation(ACMotion.overlay,value:hovering)
+                } else {
+                    RoundedRectangle(cornerRadius:10,style:.continuous)
+                        .fill(Color.wash)
+                        .frame(width:84,height:84)
+                }
+            }
+            .frame(width:118,height:118)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(model.localized("点击贴到当前首页"))
+        .contextMenu {
+            Button(action:onPlace) { Label(model.localized("贴到当前首页"),systemImage:"plus.square.on.square") }
+            Button(action:onReveal) { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
+            Divider()
+            Button(role:.destructive,action:onDelete) { Label(model.localized("从贴纸库移除"),systemImage:"trash") }
+        }
+        .task(id:relativePath) {
+            if loadedImage == nil {
+                loadedImage = await StickerImages.loadAsync(for:relativePath,root:root)
+            }
         }
     }
 }

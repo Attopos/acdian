@@ -132,6 +132,9 @@ struct CommandPaletteView: View {
             list.append(Item(id:"ai-summarize-page",title:model.localized("AI 总结当前页"),subtitle:model.aiModel,icon:"sparkles",shortcut:"",keywords:"ai summary summarize deepseek 总结 提炼 摘要") { model.summarizeCurrentPage() })
             list.append(Item(id:"backlinks",title:model.localized("显示或隐藏反向链接"),subtitle:"",icon:"arrow.turn.up.left",shortcut:"⇧⌘B",keywords:"backlinks mentions 反向链接 双链 提及") { withAnimation(.easeOut(duration:0.18)) { model.showBacklinks.toggle() } })
         }
+        list.append(Item(id:"sticker-library",title:model.localized("贴纸库"),subtitle:"Attachments/stickers",icon:"sparkles.rectangle.stack",shortcut:"",keywords:"sticker library tray collection ex libris 贴纸 库 收藏") {
+            model.openStickerLibrary()
+        })
         if let mod = model.activeModule {
             list.append(Item(id:"add-sticker",title:model.localized("添加贴纸…"),subtitle:mod.name,icon:"photo.badge.plus",shortcut:"",keywords:"sticker add image ex libris 贴纸 添加 装饰") {
                 model.showModuleHome(mod.id)
