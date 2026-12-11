@@ -3,7 +3,7 @@ import { EditorView, keymap } from '@codemirror/view';
 import { isolateHistory } from '@codemirror/commands';
 import { syntaxTree } from '@codemirror/language';
 import { search, searchKeymap, openSearchPanel, closeSearchPanel, SearchQuery, setSearchQuery, getSearchQuery, findNext, findPrevious, replaceNext, replaceAll } from '@codemirror/search';
-import { autocompletion, completionKeymap, startCompletion } from '@codemirror/autocomplete';
+import { autocompletion, completionKeymap, startCompletion, acceptCompletion, completionStatus } from '@codemirror/autocomplete';
 import { editorLanguage } from './ui-language.js';
 import { moveCurrentBlock, duplicateCurrentBlock } from './block-drag.js';
 
@@ -200,15 +200,53 @@ function pasteLink(post) {
   }});
 }
 
+function wordCompletions(post) {
+  return async context => {
+    const before=context.matchBefore(/[A-Za-z][A-Za-z'-]{2,}$/);
+    if(!before)return null;
+    if(before.from>0&&/[A-Za-z0-9_/#@$`\[]/.test(context.state.sliceDoc(before.from-1,before.from)))return null;
+    const lineBefore=context.state.sliceDoc(context.state.doc.lineAt(before.from).from,before.from);
+    if(lineBefore.lastIndexOf('[[')>lineBefore.lastIndexOf(']]'))return null;
+    if(/[A-Za-z]/.test(context.state.sliceDoc(context.pos,context.pos+1)))return null;
+    if(inCodeOrLink(context.state,context.pos))return null;
+    const prefix=before.text,lower=prefix.toLowerCase();
+    const docWords=[];
+    const seen=new Set([lower]);
+    const re=/\b[A-Za-z][A-Za-z'-]{3,}\b/g;
+    const docText=context.state.doc.toString();
+    for(let m;(m=re.exec(docText))&&docWords.length<6;) {
+      const w=m[0],wl=w.toLowerCase();
+      if(wl.startsWith(lower)&&!seen.has(wl)){seen.add(wl);docWords.push(w);}
+    }
+    const sys=await ask(post,{type:'completeWord',word:prefix},1200);
+    if(context.aborted)return null;
+    const merged=[...docWords];
+    if(Array.isArray(sys)) {
+      for(const item of sys) {
+        const w=String(item||'').trim(),wl=w.toLowerCase();
+        if(!w||!wl.startsWith(lower)||seen.has(wl))continue;
+        seen.add(wl);
+        merged.push(w);
+        if(merged.length>=8)break;
+      }
+    }
+    if(!merged.length)return null;
+    const cap=/^[A-Z][a-z]/.test(prefix);
+    const options=merged.slice(0,8).map(w=>({label:cap&&w[0]===w[0].toLowerCase()?w[0].toUpperCase()+w.slice(1):w}));
+    return {from:before.from,options,filter:false};
+  };
+}
+
 export function editorExtras(post,getPath) {return [
   search({top:true,createPanel:view=>new FindPanel(view)}),
   EditorState.phrases.compute([editorLanguage],state=>phrases[languageKey(state)]),
-  autocompletion({override:[wikiCompletions(post,getPath)],icons:false,activateOnTyping:true,closeOnBlur:true}),
+  autocompletion({override:[wikiCompletions(post,getPath),wordCompletions(post)],icons:false,activateOnTyping:true,closeOnBlur:true}),
   pastedLinks,pasteLink(post),
   Prec.high(keymap.of([
     {key:'Alt-Shift-ArrowUp',run:view=>moveCurrentBlock(view,-1)},
     {key:'Alt-Shift-ArrowDown',run:view=>moveCurrentBlock(view,1)},
     {key:'Mod-d',run:view=>duplicateCurrentBlock(view)},
+    {key:'ArrowRight',run:view=>completionStatus(view.state)==='active'?acceptCompletion(view):false},
     ...completionKeymap
   ])),
   keymap.of(searchKeymap)

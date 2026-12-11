@@ -1120,10 +1120,18 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         NotificationCenter.default.post(name:Notification.Name("acdianFindInPage"),object:nil,userInfo:["replace":replace,"split":splitFocused && splitEntry != nil])
     }
     func answerEditorRequest(_ value: [String:Any], reply: @escaping (String) -> Void) -> Bool {
-        guard let type = value["type"] as? String, ["listPages","fetchTitle","listHeadings","readEmbed","listTemplates"].contains(type), let id = value["request"] as? Int else { return false }
+        guard let type = value["type"] as? String, ["listPages","fetchTitle","listHeadings","readEmbed","listTemplates","completeWord"].contains(type), let id = value["request"] as? Int else { return false }
         func send(_ result: Any) {
             guard let data = try? JSONSerialization.data(withJSONObject:["id":id,"result":result]), let json = String(data:data,encoding:.utf8) else { return }
             reply("window.acdianReply&&window.acdianReply(\(json));")
+        }
+        if type == "completeWord" {
+            let word = (value["word"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+            guard word.count >= 3 else { send([]); return true }
+            let range = NSRange(location:0,length:(word as NSString).length)
+            let hits = NSSpellChecker.shared.completions(forPartialWordRange:range,in:word,language:"en",inSpellDocumentWithTag:0) ?? []
+            send(Array(hits.prefix(12)))
+            return true
         }
         if type == "listPages" { send(index?.files.filter { $0.ext == "md" }.map { String($0.relativePath.dropLast(3)) } ?? []); return true }
         if type == "listTemplates" {

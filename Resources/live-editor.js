@@ -60,7 +60,7 @@ titleBlock.addEventListener('focus',()=>{if(titleBlock.querySelector('.cm-title-
 titleBlock.addEventListener('blur',()=>{if(!typedTitle()||typedTitle()===metadata.pageTitle)paintTitle();post({type:'titleEnded',currentPath:metadata.currentPath});});
 const localeExtensions=()=>{
   const strings=messagesForLanguage(metadata.language);
-  return [editorLanguage.of(metadata.language),placeholder(strings.placeholder),EditorView.contentAttributes.of({lang:metadata.language,'aria-label':strings.editorLabel})];
+  return [editorLanguage.of(metadata.language),placeholder(strings.placeholder),EditorView.contentAttributes.of({lang:metadata.language,'aria-label':strings.editorLabel,spellcheck:'true'})];
 };
 const isImageTarget = target => /\.(?:png|jpe?g|gif|webp|svg|avif|bmp|heic|tiff?)(?:#|$)/i.test(target);
 const isMediaOrPDFTarget = target => isImageTarget(target) || /\.(?:pdf|mp4|mov|m4v|webm|mkv|avi|mp3|m4a|wav)(?:#|$)/i.test(target);
