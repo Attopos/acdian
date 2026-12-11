@@ -281,7 +281,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         "沉浸阅读模式": ("Focus Reading Mode", "Modo lectura inmersiva"),
         "退出沉浸模式": ("Exit Focus Mode", "Salir del modo inmersivo"),
         "继续阅读": ("Continue reading", "Seguir leyendo"),
-        "已安全存入系统钥匙串": ("Saved securely in Keychain", "Guardado en Llavero"),
+        "已安全存入本机": ("Saved locally (0600)", "Guardado localmente"),
         "未配置 API Key": ("API Key not set", "Sin API Key"),
         "清除": ("Clear", "Borrar"),
         "AI 总结当前页": ("AI Summarize Current Page", "Resumir página con IA"),

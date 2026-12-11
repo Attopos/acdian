@@ -1154,7 +1154,7 @@ struct SettingsPanel: View {
                 VStack(alignment:.leading,spacing:8) {
                     HStack(spacing:6) {
                         Circle().fill(model.aiKeyConfigured ? Color.green : Color.secondary.opacity(0.35)).frame(width:6,height:6)
-                        Text(model.localized(model.aiKeyConfigured ? "已安全存入系统钥匙串" : "未配置 API Key")).font(.system(size:11)).foregroundStyle(.secondary)
+                        Text(model.localized(model.aiKeyConfigured ? "已安全存入本机" : "未配置 API Key")).font(.system(size:11)).foregroundStyle(.secondary)
                         Spacer()
                         if model.aiKeyConfigured {
                             Button(model.localized(testingAI ? "测试中…" : "测试")) { runAITest() }
