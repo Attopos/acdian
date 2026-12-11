@@ -192,7 +192,7 @@ const icons={
   collapse:svg(['M5 6l4 4-4 4','M11 6l4 4-4 4'])
 };
 const GAP=10,CARD=268,COLUMN=300,HEADER=52;
-const COLUMN_GAP=48,TEXT_MIN=480,PAGE=860;
+const COLUMN_GAP=48,TEXT_MIN=480,PAGE=900;
 const collapsedKey='acdian.commentsCollapsed';
 const storedCollapsed=()=>{try{return localStorage.getItem(collapsedKey)==='1';}catch{return false;}};
 

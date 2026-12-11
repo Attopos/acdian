@@ -235,7 +235,7 @@ struct ContentView: View {
     }
     private var centerShift: CGFloat { 0 }
     static func pageLeft(_ width: CGFloat, shift: CGFloat, wide: Bool = false) -> CGFloat {
-        let col: CGFloat = wide ? min(1260,max(0,width - 32)) : 860
+        let col: CGFloat = wide ? min(1260,max(0,width - 32)) : 900
         return max(0,((width - col) / 2 - shift).rounded(.down))
     }
     static func pageSide(_ width: CGFloat) -> CGFloat { width > 700 ? 58 : width > 450 ? 28 : 19 }
@@ -530,7 +530,7 @@ struct DraftTitleView: View {
             }
         }
         .padding(.horizontal,side).padding(.top,43).padding(.bottom,8)
-        .frame(maxWidth:model.widePage ? 1260 : 860,alignment:.leading)
+        .frame(maxWidth:model.widePage ? 1260 : 900,alignment:.leading)
         .padding(.leading,left)
         .frame(maxWidth:.infinity,alignment:.leading)
         .onAppear { titleFocused = true }
