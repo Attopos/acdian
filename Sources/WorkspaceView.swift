@@ -6,6 +6,7 @@ struct WorkspaceView: View {
     @State private var query = ""
     @State private var showFindBar = false
     @State private var selectedDomain: String?
+    @State private var selectedSub: String?
     @FocusState private var findFocused: Bool
 
     private var document: WorkspaceDocument? {
@@ -26,54 +27,58 @@ struct WorkspaceView: View {
         if let doc = document {
             let needle = showFindBar ? AppModel.searchFold(query.trimmingCharacters(in:.whitespaces)) : ""
             let allItems = unifiedItems(doc,needle:needle)
-            let domains = uniqueDomains(allItems)
+            let groups = buildDomainGroups(allItems)
             let hasRoot = allItems.contains { $0.domain.isEmpty }
-            let showFilterBar = domains.count > 1 || (domains.count == 1 && hasRoot)
-            let activeDomain = selectedDomain.flatMap { domains.contains($0) ? $0 : nil }
+            let showRail = groups.count > 1 || (groups.count == 1 && hasRoot)
+            let activeDomain = selectedDomain.flatMap { top in groups.contains { $0.name == top } ? top : nil }
             let items = activeDomain == nil ? allItems : allItems.filter { $0.domain == activeDomain }
             ScrollView {
-                VStack(alignment:.leading,spacing:22) {
-                    VStack(alignment:.leading,spacing:8) {
-                        header(doc)
-                        if activeDomain == nil, let mod = model.activeModule, let resume = model.lastReadPage(in:mod) {
-                            ContinueReadingRow(title:AppModel.editableName(resume)) { model.open(resume) }
-                        }
-                        if showFilterBar {
-                            SubtagFilterBar(domains:domains,allLabel:model.localized("全部"),selected:$selectedDomain)
-                                .padding(.top,4)
-                        }
+                HStack(alignment:.top,spacing:44) {
+                    if showRail {
+                        SubtagRail(groups:groups,totalCount:allItems.count,allLabel:model.localized("全部"),selectedTop:$selectedDomain,selectedSub:$selectedSub)
+                            .frame(width:184,alignment:.leading)
+                            .padding(.top,10)
                     }
-                    if items.isEmpty {
-                        emptyState
-                    } else {
-                        LazyVStack(alignment:.leading,spacing:0) {
-                            ForEach(Array(items.enumerated()),id:\.element.id) { index, item in
-                                if index > 0 {
-                                    Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,10)
-                                }
-                                WorkspaceIndexRow(title:item.title,domain:item.domain,showDomainOnHover:activeDomain == nil && !item.domain.isEmpty,enabled:!(item.page ?? "").isEmpty,onOpen:{
-                                    if let page = item.page, !page.isEmpty { openPath(page) }
-                                },onDomain:{ picked in
-                                    withAnimation(.easeOut(duration:0.15)) { selectedDomain = selectedDomain == picked ? nil : picked }
-                                })
-                                .contextMenu {
-                                    if let raw = item.page, let entry = resolveEntry(raw) {
-                                        Button { model.openInSplit(entry) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
-                                        Button { model.services.reveal(entry.url) } label: { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
-                                        if !model.isReadOnly(entry.relativePath) {
-                                            MoveToMenu(entry:entry)
-                                            Divider()
-                                            Button(role:.destructive) { model.delete(entry) } label: { Label(model.localized("删除"),systemImage:"trash") }
+                    VStack(alignment:.leading,spacing:22) {
+                        VStack(alignment:.leading,spacing:6) {
+                            header(doc)
+                            if activeDomain == nil, let mod = model.activeModule, let resume = model.lastReadPage(in:mod) {
+                                ContinueReadingRow(title:AppModel.editableName(resume)) { model.open(resume) }
+                            }
+                        }
+                        if items.isEmpty {
+                            emptyState
+                        } else {
+                            LazyVStack(alignment:.leading,spacing:0) {
+                                ForEach(Array(items.enumerated()),id:\.element.id) { index, item in
+                                    if index > 0 {
+                                        Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,10)
+                                    }
+                                    WorkspaceIndexRow(title:item.title,domain:item.domain,showDomainOnHover:activeDomain == nil && !item.domain.isEmpty,enabled:!(item.page ?? "").isEmpty,onOpen:{
+                                        if let page = item.page, !page.isEmpty { openPath(page) }
+                                    },onDomain:{ picked in
+                                        withAnimation(.easeOut(duration:0.15)) { selectedDomain = selectedDomain == picked ? nil : picked }
+                                    })
+                                    .contextMenu {
+                                        if let raw = item.page, let entry = resolveEntry(raw) {
+                                            Button { model.openInSplit(entry) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
+                                            Button { model.services.reveal(entry.url) } label: { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
+                                            if !model.isReadOnly(entry.relativePath) {
+                                                MoveToMenu(entry:entry)
+                                                Divider()
+                                                Button(role:.destructive) { model.delete(entry) } label: { Label(model.localized("删除"),systemImage:"trash") }
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
+                    .frame(maxWidth:.infinity,alignment:.leading)
                 }
-                .padding(.horizontal,52)
+                .padding(.horizontal,48)
                 .padding(.vertical,44)
-                .frame(maxWidth:760,alignment:.leading)
+                .frame(maxWidth:showRail ? 980 : 760,alignment:.leading)
                 .frame(maxWidth:.infinity)
             }
             .background(PaperSurface())
@@ -94,6 +99,7 @@ struct WorkspaceView: View {
                 showFindBar = false
                 query = ""
                 selectedDomain = nil
+                selectedSub = nil
             }
         } else {
             VStack(spacing:12) {
@@ -190,13 +196,14 @@ struct WorkspaceView: View {
         }
     }
 
-    private func uniqueDomains(_ items: [EntryItem]) -> [String] {
-        var seen = Set<String>()
-        var result: [String] = []
-        for item in items {
-            if !item.domain.isEmpty && seen.insert(item.domain).inserted { result.append(item.domain) }
+    private func buildDomainGroups(_ items: [EntryItem]) -> [SubtagGroup] {
+        var order: [String] = []
+        var counts: [String:Int] = [:]
+        for item in items where !item.domain.isEmpty {
+            if counts[item.domain] == nil { order.append(item.domain) }
+            counts[item.domain,default:0] += 1
         }
-        return result
+        return order.map { SubtagGroup(name:$0,count:counts[$0] ?? 0,children:[]) }
     }
 
     private func resolveEntry(_ raw: String) -> VaultEntry? {

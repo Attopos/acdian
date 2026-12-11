@@ -437,127 +437,227 @@ private struct ModuleDropDelegate: DropDelegate {
 struct ModuleHomeView: View {
     @EnvironmentObject var model: AppModel
     let module: PageModule
-    @State private var selectedDomain: String?
+    @State private var selectedTop: String?
+    @State private var selectedSub: String?
     var body: some View {
         let prefix = module.folder + "/"
         let pages: [VaultEntry] = model.memo("pages:" + module.folder) { (model.index?.files ?? []).filter { $0.relativePath.hasPrefix(prefix) && $0.ext == "md" } }
         let sorted: [VaultEntry] = model.memo("sorted:" + module.folder) { Array(pages.sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }.prefix(200)) }
-        let domains = uniqueDomains(sorted,prefix:prefix)
-        let hasRoot = sorted.contains { pageDomain($0,prefix:prefix).isEmpty }
-        let showFilterBar = domains.count > 1 || (domains.count == 1 && hasRoot)
-        let activeDomain = selectedDomain.flatMap { domains.contains($0) ? $0 : nil }
-        let visible = activeDomain == nil ? sorted : sorted.filter { pageDomain($0,prefix:prefix) == activeDomain }
+        let groups = buildSubtagGroups(sorted,prefix:prefix)
+        let hasRoot = sorted.contains { pageParts($0,prefix:prefix).isEmpty }
+        let showRail = groups.count > 1 || (groups.count == 1 && (!groups[0].children.isEmpty || hasRoot))
+        let activeTop = selectedTop.flatMap { top in groups.contains { $0.name == top } ? top : nil }
+        let activeSub = activeTop.flatMap { top in
+            selectedSub.flatMap { sub in
+                groups.first { $0.name == top }?.children.contains { $0.name == sub } == true ? sub : nil
+            }
+        }
+        let visible = sorted.filter { page in
+            guard let activeTop else { return true }
+            let parts = pageParts(page,prefix:prefix)
+            guard parts.first == activeTop else { return false }
+            guard let activeSub else { return true }
+            return parts.count > 1 && parts.dropFirst().joined(separator:" / ") == activeSub
+        }
         ScrollView {
-            VStack(alignment:.leading,spacing:22) {
-                VStack(alignment:.leading,spacing:8) {
-                    Text(module.name)
-                        .font(.system(size:32,weight:.bold,design:.serif))
-                        .tracking(-0.3)
-                        .padding(.horizontal,10)
-                    if activeDomain == nil, let resume = model.lastReadPage(in:module) {
-                        ContinueReadingRow(title:AppModel.editableName(resume)) { model.open(resume) }
-                    }
-                    if showFilterBar {
-                        SubtagFilterBar(domains:domains,allLabel:model.localized("全部"),selected:$selectedDomain)
-                            .padding(.top,4)
-                    }
+            HStack(alignment:.top,spacing:44) {
+                if showRail {
+                    SubtagRail(groups:groups,totalCount:sorted.count,allLabel:model.localized("全部"),selectedTop:$selectedTop,selectedSub:$selectedSub)
+                        .frame(width:184,alignment:.leading)
+                        .padding(.top,10)
                 }
-                if visible.isEmpty {
-                    Text(model.localized("这个模块还没有页面，按 ⌘N 新建。"))
-                        .font(.system(size:13.5))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal,10)
-                        .padding(.top,24)
-                } else {
-                    LazyVStack(alignment:.leading,spacing:0) {
-                        ForEach(Array(visible.enumerated()),id:\.element.id) { index, page in
-                            if index > 0 {
-                                Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,10)
-                            }
-                            let domain = pageDomain(page,prefix:prefix)
-                            ModuleIndexRow(title:AppModel.editableName(page),domain:domain,showDomainOnHover:activeDomain == nil && !domain.isEmpty,onOpen:{ model.open(page) },onDomain:{ picked in
-                                withAnimation(.easeOut(duration:0.15)) { selectedDomain = selectedDomain == picked ? nil : picked }
-                            })
-                                .contextMenu {
-                                    Button { model.openInSplit(page) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
-                                    Button { model.services.reveal(page.url) } label: { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
-                                    if !model.isReadOnly(page.relativePath) {
-                                        MoveToMenu(entry:page)
-                                        Divider()
-                                        Button(role:.destructive) { model.delete(page) } label: { Label(model.localized("删除"),systemImage:"trash") }
-                                    }
+                VStack(alignment:.leading,spacing:22) {
+                    VStack(alignment:.leading,spacing:6) {
+                        Text(module.name)
+                            .font(.system(size:32,weight:.bold,design:.serif))
+                            .tracking(-0.3)
+                            .padding(.horizontal,10)
+                        if activeTop == nil, let resume = model.lastReadPage(in:module) {
+                            ContinueReadingRow(title:AppModel.editableName(resume)) { model.open(resume) }
+                        }
+                    }
+                    if visible.isEmpty {
+                        Text(model.localized("这个模块还没有页面，按 ⌘N 新建。"))
+                            .font(.system(size:13.5))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal,10)
+                            .padding(.top,24)
+                    } else {
+                        LazyVStack(alignment:.leading,spacing:0) {
+                            ForEach(Array(visible.enumerated()),id:\.element.id) { index, page in
+                                if index > 0 {
+                                    Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,10)
                                 }
+                                let parts = pageParts(page,prefix:prefix)
+                                let hoverLabel = rowDomainHint(parts:parts,activeTop:activeTop,activeSub:activeSub)
+                                ModuleIndexRow(title:AppModel.editableName(page),domain:hoverLabel,showDomainOnHover:!hoverLabel.isEmpty,onOpen:{ model.open(page) },onDomain:{ _ in
+                                    guard let top = parts.first else { return }
+                                    let sub = parts.count > 1 ? parts.dropFirst().joined(separator:" / ") : nil
+                                    withAnimation(.easeOut(duration:0.15)) {
+                                        if activeTop == nil {
+                                            selectedTop = top
+                                            selectedSub = nil
+                                        } else {
+                                            selectedTop = top
+                                            selectedSub = sub
+                                        }
+                                    }
+                                })
+                                    .contextMenu {
+                                        Button { model.openInSplit(page) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
+                                        Button { model.services.reveal(page.url) } label: { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
+                                        if !model.isReadOnly(page.relativePath) {
+                                            MoveToMenu(entry:page)
+                                            Divider()
+                                            Button(role:.destructive) { model.delete(page) } label: { Label(model.localized("删除"),systemImage:"trash") }
+                                        }
+                                    }
+                            }
                         }
                     }
                 }
+                .frame(maxWidth:.infinity,alignment:.leading)
             }
-            .padding(.horizontal,52)
+            .padding(.horizontal,48)
             .padding(.vertical,44)
-            .frame(maxWidth:760,alignment:.leading)
+            .frame(maxWidth:showRail ? 980 : 760,alignment:.leading)
             .frame(maxWidth:.infinity)
         }
         .background(PaperSurface())
-        .onChange(of:module.id) { _, _ in selectedDomain = nil }
+        .onChange(of:module.id) { _, _ in selectedTop = nil; selectedSub = nil }
     }
-    private func pageDomain(_ page: VaultEntry, prefix: String) -> String {
-        String(page.relativePath.dropFirst(prefix.count)).components(separatedBy:"/").dropLast().joined(separator:" / ")
+    private func pageParts(_ page: VaultEntry, prefix: String) -> [String] {
+        Array(String(page.relativePath.dropFirst(prefix.count)).components(separatedBy:"/").dropLast()).filter { !$0.isEmpty }
     }
-    private func uniqueDomains(_ pages: [VaultEntry], prefix: String) -> [String] {
-        var seen = Set<String>()
-        var result: [String] = []
+    private func rowDomainHint(parts: [String], activeTop: String?, activeSub: String?) -> String {
+        if activeSub != nil || parts.isEmpty { return "" }
+        if activeTop == nil { return parts.joined(separator:" / ") }
+        return parts.count > 1 ? parts.dropFirst().joined(separator:" / ") : ""
+    }
+    private func buildSubtagGroups(_ pages: [VaultEntry], prefix: String) -> [SubtagGroup] {
+        var topOrder: [String] = []
+        var topCounts: [String:Int] = [:]
+        var childOrder: [String:[String]] = [:]
+        var childCounts: [String:[String:Int]] = [:]
         for page in pages {
-            let domain = pageDomain(page,prefix:prefix)
-            if !domain.isEmpty && seen.insert(domain).inserted { result.append(domain) }
+            let parts = pageParts(page,prefix:prefix)
+            guard let top = parts.first else { continue }
+            if topCounts[top] == nil { topOrder.append(top) }
+            topCounts[top,default:0] += 1
+            if parts.count > 1 {
+                let sub = parts.dropFirst().joined(separator:" / ")
+                if childCounts[top]?[sub] == nil { childOrder[top,default:[]].append(sub) }
+                childCounts[top,default:[:]][sub,default:0] += 1
+            }
         }
-        return result
+        return topOrder.map { top in
+            let children = (childOrder[top] ?? []).map { SubtagChild(name:$0,count:childCounts[top]?[$0] ?? 0) }
+            return SubtagGroup(name:top,count:topCounts[top] ?? 0,children:children)
+        }
     }
 }
 
-struct SubtagFilterBar: View {
-    let domains: [String]
+struct SubtagChild: Identifiable {
+    let name: String
+    let count: Int
+    var id: String { name }
+}
+
+struct SubtagGroup: Identifiable {
+    let name: String
+    let count: Int
+    let children: [SubtagChild]
+    var id: String { name }
+}
+
+struct SubtagRail: View {
+    let groups: [SubtagGroup]
+    let totalCount: Int
     let allLabel: String
-    @Binding var selected: String?
+    @Binding var selectedTop: String?
+    @Binding var selectedSub: String?
 
     var body: some View {
-        ScrollView(.horizontal,showsIndicators:false) {
-            HStack(spacing:16) {
-                SubtagFilterTab(label:allLabel,active:selected == nil) {
-                    withAnimation(.easeOut(duration:0.15)) { selected = nil }
+        let singleParent = groups.count == 1
+        VStack(alignment:.leading,spacing:2) {
+            SubtagRailRow(label:allLabel,count:totalCount,active:selectedTop == nil,indented:false) {
+                withAnimation(.easeOut(duration:0.15)) {
+                    selectedTop = nil
+                    selectedSub = nil
                 }
-                ForEach(domains,id:\.self) { domain in
-                    SubtagFilterTab(label:domain,active:selected == domain) {
-                        withAnimation(.easeOut(duration:0.15)) { selected = selected == domain ? nil : domain }
+            }
+            ForEach(groups) { group in
+                let isTopActive = selectedTop == group.name && selectedSub == nil
+                let isExpanded = (selectedTop == group.name || singleParent) && !group.children.isEmpty
+                SubtagRailRow(label:group.name,count:group.count,active:isTopActive,indented:false) {
+                    withAnimation(.easeOut(duration:0.15)) {
+                        if selectedTop == group.name && selectedSub == nil {
+                            selectedTop = nil
+                        } else {
+                            selectedTop = group.name
+                            selectedSub = nil
+                        }
+                    }
+                }
+                if isExpanded {
+                    VStack(alignment:.leading,spacing:1) {
+                        ForEach(group.children) { child in
+                            let isSubActive = selectedTop == group.name && selectedSub == child.name
+                            SubtagRailRow(label:child.name,count:child.count,active:isSubActive,indented:true) {
+                                withAnimation(.easeOut(duration:0.15)) {
+                                    if isSubActive {
+                                        selectedTop = group.name
+                                        selectedSub = nil
+                                    } else {
+                                        selectedTop = group.name
+                                        selectedSub = child.name
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .padding(.leading,12)
+                    .overlay(alignment:.leading) {
+                        Rectangle().fill(Color.faint).frame(width:1).padding(.leading,6).padding(.vertical,4)
                     }
                 }
             }
-            .padding(.horizontal,10)
         }
     }
 }
 
-private struct SubtagFilterTab: View {
+private struct SubtagRailRow: View {
     let label: String
+    let count: Int
     let active: Bool
+    let indented: Bool
     let action: () -> Void
     @State private var hovered = false
 
     var body: some View {
         Button(action:action) {
-            VStack(spacing:4) {
-                Text(label)
-                    .font(.system(size:12.5,weight:active ? .medium : .regular))
-                    .foregroundStyle(active ? Color.acPink : (hovered ? Color.primary : Color.secondary.opacity(0.72)))
-                    .lineLimit(1)
-                Rectangle()
+            HStack(spacing:6) {
+                RoundedRectangle(cornerRadius:1)
                     .fill(active ? Color.acPink : .clear)
-                    .frame(height:1.5)
+                    .frame(width:2,height:indented ? 11 : 13)
+                Text(label)
+                    .font(.system(size:indented ? 12 : 12.5,weight:active ? .medium : .regular))
+                    .foregroundStyle(active ? Color.acPink : (hovered ? Color.primary : Color.secondary.opacity(indented ? 0.68 : 0.78)))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength:4)
+                Text("\(count)")
+                    .font(.system(size:10.5).monospacedDigit())
+                    .foregroundStyle(active ? Color.acPink.opacity(0.75) : Color.secondary.opacity(hovered ? 0.55 : 0.35))
             }
-            .fixedSize(horizontal:true,vertical:false)
-            .padding(.top,2)
+            .padding(.horizontal,6)
+            .padding(.vertical,indented ? 4.5 : 5.5)
+            .background(hovered && !active ? Color.wash : .clear,in:RoundedRectangle(cornerRadius:6,style:.continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
+        .help(label)
     }
 }
 
