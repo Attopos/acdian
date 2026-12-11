@@ -33,8 +33,9 @@ struct WorkspaceView: View {
             let showRail = groups.count > 1 || (groups.count == 1 && hasRoot)
             let activeDomain = selectedDomain.flatMap { top in groups.contains { $0.name == top } ? top : nil }
             let items = activeDomain == nil ? allItems : allItems.filter { $0.domain == activeDomain }
-            ScrollView {
-                HStack(alignment:.top,spacing:48) {
+            GeometryReader { viewport in
+                ScrollView {
+                    HStack(alignment:.top,spacing:48) {
                     if showRail {
                         SubtagRail(groups:groups,totalCount:allItems.count,allLabel:model.localized("全部"),selectedTop:$selectedDomain,selectedSub:$selectedSub)
                             .frame(width:208,alignment:.leading)
@@ -96,12 +97,18 @@ struct WorkspaceView: View {
                 .padding(.horizontal,48)
                 .padding(.vertical,44)
                 .frame(maxWidth:showRail ? 1020 : 760,alignment:.leading)
-                .frame(maxWidth:.infinity)
+                .frame(maxWidth:.infinity,minHeight:viewport.size.height,alignment:.top)
+                .overlay {
+                    if let mod = model.activeModule {
+                        HomepageStickerCanvas(moduleFolder:mod.folder,contentWidth:showRail ? 1020 : 760)
+                    }
+                }
             }
+            .scrollIndicators(.hidden)
             .background(Color.clear)
-            .overlay {
+            .overlay(alignment:.bottom) {
                 if let mod = model.activeModule {
-                    HomepageStickerLayer(moduleFolder:mod.folder,contentWidth:showRail ? 1020 : 760)
+                    HomepageStickerEditBar(moduleFolder:mod.folder)
                 }
             }
             .contextMenu {
@@ -130,6 +137,7 @@ struct WorkspaceView: View {
                 query = ""
                 selectedDomain = nil
                 selectedSub = nil
+            }
             }
         } else {
             VStack(spacing:12) {

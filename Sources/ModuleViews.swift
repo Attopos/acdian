@@ -489,8 +489,9 @@ struct ModuleHomeView: View {
             guard let activeSub else { return true }
             return parts.count > 1 && parts.dropFirst().joined(separator:" / ") == activeSub
         }
-        ScrollView {
-            HStack(alignment:.top,spacing:48) {
+        GeometryReader { viewport in
+            ScrollView {
+                HStack(alignment:.top,spacing:48) {
                 if showRail {
                     SubtagRail(groups:groups,totalCount:sorted.count,allLabel:model.localized("全部"),selectedTop:$selectedTop,selectedSub:$selectedSub)
                         .frame(width:208,alignment:.leading)
@@ -562,11 +563,15 @@ struct ModuleHomeView: View {
             .padding(.horizontal,48)
             .padding(.vertical,44)
             .frame(maxWidth:showRail ? 1020 : 760,alignment:.leading)
-            .frame(maxWidth:.infinity)
+            .frame(maxWidth:.infinity,minHeight:viewport.size.height,alignment:.top)
+            .overlay {
+                HomepageStickerCanvas(moduleFolder:module.folder,contentWidth:showRail ? 1020 : 760)
+            }
         }
+        .scrollIndicators(.hidden)
         .background(Color.clear)
-        .overlay {
-            HomepageStickerLayer(moduleFolder:module.folder,contentWidth:showRail ? 1020 : 760)
+        .overlay(alignment:.bottom) {
+            HomepageStickerEditBar(moduleFolder:module.folder)
         }
         .contextMenu {
             Button { model.pickAndAddSticker(for:module.folder) } label: { Label(model.localized("添加贴纸…"),systemImage:"photo.badge.plus") }
@@ -575,6 +580,7 @@ struct ModuleHomeView: View {
             }
         }
         .onChange(of:module.id) { _, _ in selectedTop = nil; selectedSub = nil; model.editingStickers = false }
+        }
     }
     private struct PageSection: Identifiable {
         let id: String

@@ -315,7 +315,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let existing = stickers.filter { $0.module == moduleFolder }
         let side: HomepageSticker.Side = existing.count % 2 == 0 ? .right : .left
         let relY = min(0.82,max(0.18,0.28 + Double(existing.count % 4) * 0.16))
-        let sticker = HomepageSticker(id:UUID().uuidString.lowercased(),module:moduleFolder,file:relPath,side:side,relX:0.5,relY:relY,size:132,rotation:Double(existing.count % 2 == 0 ? -3 : 3),multiply:false)
+        let sticker = HomepageSticker(id:UUID().uuidString.lowercased(),module:moduleFolder,file:relPath,side:side,relX:0.5,relY:relY,size:0.58,rotation:Double(existing.count % 2 == 0 ? -3 : 3),multiply:false)
         stickers.append(sticker)
         StickerStore.save(stickers,root:root)
         editingStickers = true
