@@ -126,6 +126,7 @@ struct JDReferenceDrawer: View {
                         saveActive(newValue)
                     }
             } else {
+                #if os(macOS)
                 BookScrollView(accent:.acPink,inset:12,trailing:3) {
                     VStack(alignment:.leading,spacing:8) {
                         ForEach(Array(lines.enumerated()),id:\.offset) { _, raw in
@@ -136,6 +137,18 @@ struct JDReferenceDrawer: View {
                     .padding(16)
                     .frame(maxWidth:.infinity,alignment:.leading)
                 }
+                #else
+                ScrollView {
+                    VStack(alignment:.leading,spacing:8) {
+                        ForEach(Array(lines.enumerated()),id:\.offset) { _, raw in
+                            renderedLine(raw)
+                        }
+                    }
+                    .textSelection(.enabled)
+                    .padding(16)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+                }
+                #endif
             }
         }
         .background(Color.canvas)

@@ -101,7 +101,7 @@ struct LauncherView: View {
                     ForEach(present.filter { !$0.hidden || showHidden }) { module in
                         ModuleTile(module:module) { editing = .edit(module) }
                             .opacity(module.hidden ? 0.45 : 1)
-                            .onDrag { dragging = module.id; return NSItemProvider(object:(SidebarDrops.modulePrefix + module.id) as NSString) }
+                            .onDrag { dragging = module.id; return NSItemProvider(object:("acdian-module:" + module.id) as NSString) }
                             .onDrop(of:[.text],isTargeted:nil) { _ in
                                 if let dragging { model.moveModule(dragging,before:module.id) }
                                 dragging = nil; return true
@@ -227,254 +227,11 @@ struct ModuleEditor: View {
     }
 }
 
-struct ModuleSwitcher<Actions: View>: View {
-    @EnvironmentObject var model: AppModel
-    var highlighted = false
-    let edit: (ModuleEditorTarget) -> Void
-    @ViewBuilder var actions: Actions
-    @State private var open = false
-    @State private var hovering = false
-    var body: some View {
-        let active = model.activeModule
-        HStack(spacing:6) {
-            Button { open.toggle() } label: {
-                HStack(spacing:6) {
-                    if let active {
-                        Image(systemName:ModuleStyle.symbol(active.icon)).font(.system(size:12,weight:.medium)).foregroundStyle(ModuleStyle.tile(active.color)).frame(width:15)
-                        Text(active.name).font(.system(size:13,weight:.semibold)).foregroundStyle(.primary).lineLimit(1).truncationMode(.tail)
-                    } else {
-                        Image(systemName:"square.grid.2x2").font(.system(size:11.5,weight:.medium)).foregroundStyle(.secondary).frame(width:15)
-                        Text(model.localized("全部模块")).font(.system(size:13,weight:.semibold)).foregroundStyle(.primary).lineLimit(1)
-                    }
-                    Image(systemName:"chevron.up.chevron.down").font(.system(size:8.5,weight:.semibold)).foregroundStyle(.tertiary)
-                }
-                .padding(.horizontal,7).frame(height:28)
-                .background(highlighted ? Color.acPink.opacity(0.12) : (hovering || open ? Color.wash : .clear),in:RoundedRectangle(cornerRadius:6))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .onHover { hovering = $0 }
-            .help(active?.name ?? model.localized("全部模块"))
-            .popover(isPresented:$open,arrowEdge:.bottom) {
-                ModuleSwitcherPopover(open:$open,edit:edit).environmentObject(model)
-            }
-            .contextMenu {
-                if let active {
-                    Button { model.showModuleHome(active.id) } label: { Label(model.localized("打开"),systemImage:"arrow.up.forward.app") }
-                    Button { edit(.edit(active)) } label: { Label(model.localized("编辑模块…"),systemImage:"slider.horizontal.3") }
-                    Button { model.setModuleHidden(active.id,true) } label: { Label(model.localized("隐藏"),systemImage:"eye.slash") }
-                    Divider()
-                    if let root = model.index?.root {
-                        Button { NSWorkspace.shared.activateFileViewerSelecting([root.appendingPathComponent(active.folder)]) } label: { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
-                    }
-                    if active.kind == .pages {
-                        Button(role:.destructive) { model.confirmDeleteModule(active.id) } label: { Label(model.localized("删除模块…"),systemImage:"trash") }
-                    }
-                }
-            }
-            Spacer(minLength:4)
-            HStack(spacing:10) { actions }.font(.system(size:11.5,weight:.medium)).foregroundStyle(Color.secondary.opacity(0.75)).buttonStyle(.plain)
-        }
-        .padding(.horizontal,8).frame(height:32)
-    }
-}
-
-struct ModuleSwitcherPopover: View {
-    @EnvironmentObject var model: AppModel
-    @Binding var open: Bool
-    let edit: (ModuleEditorTarget) -> Void
-    @State private var dragging: String?
-    var body: some View {
-        let visible = model.presentModules.filter { !$0.hidden }
-        let content = visible.filter { $0.kind != .attachments }
-        let attachments = visible.filter { $0.kind == .attachments }
-        VStack(alignment:.leading,spacing:2) {
-            FacetRow(selected:model.activeModuleID == nil,action:{ model.enterModule(nil); open = false }) {
-                Image(systemName:"square.grid.2x2").font(.system(size:11.5)).frame(width:16)
-                Text(model.localized("全部模块"))
-            }
-            if !content.isEmpty {
-                Divider().padding(.vertical,3)
-                ForEach(content) { module in
-                    popoverRow(module)
-                }
-            }
-            if !attachments.isEmpty {
-                Divider().padding(.vertical,3)
-                ForEach(attachments) { module in
-                    popoverRow(module)
-                }
-            }
-            Divider().padding(.vertical,3)
-            FacetRow(selected:false,action:{ open = false; edit(.new) }) {
-                Image(systemName:"plus").font(.system(size:11,weight:.semibold)).frame(width:16)
-                Text(model.localized("新建模块"))
-            }.accessibilityIdentifier("newModule")
-        }
-        .padding(6)
-        .frame(width:214)
-        .environment(\.moduleDockDragging,$dragging)
-    }
-    private func popoverRow(_ module: PageModule) -> some View {
-        let active = model.activeModuleID == module.id
-        return FacetRow(selected:active,action:{
-            if active { model.showModuleHome(module.id) } else { model.enterModule(module.id) }
-            open = false
-        }) {
-            Image(systemName:ModuleStyle.symbol(module.icon)).font(.system(size:11.5,weight:.medium)).foregroundStyle(ModuleStyle.tile(module.color)).frame(width:16)
-            Text(module.name).lineLimit(1).truncationMode(.tail)
-            Spacer(minLength:4)
-            if active { Image(systemName:"checkmark").font(.system(size:10,weight:.semibold)).foregroundStyle(Color.acPink) }
-        }
-        .accessibilityIdentifier("sidebar-module-\(module.folder)")
-        .contextMenu {
-            Button { model.showModuleHome(module.id); open = false } label: { Label(model.localized("打开"),systemImage:"arrow.up.forward.app") }
-            Button { open = false; edit(.edit(module)) } label: { Label(model.localized("编辑模块…"),systemImage:"slider.horizontal.3") }
-            Button { model.setModuleHidden(module.id,true) } label: { Label(model.localized("隐藏"),systemImage:"eye.slash") }
-            Divider()
-            if let root = model.index?.root {
-                Button { NSWorkspace.shared.activateFileViewerSelecting([root.appendingPathComponent(module.folder)]) } label: { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
-            }
-            if module.kind == .pages {
-                Button(role:.destructive) { open = false; model.confirmDeleteModule(module.id) } label: { Label(model.localized("删除模块…"),systemImage:"trash") }
-            }
-        }
-    }
-}
-
-struct ModuleDock: View {
-    @EnvironmentObject var model: AppModel
-    let edit: (ModuleEditorTarget) -> Void
-    @State private var dragging: String?
-    @AppStorage("sidebarModulesCollapsed") private var collapsed = false
-    var body: some View {
-        let modules = model.presentModules.filter { !$0.hidden }
-        let folded = collapsed && model.activeModuleID != nil
-        VStack(alignment:.leading,spacing:1) {
-            SidebarSectionHeader(title:model.localized("模块"),highlighted:model.activeModuleID != nil) {
-                if model.activeModuleID != nil {
-                    Button { withAnimation(.easeInOut(duration:0.18)) { collapsed.toggle() } } label: { Image(systemName:"chevron.down").rotationEffect(.degrees(folded ? -90 : 0)) }
-                        .help(model.localized(folded ? "展开模块" : "收起模块"))
-                }
-                Button { edit(.new) } label: { Image(systemName:"plus") }.help(model.localized("新建模块")).accessibilityIdentifier("newModule")
-            }
-            ForEach(modules.filter { !folded || $0.id == model.activeModuleID }) { module in
-                ModuleDockTile(module:module,edit:edit)
-                    .onDrag { dragging = module.id; return NSItemProvider(object:(SidebarDrops.modulePrefix + module.id) as NSString) }
-            }
-        }
-        .environment(\.moduleDockDragging,$dragging)
-    }
-}
-
-struct SidebarSectionHeader<Actions: View>: View {
-    let title: String
-    var highlighted = false
-    @ViewBuilder var actions: Actions
-    var body: some View {
-        HStack(spacing:12) {
-            Text(title).font(.system(size:11,weight:.semibold)).tracking(0.4).lineLimit(1)
-                .foregroundStyle(highlighted ? Color.acPink : Color.secondary.opacity(0.7))
-            Spacer(minLength:8)
-            HStack(spacing:12) { actions }.font(.system(size:11.5,weight:.medium)).foregroundStyle(Color.secondary.opacity(0.8)).buttonStyle(.plain)
-        }
-        .padding(.horizontal,8).frame(height:26)
-    }
-}
-
-private struct ModuleDockDraggingKey: EnvironmentKey { static let defaultValue: Binding<String?> = .constant(nil) }
-extension EnvironmentValues {
-    var moduleDockDragging: Binding<String?> { get { self[ModuleDockDraggingKey.self] } set { self[ModuleDockDraggingKey.self] = newValue } }
-}
-
-struct ModuleDockTile: View {
-    @EnvironmentObject var model: AppModel
-    @Environment(\.moduleDockDragging) private var dragging
-    let module: PageModule
-    let edit: (ModuleEditorTarget) -> Void
-    @State private var hovering = false
-    @State private var dropTargeted = false
-    @State private var dropBelow: Bool?
-    @State private var rowHeight: CGFloat = 28
-    var body: some View {
-        let active = model.activeModuleID == module.id
-        let reordering = model.draggingPath == nil && dragging.wrappedValue != nil
-        Button { withAnimation(.easeInOut(duration:0.15)) { model.toggleModule(module.id) } } label: {
-            HStack(spacing:8) {
-                Image(systemName:ModuleStyle.symbol(module.icon)).font(.system(size:11.5,weight:.medium)).foregroundStyle(ModuleStyle.tile(module.color)).frame(width:16)
-                Text(module.name).font(.system(size:12.5,weight:active ? .semibold : .regular)).lineLimit(1).truncationMode(.tail)
-                Spacer(minLength:0)
-            }
-            .foregroundStyle(active ? Color.primary : Color.secondary)
-            .modifier(FacetRowBackground(selected:active,hovering:hovering || (dropTargeted && !reordering)))
-            .contentShape(Rectangle())
-            .background(GeometryReader { proxy in Color.clear.onAppear { rowHeight = proxy.size.height }.onChange(of:proxy.size.height) { rowHeight = $1 } })
-        }
-        .buttonStyle(.plain).help(module.name)
-        .accessibilityLabel(module.name)
-        .onHover { hovering = $0 }
-        .contextMenu {
-            Button { model.enterModule(module.id) } label: { Label(model.localized("打开"),systemImage:"arrow.up.forward.app") }
-            Button { edit(.edit(module)) } label: { Label(model.localized("编辑模块…"),systemImage:"slider.horizontal.3") }
-            Button { model.setModuleHidden(module.id,true) } label: { Label(model.localized("隐藏"),systemImage:"eye.slash") }
-            Divider()
-            Button { NSWorkspace.shared.activateFileViewerSelecting([model.index!.root.appendingPathComponent(module.folder)]) } label: { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
-            if module.kind == .pages {
-                Button(role:.destructive) { model.confirmDeleteModule(module.id) } label: { Label(model.localized("删除模块…"),systemImage:"trash") }
-            }
-        }
-        .overlay(alignment:dropBelow == true ? .bottom : .top) {
-            if let below = dropBelow {
-                HStack(spacing:0) {
-                    Circle().strokeBorder(Color.acPink,lineWidth:1.5).frame(width:7,height:7)
-                    Rectangle().fill(Color.acPink).frame(height:2)
-                }
-                .padding(.leading,4).offset(y:below ? 1.5 : -1.5).allowsHitTesting(false)
-            }
-        }
-        .onDrop(of:SidebarDrops.types,delegate:ModuleDropDelegate(module:module,model:model,dragging:dragging,height:rowHeight,targeted:$dropTargeted,below:$dropBelow))
-        .accessibilityIdentifier("sidebar-module-\(module.folder)")
-    }
-}
-
-private struct ModuleDropDelegate: DropDelegate {
-    let module: PageModule
-    let model: AppModel
-    let dragging: Binding<String?>
-    let height: CGFloat
-    @Binding var targeted: Bool
-    @Binding var below: Bool?
-    private var moving: String? { model.draggingPath == nil ? dragging.wrappedValue : nil }
-    private func place(_ info: DropInfo) {
-        guard let moving else { below = nil; return }
-        let lower = info.location.y > height / 2
-        let order = model.presentModules.filter { !$0.hidden }.map(\.id)
-        guard let from = order.firstIndex(of:moving), let at = order.firstIndex(of:module.id) else { below = nil; return }
-        let slot = at + (lower ? 1 : 0)
-        below = slot == from || slot == from + 1 ? nil : lower
-    }
-    func dropEntered(info: DropInfo) { targeted = true; place(info) }
-    func dropUpdated(info: DropInfo) -> DropProposal? { place(info); return DropProposal(operation:moving != nil ? .move : .copy) }
-    func dropExited(info: DropInfo) { targeted = false; below = nil }
-    func performDrop(info: DropInfo) -> Bool {
-        let lower = below
-        targeted = false; below = nil
-        if let moving {
-            dragging.wrappedValue = nil
-            if let lower { withAnimation(.easeInOut(duration:0.15)) { lower ? model.moveModule(moving,after:module.id) : model.moveModule(moving,before:module.id) } }
-            return true
-        }
-        let target = PageDropTarget(folder:module.folder)
-        return SidebarDrops.perform(info.itemProviders(for:SidebarDrops.types),target:target,model:model) { model.movePage($0,to:target) }
-    }
-}
-
 struct ModuleHomeView: View {
     @EnvironmentObject var model: AppModel
     let module: PageModule
     @State private var selectedTop: String?
     @State private var selectedSub: String?
-    @StateObject private var scrollState = BookScrollState()
     var body: some View {
         let prefix = module.folder + "/"
         let accent = ModuleStyle.accentColor(module.color)
@@ -497,7 +254,7 @@ struct ModuleHomeView: View {
             return parts.count > 1 && parts.dropFirst().joined(separator:" / ") == activeSub
         }
         GeometryReader { viewport in
-            ScrollView {
+            BookScrollView(accent:accent,inset:22,trailing:6) {
                 HStack(alignment:.top,spacing:48) {
                 if showRail {
                     SubtagRail(groups:groups,totalCount:sorted.count,allLabel:model.localized("全部"),selectedTop:$selectedTop,selectedSub:$selectedSub)
@@ -574,13 +331,8 @@ struct ModuleHomeView: View {
             .overlay {
                 HomepageStickerCanvas(moduleFolder:module.folder,contentWidth:showRail ? 1020 : 760,viewportHeight:viewport.size.height)
             }
-            .trackBookScroll(scrollState)
         }
-        .scrollIndicators(.hidden)
         .background(Color.clear)
-        .overlay(alignment:.trailing) {
-            BookOrnamentScrollbar(state:scrollState,accent:accent)
-        }
         .overlay(alignment:.bottom) {
             HomepageStickerEditBar(moduleFolder:module.folder)
         }
@@ -599,7 +351,7 @@ struct ModuleHomeView: View {
         let pages: [VaultEntry]
     }
     private func modulePageRow(_ page: VaultEntry, accent: Color) -> some View {
-        ModuleIndexRow(title:AppModel.editableName(page),accent:accent,onOpen:{ model.open(page) })
+        EditorialIndexRow(title:AppModel.editableName(page),accent:accent,onOpen:{ model.open(page) })
             .contextMenu {
                 Button { model.openInSplit(page) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
                 Button { model.services.reveal(page.url) } label: { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
@@ -876,9 +628,10 @@ struct EditorialSectionHeader: View {
     }
 }
 
-private struct ModuleIndexRow: View {
+struct EditorialIndexRow: View {
     let title: String
     let accent: Color
+    var enabled: Bool = true
     let onOpen: () -> Void
     @State private var hovered = false
 
@@ -897,17 +650,18 @@ private struct ModuleIndexRow: View {
                 Image(systemName:"arrow.up.right")
                     .font(.system(size:9,weight:.medium))
                     .foregroundStyle(accent.opacity(0.72))
-                    .opacity(hovered ? 1 : 0)
+                    .opacity(hovered && enabled ? 1 : 0)
                     .offset(x:hovered ? 0 : -3)
                 Spacer(minLength:0)
             }
             .padding(.vertical,7.5)
-            .offset(x:hovered ? 2.5 : 0)
+            .offset(x:hovered && enabled ? 2.5 : 0)
             .animation(.easeOut(duration:0.16),value:hovered)
             .frame(maxWidth:.infinity,alignment:.leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(!enabled)
         .onHover { hovered = $0 }
     }
 }

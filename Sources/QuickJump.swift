@@ -133,7 +133,7 @@ private struct JumpRow: View {
         let name = AppModel.editableName(entry)
         let facts = model.linkFacts[entry.relativePath]
         HStack(alignment:.top,spacing:12) {
-            Image(systemName:FileRow.symbol(ext:entry.ext)).font(.system(size:14)).foregroundStyle(Color.acPink).frame(width:16).padding(.top,2)
+            Image(systemName:FileRow.symbol(ext:entry.ext)).font(.system(size:14)).foregroundStyle(model.accentColor).frame(width:16).padding(.top,2)
             VStack(alignment:.leading,spacing:7) {
                 HStack(spacing:5) {
                     ForEach(AppModel.titleTags(name).tags,id:\.self) { tag in TaggedTitle(name:"【\(tag)】",size:14) }
@@ -151,7 +151,7 @@ private struct JumpRow: View {
         }
         .padding(.horizontal,18).padding(.vertical,chain ? 10 : 7)
         .frame(maxWidth:.infinity,alignment:.leading)
-        .background(selected ? Color.acPink.opacity(0.14) : .clear)
+        .background(selected ? model.accentColor.opacity(0.14) : .clear)
         .contentShape(Rectangle())
     }
     private var arrow: some View { Image(systemName:"arrow.right").font(.system(size:10,weight:.semibold)).foregroundStyle(.tertiary) }
@@ -184,7 +184,7 @@ struct VaultSearchView: View {
                     BookScrollView(accent:model.accentColor,inset:12,trailing:4) {
                         VStack(alignment:.leading,spacing:0) {
                             ForEach(Array(hits.enumerated()),id:\.element.id) { i,hit in
-                                SearchHitRow(hit:hit,query:text,selected:i == selection).id(i).onTapGesture { model.openHit(hit.entry,text:text) }
+                                SearchHitRow(hit:hit,query:text,selected:i == selection,accent:model.accentColor).id(i).onTapGesture { model.openHit(hit.entry,text:text) }
                             }
                             if hits.isEmpty { Text(model.localized("没有找到匹配的文件")).font(.system(size:12)).foregroundStyle(.tertiary).padding(18) }
                         }.padding(.vertical,6)
@@ -206,10 +206,11 @@ private struct SearchHitRow: View {
     let hit: AppModel.SearchHit
     let query: String
     let selected: Bool
+    let accent: Color
     var body: some View {
         let name = AppModel.editableName(hit.entry), folder = (hit.entry.relativePath as NSString).deletingLastPathComponent
         HStack(alignment:.top,spacing:12) {
-            Image(systemName:"doc.text").font(.system(size:14)).foregroundStyle(Color.acPink).frame(width:16).padding(.top,2)
+            Image(systemName:"doc.text").font(.system(size:14)).foregroundStyle(accent).frame(width:16).padding(.top,2)
             VStack(alignment:.leading,spacing:3) {
                 HStack(spacing:8) {
                     Text.highlighted(name,needle:query).font(.system(size:14,weight:.semibold)).lineLimit(1)
@@ -221,7 +222,7 @@ private struct SearchHitRow: View {
         }
         .padding(.horizontal,18).padding(.vertical,8)
         .frame(maxWidth:.infinity,alignment:.leading)
-        .background(selected ? Color.acPink.opacity(0.14) : .clear)
+        .background(selected ? accent.opacity(0.14) : .clear)
         .contentShape(Rectangle())
     }
 }

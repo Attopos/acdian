@@ -7,7 +7,6 @@ struct WorkspaceView: View {
     @State private var showFindBar = false
     @State private var selectedDomain: String?
     @State private var selectedSub: String?
-    @StateObject private var scrollState = BookScrollState()
     @FocusState private var findFocused: Bool
 
     private var document: WorkspaceDocument? {
@@ -105,13 +104,8 @@ struct WorkspaceView: View {
                         HomepageStickerCanvas(moduleFolder:folder,contentWidth:showRail ? 1020 : 760,viewportHeight:viewport.size.height)
                     }
                 }
-                .trackBookScroll(scrollState)
             }
-            .scrollIndicators(.hidden)
             .background(Color.clear)
-            .overlay(alignment:.trailing) {
-                BookOrnamentScrollbar(state:scrollState,accent:accent)
-            }
             .overlay(alignment:.bottom) {
                 if let mod = model.activeModule {
                     HomepageStickerEditBar(moduleFolder:mod.folder)
@@ -160,7 +154,7 @@ struct WorkspaceView: View {
     }
 
     private func workspaceItemRow(_ item: EntryItem, accent: Color) -> some View {
-        WorkspaceIndexRow(title:item.title,accent:accent,enabled:!(item.page ?? "").isEmpty) {
+        EditorialIndexRow(title:item.title,accent:accent,enabled:!(item.page ?? "").isEmpty) {
             if let page = item.page, !page.isEmpty { openPath(page) }
         }
         .contextMenu {
@@ -314,43 +308,5 @@ struct WorkspaceView: View {
 
     private func openPath(_ raw: String) {
         if let match = resolveEntry(raw) { model.open(match) }
-    }
-}
-
-private struct WorkspaceIndexRow: View {
-    let title: String
-    let accent: Color
-    let enabled: Bool
-    let onOpen: () -> Void
-    @State private var hovered = false
-
-    var body: some View {
-        Button(action:onOpen) {
-            HStack(spacing:9) {
-                Image(systemName:"doc.text")
-                    .font(.system(size:11.5,weight:.light))
-                    .foregroundStyle(hovered ? accent : Color.secondary.opacity(0.38))
-                    .frame(width:14,alignment:.center)
-                Text(title)
-                    .font(.editorial(14.5,weight:hovered ? .medium : .regular))
-                    .foregroundStyle(hovered ? Color.ink : Color.ink.opacity(0.84))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Image(systemName:"arrow.up.right")
-                    .font(.system(size:9,weight:.medium))
-                    .foregroundStyle(accent.opacity(0.72))
-                    .opacity(hovered && enabled ? 1 : 0)
-                    .offset(x:hovered ? 0 : -3)
-                Spacer(minLength:0)
-            }
-            .padding(.vertical,7.5)
-            .offset(x:hovered && enabled ? 2.5 : 0)
-            .animation(.easeOut(duration:0.16),value:hovered)
-            .frame(maxWidth:.infinity,alignment:.leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .onHover { hovered = $0 }
     }
 }

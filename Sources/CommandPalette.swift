@@ -57,7 +57,7 @@ struct CommandPaletteView: View {
                 BookScrollView(accent:model.accentColor,inset:12,trailing:4) {
                     VStack(alignment:.leading,spacing:0) {
                         ForEach(Array(items.enumerated()),id:\.element.id) { index,item in
-                            CommandPaletteRow(item:item,query:cleanNeedle,selected:index == selection)
+                            CommandPaletteRow(item:item,query:cleanNeedle,selected:index == selection,accent:model.accentColor)
                                 .id(index)
                                 .onTapGesture { execute(item) }
                         }
@@ -261,12 +261,13 @@ private struct CommandPaletteRow: View {
     let item: CommandPaletteView.Item
     let query: String
     let selected: Bool
+    let accent: Color
 
     var body: some View {
         HStack(alignment:item.snippet.isEmpty ? .center : .top,spacing:12) {
             Image(systemName:item.icon)
                 .font(.system(size:13.5,weight:.medium))
-                .foregroundStyle(Color.acPink)
+                .foregroundStyle(accent)
                 .frame(width:18)
                 .padding(.top,item.snippet.isEmpty ? 0 : 2)
             VStack(alignment:.leading,spacing:3) {
@@ -300,7 +301,7 @@ private struct CommandPaletteRow: View {
         }
         .padding(.leading,18).padding(.trailing,26).padding(.vertical,9)
         .frame(maxWidth:.infinity,alignment:.leading)
-        .background(selected ? Color.acPink.opacity(0.14) : .clear)
+        .background(selected ? accent.opacity(0.14) : .clear)
         .contentShape(Rectangle())
     }
 }

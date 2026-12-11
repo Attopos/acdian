@@ -608,70 +608,21 @@ struct ChromeTab: View {
         .contentShape(Rectangle())
     }
 }
-struct ChromeTabShape: Shape {
-    var flare: CGFloat = 8
-    var radius: CGFloat = 8
-    func path(in rect: CGRect) -> Path {
-        let w = rect.width, h = rect.height, f = flare, r = radius
-        var p = Path()
-        p.move(to:CGPoint(x:rect.minX,y:rect.minY + h))
-        p.addQuadCurve(to:CGPoint(x:rect.minX + f,y:rect.minY + h - f),control:CGPoint(x:rect.minX + f,y:rect.minY + h))
-        p.addLine(to:CGPoint(x:rect.minX + f,y:rect.minY + r))
-        p.addQuadCurve(to:CGPoint(x:rect.minX + f + r,y:rect.minY),control:CGPoint(x:rect.minX + f,y:rect.minY))
-        p.addLine(to:CGPoint(x:rect.minX + w - f - r,y:rect.minY))
-        p.addQuadCurve(to:CGPoint(x:rect.minX + w - f,y:rect.minY + r),control:CGPoint(x:rect.minX + w - f,y:rect.minY))
-        p.addLine(to:CGPoint(x:rect.minX + w - f,y:rect.minY + h - f))
-        p.addQuadCurve(to:CGPoint(x:rect.minX + w,y:rect.minY + h),control:CGPoint(x:rect.minX + w - f,y:rect.minY + h))
-        p.closeSubpath()
-        return p
-    }
-}
-struct NewTabButton: View {
-    @EnvironmentObject var model: AppModel
-    @State private var hovering = false
+struct TaggedTitle: View {
+    let name: String
+    var size: CGFloat = 13
+    var weight: Font.Weight = .regular
     var body: some View {
-        Button { model.splitFocused = false; model.newPageFromEditor() } label: {
-            Image(systemName:"plus").font(.system(size:13,weight:.medium)).frame(width:28,height:28)
-                .background(hovering ? Color.primary.opacity(0.08) : .clear,in:Circle()).contentShape(Circle())
+        let parts = AppModel.titleTags(name)
+        HStack(spacing:5) {
+            ForEach(parts.tags,id:\.self) { tag in
+                Text(tag).font(.system(size:size*0.78,weight:.medium)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                    .padding(.horizontal,5).frame(height:size+3)
+                    .background(Color.wash,in:Capsule())
+                    .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.18),lineWidth:0.5))
+            }
+            if !parts.title.isEmpty || parts.tags.isEmpty { Text(parts.tags.isEmpty ? name : parts.title).font(.system(size:size,weight:weight)).lineLimit(1) }
         }
-        .buttonStyle(.plain).foregroundStyle(.secondary).onHover { hovering = $0 }
-        .help(model.localized("新建页面 ⌘N")).accessibilityLabel(model.localized("新建页面 ⌘N"))
-    }
-}
-
-struct SidebarResizer: NSViewRepresentable {
-    @EnvironmentObject var model: AppModel
-    func makeNSView(context: Context) -> SidebarResizeHandle {
-        let view = SidebarResizeHandle(); view.model = model
-        view.setAccessibilityLabel(model.localized("调整侧栏宽度")); view.setAccessibilityRole(.splitter)
-        return view
-    }
-    func updateNSView(_ view: SidebarResizeHandle, context: Context) { view.model = model }
-}
-final class SidebarResizeHandle: NSView {
-    weak var model: AppModel?
-    private var startX: CGFloat = 0
-    private var startWidth: Double = 0
-    override var mouseDownCanMoveWindow: Bool { false }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func resetCursorRects() { addCursorRect(bounds,cursor:.resizeLeftRight) }
-    override func mouseDown(with event: NSEvent) {
-        guard let model else { return }
-        if event.clickCount == 2 { model.sidebarWidth = AppModel.defaultSidebarWidth; model.storeSidebarWidth(); return }
-        startX = event.locationInWindow.x; startWidth = model.sidebarWidth
-    }
-    override func mouseDragged(with event: NSEvent) {
-        guard let model else { return }
-        let width = (startWidth + Double(event.locationInWindow.x - startX)).rounded()
-        model.sidebarWidth = min(max(width,AppModel.sidebarWidths.lowerBound),AppModel.sidebarWidths.upperBound)
-    }
-    override func mouseUp(with event: NSEvent) { model?.storeSidebarWidth() }
-}
-struct SidebarToggle: View {
-    @EnvironmentObject var model: AppModel
-    var body: some View {
-        Button { withAnimation(.easeInOut(duration:0.18)) { model.showSidebar.toggle() } } label: { Image(systemName:"sidebar.left").font(.system(size:14)).frame(width:24,height:22).contentShape(Rectangle()) }
-            .buttonStyle(.plain).foregroundStyle(.secondary).help(model.localized("显示或隐藏侧栏") + " ⌃⌘S")
     }
 }
 struct DraftTitleView: View {
@@ -700,157 +651,6 @@ struct DraftTitleView: View {
 }
 
 
-struct SidebarView: View {
-    @EnvironmentObject var model: AppModel
-    @State private var rootDropTargeted = false
-    @State private var editingModule: ModuleEditorTarget?
-    @AppStorage("sidebarListMode") private var listMode = false
-    var body: some View {
-        VStack(spacing:0) {
-            HStack(spacing:9) { BrandMark(size:26,style:model.iconStyle); Text("ACdian").font(.system(size:18,weight:.semibold,design:.rounded)).tracking(-0.4); Spacer(); SidebarToggle() }.padding(.leading,18).padding(.trailing,14).frame(height:52)
-            ModuleSwitcher(highlighted:rootDropTargeted,edit:{ editingModule = $0 }) {
-                if let active = model.activeModule {
-                    if active.home != nil {
-                        let atHome = model.selected == nil && !model.showingTrash && !model.showingMarket
-                        Button { model.showModuleHome(active.id) } label: {
-                            Image(systemName:atHome ? "house.fill" : "house")
-                                .foregroundStyle(atHome ? Color.acPink : Color.secondary)
-                        }
-                        .help(model.localized("回到模块首页"))
-                    }
-                    Button { listMode.toggle() } label: { Image(systemName:listMode ? "list.bullet" : "folder") }.help(model.localized(listMode ? "按文件夹显示" : "按修改时间列出"))
-                    Menu {
-                        Button { model.newPageFromEditor() } label: { Label(model.localized("新建页面"),systemImage:"doc.badge.plus") }
-                        Button { model.newFolder(in:active.folder) } label: { Label(model.localized("新建文件夹"),systemImage:"folder.badge.plus") }
-                    } label: {
-                        Image(systemName:"plus")
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .help(model.localized("新建"))
-                }
-            }
-            .padding(.horizontal,4).padding(.bottom,4)
-            .onDrop(of:SidebarDrops.types,isTargeted:$rootDropTargeted) { providers in
-                let target = PageDropTarget(folder:model.activeModule?.folder ?? "")
-                model.endSidebarDrop()
-                return SidebarDrops.perform(providers,target:target,model:model) { model.movePage($0,to:target) }
-            }
-            Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,10).padding(.bottom,4)
-            ScrollView {
-                ThinScrollBar().frame(width:0,height:0)
-                VStack(alignment:.leading,spacing:6) {
-                    if model.activeModule != nil { modulePages }
-                    else { ModuleDock { editingModule = $0 } }
-                }.padding(.horizontal,10).padding(.bottom,20)
-            }.scrollIndicators(.never)
-            Spacer(minLength:0)
-            Rectangle().fill(Color.faint).frame(height:1)
-            HStack(spacing:2) {
-                SettingsButton().frame(width:30,height:28)
-                Spacer()
-                SidebarFooterButton(symbol:"trash",title:model.localized("垃圾桶"),active:model.showingTrash) { model.showTrash() }
-                    .accessibilityIdentifier("trashButton")
-                    .contextMenu { Button(role:.destructive) { model.confirmEmptyTrash() } label: { Label(model.localized("清空垃圾桶…"),systemImage:"trash.slash") }.disabled(model.trashEntries.isEmpty) }
-            }.padding(.horizontal,12).padding(.vertical,9)
-        }.background(Color.rail)
-        .sheet(item:$editingModule) { target in ModuleEditor(target:target).environmentObject(model) }
-        .onReceive(NotificationCenter.default.publisher(for:Notification.Name("acdianSearch"))) { _ in
-            model.showingJump = false
-            model.showingSearch = false
-            model.openCommandPalette()
-        }
-    }
-    private var modulePages: some View {
-        VStack(alignment:.leading,spacing:1) {
-            if listMode {
-                LazyVStack(spacing:1) { ForEach(model.filteredFiles.prefix(500)) { entry in FileRow(entry:entry,indent:0) } }
-            } else {
-                SidebarTree(entries:model.sidebarEntries)
-            }
-        }
-    }
-}
-struct SidebarTree: View {
-    @EnvironmentObject var model: AppModel
-    let entries: [VaultEntry]
-    private struct Row: Identifiable { let entry: VaultEntry; let depth: Int; var id: String { entry.relativePath } }
-    private func rows() -> [Row] {
-        var list: [Row] = []
-        let hidden = model.componentHiddenFolders.union(model.moduleHomes)
-        func add(_ entries: [VaultEntry], _ depth: Int) {
-            for entry in entries where !hidden.contains(entry.relativePath) {
-                list.append(Row(entry:entry,depth:depth))
-                if entry.isDirectory, model.isExpanded(entry,depth:depth) { add(entry.children ?? [],depth + 1) }
-            }
-        }
-        add(entries,0)
-        return list
-    }
-    var body: some View {
-        let _ = model.folderStateRevision
-        LazyVStack(spacing:1) { ForEach(rows()) { row in TreeRow(entry:row.entry,depth:row.depth) } }
-    }
-}
-private enum TreeLayout {
-    static let step: CGFloat = 16
-    static let folderBase: CGFloat = 8
-    static func folderLeading(_ depth: Int) -> CGFloat { folderBase + CGFloat(depth) * step }
-    static func fileLeading(_ depth: Int) -> CGFloat { depth == 0 ? 10 : CGFloat(depth) * step + 26 }
-    static func guideOffset(_ level: Int) -> CGFloat { folderBase + CGFloat(level) * step + 3.5 }
-}
-private struct IndentGuides: View {
-    let depth: Int
-    var body: some View {
-        if depth > 0 {
-            ZStack(alignment:.leading) {
-                ForEach(0..<depth,id:\.self) { level in
-                    Rectangle().fill(Color.primary.opacity(0.11)).frame(width:1)
-                        .offset(x:TreeLayout.guideOffset(level))
-                }
-            }.allowsHitTesting(false)
-        }
-    }
-}
-struct TreeRow: View {
-    @EnvironmentObject var model: AppModel
-    let entry: VaultEntry
-    let depth: Int
-    @State private var hovering = false
-    var body: some View {
-        let expanded = entry.isDirectory && model.isExpanded(entry,depth:depth)
-        if entry.isDirectory, model.renamingPath == entry.relativePath {
-            RenameRow(entry:entry,leading:TreeLayout.folderLeading(depth),folder:true,symbol:expanded ? "folder" : "folder.fill",tint:Color.secondary.opacity(0.65)).id(model.renamingSession)
-        } else if entry.isDirectory {
-            Button { model.setFolderExpanded(entry.relativePath,!expanded) } label: {
-                HStack(spacing:4) {
-                    Image(systemName:expanded ? "chevron.down" : "chevron.right").font(.system(size:8,weight:.semibold)).foregroundStyle(Color.secondary.opacity(expanded ? 0.72 : 0.45)).frame(width:8)
-                    Image(systemName:expanded ? "folder" : "folder.fill").font(.system(size:11.5)).foregroundStyle(Color.secondary.opacity(expanded ? 0.78 : 0.6)).frame(width:13)
-                    Text(entry.name).font(.system(size:12.5,weight:.medium)).lineLimit(1)
-                    Spacer(minLength:0)
-                }
-                .foregroundStyle(expanded ? Color.primary.opacity(0.84) : Color.secondary)
-                .padding(.leading,TreeLayout.folderLeading(depth)).padding(.trailing,8).frame(height:27)
-                .background(hovering ? Color.wash : .clear,in:RoundedRectangle(cornerRadius:5))
-                .overlay(alignment:.leading) { IndentGuides(depth:depth) }
-                .contentShape(Rectangle())
-            }.buttonStyle(.plain)
-            .onHover { hovering = $0 }
-            .simultaneousGesture(TapGesture(count:2).onEnded { model.startRenaming(entry) })
-            .contextMenu {
-                Button { if model.newFolder(near:entry) != nil { model.setFolderExpanded(entry.relativePath,true) } } label: { Label(model.localized("新建文件夹"),systemImage:"folder.badge.plus") }
-                Button { model.startRenaming(entry) } label: { Label(model.localized("重命名"),systemImage:"pencil") }
-                MoveToMenu(entry:entry)
-                Divider()
-                Button(role:.destructive) { model.delete(entry) } label: { Label(model.localized("删除"),systemImage:"trash") }
-            }
-            .sidebarDropIndicator(entry.relativePath,drag:model.drag)
-            .onDrag { model.draggingPath = entry.relativePath; return NSItemProvider(object:entry.relativePath as NSString) }
-            .onDrop(of:SidebarDrops.types,delegate:SidebarDropDelegate(model:model,entry:entry,height:27) { model.setFolderExpanded(entry.relativePath,true) })
-        } else { FileRow(entry:entry,indent:depth) }
-    }
-}
 struct HomeArea: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
@@ -865,242 +665,8 @@ struct HomeArea: View {
         .animation(ACMotion.silk,value:key)
     }
 }
-struct RenameRow: View {
-    @EnvironmentObject var model: AppModel
-    let entry: VaultEntry
-    let leading: CGFloat
-    var folder = false
-    let symbol: String
-    let tint: Color
-    var body: some View {
-        let name = AppModel.editableName(entry)
-        let stem = folder || name != entry.name ? name : (name as NSString).deletingPathExtension
-        HStack(spacing:folder ? 6 : 8) {
-            if folder { Image(systemName:"chevron.right").font(.system(size:8,weight:.semibold)).frame(width:8).foregroundStyle(.secondary) }
-            Image(systemName:symbol).font(.system(size:12)).frame(width:folder ? nil : 14).foregroundStyle(tint)
-            NameEditor(initial:name,selected:(stem as NSString).length) { typed in model.finishRenaming(entry.relativePath,to:typed) }
-                .frame(maxWidth:.infinity).padding(.horizontal,4).padding(.vertical,2)
-                .background(Color.wash,in:RoundedRectangle(cornerRadius:4))
-                .overlay(RoundedRectangle(cornerRadius:4).strokeBorder(Color.acPink.opacity(0.6)))
-        }.padding(.leading,leading).padding(.trailing,8).frame(height:29)
-    }
-}
-private struct NameEditor: NSViewRepresentable {
-    let initial: String
-    let selected: Int
-    let finish: (String?) -> Void
-    func makeCoordinator() -> Coordinator { Coordinator(finish) }
-    func makeNSView(context: Context) -> NSTextField {
-        let field = FocusingField(string:initial)
-        field.selected = NSRange(location:0,length:selected)
-        field.isBordered = false; field.drawsBackground = false; field.focusRingType = .none
-        field.font = .systemFont(ofSize:13); field.lineBreakMode = .byClipping; field.cell?.isScrollable = true
-        field.setAccessibilityIdentifier("sidebarNameField")
-        field.delegate = context.coordinator
-        context.coordinator.watch(field)
-        return field
-    }
-    final class FocusingField: NSTextField {
-        var selected = NSRange(location:0,length:0)
-        private var focused = false
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            guard !focused, window != nil else { return }
-            focused = true
-            DispatchQueue.main.async { [weak self] in
-                guard let self, let window = self.window else { return }
-                window.makeFirstResponder(self); self.currentEditor()?.selectedRange = self.selected
-            }
-        }
-    }
-    func updateNSView(_ field: NSTextField, context: Context) {}
-    static func dismantleNSView(_ field: NSTextField, coordinator: Coordinator) { coordinator.stopWatching() }
-
-    final class Coordinator: NSObject, NSTextFieldDelegate {
-        private let finish: (String?) -> Void
-        private weak var field: NSTextField?
-        private var monitor: Any?
-        private var cancelled = false, done = false
-        init(_ finish: @escaping (String?) -> Void) { self.finish = finish }
-        func watch(_ field: NSTextField) {
-            self.field = field
-            monitor = NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown,.otherMouseDown]) { [weak self] event in
-                if let field = self?.field, event.window === field.window,
-                   !field.bounds.contains(field.convert(event.locationInWindow,from:nil)) { field.window?.makeFirstResponder(nil) }
-                return event
-            }
-        }
-        func stopWatching() { if let monitor { NSEvent.removeMonitor(monitor) }; monitor = nil }
-        func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-            guard selector == #selector(NSResponder.insertNewline(_:)) || selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
-            cancelled = selector == #selector(NSResponder.cancelOperation(_:))
-            control.window?.makeFirstResponder(nil)
-            return true
-        }
-        func controlTextDidEndEditing(_ notification: Notification) {
-            guard !done, let field else { return }
-            done = true; stopWatching()
-            finish(cancelled ? nil : field.stringValue)
-        }
-    }
-}
-struct FileRow: View {
-    @EnvironmentObject var model: AppModel
-    let entry: VaultEntry
-    var indent: Int
-    var showPath = false
-    @State private var hovering = false
-    var symbol: String { Self.symbol(ext:entry.ext) }
+enum FileRow {
     static func symbol(ext: String) -> String { if ext == "md" { return "doc.text" }; if ext == "pdf" { return "doc.richtext" }; if AppModel.images.contains(ext) { return "photo" }; if AppModel.videos.contains(ext) { return "film" }; if ext == ComponentStore.fileExtension { return "rectangle.grid.2x2" }; return "doc" }
-    static func badge(ext: String) -> String? {
-        if ext == "md" { return nil }
-        if ext == "pdf" { return "PDF" }
-        if AppModel.images.contains(ext) { return "IMG" }
-        if AppModel.videos.contains(ext) { return "VID" }
-        if ext == ComponentStore.fileExtension { return "UI" }
-        return ext.isEmpty ? nil : ext.uppercased()
-    }
-    private var isCurrentPage: Bool { model.currentPagePath == entry.relativePath || model.splitPath == entry.relativePath }
-    private var leadingPad: CGFloat { TreeLayout.fileLeading(indent) }
-    var body: some View {
-        if model.renamingPath == entry.relativePath {
-            RenameRow(entry:entry,leading:leadingPad,symbol:symbol,tint:Color.acPink).id(model.renamingSession)
-        } else { row }
-    }
-    private var row: some View {
-        Button { model.openInFocusedColumn(entry) } label: {
-            HStack(spacing:6) {
-                VStack(alignment:.leading,spacing:2) {
-                    TaggedTitle(name:AppModel.editableName(entry),size:12.5,weight:isCurrentPage ? .medium : .regular)
-                    if showPath { Text(entry.relativePath).font(.system(size:10.5)).foregroundStyle(.tertiary).lineLimit(1) }
-                }
-                Spacer(minLength:0)
-                if let badge = Self.badge(ext:entry.ext) {
-                    Text(badge).font(.system(size:9,weight:.semibold)).foregroundStyle(isCurrentPage ? Color.acPink : Color.secondary.opacity(0.65))
-                        .padding(.horizontal,4).frame(height:15)
-                        .background(isCurrentPage ? Color.acPink.opacity(0.1) : Color.wash,in:RoundedRectangle(cornerRadius:3))
-                }
-            }
-            .foregroundStyle(isCurrentPage ? Color.primary : Color.secondary)
-            .padding(.leading,leadingPad).padding(.trailing,8).padding(.vertical,5)
-            .contentShape(Rectangle())
-            .background(isCurrentPage ? Color.acPink.opacity(0.11) : (hovering ? Color.wash : .clear),in:RoundedRectangle(cornerRadius:5))
-            .overlay(alignment:.leading) { if !showPath { IndentGuides(depth:indent) } }
-        }.buttonStyle(.plain).help(entry.relativePath)
-        .onHover { hovering = $0 }
-        .simultaneousGesture(TapGesture(count:2).onEnded { model.startRenaming(entry) })
-        .contextMenu {
-            Button { model.openInSplit(entry) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
-                .disabled(entry.relativePath == model.currentPagePath || entry.relativePath == model.splitPath)
-            Divider()
-            Button { model.newFolder(near:entry) } label: { Label(model.localized("新建文件夹"),systemImage:"folder.badge.plus") }
-            Button { model.startRenaming(entry) } label: { Label(model.localized("重命名"),systemImage:"pencil") }
-            MoveToMenu(entry:entry)
-            Divider()
-            Button(role:.destructive) { model.delete(entry) } label: { Label(model.localized("删除"),systemImage:"trash") }
-        }
-        .sidebarDropIndicator(entry.relativePath,drag:model.drag)
-        .onDrag { model.draggingPath = entry.relativePath; return NSItemProvider(object:entry.relativePath as NSString) }
-        .onDrop(of:SidebarDrops.types,delegate:SidebarDropDelegate(model:model,entry:entry,height:nil))
-    }
-}
-struct SidebarTitleHitRow: View {
-    @EnvironmentObject var model: AppModel
-    let entry: VaultEntry
-    let query: String
-    @State private var hovering = false
-    private var isCurrentPage: Bool { model.currentPagePath == entry.relativePath || model.splitPath == entry.relativePath }
-    var body: some View {
-        let folder = (entry.relativePath as NSString).deletingLastPathComponent
-        Button { model.openInFocusedColumn(entry) } label: {
-            HStack(alignment:.center,spacing:8) {
-                Image(systemName:FileRow.symbol(ext:entry.ext)).font(.system(size:12,weight:.medium)).frame(width:14)
-                    .foregroundStyle(Color.acPink)
-                VStack(alignment:.leading,spacing:2) {
-                    Text.highlighted(AppModel.editableName(entry),needle:query)
-                        .font(.system(size:13,weight:.medium))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    if !folder.isEmpty {
-                        Text(folder).font(.system(size:10.5)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
-                    }
-                }
-                Spacer(minLength:4)
-                if let badge = FileRow.badge(ext:entry.ext) {
-                    Text(badge).font(.system(size:9,weight:.semibold)).foregroundStyle(isCurrentPage ? Color.acPink : Color.secondary.opacity(0.75))
-                        .padding(.horizontal,4).frame(height:15)
-                        .background(isCurrentPage ? Color.acPink.opacity(0.12) : Color.wash,in:RoundedRectangle(cornerRadius:3))
-                }
-            }
-            .padding(.leading,10).padding(.trailing,8).padding(.vertical,6)
-            .contentShape(Rectangle())
-            .background(isCurrentPage ? Color.acPink.opacity(0.13) : (hovering ? Color.wash : .clear),in:RoundedRectangle(cornerRadius:6))
-        }.buttonStyle(.plain).help(entry.relativePath)
-        .onHover { hovering = $0 }
-        .contextMenu {
-            Button { model.openInSplit(entry) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
-                .disabled(entry.relativePath == model.currentPagePath || entry.relativePath == model.splitPath)
-            Divider()
-            Button { model.startRenaming(entry) } label: { Label(model.localized("重命名"),systemImage:"pencil") }
-            MoveToMenu(entry:entry)
-            Divider()
-            Button(role:.destructive) { model.delete(entry) } label: { Label(model.localized("删除"),systemImage:"trash") }
-        }
-    }
-}
-struct SidebarSearchHitRow: View {
-    @EnvironmentObject var model: AppModel
-    let hit: AppModel.SearchHit
-    let query: String
-    @State private var hovering = false
-    private var isCurrentPage: Bool { model.currentPagePath == hit.entry.relativePath || model.splitPath == hit.entry.relativePath }
-    private static func cleanSnippet(_ raw: String) -> String {
-        let stripped = raw
-            .replacingOccurrences(of:"**",with:"")
-            .replacingOccurrences(of:"`",with:"")
-            .replacingOccurrences(of:"|",with:" · ")
-            .replacingOccurrences(of:"#",with:"")
-            .replacingOccurrences(of:"\\s+",with:" ",options:.regularExpression)
-        return stripped.trimmingCharacters(in:.whitespacesAndNewlines)
-    }
-    var body: some View {
-        let folder = (hit.entry.relativePath as NSString).deletingLastPathComponent
-        let snippet = Self.cleanSnippet(hit.snippet)
-        Button { model.openHit(hit.entry,text:query) } label: {
-            VStack(alignment:.leading,spacing:3) {
-                HStack(spacing:6) {
-                    Text(AppModel.editableName(hit.entry))
-                        .font(.system(size:12,weight:isCurrentPage ? .medium : .regular))
-                        .foregroundStyle(isCurrentPage ? .primary : .secondary)
-                        .lineLimit(1)
-                    Spacer(minLength:4)
-                    if !folder.isEmpty {
-                        Text(folder.split(separator:"/").first.map(String.init) ?? folder)
-                            .font(.system(size:9.5,weight:.medium))
-                            .foregroundStyle(.tertiary)
-                            .lineLimit(1)
-                    }
-                }
-                if !snippet.isEmpty {
-                    Text.highlighted(snippet,needle:query)
-                        .font(.system(size:11))
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                }
-            }
-            .padding(.leading,12).padding(.trailing,10).padding(.vertical,5)
-            .contentShape(Rectangle())
-            .background(isCurrentPage ? Color.acPink.opacity(0.12) : (hovering ? Color.wash : .clear),in:RoundedRectangle(cornerRadius:6))
-        }.buttonStyle(.plain).help(hit.entry.relativePath)
-        .onHover { hovering = $0 }
-        .contextMenu {
-            Button { model.openInSplit(hit.entry) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
-                .disabled(hit.entry.relativePath == model.currentPagePath || hit.entry.relativePath == model.splitPath)
-            Divider()
-            MoveToMenu(entry:hit.entry)
-            Button(role:.destructive) { model.delete(hit.entry) } label: { Label(model.localized("删除"),systemImage:"trash") }
-        }
-    }
 }
 struct MoveToMenu: View {
     @EnvironmentObject var model: AppModel
@@ -1138,72 +704,6 @@ struct MoveFolderMenu: View {
                 ForEach(subfolders) { child in AnyView(MoveFolderMenu(folder:child,title:child.name,moving:moving)) }
             }
         }
-    }
-}
-struct SidebarDropDelegate: DropDelegate {
-    let model: AppModel
-    let entry: VaultEntry
-    let height: CGFloat?
-    var onInto: () -> Void = {}
-    private func placement(_ info: DropInfo) -> SidebarDrop {
-        let y = info.location.y, rowHeight = height ?? 34
-        if entry.isDirectory { return y < rowHeight * 0.25 ? .before : y > rowHeight * 0.75 ? .after : .into }
-        return y < rowHeight / 2 ? .before : .after
-    }
-    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to:SidebarDrops.types) }
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        model.setSidebarDrop(SidebarDropHighlight(path:entry.relativePath,place:placement(info)))
-        return DropProposal(operation:model.draggingPath == nil && info.hasItemsConforming(to:[.fileURL]) ? .copy : .move)
-    }
-    func dropExited(info: DropInfo) { if model.sidebarDrop?.path == entry.relativePath { model.setSidebarDrop(nil) } }
-    func performDrop(info: DropInfo) -> Bool {
-        let place = placement(info); model.endSidebarDrop()
-        let parent = entry.relativePath.split(separator:"/").dropLast().joined(separator:"/")
-        let target = place == .into ? PageDropTarget(folder:entry.relativePath) : PageDropTarget(folder:parent,anchor:entry.name,after:place == .after)
-        if place == .into, model.draggingPath == nil { onInto() }
-        return SidebarDrops.perform(info.itemProviders(for:SidebarDrops.types),target:target,model:model) { path in
-            guard path != entry.relativePath else { return }
-            model.movePage(path,to:target); if place == .into { onInto() }
-        }
-    }
-}
-enum SidebarDrops {
-    static let types: [UTType] = [.fileURL,.text]
-    static let modulePrefix = "acdian-module:"
-    @MainActor static func perform(_ providers: [NSItemProvider], target: PageDropTarget, model: AppModel, move: @escaping (String) -> Void) -> Bool {
-        if let path = model.draggingPath { move(path); return true }
-        let files = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
-        if !files.isEmpty {
-            let group = DispatchGroup(), lock = NSLock()
-            var urls: [URL] = []
-            for provider in files {
-                group.enter()
-                _ = provider.loadObject(ofClass:URL.self) { url,_ in
-                    if let url, url.isFileURL { lock.lock(); urls.append(url); lock.unlock() }
-                    group.leave()
-                }
-            }
-            group.notify(queue:.main) { model.importFiles(urls,to:target) }
-            return true
-        }
-        guard let provider = providers.first(where: { $0.canLoadObject(ofClass:NSString.self) }) else { return false }
-        _ = provider.loadObject(ofClass:NSString.self) { object,_ in
-            if let path = object as? String, !path.hasPrefix(SidebarDrops.modulePrefix) { DispatchQueue.main.async { move(path) } }
-        }
-        return true
-    }
-}
-extension View {
-    func sidebarDropIndicator(_ path: String, drag: SidebarDragState) -> some View { modifier(SidebarDropIndicator(row:drag.row(path))) }
-}
-struct SidebarDropIndicator: ViewModifier {
-    @ObservedObject var row: SidebarRowDrop
-    func body(content: Content) -> some View {
-        let drop = row.place
-        content.overlay(alignment:drop == .after ? .bottom : .top) {
-            if drop == .before || drop == .after { Rectangle().fill(Color.acPink).frame(height:2).padding(.horizontal,8) }
-        }
-        .background(drop == .into ? Color.acPink.opacity(0.15) : .clear,in:RoundedRectangle(cornerRadius:6))
     }
 }
 struct TrashView: View {
@@ -1257,24 +757,6 @@ struct TrashView: View {
     }
 }
 
-struct SidebarFooterButton: View {
-    let symbol: String
-    let title: String
-    let active: Bool
-    let action: () -> Void
-    @State private var hovering = false
-    var body: some View {
-        Button(action:action) {
-            Image(systemName:symbol).font(.system(size:14,weight:.medium))
-                .frame(width:30,height:28)
-                .foregroundStyle(active ? Color.acPink : hovering ? Color.primary : Color.secondary)
-                .background(active ? Color.acPink.opacity(0.11) : hovering ? Color.wash : .clear,in:RoundedRectangle(cornerRadius:7,style:.continuous))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).help(title).accessibilityLabel(title)
-        .onHover { hovering = $0 }
-    }
-}
 struct SettingsButton: View {
     @EnvironmentObject var model: AppModel
     @State private var hovering = false
@@ -1589,29 +1071,6 @@ struct SettingsSegments<Option: Identifiable & Equatable>: View {
         }.padding(3).background(Color.wash,in:RoundedRectangle(cornerRadius:9,style:.continuous)).overlay(RoundedRectangle(cornerRadius:9,style:.continuous).strokeBorder(Color.faint))
     }
 }
-struct LanguageMenu: View {
-    @EnvironmentObject var model: AppModel
-    private var languageSymbol: String {
-        ["translate","character.bubble","globe"].first {
-            NSImage(systemSymbolName:$0,accessibilityDescription:nil) != nil
-        } ?? "globe"
-    }
-    var body: some View {
-        Menu {
-            ForEach(AppLanguage.allCases) { language in
-                Button { AppDelegate.switchLanguage(to:language,model:model) } label: {
-                    if model.language == language { Label(language.name,systemImage:"checkmark") }
-                    else { Text(language.name) }
-                }
-            }
-        } label: { Image(systemName:languageSymbol).font(.system(size:15,weight:.medium)).frame(width:22,height:20) }
-        .menuStyle(.borderlessButton).fixedSize()
-        .help(model.localized("语言：%@",model.language.name))
-        .accessibilityLabel(model.localized("语言"))
-        .accessibilityValue(model.language.name)
-        .accessibilityIdentifier("languageMenu")
-    }
-}
 
 struct FloatingOutline: View {
     @ObservedObject var model: AppModel
@@ -1672,7 +1131,7 @@ struct OutlineFloat: View {
                     let active = row.index == model.activeHeading
                     Button { model.anchor = row.index < 0 ? "#" : row.title; model.activeHeading = row.index } label: {
                         HStack(spacing:12) {
-                            Capsule().fill(active ? Color.acPink : Color.secondary.opacity(0.6)).frame(width:14,height:2.5)
+                            Capsule().fill(active ? model.accentColor : Color.secondary.opacity(0.6)).frame(width:14,height:2.5)
                             Text(row.title).font(.system(size:14,weight:active ? .semibold : .regular)).foregroundStyle(active ? Color.primary : Color.primary.opacity(0.85)).lineLimit(1).truncationMode(.tail)
                         }
                         .padding(.leading,8 + CGFloat(max(0,row.level - 2)) * 14).padding(.trailing,12).padding(.vertical,6)
@@ -1736,7 +1195,7 @@ struct OutlineRail: View {
                     let active = row.index == model.activeHeading
                     Button { model.anchor = row.index < 0 ? "#" : row.title; model.activeHeading = row.index } label: {
                         HStack(spacing:12) {
-                            Capsule().fill(active ? Color.acPink : Color.secondary.opacity(0.6)).frame(width:14,height:2.5)
+                            Capsule().fill(active ? model.accentColor : Color.secondary.opacity(0.6)).frame(width:14,height:2.5)
                             Text(row.title).font(.system(size:14,weight:active ? .semibold : .regular)).foregroundStyle(active ? Color.primary : Color.primary.opacity(0.85)).lineLimit(1).truncationMode(.tail)
                         }
                         .padding(.leading,8 + CGFloat(max(0,row.level - 2)) * 14).padding(.trailing,12).padding(.vertical,6)
@@ -1757,102 +1216,4 @@ struct OutlineRail: View {
         if inside { if !open { withAnimation(.easeOut(duration:0.12)) { open = true } } }
         else { closing = Task { @MainActor in try? await Task.sleep(nanoseconds:220_000_000); guard !Task.isCancelled else { return }; withAnimation(.easeIn(duration:0.12)) { open = false; hovered = nil } } }
     }
-}
-
-struct ThinScrollBar: NSViewRepresentable {
-    final class Probe: NSView {
-        private weak var bar: Bar?
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            guard bar == nil, let scroll = enclosingScrollView else { return }
-            let bar = Bar(scroll:scroll); self.bar = bar
-            scroll.addSubview(bar); bar.place()
-        }
-        override func removeFromSuperview() { bar?.removeFromSuperview(); super.removeFromSuperview() }
-    }
-    final class Bar: NSView {
-        private weak var scroll: NSScrollView?
-        private var observers: [NSObjectProtocol] = []
-        private var hideWork: DispatchWorkItem?
-        private var dragStart: (y: CGFloat, origin: CGFloat)?
-        private var hovering = false
-        static let width: CGFloat = 12
-        init(scroll: NSScrollView) {
-            self.scroll = scroll
-            super.init(frame:.zero)
-            wantsLayer = true; alphaValue = 0
-            let clip = scroll.contentView; clip.postsBoundsChangedNotifications = true
-            observers.append(NotificationCenter.default.addObserver(forName:NSView.boundsDidChangeNotification,object:clip,queue:.main) { [weak self] _ in self?.reveal() })
-            scroll.postsFrameChangedNotifications = true
-            observers.append(NotificationCenter.default.addObserver(forName:NSView.frameDidChangeNotification,object:scroll,queue:.main) { [weak self] _ in self?.place() })
-            scroll.addTrackingArea(NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.activeInActiveApp,.inVisibleRect],owner:self,userInfo:nil))
-        }
-        required init?(coder: NSCoder) { nil }
-        deinit { observers.forEach(NotificationCenter.default.removeObserver) }
-        override var isFlipped: Bool { true }
-        override func mouseEntered(with event: NSEvent) { hovering = true; reveal() }
-        override func mouseExited(with event: NSEvent) { hovering = false; scheduleHide() }
-        override func layout() { super.layout(); place() }
-        func place() {
-            guard let scroll else { return }
-            let box = scroll.bounds
-            frame = NSRect(x:box.maxX - Self.width,y:box.minY,width:Self.width,height:box.height)
-            autoresizingMask = [.minXMargin,.height]
-            needsDisplay = true
-        }
-        private var knob: NSRect? {
-            guard let scroll, let document = scroll.documentView else { return nil }
-            let visible = scroll.contentView.bounds.height, total = document.frame.height
-            guard total > visible + 1 else { return nil }
-            let track = bounds.height - 8
-            let height = max(28,track * visible / total)
-            let progress = min(1,max(0,scroll.contentView.bounds.minY / (total - visible)))
-            return NSRect(x:bounds.width - 7,y:4 + (track - height) * progress,width:4,height:height)
-        }
-        override func draw(_ dirtyRect: NSRect) {
-            guard let knob else { return }
-            NSColor.secondaryLabelColor.withAlphaComponent(dragStart != nil ? 0.7 : 0.45).setFill()
-            NSBezierPath(roundedRect:knob,xRadius:2,yRadius:2).fill()
-        }
-        func reveal() {
-            if superview != nil, frame.width == 0 { place() }
-            needsDisplay = true
-            guard knob != nil else { alphaValue = 0; return }
-            hideWork?.cancel()
-            if alphaValue < 1 { NSAnimationContext.runAnimationGroup { $0.duration = 0.12; animator().alphaValue = 1 } }
-            scheduleHide()
-        }
-        private func scheduleHide() {
-            hideWork?.cancel()
-            guard !hovering, dragStart == nil else { return }
-            let work = DispatchWorkItem { [weak self] in NSAnimationContext.runAnimationGroup { $0.duration = 0.3; self?.animator().alphaValue = 0 } }
-            hideWork = work
-            DispatchQueue.main.asyncAfter(deadline:.now() + 0.9,execute:work)
-        }
-        override func hitTest(_ point: NSPoint) -> NSView? {
-            guard alphaValue > 0.5, knob != nil, let local = superview.map({ convert(point,from:$0) }), bounds.contains(local) else { return nil }
-            return self
-        }
-        override func mouseDown(with event: NSEvent) {
-            guard let scroll, let knob else { return }
-            let y = convert(event.locationInWindow,from:nil).y
-            if !knob.contains(NSPoint(x:knob.midX,y:y)) { scrollTo(knobTop:y - knob.height / 2) }
-            dragStart = (y,self.knob?.minY ?? knob.minY); hideWork?.cancel(); needsDisplay = true
-            _ = scroll
-        }
-        override func mouseDragged(with event: NSEvent) {
-            guard let start = dragStart else { return }
-            scrollTo(knobTop:start.origin + convert(event.locationInWindow,from:nil).y - start.y)
-        }
-        override func mouseUp(with event: NSEvent) { dragStart = nil; needsDisplay = true; scheduleHide() }
-        private func scrollTo(knobTop: CGFloat) {
-            guard let scroll, let document = scroll.documentView, let knob else { return }
-            let track = bounds.height - 8, visible = scroll.contentView.bounds.height, total = document.frame.height
-            let progress = min(1,max(0,(knobTop - 4) / max(1,track - knob.height)))
-            scroll.contentView.scroll(to:NSPoint(x:scroll.contentView.bounds.minX,y:progress * (total - visible)))
-            scroll.reflectScrolledClipView(scroll.contentView)
-        }
-    }
-    func makeNSView(context: Context) -> Probe { Probe() }
-    func updateNSView(_ view: Probe, context: Context) {}
 }
