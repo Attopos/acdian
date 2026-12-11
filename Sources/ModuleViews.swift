@@ -975,106 +975,117 @@ struct ModuleWheelOverlay: View {
     @EnvironmentObject var model: AppModel
     @State private var open = false
     @State private var hoveredID: String?
+    @State private var pageIndex = 0
     @State private var closeTask: DispatchWorkItem?
 
     var body: some View {
         let modules = model.presentModules.filter { !$0.hidden }
         if !modules.isEmpty {
-            let radius: CGFloat = modules.count > 7 ? 216 : 184
-            let spread = min(72.0,max(26.0,Double(modules.count - 1) * 9.0))
-            let totalHeight = radius * 2 + 120
-            let centerY = totalHeight / 2
-            ZStack(alignment:.leading) {
-                Color.clear
-                    .frame(width:18,height:360)
-                    .contentShape(Rectangle())
-                    .overlay(alignment:.leading) {
-                        Capsule()
-                            .fill(Color.acPink.opacity(open ? 0 : 0.28))
-                            .frame(width:2.5,height:42)
-                            .padding(.leading,3)
-                            .animation(ACMotion.gentle,value:open)
-                    }
-                    .onHover { inside in
-                        if inside { openWheel() } else { scheduleClose() }
-                    }
-                if open {
-                    ZStack(alignment:.leading) {
-                        PaperSurface()
-                            .opacity(0.97)
+            GeometryReader { geo in
+                let maxVisible = max(7,Int((geo.size.height - 160) / 50))
+                let pageCount = max(1,Int(ceil(Double(modules.count) / Double(maxVisible))))
+                let safePage = min(pageIndex,pageCount - 1)
+                let startIdx = safePage * maxVisible
+                let endIdx = min(modules.count,startIdx + maxVisible)
+                let shown = Array(modules[startIdx..<endIdx])
+                let stepY: CGFloat = min(54,max(46,(geo.size.height - 180) / CGFloat(max(1,shown.count))))
+                let halfH = CGFloat(max(0,shown.count - 1)) * stepY / 2
+                let radius: CGFloat = max(252,halfH / 0.82)
+                let inset: CGFloat = 44
+                let totalHeight = min(geo.size.height - 40,radius * 2 + 40)
+                ZStack(alignment:.leading) {
+                    Color.clear
+                        .frame(width:18,height:360)
+                        .contentShape(Rectangle())
+                        .overlay(alignment:.leading) {
+                            Capsule()
+                                .fill(Color.acPink.opacity(open ? 0 : 0.28))
+                                .frame(width:2.5,height:42)
+                                .padding(.leading,3)
+                                .animation(ACMotion.gentle,value:open)
+                        }
+                        .onHover { inside in
+                            if inside { openWheel() } else { scheduleClose() }
+                        }
+                    if open {
+                        ZStack(alignment:.leading) {
+                            ZStack {
+                                Circle()
+                                    .fill(.ultraThinMaterial)
+                                    .opacity(0.68)
+                                Circle()
+                                    .fill(Color.canvas.opacity(0.36))
+                            }
                             .clipShape(Circle())
-                            .overlay(Circle().strokeBorder(Color.ink.opacity(0.11),lineWidth:1))
-                            .shadow(color:.black.opacity(0.09),radius:28,x:8,y:0)
-                            .frame(width:radius * 2 + 28,height:radius * 2 + 28)
-                            .offset(x:-(radius + 22))
-                        Circle()
-                            .strokeBorder(Color.ink.opacity(0.07),lineWidth:0.75)
-                            .frame(width:radius * 1.56,height:radius * 1.56)
-                            .offset(x:-(radius * 0.78 + 8))
-                        Circle()
-                            .strokeBorder(Color.ink.opacity(0.06),style:StrokeStyle(lineWidth:0.75,dash:[2,5]))
-                            .frame(width:radius * 1.08,height:radius * 1.08)
-                            .offset(x:-(radius * 0.54 + 8))
-                        if let hoveredID, let idx = modules.firstIndex(where: { $0.id == hoveredID }) {
-                            let rad = moduleAngle(index:idx,count:modules.count,spread:spread) * .pi / 180
-                            let endX = (radius - 10) * CGFloat(cos(rad))
-                            let endY = (radius - 10) * CGFloat(sin(rad))
-                            Path { path in
-                                path.move(to:CGPoint(x:0,y:centerY))
-                                path.addLine(to:CGPoint(x:endX,y:centerY + endY))
+                            .overlay(Circle().strokeBorder(Color.ink.opacity(0.08),lineWidth:0.8))
+                            .shadow(color:.black.opacity(0.06),radius:28,x:6,y:0)
+                            .frame(width:radius * 2,height:radius * 2)
+                            .offset(x:-(radius + inset))
+                            Circle()
+                                .strokeBorder(Color.ink.opacity(0.055),lineWidth:0.75)
+                                .frame(width:radius * 1.56,height:radius * 1.56)
+                                .offset(x:-(radius * 0.78 + inset))
+                            Circle()
+                                .strokeBorder(Color.ink.opacity(0.05),style:StrokeStyle(lineWidth:0.75,dash:[2,5]))
+                                .frame(width:radius * 1.08,height:radius * 1.08)
+                                .offset(x:-(radius * 0.54 + inset))
+                            VStack(alignment:.leading,spacing:6) {
+                                Text("MODULES")
+                                    .font(.system(size:8.5,weight:.medium))
+                                    .tracking(2.4)
+                                    .foregroundStyle(Color.secondary.opacity(0.48))
+                                Rectangle()
+                                    .fill(Color.acPink.opacity(0.4))
+                                    .frame(width:16,height:1)
+                                if pageCount > 1 {
+                                    HStack(spacing:8) {
+                                        Button { withAnimation(ACMotion.silk) { pageIndex = (safePage - 1 + pageCount) % pageCount } } label: {
+                                            Image(systemName:"chevron.up").font(.system(size:10,weight:.medium)).frame(width:20,height:20).contentShape(Rectangle())
+                                        }.buttonStyle(.plain)
+                                        Text("\(safePage + 1)/\(pageCount)")
+                                            .font(.editorial(10.5))
+                                            .foregroundStyle(Color.secondary.opacity(0.6))
+                                        Button { withAnimation(ACMotion.silk) { pageIndex = (safePage + 1) % pageCount } } label: {
+                                            Image(systemName:"chevron.down").font(.system(size:10,weight:.medium)).frame(width:20,height:20).contentShape(Rectangle())
+                                        }.buttonStyle(.plain)
+                                    }
+                                    .foregroundStyle(Color.secondary.opacity(0.75))
+                                    .padding(.top,6)
+                                }
                             }
-                            .stroke(Color.acPink.opacity(0.32),style:StrokeStyle(lineWidth:1,lineCap:.round))
-                            .allowsHitTesting(false)
-                        }
-                        VStack(alignment:.leading,spacing:6) {
-                            Text("MODULES")
-                                .font(.system(size:8.5,weight:.medium))
-                                .tracking(2.4)
-                                .foregroundStyle(Color.secondary.opacity(0.48))
-                            Rectangle()
-                                .fill(Color.acPink.opacity(0.45))
-                                .frame(width:16,height:1)
-                        }
-                        .padding(.leading,18)
-                        .allowsHitTesting(false)
-                        ForEach(Array(modules.enumerated()),id:\.element.id) { index, mod in
-                            let angle = moduleAngle(index:index,count:modules.count,spread:spread)
-                            let rad = angle * .pi / 180
-                            let isHover = hoveredID == mod.id
-                            let isActive = model.activeModuleID == mod.id
-                            let r = radius + (isHover ? 7 : 0)
-                            let x = r * CGFloat(cos(rad)) - 17
-                            let y = r * CGFloat(sin(rad))
-                            ModuleWheelNode(module:mod,active:isActive,hovered:isHover) {
-                                model.splitFocused = false
-                                model.showModuleHome(mod.id)
-                                closeWheelImmediately()
+                            .padding(.leading,18)
+                            ForEach(Array(shown.enumerated()),id:\.element.id) { index, mod in
+                                let y = -halfH + CGFloat(index) * stepY
+                                let isHover = hoveredID == mod.id
+                                let isActive = model.activeModuleID == mod.id
+                                let arcX = sqrt(max(0,radius * radius - y * y))
+                                let x = arcX - inset - 17 + (isHover ? 6 : 0)
+                                ModuleWheelNode(module:mod,active:isActive,hovered:isHover) {
+                                    model.splitFocused = false
+                                    model.showModuleHome(mod.id)
+                                    closeWheelImmediately()
+                                }
+                                .onHover { inside in
+                                    withAnimation(ACMotion.gentle) { hoveredID = inside ? mod.id : (hoveredID == mod.id ? nil : hoveredID) }
+                                }
+                                .offset(x:x,y:y)
                             }
-                            .onHover { inside in
-                                withAnimation(ACMotion.gentle) { hoveredID = inside ? mod.id : (hoveredID == mod.id ? nil : hoveredID) }
-                            }
-                            .offset(x:x,y:y)
                         }
+                        .frame(width:radius - inset + 230,height:totalHeight,alignment:.leading)
+                        .contentShape(Rectangle())
+                        .onHover { inside in
+                            if inside { cancelClose() } else { scheduleClose() }
+                        }
+                        .transition(.asymmetric(
+                            insertion:.opacity.combined(with:.scale(scale:0.88,anchor:.leading)).combined(with:.offset(x:-28)),
+                            removal:.opacity.combined(with:.scale(scale:0.92,anchor:.leading)).combined(with:.offset(x:-20))
+                        ))
                     }
-                    .frame(width:radius + 230,height:totalHeight,alignment:.leading)
-                    .contentShape(Rectangle())
-                    .onHover { inside in
-                        if inside { cancelClose() } else { scheduleClose() }
-                    }
-                    .transition(.asymmetric(
-                        insertion:.opacity.combined(with:.scale(scale:0.88,anchor:.leading)).combined(with:.offset(x:-28)),
-                        removal:.opacity.combined(with:.scale(scale:0.92,anchor:.leading)).combined(with:.offset(x:-20))
-                    ))
                 }
+                .frame(maxHeight:.infinity,alignment:.leading)
+                .animation(ACMotion.overlay,value:open)
             }
-            .animation(ACMotion.overlay,value:open)
         }
-    }
-
-    private func moduleAngle(index: Int, count: Int, spread: Double) -> Double {
-        guard count > 1 else { return 0 }
-        let t = Double(index) / Double(count - 1)
-        return -spread + t * spread * 2
     }
 
     private func openWheel() {
@@ -1117,27 +1128,29 @@ private struct ModuleWheelNode: View {
     var body: some View {
         let tint = ModuleStyle.tile(module.color)
         Button(action:action) {
-            HStack(spacing:11) {
+            HStack(spacing:12) {
                 ZStack {
                     Circle()
-                        .fill(Color.canvas)
+                        .fill(.ultraThinMaterial)
                     Circle()
-                        .fill(active ? Color.acPink.opacity(0.10) : (hovered ? tint.opacity(0.10) : .clear))
+                        .fill(Color.canvas.opacity(active || hovered ? 0.88 : 0.65))
                     Circle()
-                        .strokeBorder(active ? Color.acPink : (hovered ? tint.opacity(0.75) : Color.ink.opacity(0.13)),lineWidth:active ? 1.4 : 0.9)
+                        .fill(active ? Color.acPink.opacity(0.08) : (hovered ? tint.opacity(0.08) : .clear))
+                    Circle()
+                        .strokeBorder(active ? Color.acPink : (hovered ? tint.opacity(0.75) : Color.ink.opacity(0.11)),lineWidth:active ? 1.4 : 0.85)
                     Image(systemName:ModuleStyle.symbol(module.icon))
                         .font(.system(size:13.5,weight:.regular))
                         .foregroundStyle(active ? Color.acPink : (hovered ? tint : Color.secondary.opacity(0.82)))
                 }
                 .frame(width:34,height:34)
-                .shadow(color:.black.opacity(hovered || active ? 0.08 : 0.03),radius:hovered ? 8 : 3,y:1)
+                .shadow(color:.black.opacity(hovered || active ? 0.07 : 0.025),radius:hovered ? 8 : 3,y:1)
                 Text(module.name)
                     .font(.editorial(14.5,weight:active || hovered ? .medium : .regular))
-                    .foregroundStyle(active ? Color.acPink : (hovered ? Color.ink : Color.ink.opacity(0.72)))
+                    .foregroundStyle(active ? Color.acPink : (hovered ? Color.ink : Color.ink.opacity(0.74)))
                     .lineLimit(1)
                     .padding(.horizontal,8)
                     .padding(.vertical,3)
-                    .background(Color.canvas.opacity(0.86),in:RoundedRectangle(cornerRadius:6,style:.continuous))
+                    .background(Color.canvas.opacity(hovered || active ? 0.72 : 0.45),in:RoundedRectangle(cornerRadius:6,style:.continuous))
             }
             .scaleEffect(hovered ? 1.05 : 1,anchor:.leading)
             .contentShape(Rectangle())
