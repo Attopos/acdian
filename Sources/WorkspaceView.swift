@@ -33,11 +33,11 @@ struct WorkspaceView: View {
             let activeDomain = selectedDomain.flatMap { top in groups.contains { $0.name == top } ? top : nil }
             let items = activeDomain == nil ? allItems : allItems.filter { $0.domain == activeDomain }
             ScrollView {
-                HStack(alignment:.top,spacing:44) {
+                HStack(alignment:.top,spacing:48) {
                     if showRail {
                         SubtagRail(groups:groups,totalCount:allItems.count,allLabel:model.localized("全部"),selectedTop:$selectedDomain,selectedSub:$selectedSub)
-                            .frame(width:184,alignment:.leading)
-                            .padding(.top,10)
+                            .frame(width:208,alignment:.leading)
+                            .padding(.top,14)
                     }
                     VStack(alignment:.leading,spacing:22) {
                         VStack(alignment:.leading,spacing:6) {
@@ -78,7 +78,7 @@ struct WorkspaceView: View {
                 }
                 .padding(.horizontal,48)
                 .padding(.vertical,44)
-                .frame(maxWidth:showRail ? 980 : 760,alignment:.leading)
+                .frame(maxWidth:showRail ? 1020 : 760,alignment:.leading)
                 .frame(maxWidth:.infinity)
             }
             .background(PaperSurface())

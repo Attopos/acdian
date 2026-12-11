@@ -460,11 +460,11 @@ struct ModuleHomeView: View {
             return parts.count > 1 && parts.dropFirst().joined(separator:" / ") == activeSub
         }
         ScrollView {
-            HStack(alignment:.top,spacing:44) {
+            HStack(alignment:.top,spacing:48) {
                 if showRail {
                     SubtagRail(groups:groups,totalCount:sorted.count,allLabel:model.localized("全部"),selectedTop:$selectedTop,selectedSub:$selectedSub)
-                        .frame(width:184,alignment:.leading)
-                        .padding(.top,10)
+                        .frame(width:208,alignment:.leading)
+                        .padding(.top,14)
                 }
                 VStack(alignment:.leading,spacing:22) {
                     VStack(alignment:.leading,spacing:6) {
@@ -520,7 +520,7 @@ struct ModuleHomeView: View {
             }
             .padding(.horizontal,48)
             .padding(.vertical,44)
-            .frame(maxWidth:showRail ? 980 : 760,alignment:.leading)
+            .frame(maxWidth:showRail ? 1020 : 760,alignment:.leading)
             .frame(maxWidth:.infinity)
         }
         .background(PaperSurface())
@@ -579,46 +579,63 @@ struct SubtagRail: View {
 
     var body: some View {
         let singleParent = groups.count == 1
-        VStack(alignment:.leading,spacing:2) {
-            SubtagRailRow(label:allLabel,count:totalCount,active:selectedTop == nil,indented:false) {
-                withAnimation(.easeOut(duration:0.15)) {
-                    selectedTop = nil
-                    selectedSub = nil
-                }
+        VStack(alignment:.leading,spacing:0) {
+            VStack(alignment:.leading,spacing:8) {
+                Text("INDEX")
+                    .font(.system(size:9.5,weight:.medium))
+                    .tracking(2.2)
+                    .foregroundStyle(Color.secondary.opacity(0.45))
+                Rectangle()
+                    .fill(Color.secondary.opacity(0.22))
+                    .frame(width:22,height:1)
             }
-            ForEach(groups) { group in
-                let isTopActive = selectedTop == group.name && selectedSub == nil
-                let isExpanded = (selectedTop == group.name || singleParent) && !group.children.isEmpty
-                SubtagRailRow(label:group.name,count:group.count,active:isTopActive,indented:false) {
-                    withAnimation(.easeOut(duration:0.15)) {
-                        if selectedTop == group.name && selectedSub == nil {
-                            selectedTop = nil
-                        } else {
-                            selectedTop = group.name
-                            selectedSub = nil
-                        }
+            .padding(.bottom,16)
+            VStack(alignment:.leading,spacing:3) {
+                SubtagRailRow(label:allLabel,count:totalCount,active:selectedTop == nil,indented:false) {
+                    withAnimation(.easeOut(duration:0.16)) {
+                        selectedTop = nil
+                        selectedSub = nil
                     }
                 }
-                if isExpanded {
-                    VStack(alignment:.leading,spacing:1) {
-                        ForEach(group.children) { child in
-                            let isSubActive = selectedTop == group.name && selectedSub == child.name
-                            SubtagRailRow(label:child.name,count:child.count,active:isSubActive,indented:true) {
-                                withAnimation(.easeOut(duration:0.15)) {
-                                    if isSubActive {
-                                        selectedTop = group.name
-                                        selectedSub = nil
-                                    } else {
-                                        selectedTop = group.name
-                                        selectedSub = child.name
+                ForEach(groups) { group in
+                    let isTopActive = selectedTop == group.name && selectedSub == nil
+                    let isExpanded = (selectedTop == group.name || singleParent) && !group.children.isEmpty
+                    SubtagRailRow(label:group.name,count:group.count,active:isTopActive,indented:false) {
+                        withAnimation(.easeOut(duration:0.16)) {
+                            if selectedTop == group.name && selectedSub == nil {
+                                selectedTop = nil
+                            } else {
+                                selectedTop = group.name
+                                selectedSub = nil
+                            }
+                        }
+                    }
+                    if isExpanded {
+                        VStack(alignment:.leading,spacing:2) {
+                            ForEach(group.children) { child in
+                                let isSubActive = selectedTop == group.name && selectedSub == child.name
+                                SubtagRailRow(label:child.name,count:child.count,active:isSubActive,indented:true) {
+                                    withAnimation(.easeOut(duration:0.16)) {
+                                        if isSubActive {
+                                            selectedTop = group.name
+                                            selectedSub = nil
+                                        } else {
+                                            selectedTop = group.name
+                                            selectedSub = child.name
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                    .padding(.leading,12)
-                    .overlay(alignment:.leading) {
-                        Rectangle().fill(Color.faint).frame(width:1).padding(.leading,6).padding(.vertical,4)
+                        .padding(.leading,14)
+                        .padding(.vertical,3)
+                        .overlay(alignment:.leading) {
+                            Rectangle()
+                                .fill(Color.acPink.opacity(0.24))
+                                .frame(width:1)
+                                .padding(.leading,4)
+                                .padding(.vertical,6)
+                        }
                     }
                 }
             }
@@ -636,28 +653,35 @@ private struct SubtagRailRow: View {
 
     var body: some View {
         Button(action:action) {
-            HStack(spacing:6) {
-                RoundedRectangle(cornerRadius:1)
-                    .fill(active ? Color.acPink : .clear)
-                    .frame(width:2,height:indented ? 11 : 13)
-                Text(label)
-                    .font(.system(size:indented ? 12 : 12.5,weight:active ? .medium : .regular))
-                    .foregroundStyle(active ? Color.acPink : (hovered ? Color.primary : Color.secondary.opacity(indented ? 0.68 : 0.78)))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength:4)
-                Text("\(count)")
-                    .font(.system(size:10.5).monospacedDigit())
-                    .foregroundStyle(active ? Color.acPink.opacity(0.75) : Color.secondary.opacity(hovered ? 0.55 : 0.35))
+            HStack(alignment:.firstTextBaseline,spacing:0) {
+                if active {
+                    Rectangle()
+                        .fill(Color.acPink)
+                        .frame(width:indented ? 7 : 10,height:1.2)
+                        .offset(y:-3.5)
+                        .padding(.trailing,7)
+                }
+                Group {
+                    Text(label)
+                        .font(.system(size:indented ? 12.5 : 13.5,weight:active ? .medium : .regular,design:.serif))
+                        .foregroundStyle(active ? Color.acPink : (hovered ? Color.ink : Color.secondary.opacity(indented ? 0.68 : 0.78)))
+                    + Text(" \(count)")
+                        .font(.system(size:9.5,weight:.regular,design:.serif))
+                        .baselineOffset(4)
+                        .foregroundStyle(active ? Color.acPink.opacity(0.72) : Color.secondary.opacity(hovered ? 0.62 : 0.38))
+                }
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal:false,vertical:true)
+                Spacer(minLength:0)
             }
-            .padding(.horizontal,6)
             .padding(.vertical,indented ? 4.5 : 5.5)
-            .background(hovered && !active ? Color.wash : .clear,in:RoundedRectangle(cornerRadius:6,style:.continuous))
+            .offset(x:hovered && !active ? 3 : 0)
+            .animation(.easeOut(duration:0.16),value:hovered)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .help(label)
     }
 }
 
