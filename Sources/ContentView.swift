@@ -265,11 +265,11 @@ struct TabStrip: View {
     @EnvironmentObject var model: AppModel
     var atWindowEdge = true
     @State private var hoveredID: UUID?
-    static let height: CGFloat = 52
-    static let gap: CGFloat = 14
+    static let height: CGFloat = 38
+    static let gap: CGFloat = 12
     var body: some View {
         GeometryReader { geometry in
-            let leading: CGFloat = !atWindowEdge || model.fullScreen ? 8 : 76
+            let leading: CGFloat = !atWindowEdge || model.fullScreen ? 8 : 78
             let modules = model.presentModules.filter { !$0.hidden }
             let moduleReserve: CGFloat = modules.isEmpty ? 36 : min(geometry.size.width * 0.48,CGFloat(modules.count) * 84 + 28) + 36
             let count = CGFloat(model.tabs.count)
@@ -293,7 +293,7 @@ struct TabStrip: View {
                     SettingsButton().frame(width:26,height:26)
                 }
                 .padding(.trailing,12)
-                .padding(.bottom,(ChromeTab.height - 28) / 2)
+                .frame(maxHeight:.infinity,alignment:.center)
             }.padding(.leading,leading).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottomLeading)
         }.background(Color.rail).contentShape(Rectangle()).clipped()
     }
@@ -367,7 +367,7 @@ struct TabButton: View {
     }
 }
 struct ChromeTab: View {
-    static let height: CGFloat = 40
+    static let height: CGFloat = 32
     static let flare: CGFloat = 8
     static let overlap: CGFloat = flare * 2
     static let maxWidth: CGFloat = 256
