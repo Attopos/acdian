@@ -1123,41 +1123,50 @@ struct SettingsPanel: View {
     @EnvironmentObject var model: AppModel
     @State private var confirmingMove = false
     @State private var apiKey = AIKeychain.load()
+    @State private var expanded: String? = nil
+    @State private var testingAI = false
+    @State private var aiTestNote: String?
+    @State private var aiTestOK = false
     var body: some View {
-        VStack(alignment:.leading,spacing:18) {
-            section("图标") {
-                HStack(spacing:14) {
+        VStack(alignment:.leading,spacing:2) {
+            settingsRow(id:"appearance",title:"外观",summary:model.localized(model.appearance.title)) {
+                SettingsSegments(options:AppAppearance.allCases,selection:model.appearance,title:{ model.localized($0.title) }) { model.appearance = $0 }
+            }
+            Divider().opacity(0.45)
+            settingsRow(id:"language",title:"语言",summary:model.language.name) {
+                SettingsSegments(options:AppLanguage.allCases,selection:model.language,title:\.name) { AppDelegate.switchLanguage(to:$0,model:model) }
+            }
+            Divider().opacity(0.45)
+            settingsRow(id:"icon",title:"图标",summary:model.localized(model.iconStyle.title)) {
+                HStack(spacing:12) {
                     ForEach(AppIconStyle.allCases) { style in
                         let selected = model.iconStyle == style
                         Button { model.iconStyle = style } label: {
-                            BrandMark(size:44,style:style).padding(4)
-                                .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(selected ? Color.acPink : Color.faint,lineWidth:selected ? 2 : 1))
+                            BrandMark(size:40,style:style).padding(3)
+                                .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(selected ? Color.acPink : Color.faint,lineWidth:selected ? 2 : 1))
                         }.buttonStyle(.plain).help(model.localized(style.title))
                         .accessibilityLabel(model.localized(style.title)).accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
             }
-            section("语言") {
-                SettingsSegments(options:AppLanguage.allCases,selection:model.language,title:\.name) { AppDelegate.switchLanguage(to:$0,model:model) }
-            }
-            section("外观") {
-                SettingsSegments(options:AppAppearance.allCases,selection:model.appearance,title:{ model.localized($0.title) }) { model.appearance = $0 }
-            }
-            section("AI") {
+            Divider().opacity(0.45)
+            settingsRow(id:"ai",title:"AI",summary:model.aiKeyConfigured ? model.aiModel : model.localized("未配置"),dot:model.aiKeyConfigured ? Color.green : nil) {
                 VStack(alignment:.leading,spacing:8) {
                     HStack(spacing:6) {
                         Circle().fill(model.aiKeyConfigured ? Color.green : Color.secondary.opacity(0.35)).frame(width:6,height:6)
                         Text(model.localized(model.aiKeyConfigured ? "已安全存入系统钥匙串" : "未配置 API Key")).font(.system(size:11)).foregroundStyle(.secondary)
                         Spacer()
                         if model.aiKeyConfigured {
-                            Button(model.localized("清除")) { apiKey = ""; model.saveAIKey("") }
-                                .buttonStyle(.plain).font(.system(size:11)).foregroundStyle(Color.acPink)
+                            Button(model.localized(testingAI ? "测试中…" : "测试")) { runAITest() }
+                                .buttonStyle(.plain).font(.system(size:11,weight:.medium)).foregroundStyle(Color.acPink).disabled(testingAI)
+                            Button(model.localized("清除")) { apiKey = ""; aiTestNote = nil; model.saveAIKey("") }
+                                .buttonStyle(.plain).font(.system(size:11)).foregroundStyle(.secondary)
                         }
                     }
                     SecureField("API Key (sk-...)",text:$apiKey)
                         .textFieldStyle(.roundedBorder)
                         .font(.system(size:12))
-                        .onChange(of:apiKey) { _, value in model.saveAIKey(value) }
+                        .onChange(of:apiKey) { _, value in aiTestNote = nil; model.saveAIKey(value) }
                     HStack(spacing:6) {
                         TextField("Model",text:$model.aiModel)
                             .textFieldStyle(.roundedBorder)
@@ -1166,31 +1175,74 @@ struct SettingsPanel: View {
                             .textFieldStyle(.roundedBorder)
                             .font(.system(size:11.5))
                     }
+                    if let note = aiTestNote {
+                        Text(note).font(.system(size:11)).foregroundStyle(aiTestOK ? Color.green : Color.acPink).fixedSize(horizontal:false,vertical:true)
+                    }
                 }
             }
-            if model.canMoveToICloud || model.movingToICloud {
-                section("iCloud") {
-                    Text(model.localized("把所有页面复制到 iCloud 云盘，校验每个文件后改用 iCloud 里的这份。原文件夹保持不动，作为备份。")).font(.system(size:11)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                    if model.movingToICloud { HStack(spacing:6) { ProgressView().controlSize(.small); Text(model.localized("正在复制到 iCloud…")).font(.system(size:11)) } }
-                    else { Button(model.localized("移到 iCloud")) { confirmingMove = true }.buttonStyle(.bordered) }
+            if model.canMoveToICloud || model.movingToICloud || model.pagesBackupPath != nil {
+                Divider().opacity(0.45)
+                settingsRow(id:"icloud",title:"iCloud",summary:model.pagesBackupPath != nil ? model.localized("已启用") : "") {
+                    VStack(alignment:.leading,spacing:6) {
+                        if model.canMoveToICloud || model.movingToICloud {
+                            Text(model.localized("把所有页面复制到 iCloud 云盘，校验每个文件后改用 iCloud 里的这份。原文件夹保持不动，作为备份。")).font(.system(size:11)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                            if model.movingToICloud { HStack(spacing:6) { ProgressView().controlSize(.small); Text(model.localized("正在复制到 iCloud…")).font(.system(size:11)) } }
+                            else { Button(model.localized("移到 iCloud")) { confirmingMove = true }.buttonStyle(.bordered) }
+                        }
+                        if let backup = model.pagesBackupPath {
+                            Text(model.localized("原文件夹保留在：")).font(.system(size:11)).foregroundStyle(.secondary)
+                            Text(backup).font(.system(size:11)).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+                        }
+                    }
                 }
             }
-            if let backup = model.pagesBackupPath {
-                section("iCloud") {
-                    Text(model.localized("原文件夹保留在：")).font(.system(size:11)).foregroundStyle(.secondary)
-                    Text(backup).font(.system(size:11)).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
-                }
-            }
-        }.padding(18).frame(width:330,alignment:.leading).tint(.acPink)
+        }
+        .padding(.horizontal,14).padding(.vertical,10)
+        .frame(width:310,alignment:.leading).tint(.acPink)
         .alert(model.localized("移动页面到 iCloud？"),isPresented:$confirmingMove) {
             Button(model.localized("移动")) { model.movePagesToICloud() }
             Button(model.localized("取消"),role:.cancel) {}
         } message: { Text(model.localized("把所有页面复制到 iCloud 云盘，校验每个文件后改用 iCloud 里的这份。原文件夹保持不动，作为备份。")) }
     }
-    private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment:.leading,spacing:8) {
-            Text(model.localized(title)).font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary)
-            content()
+    private func runAITest() {
+        testingAI = true; aiTestNote = nil
+        let config = model.aiConfig
+        Task {
+            do {
+                _ = try await AIService.complete(config:config,system:"Reply with OK.",user:"Ping")
+                await MainActor.run { testingAI = false; aiTestOK = true; aiTestNote = model.localized("连接正常") }
+            } catch {
+                await MainActor.run { testingAI = false; aiTestOK = false; aiTestNote = error.localizedDescription }
+            }
+        }
+    }
+    private func settingsRow(id: String, title: String, summary: String, dot: Color? = nil, @ViewBuilder content: () -> some View) -> some View {
+        let isOpen = expanded == id
+        return VStack(alignment:.leading,spacing:0) {
+            Button {
+                withAnimation(.easeOut(duration:0.15)) { expanded = isOpen ? nil : id }
+            } label: {
+                HStack(spacing:6) {
+                    Text(model.localized(title)).font(.system(size:12.5,weight:.medium)).foregroundStyle(.primary)
+                    Spacer()
+                    if let dot { Circle().fill(dot).frame(width:5.5,height:5.5) }
+                    if !summary.isEmpty {
+                        Text(summary).font(.system(size:11.5)).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Image(systemName:isOpen ? "chevron.down" : "chevron.right")
+                        .font(.system(size:9,weight:.semibold))
+                        .foregroundStyle(.tertiary)
+                        .frame(width:10)
+                }
+                .padding(.vertical,8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if isOpen {
+                content()
+                    .padding(.top,2)
+                    .padding(.bottom,10)
+            }
         }
     }
 }
