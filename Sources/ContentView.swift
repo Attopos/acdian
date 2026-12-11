@@ -11,6 +11,21 @@ extension Color {
     static let ink = adaptive(dark:NSColor(red:0.96,green:0.95,blue:0.97,alpha:1),light:NSColor(red:0.09,green:0.086,blue:0.106,alpha:1))
     static let wash = adaptive(dark:NSColor.white.withAlphaComponent(0.045),light:NSColor.black.withAlphaComponent(0.04))
 }
+extension Font {
+    static func editorial(_ size: CGFloat, weight: NSFont.Weight = .regular) -> Font {
+        let base = NSFont.systemFont(ofSize:size,weight:weight)
+        let serifDesc = base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor
+        let cjkName: String
+        switch weight {
+        case .bold, .heavy, .black: cjkName = "NotoSerifSC-Bold"
+        case .semibold: cjkName = "NotoSerifSC-SemiBold"
+        case .medium: cjkName = "NotoSerifSC-Medium"
+        default: cjkName = "NotoSerifSC-Regular"
+        }
+        let desc = serifDesc.addingAttributes([.cascadeList:[NSFontDescriptor(name:cjkName,size:size)]])
+        return Font(NSFont(descriptor:desc,size:size) ?? base)
+    }
+}
 struct PaperSurface: View {
     @Environment(\.colorScheme) private var colorScheme
     private static let tile: NSImage = {

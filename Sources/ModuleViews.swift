@@ -466,52 +466,59 @@ struct ModuleHomeView: View {
                         .frame(width:208,alignment:.leading)
                         .padding(.top,14)
                 }
-                VStack(alignment:.leading,spacing:22) {
+                VStack(alignment:.leading,spacing:24) {
                     VStack(alignment:.leading,spacing:6) {
-                        Text(module.name)
-                            .font(.system(size:32,weight:.bold,design:.serif))
-                            .tracking(-0.3)
-                            .padding(.horizontal,10)
+                        HStack(alignment:.firstTextBaseline,spacing:10) {
+                            Text(activeSub ?? activeTop ?? module.name)
+                                .font(.editorial(32,weight:.bold))
+                                .tracking(-0.3)
+                            if activeTop != nil {
+                                Text("\(visible.count)")
+                                    .font(.editorial(13,weight:.regular))
+                                    .foregroundStyle(Color.secondary.opacity(0.5))
+                            }
+                        }
                         if activeTop == nil, let resume = model.lastReadPage(in:module) {
                             ContinueReadingRow(title:AppModel.editableName(resume)) { model.open(resume) }
                         }
                     }
                     if visible.isEmpty {
                         Text(model.localized("这个模块还没有页面，按 ⌘N 新建。"))
-                            .font(.system(size:13.5))
+                            .font(.editorial(14))
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal,10)
                             .padding(.top,24)
                     } else {
-                        LazyVStack(alignment:.leading,spacing:0) {
-                            ForEach(Array(visible.enumerated()),id:\.element.id) { index, page in
-                                if index > 0 {
-                                    Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,10)
+                        let sections = buildSections(visible,prefix:prefix,activeTop:activeTop,activeSub:activeSub)
+                        VStack(alignment:.leading,spacing:28) {
+                            ForEach(sections) { section in
+                                VStack(alignment:.leading,spacing:10) {
+                                    if let heading = section.heading {
+                                        EditorialSectionHeader(title:heading,count:section.pages.count) {
+                                            withAnimation(.easeOut(duration:0.16)) {
+                                                if activeTop == nil {
+                                                    selectedTop = heading
+                                                    selectedSub = nil
+                                                } else {
+                                                    selectedSub = heading
+                                                }
+                                            }
+                                        }
+                                    }
+                                    let compact = isCompactGrid(section.pages.map { AppModel.editableName($0) })
+                                    if compact {
+                                        LazyVGrid(columns:[GridItem(.flexible(),spacing:32,alignment:.leading),GridItem(.flexible(),spacing:32,alignment:.leading)],alignment:.leading,spacing:2) {
+                                            ForEach(section.pages) { page in
+                                                modulePageRow(page)
+                                            }
+                                        }
+                                    } else {
+                                        LazyVStack(alignment:.leading,spacing:2) {
+                                            ForEach(section.pages) { page in
+                                                modulePageRow(page)
+                                            }
+                                        }
+                                    }
                                 }
-                                let parts = pageParts(page,prefix:prefix)
-                                let hoverLabel = rowDomainHint(parts:parts,activeTop:activeTop,activeSub:activeSub)
-                                ModuleIndexRow(title:AppModel.editableName(page),domain:hoverLabel,showDomainOnHover:!hoverLabel.isEmpty,onOpen:{ model.open(page) },onDomain:{ _ in
-                                    guard let top = parts.first else { return }
-                                    let sub = parts.count > 1 ? parts.dropFirst().joined(separator:" / ") : nil
-                                    withAnimation(.easeOut(duration:0.15)) {
-                                        if activeTop == nil {
-                                            selectedTop = top
-                                            selectedSub = nil
-                                        } else {
-                                            selectedTop = top
-                                            selectedSub = sub
-                                        }
-                                    }
-                                })
-                                    .contextMenu {
-                                        Button { model.openInSplit(page) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
-                                        Button { model.services.reveal(page.url) } label: { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
-                                        if !model.isReadOnly(page.relativePath) {
-                                            MoveToMenu(entry:page)
-                                            Divider()
-                                            Button(role:.destructive) { model.delete(page) } label: { Label(model.localized("删除"),systemImage:"trash") }
-                                        }
-                                    }
                             }
                         }
                     }
@@ -526,13 +533,66 @@ struct ModuleHomeView: View {
         .background(PaperSurface())
         .onChange(of:module.id) { _, _ in selectedTop = nil; selectedSub = nil }
     }
+    private struct PageSection: Identifiable {
+        let id: String
+        let heading: String?
+        let pages: [VaultEntry]
+    }
+    private func modulePageRow(_ page: VaultEntry) -> some View {
+        ModuleIndexRow(title:AppModel.editableName(page),onOpen:{ model.open(page) })
+            .contextMenu {
+                Button { model.openInSplit(page) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
+                Button { model.services.reveal(page.url) } label: { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
+                if !model.isReadOnly(page.relativePath) {
+                    MoveToMenu(entry:page)
+                    Divider()
+                    Button(role:.destructive) { model.delete(page) } label: { Label(model.localized("删除"),systemImage:"trash") }
+                }
+            }
+    }
+    private func buildSections(_ pages: [VaultEntry], prefix: String, activeTop: String?, activeSub: String?) -> [PageSection] {
+        if activeSub != nil {
+            return [PageSection(id:"flat",heading:nil,pages:pages)]
+        }
+        var order: [String] = []
+        var buckets: [String:[VaultEntry]] = [:]
+        var rootPages: [VaultEntry] = []
+        for page in pages {
+            let parts = pageParts(page,prefix:prefix)
+            let key: String?
+            if activeTop == nil {
+                key = parts.first
+            } else {
+                key = parts.count > 1 ? parts.dropFirst().joined(separator:" / ") : nil
+            }
+            if let key, !key.isEmpty {
+                if buckets[key] == nil { order.append(key) }
+                buckets[key,default:[]].append(page)
+            } else {
+                rootPages.append(page)
+            }
+        }
+        if order.isEmpty || (order.count == 1 && rootPages.isEmpty) {
+            return [PageSection(id:"flat",heading:nil,pages:pages)]
+        }
+        var result: [PageSection] = []
+        if !rootPages.isEmpty {
+            result.append(PageSection(id:"root",heading:nil,pages:rootPages))
+        }
+        for key in order {
+            if let list = buckets[key] {
+                result.append(PageSection(id:"s:" + key,heading:key,pages:list))
+            }
+        }
+        return result
+    }
+    private func isCompactGrid(_ titles: [String]) -> Bool {
+        guard titles.count >= 4 else { return false }
+        let shortCount = titles.filter { $0.count <= 14 }.count
+        return Double(shortCount) / Double(titles.count) >= 0.7
+    }
     private func pageParts(_ page: VaultEntry, prefix: String) -> [String] {
         Array(String(page.relativePath.dropFirst(prefix.count)).components(separatedBy:"/").dropLast()).filter { !$0.isEmpty }
-    }
-    private func rowDomainHint(parts: [String], activeTop: String?, activeSub: String?) -> String {
-        if activeSub != nil || parts.isEmpty { return "" }
-        if activeTop == nil { return parts.joined(separator:" / ") }
-        return parts.count > 1 ? parts.dropFirst().joined(separator:" / ") : ""
     }
     private func buildSubtagGroups(_ pages: [VaultEntry], prefix: String) -> [SubtagGroup] {
         var topOrder: [String] = []
@@ -663,10 +723,10 @@ private struct SubtagRailRow: View {
                 }
                 Group {
                     Text(label)
-                        .font(.system(size:indented ? 12.5 : 13.5,weight:active ? .medium : .regular,design:.serif))
+                        .font(.editorial(indented ? 12.5 : 13.5,weight:active ? .medium : .regular))
                         .foregroundStyle(active ? Color.acPink : (hovered ? Color.ink : Color.secondary.opacity(indented ? 0.68 : 0.78)))
                     + Text(" \(count)")
-                        .font(.system(size:9.5,weight:.regular,design:.serif))
+                        .font(.editorial(9.5,weight:.regular))
                         .baselineOffset(4)
                         .foregroundStyle(active ? Color.acPink.opacity(0.72) : Color.secondary.opacity(hovered ? 0.62 : 0.38))
                 }
@@ -698,11 +758,11 @@ struct ContinueReadingRow: View {
                     .font(.system(size:10.5))
                     .foregroundStyle(Color.acPink.opacity(hovered ? 0.9 : 0.6))
                 Text(model.localized("继续阅读"))
-                    .font(.system(size:12))
+                    .font(.editorial(12))
                     .foregroundStyle(.tertiary)
                 Text(title)
-                    .font(.system(size:12.5,weight:hovered ? .medium : .regular))
-                    .foregroundStyle(hovered ? Color.primary : Color.secondary)
+                    .font(.editorial(12.5,weight:hovered ? .medium : .regular))
+                    .foregroundStyle(hovered ? Color.ink : Color.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 if hovered {
@@ -711,55 +771,72 @@ struct ContinueReadingRow: View {
                         .foregroundStyle(Color.acPink.opacity(0.85))
                 }
             }
-            .padding(.horizontal,10)
             .padding(.vertical,4)
-            .background(hovered ? Color.wash : .clear,in:RoundedRectangle(cornerRadius:6,style:.continuous))
-            .contentShape(RoundedRectangle(cornerRadius:6,style:.continuous))
+            .offset(x:hovered ? 2 : 0)
+            .animation(.easeOut(duration:0.15),value:hovered)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
     }
 }
 
-private struct ModuleIndexRow: View {
+struct EditorialSectionHeader: View {
     let title: String
-    let domain: String
-    let showDomainOnHover: Bool
-    let onOpen: () -> Void
-    let onDomain: (String) -> Void
+    let count: Int
+    let action: () -> Void
     @State private var hovered = false
-    @State private var domainHovered = false
 
     var body: some View {
-        HStack(alignment:.firstTextBaseline,spacing:16) {
-            Button(action:onOpen) {
-                Text(title)
-                    .font(.system(size:14.5,weight:hovered ? .medium : .regular))
-                    .foregroundStyle(hovered ? Color.primary : Color.primary.opacity(0.88))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth:.infinity,alignment:.leading)
-                    .contentShape(Rectangle())
+        VStack(alignment:.leading,spacing:7) {
+            Button(action:action) {
+                HStack(alignment:.firstTextBaseline,spacing:0) {
+                    Text(title)
+                        .font(.editorial(13,weight:.medium))
+                        .foregroundStyle(hovered ? Color.acPink : Color.secondary.opacity(0.72))
+                    + Text(" \(count)")
+                        .font(.editorial(9.5))
+                        .baselineOffset(3.5)
+                        .foregroundStyle(hovered ? Color.acPink.opacity(0.7) : Color.secondary.opacity(0.4))
+                    Spacer(minLength:0)
+                }
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if showDomainOnHover && hovered {
-                Button { onDomain(domain) } label: {
-                    Text(domain)
-                        .font(.system(size:11.5))
-                        .foregroundStyle(domainHovered ? Color.acPink : Color.secondary.opacity(0.55))
-                        .lineLimit(1)
-                        .padding(.horizontal,4).padding(.vertical,2)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .onHover { domainHovered = $0 }
-            }
+            .onHover { hovered = $0 }
+            Rectangle()
+                .fill(Color.faint)
+                .frame(height:1)
         }
-        .padding(.horizontal,10)
-        .padding(.vertical,11)
-        .frame(maxWidth:.infinity,alignment:.leading)
-        .background(hovered ? Color.wash : .clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
-        .contentShape(RoundedRectangle(cornerRadius:8,style:.continuous))
+    }
+}
+
+private struct ModuleIndexRow: View {
+    let title: String
+    let onOpen: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action:onOpen) {
+            HStack(spacing:8) {
+                Circle()
+                    .fill(Color.acPink)
+                    .frame(width:3.5,height:3.5)
+                    .opacity(hovered ? 0.9 : 0)
+                Text(title)
+                    .font(.editorial(14.5,weight:hovered ? .medium : .regular))
+                    .foregroundStyle(hovered ? Color.ink : Color.ink.opacity(0.84))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength:0)
+            }
+            .padding(.vertical,7)
+            .offset(x:hovered ? 2.5 : -11.5)
+            .animation(.easeOut(duration:0.15),value:hovered)
+            .frame(maxWidth:.infinity,alignment:.leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
         .onHover { hovered = $0 }
     }
 }

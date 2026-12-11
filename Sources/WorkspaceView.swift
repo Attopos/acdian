@@ -39,9 +39,18 @@ struct WorkspaceView: View {
                             .frame(width:208,alignment:.leading)
                             .padding(.top,14)
                     }
-                    VStack(alignment:.leading,spacing:22) {
+                    VStack(alignment:.leading,spacing:24) {
                         VStack(alignment:.leading,spacing:6) {
-                            header(doc)
+                            HStack(alignment:.firstTextBaseline,spacing:10) {
+                                Text(activeDomain ?? doc.title)
+                                    .font(.editorial(32,weight:.bold))
+                                    .tracking(-0.3)
+                                if activeDomain != nil {
+                                    Text("\(items.count)")
+                                        .font(.editorial(13,weight:.regular))
+                                        .foregroundStyle(Color.secondary.opacity(0.5))
+                                }
+                            }
                             if activeDomain == nil, let mod = model.activeModule, let resume = model.lastReadPage(in:mod) {
                                 ContinueReadingRow(title:AppModel.editableName(resume)) { model.open(resume) }
                             }
@@ -49,24 +58,27 @@ struct WorkspaceView: View {
                         if items.isEmpty {
                             emptyState
                         } else {
-                            LazyVStack(alignment:.leading,spacing:0) {
-                                ForEach(Array(items.enumerated()),id:\.element.id) { index, item in
-                                    if index > 0 {
-                                        Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,10)
-                                    }
-                                    WorkspaceIndexRow(title:item.title,domain:item.domain,showDomainOnHover:activeDomain == nil && !item.domain.isEmpty,enabled:!(item.page ?? "").isEmpty,onOpen:{
-                                        if let page = item.page, !page.isEmpty { openPath(page) }
-                                    },onDomain:{ picked in
-                                        withAnimation(.easeOut(duration:0.15)) { selectedDomain = selectedDomain == picked ? nil : picked }
-                                    })
-                                    .contextMenu {
-                                        if let raw = item.page, let entry = resolveEntry(raw) {
-                                            Button { model.openInSplit(entry) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
-                                            Button { model.services.reveal(entry.url) } label: { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
-                                            if !model.isReadOnly(entry.relativePath) {
-                                                MoveToMenu(entry:entry)
-                                                Divider()
-                                                Button(role:.destructive) { model.delete(entry) } label: { Label(model.localized("删除"),systemImage:"trash") }
+                            let sections = buildSections(items,activeDomain:activeDomain)
+                            VStack(alignment:.leading,spacing:28) {
+                                ForEach(sections) { section in
+                                    VStack(alignment:.leading,spacing:10) {
+                                        if let heading = section.heading {
+                                            EditorialSectionHeader(title:heading,count:section.items.count) {
+                                                withAnimation(.easeOut(duration:0.16)) { selectedDomain = heading }
+                                            }
+                                        }
+                                        let compact = isCompactGrid(section.items.map(\.title))
+                                        if compact {
+                                            LazyVGrid(columns:[GridItem(.flexible(),spacing:32,alignment:.leading),GridItem(.flexible(),spacing:32,alignment:.leading)],alignment:.leading,spacing:2) {
+                                                ForEach(section.items) { item in
+                                                    workspaceItemRow(item)
+                                                }
+                                            }
+                                        } else {
+                                            LazyVStack(alignment:.leading,spacing:2) {
+                                                ForEach(section.items) { item in
+                                                    workspaceItemRow(item)
+                                                }
                                             }
                                         }
                                     }
@@ -109,8 +121,63 @@ struct WorkspaceView: View {
         }
     }
 
-    private func header(_ doc: WorkspaceDocument) -> some View {
-        Text(doc.title).font(.system(size:32,weight:.bold,design:.serif)).tracking(-0.3).padding(.horizontal,10)
+    private struct ItemSection: Identifiable {
+        let id: String
+        let heading: String?
+        let items: [EntryItem]
+    }
+
+    private func workspaceItemRow(_ item: EntryItem) -> some View {
+        WorkspaceIndexRow(title:item.title,enabled:!(item.page ?? "").isEmpty) {
+            if let page = item.page, !page.isEmpty { openPath(page) }
+        }
+        .contextMenu {
+            if let raw = item.page, let entry = resolveEntry(raw) {
+                Button { model.openInSplit(entry) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
+                Button { model.services.reveal(entry.url) } label: { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
+                if !model.isReadOnly(entry.relativePath) {
+                    MoveToMenu(entry:entry)
+                    Divider()
+                    Button(role:.destructive) { model.delete(entry) } label: { Label(model.localized("删除"),systemImage:"trash") }
+                }
+            }
+        }
+    }
+
+    private func buildSections(_ items: [EntryItem], activeDomain: String?) -> [ItemSection] {
+        if activeDomain != nil {
+            return [ItemSection(id:"flat",heading:nil,items:items)]
+        }
+        var order: [String] = []
+        var buckets: [String:[EntryItem]] = [:]
+        var rootItems: [EntryItem] = []
+        for item in items {
+            if !item.domain.isEmpty {
+                if buckets[item.domain] == nil { order.append(item.domain) }
+                buckets[item.domain,default:[]].append(item)
+            } else {
+                rootItems.append(item)
+            }
+        }
+        if order.isEmpty || (order.count == 1 && rootItems.isEmpty) {
+            return [ItemSection(id:"flat",heading:nil,items:items)]
+        }
+        var result: [ItemSection] = []
+        if !rootItems.isEmpty {
+            result.append(ItemSection(id:"root",heading:nil,items:rootItems))
+        }
+        for key in order {
+            if let list = buckets[key] {
+                result.append(ItemSection(id:"s:" + key,heading:key,items:list))
+            }
+        }
+        return result
+    }
+
+    private func isCompactGrid(_ titles: [String]) -> Bool {
+        guard titles.count >= 4 else { return false }
+        let shortCount = titles.filter { $0.count <= 14 }.count
+        return Double(shortCount) / Double(titles.count) >= 0.7
     }
 
     private func findBar(matchCount: Int, hasQuery: Bool) -> some View {
@@ -220,45 +287,32 @@ struct WorkspaceView: View {
 
 private struct WorkspaceIndexRow: View {
     let title: String
-    let domain: String
-    let showDomainOnHover: Bool
     let enabled: Bool
     let onOpen: () -> Void
-    let onDomain: (String) -> Void
     @State private var hovered = false
-    @State private var domainHovered = false
 
     var body: some View {
-        HStack(alignment:.firstTextBaseline,spacing:16) {
-            Button(action:onOpen) {
+        Button(action:onOpen) {
+            HStack(spacing:8) {
+                Circle()
+                    .fill(Color.acPink)
+                    .frame(width:3.5,height:3.5)
+                    .opacity(hovered ? 0.9 : 0)
                 Text(title)
-                    .font(.system(size:14.5,weight:hovered ? .medium : .regular))
-                    .foregroundStyle(hovered ? Color.primary : Color.primary.opacity(0.88))
+                    .font(.editorial(14.5,weight:hovered ? .medium : .regular))
+                    .foregroundStyle(hovered ? Color.ink : Color.ink.opacity(0.84))
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .frame(maxWidth:.infinity,alignment:.leading)
-                    .contentShape(Rectangle())
+                Spacer(minLength:0)
             }
-            .buttonStyle(.plain)
-            .disabled(!enabled)
-            if showDomainOnHover && hovered {
-                Button { onDomain(domain) } label: {
-                    Text(domain)
-                        .font(.system(size:11.5))
-                        .foregroundStyle(domainHovered ? Color.acPink : Color.secondary.opacity(0.55))
-                        .lineLimit(1)
-                        .padding(.horizontal,4).padding(.vertical,2)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .onHover { domainHovered = $0 }
-            }
+            .padding(.vertical,7)
+            .offset(x:hovered ? 2.5 : -11.5)
+            .animation(.easeOut(duration:0.15),value:hovered)
+            .frame(maxWidth:.infinity,alignment:.leading)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal,10)
-        .padding(.vertical,11)
-        .frame(maxWidth:.infinity,alignment:.leading)
-        .background(hovered ? Color.wash : .clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
-        .contentShape(RoundedRectangle(cornerRadius:8,style:.continuous))
+        .buttonStyle(.plain)
+        .disabled(!enabled)
         .onHover { hovered = $0 }
     }
 }
