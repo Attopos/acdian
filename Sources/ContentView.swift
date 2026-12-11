@@ -612,7 +612,7 @@ struct ChromeTab: View {
             if hovering && !active { RoundedRectangle(cornerRadius:6,style:.continuous).fill(Color.wash).padding(.horizontal,Self.flare).padding(.vertical,4) }
         }
         .overlay(alignment:.bottom) {
-            if active { Rectangle().fill(dimmed ? Color.secondary.opacity(0.35) : accent).frame(height:1.5).padding(.horizontal,Self.flare + 8) }
+            if active { Rectangle().fill(dimmed ? Color.secondary.opacity(0.25) : accent.opacity(0.42)).frame(height:1).padding(.horizontal,Self.flare + 12) }
         }
         .overlay(alignment:.leading) { if separator { Rectangle().fill(Color.primary.opacity(0.12)).frame(width:1,height:14).offset(x:Self.flare - 0.5) } }
         .contentShape(Rectangle())
@@ -1127,7 +1127,7 @@ struct OutlineFloat: View {
     private var rail: some View {
         VStack(alignment:onLeft ? .leading : .trailing,spacing:8) {
             ForEach(Array(rows.prefix(48).enumerated()),id:\.offset) { _,row in
-                Capsule().fill(row.index == model.activeHeading ? Color.acPink : Color.secondary.opacity(0.45))
+                Capsule().fill(row.index == model.activeHeading ? model.accentColor : Color.secondary.opacity(0.45))
                     .frame(width:row.level <= 1 ? 20 : row.level == 2 ? 15 : row.level == 3 ? 11 : 8,height:2.5)
             }
         }
@@ -1190,7 +1190,7 @@ struct OutlineRail: View {
     private var rail: some View {
         VStack(alignment:.leading,spacing:8) {
             ForEach(Array(rows.prefix(48).enumerated()),id:\.offset) { _,row in
-                Capsule().fill(row.index == model.activeHeading ? Color.acPink : Color.secondary.opacity(0.45))
+                Capsule().fill(row.index == model.activeHeading ? model.accentColor : Color.secondary.opacity(0.45))
                     .frame(width:row.level <= 1 ? Self.railWidth : row.level == 2 ? 15 : row.level == 3 ? 11 : 8,height:2.5)
             }
         }
