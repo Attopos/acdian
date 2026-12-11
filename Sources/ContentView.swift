@@ -118,6 +118,7 @@ struct ContentView: View {
         if model.showingJump { return "jump" }
         if model.showingSearch { return "search" }
         if model.aiSummaryTitle != nil { return "ai" }
+        if model.showingSettings { return "settings" }
         return "none"
     }
     var body: some View {
@@ -156,6 +157,7 @@ struct ContentView: View {
                 else if model.showingJump { QuickJumpView().transition(.opacity) }
                 else if model.showingSearch { VaultSearchView().transition(.opacity) }
                 else if model.aiSummaryTitle != nil { AISummaryOverlay().transition(.opacity) }
+                else if model.showingSettings { SettingsOverlay().transition(.opacity) }
             }
             .animation(ACMotion.overlay,value:overlayKey)
         }
@@ -1168,12 +1170,42 @@ struct SidebarFooterButton: View {
 }
 struct SettingsButton: View {
     @EnvironmentObject var model: AppModel
-    @State private var open = false
+    @State private var hovering = false
     var body: some View {
-        Button { open.toggle() } label: { Image(systemName:"gearshape").font(.system(size:15,weight:.medium)).frame(width:22,height:20).contentShape(Rectangle()) }
-            .buttonStyle(.plain).foregroundStyle(open ? Color.acPink : Color.secondary)
-            .help(model.localized("设置")).accessibilityLabel(model.localized("设置")).accessibilityIdentifier("settingsButton")
-            .popover(isPresented:$open,arrowEdge:.bottom) { SettingsPanel().environmentObject(model) }
+        Button { model.showingSettings.toggle() } label: {
+            Image(systemName:"gearshape")
+                .font(.system(size:14.5,weight:.medium))
+                .frame(width:28,height:28)
+                .background(model.showingSettings ? Color.acPink.opacity(0.12) : (hovering ? Color.wash : .clear),in:RoundedRectangle(cornerRadius:7,style:.continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(model.showingSettings ? Color.acPink : (hovering ? Color.primary : Color.secondary))
+        .onHover { hovering = $0 }
+        .help(model.localized("设置")).accessibilityLabel(model.localized("设置")).accessibilityIdentifier("settingsButton")
+    }
+}
+struct SettingsOverlay: View {
+    @EnvironmentObject var model: AppModel
+    @State private var appeared = false
+    var body: some View {
+        ZStack(alignment:.topTrailing) {
+            Color.black.opacity(0.001)
+                .ignoresSafeArea()
+                .onTapGesture { model.showingSettings = false }
+            SettingsPanel()
+                .environmentObject(model)
+                .background(Color.canvas,in:RoundedRectangle(cornerRadius:12,style:.continuous))
+                .overlay(RoundedRectangle(cornerRadius:12,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
+                .shadow(color:.black.opacity(0.14),radius:18,y:8)
+                .scaleEffect(appeared ? 1 : 0.96,anchor:.topTrailing)
+                .opacity(appeared ? 1 : 0)
+                .offset(y:appeared ? 0 : -6)
+                .padding(.top,TabStrip.height + 6)
+                .padding(.trailing,18)
+        }
+        .onAppear { withAnimation(ACMotion.overlay) { appeared = true } }
+        .onExitCommand { model.showingSettings = false }
     }
 }
 struct SettingsPanel: View {

@@ -346,6 +346,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     @Published var showBacklinks = false
     @Published var showingCommands = false
+    @Published var showingSettings = false
     @Published var commandInitialQuery = ""
     func zoomIn() { fontSize = min(28, fontSize + 1) }
     func zoomOut() { fontSize = max(12, fontSize - 1) }
