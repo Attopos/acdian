@@ -177,7 +177,7 @@ export function startComment(view) {
   focusRequest=id;
   const effects=existing?[setActive.of(id)]:[addThread.of({id,from:whole?0:from,to:whole?0:to,whole,created:Date.now(),replies:[],solved:false}),setActive.of(id)];
   view.dispatch({effects,annotations:outside});
-  return true;
+  return id;
 }
 
 const svg=paths=>`<svg viewBox="0 0 20 20" aria-hidden="true">${paths.map(d=>`<path d="${d}"/>`).join('')}</svg>`;
@@ -258,7 +258,7 @@ function renderCommentMarkdown(raw) {
 
 function commentsPanel(config) {return ViewPlugin.fromClass(class {
   constructor(view) {
-    this.view=view;this.cards=new Map();this.badges=new Map();this.editing=null;this.drafts=new Map();this.showSolved=false;this.mode=null;
+    this.view=view;this.cards=new Map();this.badges=new Map();this.editing=null;this.drafts=new Map();this.pendingAI=new Set();this.showSolved=false;this.mode=null;
     this.dom=document.createElement('div');this.dom.className='cm-comments';
     this.footer=document.createElement('button');this.footer.type='button';this.footer.className='cm-comments-solved';
     this.footer.addEventListener('click',()=>{this.showSolved=!this.showSolved;this.render(true);});
@@ -382,7 +382,7 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     });
     input.addEventListener('blur',()=>setTimeout(()=>{
       const thread=this.thread(id);
-      if(thread&&!thread.replies.length&&!input.value.trim()&&document.activeElement!==input)this.dispatch(removeThread.of(id));
+      if(thread&&!thread.replies.length&&!this.pendingAI.has(id)&&!input.value.trim()&&document.activeElement!==input)this.dispatch(removeThread.of(id));
     },200));
     return {dom,quote,ai,resolve,remove,replies,input,thread:null};
   }
@@ -400,23 +400,31 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
           this.dispatch(updateThread.of({id,replies:[...thread.replies,{id:newID(),text,created:Date.now()}]}));
         }
       }
-      const updated=this.thread(id);
-      if(updated&&updated.replies.length){this.askAI(id);return;}
-      if(card){card.input.focus({preventScroll:true});return;}
+      this.askAI(id);
+      return;
     }
     const sel=this.view.state.selection.main;
-    if(!sel.empty){startComment(this.view);return;}
+    if(!sel.empty) {
+      const created=startComment(this.view);
+      focusRequest=null;
+      requestAnimationFrame(()=>this.askAI(created));
+      return;
+    }
     const open=[...state.threads].reverse().find(t=>!t.solved&&t.replies.length);
     if(open){this.dispatch(setActive.of(open.id));this.askAI(open.id);return;}
     startComment(this.view);
   }
   async askAI(id) {
     const card=this.cards.get(id),thread=this.thread(id);
-    if(!card||!thread||!thread.replies.length||card.ai.classList.contains('loading'))return;
+    if(!card||!thread||this.pendingAI.has(id))return;
+    this.pendingAI.add(id);
     card.ai.classList.add('loading');
+    this.fill(card,thread,this.strings(),this.view.state.facet(editorLanguage));
+    this.schedule();
     const quote=thread.whole?'':thread.detached?(thread.quote||''):this.view.state.sliceDoc(thread.from,thread.to);
     const history=thread.replies.map(r=>r.text).join('\n\n---\n\n');
     const result=await ask(config.post,{type:'askAIComment',quote,history,context:this.view.state.doc.toString().slice(0,12000)},65000);
+    this.pendingAI.delete(id);
     card.ai.classList.remove('loading');
     const latest=this.thread(id);
     if(!latest)return;
@@ -424,6 +432,9 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
       this.dispatch(updateThread.of({id,replies:[...latest.replies,{id:newID(),text:result.answer.trim(),created:Date.now()}]}));
     } else if(result&&typeof result.error==='string'&&result.error.trim()) {
       this.dispatch(updateThread.of({id,replies:[...latest.replies,{id:newID(),text:'@ai '+result.error.trim(),created:Date.now()}]}));
+    } else {
+      this.fill(card,latest,this.strings(),this.view.state.facet(editorLanguage));
+      this.schedule();
     }
   }
   tool(run) {
@@ -453,7 +464,7 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     card.dom.classList.toggle('detached',!!thread.detached);
     card.quote.textContent=thread.whole?strings.page:thread.detached?strings.detached.replace('%s',(thread.quote||'').replace(/\s+/g,' ')):this.view.state.sliceDoc(thread.from,thread.to).replace(/\s+/g,' ');
     card.quote.title=card.quote.textContent;
-    card.ai.innerHTML=icons.ai;card.ai.title='AI (⌘L)';card.ai.setAttribute('aria-label','AI (⌘L)');card.ai.hidden=!thread.replies.length;
+    card.ai.innerHTML=icons.ai;card.ai.title='AI (⌘L)';card.ai.setAttribute('aria-label','AI (⌘L)');card.ai.hidden=!thread.replies.length&&!this.pendingAI.has(thread.id);
     card.resolve.innerHTML=thread.solved?icons.reopen:icons.resolve;
     card.resolve.title=thread.solved?strings.reopen:strings.resolve;card.resolve.setAttribute('aria-label',card.resolve.title);
     card.resolve.hidden=!thread.replies.length;
@@ -510,6 +521,11 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
         item.append(text);
       }
       items.push(item);
+    }
+    if(this.pendingAI.has(thread.id)) {
+      const wait=document.createElement('div');wait.className='cm-comment-reply is-ai cm-comment-thinking';
+      wait.textContent=language.startsWith('zh')?'AI 思考中…':'Thinking…';
+      items.push(wait);
     }
     card.replies.replaceChildren(...items);
     autosize(card.input);

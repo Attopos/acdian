@@ -1255,7 +1255,9 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             Task {
                 do {
                     let system = "你是嵌入在私人阅读器 ACdian 里的思考伙伴。请结合文章上下文，直接、清晰、简洁地解答用户在划选片段处留下的疑惑。使用简洁中文 Markdown（支持加粗、列表、行内代码），不要客套，不要重复原问题。"
-                    let prompt = "文章上下文：\n\(context)\n\n划选原文：\n\(quote)\n\n用户批注与已有讨论：\n\(history)"
+                    let prompt = history.isEmpty
+                        ? "文章上下文：\n\(context)\n\n用户划选了以下片段并请求你直接解释或剖析其核心含义、背景或关键点：\n\(quote)"
+                        : "文章上下文：\n\(context)\n\n划选原文：\n\(quote)\n\n用户批注与已有讨论：\n\(history)"
                     let raw = try await AIService.complete(config:config,system:system,user:prompt)
                     let prefixed = raw.hasPrefix("@") ? raw : "\(config.authorTag) \(raw)"
                     await MainActor.run { send(["answer":prefixed]) }
