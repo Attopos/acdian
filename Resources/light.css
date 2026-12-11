@@ -24,10 +24,11 @@ html.light {
   --code-bg: #f3f1ec;
   --code-block-text: #2c2a2e;
   --quote-text: #5f5966;
-  --mark-bg: #ffd3e6;
+  --mark-bg: #f9d8e7;
   --mark-text: #6b0f3a;
-  --selected-bg: #d93b8638;
-  --editor-selection: #d93b862e;
+  --selected-bg: #d93b8624;
+  --editor-selection: #d93b8624;
+  --ai-accent: #5a6b94;
   --divider-selected: #d93b8640;
   --scrollbar: #00000026;
   --rule: #00000024;
@@ -58,14 +59,14 @@ html.light {
   --comment-border: #0000001a;
   --comment-shadow: #0000000f;
   --comment-active-shadow: #00000024;
-  --comment-accent: #e5b52a;
-  --comment-line: #e5b52a;
-  --comment-badge-text: #b98c0c;
-  --comment-badge-border: #0000001f;
-  --comment-mark-bg: #f2c94c26;
-  --comment-mark-line: #e0ad1a99;
-  --comment-mark-active: #f2c94c55;
-  --comment-mark-active-line: #d9a20f;
+  --comment-accent: #846b96;
+  --comment-line: #846b9688;
+  --comment-badge-text: #6e5680;
+  --comment-badge-border: #846b962e;
+  --comment-mark-bg: #846b9614;
+  --comment-mark-line: #846b9666;
+  --comment-mark-active: #846b9629;
+  --comment-mark-active-line: #755c87;
 }
 html.light ::selection { background: #d93b8630; color: inherit; }
 html.light .cm-editor ::selection { background: var(--editor-selection); }
@@ -104,4 +105,4 @@ html.light .properties, html.light .properties dt, html.light .properties dd { c
 
 html.light .cm-comment-meta { color: #77727e; }
 html.light .cm-comment-input { background: #f6f5f8; }
-html.light .cm-comment-badge.active { border-color: var(--comment-badge-border); color: #2a2830; }
+html.light .cm-comment-badge.active { background: var(--comment-accent); border-color: var(--comment-accent); color: #faf9f6; }

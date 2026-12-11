@@ -26,10 +26,11 @@
   --code-bg: #19191e;
   --code-block-text: #d3cdd8;
   --quote-text: #b6abbc;
-  --mark-bg: #d93b8659;
+  --mark-bg: #d93b8648;
   --mark-text: #fff0f6;
-  --selected-bg: #d93b8645;
-  --editor-selection: #d93b8635;
+  --selected-bg: #d93b8638;
+  --editor-selection: #d93b8630;
+  --ai-accent: #8ea4d2;
   --divider-selected: #d93b8650;
   --scrollbar: #ffffff25;
   --rule: #ffffff29;
@@ -60,14 +61,14 @@
   --comment-border: #ffffff1c;
   --comment-shadow: #0000002e;
   --comment-active-shadow: #00000066;
-  --comment-accent: #f2c94c;
-  --comment-line: #f2c94c99;
-  --comment-badge-text: #c9a73c;
+  --comment-accent: #b39bc4;
+  --comment-line: #b39bc488;
+  --comment-badge-text: #c4b0d4;
   --comment-badge-border: #ffffff1f;
-  --comment-mark-bg: #f2c94c17;
-  --comment-mark-line: #f2c94c80;
-  --comment-mark-active: #f2c94c38;
-  --comment-mark-active-line: #f2c94c;
+  --comment-mark-bg: #b39bc41a;
+  --comment-mark-line: #b39bc470;
+  --comment-mark-active: #b39bc436;
+  --comment-mark-active-line: #b39bc4;
   --code-font: "SFMono-Regular", "SF Mono", Menlo, Consolas, monospace;
   font-family: "New York", "Noto Serif SC", "Source Han Serif SC", "PingFang SC", ui-serif, Georgia, serif;
   -webkit-font-smoothing: antialiased;
@@ -119,7 +120,7 @@ blockquote { margin: 24px 0; padding: 4px 0 4px 20px; color: var(--quote-text); 
 blockquote > :last-child { margin-bottom: 0; }
 :root :is(blockquote, .callout) :is(strong, em, del, mark) { color: inherit; }
 blockquote blockquote { margin-bottom: 5px; }
-mark { background: var(--mark-bg); color: inherit; border-radius: 2px; padding: 1px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+mark { background: var(--mark-bg); color: inherit; border-radius: 2px; padding: .5px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 code, kbd, pre, samp { font-family: var(--code-font); }
 :not(pre) > code { color: var(--code-text); font-size: .87em; background: var(--code-soft); border: 1px solid var(--code-soft); border-radius: 5px; padding: 2px 5px; word-break: break-word; }
 pre { margin: 24px 0; background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; font-size: 13px; line-height: 1.75; tab-size: 4; }
