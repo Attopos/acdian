@@ -565,7 +565,7 @@ struct ModuleHomeView: View {
             .frame(maxWidth:showRail ? 1020 : 760,alignment:.leading)
             .frame(maxWidth:.infinity,minHeight:viewport.size.height,alignment:.top)
             .overlay {
-                HomepageStickerCanvas(moduleFolder:module.folder,contentWidth:showRail ? 1020 : 760)
+                HomepageStickerCanvas(moduleFolder:module.folder,contentWidth:showRail ? 1020 : 760,viewportHeight:viewport.size.height)
             }
         }
         .scrollIndicators(.hidden)

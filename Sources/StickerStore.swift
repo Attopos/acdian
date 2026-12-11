@@ -99,6 +99,7 @@ struct HomepageStickerCanvas: View {
     @EnvironmentObject var model: AppModel
     let moduleFolder: String
     let contentWidth: CGFloat
+    let viewportHeight: CGFloat
 
     var body: some View {
         let items = model.stickers.filter { $0.module == moduleFolder }
@@ -128,6 +129,7 @@ struct HomepageStickerCanvas: View {
                                 sticker:sticker,
                                 root:root,
                                 canvasSize:geo.size,
+                                viewportHeight:max(1,viewportHeight),
                                 marginWidth:marginW,
                                 editing:editing,
                                 localized:{ model.localized($0) },
@@ -204,6 +206,7 @@ private struct StickerCanvasItem: View {
     let sticker: HomepageSticker
     let root: URL
     let canvasSize: CGSize
+    let viewportHeight: CGFloat
     let marginWidth: CGFloat
     let editing: Bool
     let localized: (String) -> String
@@ -227,7 +230,7 @@ private struct StickerCanvasItem: View {
         let currentSize = min(max(48,marginWidth - 20),max(48,marginWidth * CGFloat(ratio)))
         let currentRot = liveRotation ?? sticker.rotation
         let pos = livePos ?? resolvedPosition(size:currentSize)
-        Group {
+        ZStack {
             if let image = loadedImage ?? StickerImages.cached(for:sticker.file,root:root) {
                 ZStack {
                     Image(nsImage:image)
@@ -345,7 +348,7 @@ private struct StickerCanvasItem: View {
         let pad: CGFloat = 14
         let minY = half + 16
         let maxY = max(minY,canvasSize.height - half - 16)
-        let y = minY + CGFloat(min(1,max(0,sticker.relY))) * (maxY - minY)
+        let y = min(maxY,max(minY,CGFloat(max(0,sticker.relY)) * viewportHeight))
         if sticker.side == .left {
             let minX = half + pad
             let maxX = max(minX,marginWidth - half - 10)
@@ -365,7 +368,7 @@ private struct StickerCanvasItem: View {
         let minY = half + 16
         let maxY = max(minY,canvasSize.height - half - 16)
         let cy = min(maxY,max(minY,raw.y))
-        let relY = maxY > minY ? Double((cy - minY) / (maxY - minY)) : 0.5
+        let relY = Double(cy / viewportHeight)
         let side: HomepageSticker.Side = raw.x < canvasSize.width / 2 ? .left : .right
         if side == .left {
             let minX = half + pad

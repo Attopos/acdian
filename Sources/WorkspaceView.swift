@@ -99,8 +99,9 @@ struct WorkspaceView: View {
                 .frame(maxWidth:showRail ? 1020 : 760,alignment:.leading)
                 .frame(maxWidth:.infinity,minHeight:viewport.size.height,alignment:.top)
                 .overlay {
-                    if let mod = model.activeModule {
-                        HomepageStickerCanvas(moduleFolder:mod.folder,contentWidth:showRail ? 1020 : 760)
+                    let folder = file.relativePath.components(separatedBy:"/").first ?? model.activeModule?.folder ?? ""
+                    if !folder.isEmpty {
+                        HomepageStickerCanvas(moduleFolder:folder,contentWidth:showRail ? 1020 : 760,viewportHeight:viewport.size.height)
                     }
                 }
             }
