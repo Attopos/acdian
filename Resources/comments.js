@@ -182,7 +182,7 @@ export function startComment(view) {
 
 const svg=paths=>`<svg viewBox="0 0 20 20" aria-hidden="true">${paths.map(d=>`<path d="${d}"/>`).join('')}</svg>`;
 export const commentIcon=svg(['M4 5.5A1.5 1.5 0 0 1 5.5 4h9A1.5 1.5 0 0 1 16 5.5v6a1.5 1.5 0 0 1-1.5 1.5H9l-3.5 3v-3h0A1.5 1.5 0 0 1 4 11.5z','M7.5 7.5h5','M7.5 10h3']);
-const deepseekIcon='<svg class="cm-deepseek-logo" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21.4 10.6c-.9-.6-2.1-.4-2.8.3-.3.3-.6.7-.9 1.1-1.1-2.5-3.4-4.4-6.4-4.7-2.2-.2-4.3.5-5.8 1.9-.6-.6-1.5-.9-2.4-.7-.5.1-.7.7-.4 1.1.4.6.9 1.1 1.4 1.6-.2.8-.3 1.7-.1 2.6.6 3.5 3.8 6 7.4 6 3.7 0 6.8-2.4 7.7-5.8.9-.3 1.8-.9 2.5-1.7.4-.5.3-1.3-.2-1.7zm-9.8 6.9c-2.6 0-4.8-1.8-5.2-4.3-.1-.7 0-1.4.2-2.1.8-2.1 2.9-3.4 5.2-3.2 2.5.2 4.5 2.1 4.9 4.5.3 2.7-1.9 5.1-5.1 5.1z"/><circle fill="currentColor" cx="9.6" cy="12.2" r="1.2"/></svg>';
+const deepseekIcon='<svg class="cm-deepseek-logo" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21.2 9.4c-.7-.3-1.5-.1-2 .4-.4.4-.7.9-1 1.4-.4-3.1-3.1-5.4-6.4-5.4-3.5 0-6.4 2.7-6.6 6.2-.5-.4-1.2-.5-1.8-.2-.5.2-.7.8-.4 1.3.7 1.3 1.8 2.2 3.1 2.7 1.1 1.6 3.1 2.6 5.4 2.6 3.6 0 6.6-2.4 7.3-5.8.9-.4 1.8-1 2.5-1.8.4-.5.3-1.2-.1-1.4z"/><circle fill="#faf9f6" cx="10.2" cy="11.6" r="1.15"/></svg>';
 const icons={
   ai:deepseekIcon,
   resolve:svg(['M4.5 10.5l3.5 3.5 7.5-8']),

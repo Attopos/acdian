@@ -355,10 +355,12 @@ body.cm-block-dragging,body.cm-block-dragging * { cursor:grabbing !important; us
 .cm-comment-tool:hover { background:var(--hover-strong); color:var(--menu-text); }
 .cm-comment-tool.cm-comment-ai { color:var(--ai-accent,#5a6b94); opacity:.85; }
 .cm-comment-tool.cm-comment-ai:hover { opacity:1; }
-.cm-deepseek-logo { width:14px; height:14px; flex:none; display:inline-block; vertical-align:middle; color:var(--ai-accent,#5a6b94); }
-.cm-comment-ai-head { display:flex; align-items:center; gap:5px; margin-bottom:5px; font-size:11.5px; font-weight:600; color:var(--ai-accent,#5a6b94); }
+.cm-deepseek-logo { width:15px; height:15px; flex:none; display:inline-block; vertical-align:middle; color:var(--ai-accent,#5a6b94); overflow:visible; }
+.cm-comment-ai-head { display:flex; align-items:center; gap:5px; margin-top:6px; margin-bottom:5px; font-size:11.5px; font-weight:600; color:var(--ai-accent,#5a6b94); }
 .cm-comment-ai-head[hidden] { display:none; }
-.cm-comment-card.is-ai-mode { border-color:color-mix(in srgb,var(--ai-accent,#5a6b94) 40%,var(--comment-border)); }
+.cm-comment-card.is-ai-mode { border-color:color-mix(in srgb,var(--ai-accent,#5a6b94) 45%,var(--comment-border)); }
+.cm-comment-card.is-ai-mode.active { border-top-color:var(--ai-accent,#5a6b94); }
+.cm-comment-card.is-ai-mode .cm-comment-quote { border-left-color:var(--ai-accent,#5a6b94); }
 .cm-comment-card.is-ai-mode.draft .cm-comment-composer::before { display:none; }
 .cm-comment-author { display:inline-flex; align-items:center; gap:4px; padding:1px 6px; border-radius:999px; font-size:10.5px; font-weight:600; line-height:1.4; color:var(--ai-accent,#5a6b94); background:color-mix(in srgb,var(--ai-accent,#5a6b94) 11%,transparent); }
 .cm-comment-author .cm-deepseek-logo { width:12px; height:12px; }
