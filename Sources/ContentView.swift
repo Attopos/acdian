@@ -3,13 +3,13 @@ import AppKit
 import UniformTypeIdentifiers
 
 extension Color {
-    static let acPink = Color(.sRGB,red:217.0/255,green:59.0/255,blue:134.0/255,opacity:1)
+    static let acPink = adaptive(dark:NSColor(red:0.875,green:0.435,blue:0.620,alpha:1),light:NSColor(red:217.0/255,green:59.0/255,blue:134.0/255,alpha:1))
     static func adaptive(dark: NSColor, light: NSColor) -> Color { Color(nsColor:NSColor(name:nil) { $0.bestMatch(from:[.darkAqua,.aqua]) == .aqua ? light : dark }) }
-    static let canvas = adaptive(dark:NSColor(red:0.065,green:0.065,blue:0.078,alpha:1),light:NSColor(red:0.973,green:0.961,blue:0.933,alpha:1))
-    static let rail = adaptive(dark:NSColor(red:0.088,green:0.088,blue:0.104,alpha:1),light:NSColor(red:0.945,green:0.933,blue:0.906,alpha:1))
-    static let faint = adaptive(dark:NSColor.white.withAlphaComponent(0.07),light:NSColor.black.withAlphaComponent(0.08))
-    static let ink = adaptive(dark:NSColor(red:0.96,green:0.95,blue:0.97,alpha:1),light:NSColor(red:0.09,green:0.086,blue:0.106,alpha:1))
-    static let wash = adaptive(dark:NSColor.white.withAlphaComponent(0.045),light:NSColor.black.withAlphaComponent(0.04))
+    static let canvas = adaptive(dark:NSColor(red:0.090,green:0.082,blue:0.075,alpha:1),light:NSColor(red:0.973,green:0.961,blue:0.933,alpha:1))
+    static let rail = adaptive(dark:NSColor(red:0.125,green:0.114,blue:0.102,alpha:1),light:NSColor(red:0.945,green:0.933,blue:0.906,alpha:1))
+    static let faint = adaptive(dark:NSColor(red:0.96,green:0.92,blue:0.86,alpha:0.085),light:NSColor.black.withAlphaComponent(0.08))
+    static let ink = adaptive(dark:NSColor(red:0.902,green:0.875,blue:0.827,alpha:1),light:NSColor(red:0.09,green:0.086,blue:0.106,alpha:1))
+    static let wash = adaptive(dark:NSColor(red:0.96,green:0.92,blue:0.86,alpha:0.05),light:NSColor.black.withAlphaComponent(0.04))
 }
 extension Font {
     static func editorial(_ size: CGFloat, weight: NSFont.Weight = .regular) -> Font {
@@ -34,7 +34,7 @@ enum ACMotion {
 }
 struct PaperSurface: View {
     @Environment(\.colorScheme) private var colorScheme
-    private static let tile: NSImage = {
+    private static func makeTile(r: Int, g: Int, b: Int, scale: Int) -> NSImage {
         let size = 160
         var bytes = [UInt8](repeating:0,count:size * size * 4)
         var seed: UInt32 = 0x51A7F3C9
@@ -43,24 +43,34 @@ struct PaperSurface: View {
             let a1 = Int((seed >> 24) & 0xFF)
             seed = seed &* 1664525 &+ 1013904223
             let a2 = Int((seed >> 24) & 0xFF)
-            let alpha = ((a1 + a2) / 2) * 165 / 255
+            let alpha = ((a1 + a2) / 2) * scale / 255
             let o = i * 4
-            bytes[o] = UInt8(94 * alpha / 255)
-            bytes[o + 1] = UInt8(82 * alpha / 255)
-            bytes[o + 2] = UInt8(66 * alpha / 255)
+            bytes[o] = UInt8(r * alpha / 255)
+            bytes[o + 1] = UInt8(g * alpha / 255)
+            bytes[o + 2] = UInt8(b * alpha / 255)
             bytes[o + 3] = UInt8(alpha)
         }
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         guard let ctx = CGContext(data:&bytes,width:size,height:size,bitsPerComponent:8,bytesPerRow:size * 4,space:colorSpace,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue),
               let cg = ctx.makeImage() else { return NSImage(size:NSSize(width:size,height:size)) }
         return NSImage(cgImage:cg,size:NSSize(width:size,height:size))
-    }()
+    }
+    private static let lightTile = makeTile(r:94,g:82,b:66,scale:165)
+    private static let darkTile = makeTile(r:238,g:226,b:208,scale:130)
     var body: some View {
         ZStack {
             Color.canvas
-            Image(nsImage:Self.tile)
+            if colorScheme == .dark {
+                RadialGradient(
+                    colors:[Color(.sRGB,red:1.0,green:0.89,blue:0.74,opacity:0.042),.clear],
+                    center:UnitPoint(x:0.5,y:0.08),
+                    startRadius:20,
+                    endRadius:680
+                )
+            }
+            Image(nsImage:colorScheme == .dark ? Self.darkTile : Self.lightTile)
                 .resizable(resizingMode:.tile)
-                .opacity(colorScheme == .dark ? 0.06 : 0.09)
+                .opacity(colorScheme == .dark ? 0.032 : 0.09)
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
@@ -666,7 +676,7 @@ struct HomeArea: View {
     }
 }
 enum FileRow {
-    static func symbol(ext: String) -> String { if ext == "md" { return "doc.text" }; if ext == "pdf" { return "doc.richtext" }; if AppModel.images.contains(ext) { return "photo" }; if AppModel.videos.contains(ext) { return "film" }; if ext == ComponentStore.fileExtension { return "rectangle.grid.2x2" }; return "doc" }
+    static func symbol(ext: String) -> String { if ext == "md" { return "doc.text" }; if ext == "pdf" { return "doc.richtext" }; if MediaKinds.images.contains(ext) { return "photo" }; if MediaKinds.videos.contains(ext) { return "film" }; if ext == ComponentStore.fileExtension { return "rectangle.grid.2x2" }; return "doc" }
 }
 struct MoveToMenu: View {
     @EnvironmentObject var model: AppModel

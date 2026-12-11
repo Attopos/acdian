@@ -233,14 +233,28 @@ private struct StickerCanvasItem: View {
         ZStack {
             if let image = loadedImage ?? StickerImages.cached(for:sticker.file,root:root) {
                 ZStack {
-                    Image(nsImage:image)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width:currentSize,height:currentSize)
-                        .blendMode(sticker.multiply && colorScheme == .light ? .multiply : .normal)
-                        .shadow(color:sticker.multiply ? .clear : .black.opacity(0.09),radius:4,y:1.5)
-                        .rotationEffect(.degrees(currentRot))
-                        .compositingGroup()
+                    Group {
+                        if sticker.multiply && colorScheme == .dark {
+                            Image(nsImage:image)
+                                .resizable()
+                                .scaledToFit()
+                                .colorInvert()
+                                .opacity(0.78)
+                                .blendMode(.screen)
+                        } else {
+                            Image(nsImage:image)
+                                .resizable()
+                                .scaledToFit()
+                                .saturation(colorScheme == .dark && !sticker.multiply ? 0.9 : 1)
+                                .brightness(colorScheme == .dark && !sticker.multiply ? -0.09 : 0)
+                                .opacity(colorScheme == .dark && !sticker.multiply ? 0.92 : 1)
+                                .blendMode(sticker.multiply ? .multiply : .normal)
+                        }
+                    }
+                    .frame(width:currentSize,height:currentSize)
+                    .shadow(color:sticker.multiply ? .clear : .black.opacity(colorScheme == .dark ? 0.32 : 0.09),radius:4,y:1.5)
+                    .rotationEffect(.degrees(currentRot))
+                    .compositingGroup()
                     if editing {
                         RoundedRectangle(cornerRadius:8,style:.continuous)
                             .strokeBorder(Color.acPink.opacity(0.65),style:StrokeStyle(lineWidth:1,dash:[4,3]))

@@ -102,7 +102,7 @@ html,body,.cm-editor .cm-scroller { overscroll-behavior:none; }
 @media(max-width:700px){.cm-editor .cm-page-title{--page-side:28px;padding-top:30px;}.cm-editor .cm-content{padding:30px 28px 90px;}.cm-editor .cm-heading-1{font-size:1.625em;}}
 @media(max-width:450px){.cm-editor .cm-page-title{--page-side:19px;padding-top:24px;}.cm-editor .cm-content{padding:24px 19px 80px;}}
 .cm-editor .cm-heading span { text-decoration:none; }
-.cm-editor .cm-quote-line { border-left:3px solid #d93b8680; padding-left:calc(1.25em - 3px); color:var(--quote-text); }
+.cm-editor .cm-quote-line { border-left:3px solid color-mix(in srgb,var(--pink) 52%,transparent); padding-left:calc(1.25em - 3px); color:var(--quote-text); }
 .cm-editor .cm-callout-line { --callout:#d93b86; --list-dot:var(--callout); border:1px solid color-mix(in srgb,var(--callout) 45%,transparent); border-width:0 1px; padding:2px 14px 2px 2.6em; background:color-mix(in srgb,var(--callout) 11%,transparent); color:var(--text-soft); }
 .cm-editor .cm-callout-line .cm-task-widget input { accent-color:var(--callout); }
 .cm-editor .cm-quote-list-line { padding-left:calc(1.25em - 3px + var(--cm-list-hang)); text-indent:calc(var(--cm-list-hang) * -1); }

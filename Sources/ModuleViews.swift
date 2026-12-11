@@ -6,17 +6,17 @@ import QuickLookThumbnailing
 enum ModuleStyle {
     static func tile(_ name: String) -> Color {
         switch name {
-        case "crimson": return Color(.sRGB,red:0.79,green:0.23,blue:0.29,opacity:1)
-        case "terracotta": return Color(.sRGB,red:0.83,green:0.40,blue:0.24,opacity:1)
-        case "amber": return Color(.sRGB,red:0.83,green:0.53,blue:0.09,opacity:1)
-        case "olive": return Color(.sRGB,red:0.42,green:0.56,blue:0.31,opacity:1)
-        case "emerald": return Color(.sRGB,red:0.18,green:0.55,blue:0.39,opacity:1)
-        case "teal": return Color(.sRGB,red:0.12,green:0.62,blue:0.56,opacity:1)
-        case "sky": return Color(.sRGB,red:0.22,green:0.50,blue:0.92,opacity:1)
-        case "indigo": return Color(.sRGB,red:0.32,green:0.37,blue:0.77,opacity:1)
-        case "plum": return Color(.sRGB,red:0.52,green:0.30,blue:0.70,opacity:1)
-        case "rose": return Color(.sRGB,red:0.88,green:0.42,blue:0.62,opacity:1)
-        case "graphite": return Color(.sRGB,red:0.45,green:0.45,blue:0.50,opacity:1)
+        case "crimson": return Color.adaptive(dark:NSColor(red:0.84,green:0.43,blue:0.47,alpha:1),light:NSColor(red:0.79,green:0.23,blue:0.29,alpha:1))
+        case "terracotta": return Color.adaptive(dark:NSColor(red:0.87,green:0.56,blue:0.41,alpha:1),light:NSColor(red:0.83,green:0.40,blue:0.24,alpha:1))
+        case "amber": return Color.adaptive(dark:NSColor(red:0.88,green:0.68,blue:0.34,alpha:1),light:NSColor(red:0.83,green:0.53,blue:0.09,alpha:1))
+        case "olive": return Color.adaptive(dark:NSColor(red:0.62,green:0.72,blue:0.50,alpha:1),light:NSColor(red:0.42,green:0.56,blue:0.31,alpha:1))
+        case "emerald": return Color.adaptive(dark:NSColor(red:0.42,green:0.73,blue:0.58,alpha:1),light:NSColor(red:0.18,green:0.55,blue:0.39,alpha:1))
+        case "teal": return Color.adaptive(dark:NSColor(red:0.38,green:0.76,blue:0.70,alpha:1),light:NSColor(red:0.12,green:0.62,blue:0.56,alpha:1))
+        case "sky": return Color.adaptive(dark:NSColor(red:0.50,green:0.69,blue:0.92,alpha:1),light:NSColor(red:0.22,green:0.50,blue:0.92,alpha:1))
+        case "indigo": return Color.adaptive(dark:NSColor(red:0.58,green:0.62,blue:0.88,alpha:1),light:NSColor(red:0.32,green:0.37,blue:0.77,alpha:1))
+        case "plum": return Color.adaptive(dark:NSColor(red:0.72,green:0.56,blue:0.85,alpha:1),light:NSColor(red:0.52,green:0.30,blue:0.70,alpha:1))
+        case "rose": return Color.adaptive(dark:NSColor(red:0.89,green:0.57,blue:0.71,alpha:1),light:NSColor(red:0.88,green:0.42,blue:0.62,alpha:1))
+        case "graphite": return Color.adaptive(dark:NSColor(red:0.64,green:0.62,blue:0.59,alpha:1),light:NSColor(red:0.45,green:0.45,blue:0.50,alpha:1))
         case "black": return Color.ink
         default: return .acPink
         }
