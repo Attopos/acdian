@@ -633,14 +633,21 @@ struct SidebarTree: View {
         LazyVStack(spacing:1) { ForEach(rows()) { row in TreeRow(entry:row.entry,depth:row.depth) } }
     }
 }
+private enum TreeLayout {
+    static let step: CGFloat = 16
+    static let folderBase: CGFloat = 8
+    static func folderLeading(_ depth: Int) -> CGFloat { folderBase + CGFloat(depth) * step }
+    static func fileLeading(_ depth: Int) -> CGFloat { depth == 0 ? 10 : CGFloat(depth) * step + 26 }
+    static func guideOffset(_ level: Int) -> CGFloat { folderBase + CGFloat(level) * step + 3.5 }
+}
 private struct IndentGuides: View {
     let depth: Int
     var body: some View {
         if depth > 0 {
             ZStack(alignment:.leading) {
                 ForEach(0..<depth,id:\.self) { level in
-                    Rectangle().fill(Color.primary.opacity(0.06)).frame(width:1)
-                        .offset(x:CGFloat(level)*12+11)
+                    Rectangle().fill(Color.primary.opacity(0.11)).frame(width:1)
+                        .offset(x:TreeLayout.guideOffset(level))
                 }
             }.allowsHitTesting(false)
         }
@@ -654,17 +661,17 @@ struct TreeRow: View {
     var body: some View {
         let expanded = entry.isDirectory && model.isExpanded(entry,depth:depth)
         if entry.isDirectory, model.renamingPath == entry.relativePath {
-            RenameRow(entry:entry,leading:CGFloat(depth)*12+8,folder:true,symbol:expanded ? "folder" : "folder.fill",tint:Color.secondary.opacity(0.65)).id(model.renamingSession)
+            RenameRow(entry:entry,leading:TreeLayout.folderLeading(depth),folder:true,symbol:expanded ? "folder" : "folder.fill",tint:Color.secondary.opacity(0.65)).id(model.renamingSession)
         } else if entry.isDirectory {
             Button { model.setFolderExpanded(entry.relativePath,!expanded) } label: {
-                HStack(spacing:5) {
-                    Image(systemName:expanded ? "chevron.down" : "chevron.right").font(.system(size:8,weight:.semibold)).foregroundStyle(Color.secondary.opacity(0.45)).frame(width:8)
-                    Image(systemName:expanded ? "folder" : "folder.fill").font(.system(size:11.5)).foregroundStyle(Color.secondary.opacity(0.62))
+                HStack(spacing:4) {
+                    Image(systemName:expanded ? "chevron.down" : "chevron.right").font(.system(size:8,weight:.semibold)).foregroundStyle(Color.secondary.opacity(expanded ? 0.72 : 0.45)).frame(width:8)
+                    Image(systemName:expanded ? "folder" : "folder.fill").font(.system(size:11.5)).foregroundStyle(Color.secondary.opacity(expanded ? 0.78 : 0.6)).frame(width:13)
                     Text(entry.name).font(.system(size:12.5,weight:.medium)).lineLimit(1)
                     Spacer(minLength:0)
                 }
-                .foregroundStyle(.secondary)
-                .padding(.leading,CGFloat(depth)*12+8).padding(.trailing,8).frame(height:27)
+                .foregroundStyle(expanded ? Color.primary.opacity(0.84) : Color.secondary)
+                .padding(.leading,TreeLayout.folderLeading(depth)).padding(.trailing,8).frame(height:27)
                 .background(hovering ? Color.wash : .clear,in:RoundedRectangle(cornerRadius:5))
                 .overlay(alignment:.leading) { IndentGuides(depth:depth) }
                 .contentShape(Rectangle())
@@ -790,7 +797,7 @@ struct FileRow: View {
         return ext.isEmpty ? nil : ext.uppercased()
     }
     private var isCurrentPage: Bool { model.currentPagePath == entry.relativePath || model.splitPath == entry.relativePath }
-    private var leadingPad: CGFloat { indent == 0 ? 10 : CGFloat(indent)*12+12 }
+    private var leadingPad: CGFloat { TreeLayout.fileLeading(indent) }
     var body: some View {
         if model.renamingPath == entry.relativePath {
             RenameRow(entry:entry,leading:leadingPad,symbol:symbol,tint:Color.acPink).id(model.renamingSession)
