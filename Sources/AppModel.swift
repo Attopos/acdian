@@ -166,7 +166,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     static let idleTabLimit: TimeInterval = 30 * 60
     private var tabUsedAt: [UUID:Date] = [:]
     private var idleTabTimer: Timer?
-    private struct TabMemory { var text: String?; var stamp: FileStamp?; var view: EditorViewState?; var pdfPage: Int?; var facts: TextFacts?; var cardGroup: String? }
+    private struct TabMemory { var text: String?; var stamp: FileStamp?; var commentsStamp: FileStamp?; var view: EditorViewState?; var pdfPage: Int?; var facts: TextFacts?; var cardGroup: String? }
     private var tabMemory: [UUID:TabMemory] = [:]
     var frontTabView: EditorViewState? { activeTabID.flatMap { tabMemory[$0]?.view } }
     var frontTabCardGroup: String? {
@@ -410,6 +410,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     deinit { trashTimer?.invalidate(); cleanupTimer?.invalidate(); diskTimer?.invalidate(); idleTabTimer?.invalidate(); autosaveTask?.cancel() }
 
     var refreshPending = false
+    @Published var commentsRefreshGeneration = 0
     private var diskTimer: Timer?
     private var diskCheckRunning = false
     private var activationObserver: NSObjectProtocol?
@@ -424,15 +425,21 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     func checkOpenPageOnDisk() {
         guard !diskCheckRunning, !isDraft, !loading, let entry = selected, entry.ext == "md", let tab = activeTabID,
               tabs.contains(where: { $0.id == tab && $0.path == entry.relativePath }) else { return }
-        let known = tabMemory[tab]?.stamp, root = index?.root, documentID = editorDocumentID
+        let known = tabMemory[tab]?.stamp, knownComments = tabMemory[tab]?.commentsStamp, root = index?.root, documentID = editorDocumentID
         diskCheckRunning = true
         DispatchQueue.global(qos:.utility).async {
             if let root, entry.ext == "md" { try? PageMerge.resolveConflicts(at:entry.url,base:PageBases.standard.read(root:root,path:entry.relativePath),allowedRoot:root) }
             let current = FileStamp(of:entry.url)
+            let currentComments = FileStamp(of:PageComments.sidecar(of:entry.url))
+            let commentsChanged = currentComments != knownComments
             var disk: String?
             if current != nil, current != known { disk = try? VaultFileIO.readMarkdownSynced(at:entry.url,allowedRoot:root,timeout:30) }
             DispatchQueue.main.async {
                 self.diskCheckRunning = false
+                if commentsChanged, self.editorDocumentID == documentID, self.activeTabID == tab, self.selected?.relativePath == entry.relativePath, !self.loading {
+                    self.tabMemory[tab,default:TabMemory()].commentsStamp = currentComments
+                    self.commentsRefreshGeneration &+= 1
+                }
                 guard let disk, self.editorDocumentID == documentID, self.activeTabID == tab, self.selected?.relativePath == entry.relativePath, !self.loading else { return }
                 if disk.sameBytes(self.originalText) { self.tabMemory[tab]?.stamp = current; return }
                 self.withEditorSnapshot {
@@ -2243,9 +2250,19 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     private static func body(_ text: String, _ entry: VaultEntry) -> String {
         entry.ext == "md" ? withoutNameHeading(text,name:entry.url.deletingPathExtension().lastPathComponent) : text
     }
+    func recordCommentsStamp(for path: String) {
+        guard !path.isEmpty, let root = index?.root else { return }
+        let stamp = FileStamp(of:PageComments.sidecar(of:root.appendingPathComponent(path)))
+        for tab in tabs where tab.path == path {
+            tabMemory[tab.id,default:TabMemory()].commentsStamp = stamp
+        }
+    }
     func storeComments(_ json: String?, page path: String?) {
         guard let path, !path.isEmpty, let root = index?.root else { return }
-        do { try PageComments.write(json,page:path,root:root) }
+        do {
+            try PageComments.write(json,page:path,root:root)
+            recordCommentsStamp(for:path)
+        }
         catch { self.error = localized("评论保存失败：%@",localizedError(error)) }
     }
     func restoreEarlierComments() {

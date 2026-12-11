@@ -13,6 +13,7 @@ const updateThread=StateEffect.define();
 const removeThread=StateEffect.define();
 const restoreThread=StateEffect.define({map:mapThread});
 const loadThreads=StateEffect.define();
+const reloadThreads=StateEffect.define();
 const setActive=StateEffect.define();
 const outside=Transaction.addToHistory.of(false);
 
@@ -44,6 +45,12 @@ export const commentsField=StateField.define({
     }
     for(const effect of tr.effects) {
       if(effect.is(loadThreads)){threads=effect.value;active=null;discarded=new Set();}
+      else if(effect.is(reloadThreads)){
+        const drafts=threads.filter(thread=>!thread.replies.length&&!effect.value.some(t=>t.id===thread.id));
+        threads=[...effect.value,...drafts];
+        if(active&&!threads.some(thread=>thread.id===active))active=null;
+        discarded=new Set();
+      }
       else if(effect.is(addThread))threads=[...threads.filter(thread=>thread.id!==effect.value.id),effect.value];
       else if(effect.is(updateThread))threads=threads.map(thread=>thread.id===effect.value.id?{...thread,...effect.value}:thread);
       else if(effect.is(removeThread)){threads=threads.filter(thread=>thread.id!==effect.value);discarded=new Set(discarded).add(effect.value);}
@@ -155,6 +162,7 @@ export function placeComments(text,json) {
   return threads;
 }
 export const loadComments=(state,json)=>loadThreads.of(placeComments(state.doc.toString(),json));
+export const reloadComments=(state,json)=>reloadThreads.of(placeComments(state.doc.toString(),json));
 
 let focusRequest=null;
 export function startComment(view) {
@@ -197,6 +205,54 @@ function timeLabel(ms,language,strings) {
   } catch { return new Date(ms).toLocaleDateString(); }
 }
 function autosize(input) {input.style.height='auto';input.style.height=Math.min(200,input.scrollHeight+2)+'px';}
+const AI_MENTION=/^@([A-Za-z][A-Za-z0-9._-]{0,24})(?:[\s:：,，-]+|\n|$)/;
+function splitAuthor(raw) {
+  const m=AI_MENTION.exec(raw);
+  if(!m)return {author:null,body:raw};
+  return {author:'@'+m[1],body:raw.slice(m[0].length)};
+}
+function escapeHTML(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function renderInlineMarkdown(text) {
+  const codes=[];
+  let out=escapeHTML(text).replace(/`([^`\n]+)`/g,(_,c)=>{codes.push(c);return '\u0000'+String(codes.length-1)+'\u0000';});
+  out=out.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g,'<a class="cm-comment-link" href="$2">$1</a>');
+  out=out.replace(/\*\*([^\n*]+(?:\*(?!\*)[^\n*]*)*)\*\*/g,'<strong>$1</strong>');
+  out=out.replace(/~~([^\n~]+)~~/g,'<del>$1</del>');
+  out=out.replace(/(^|[^*])\*([^\s*\n](?:[^\n*]*[^\s*\n])?)\*(?!\*)/g,'$1<em>$2</em>');
+  return out.replace(/\u0000(\d+)\u0000/g,(_,i)=>'<code>'+codes[Number(i)]+'</code>');
+}
+function renderCommentMarkdown(raw) {
+  const parts=raw.split(/(```[^\n]*\n[\s\S]*?```)/g);
+  const html=[];
+  for(const part of parts) {
+    if(!part)continue;
+    if(part.startsWith('```')&&part.endsWith('```')) {
+      const nl=part.indexOf('\n');
+      const code=nl>=0?part.slice(nl+1,-3).replace(/\n$/,''):part.slice(3,-3);
+      html.push('<pre><code>'+escapeHTML(code)+'</code></pre>');
+      continue;
+    }
+    const lines=part.split('\n');
+    let list=null,para=[];
+    const flushPara=()=>{if(para.length){html.push('<p>'+para.map(renderInlineMarkdown).join('<br>')+'</p>');para=[];}};
+    const flushList=()=>{if(list){html.push('<'+list.tag+' class="cm-comment-list">'+list.items.map(s=>'<li>'+renderInlineMarkdown(s)+'</li>').join('')+'</'+list.tag+'>');list=null;}};
+    for(const line of lines) {
+      if(!line.trim()){flushPara();flushList();continue;}
+      const ul=/^\s*[-*•]\s+(.+)$/.exec(line);
+      if(ul){flushPara();if(!list||list.tag!=='ul'){flushList();list={tag:'ul',items:[]};}list.items.push(ul[1]);continue;}
+      const ol=/^\s*\d+\.\s+(.+)$/.exec(line);
+      if(ol){flushPara();if(!list||list.tag!=='ol'){flushList();list={tag:'ol',items:[]};}list.items.push(ol[1]);continue;}
+      const bq=/^\s*>\s?(.*)$/.exec(line);
+      if(bq){flushPara();flushList();html.push('<blockquote class="cm-comment-bq">'+renderInlineMarkdown(bq[1])+'</blockquote>');continue;}
+      flushList();
+      para.push(line);
+    }
+    flushPara();flushList();
+  }
+  return html.join('');
+}
 
 function commentsPanel(config) {return ViewPlugin.fromClass(class {
   constructor(view) {
@@ -226,7 +282,7 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     const before=update.startState.field(commentsField),after=update.state.field(commentsField);
     const language=update.startState.facet(editorLanguage)!==update.state.facet(editorLanguage);
     if(before!==after||language)this.render(language||before.active!==after.active);
-    const loaded=update.transactions.some(tr=>tr.effects.some(effect=>effect.is(loadThreads)));
+    const loaded=update.transactions.some(tr=>tr.effects.some(effect=>effect.is(loadThreads)||effect.is(reloadThreads)));
     const path=config.path();
     if(loaded){this.saved=serializeComments(update.state);this.path=path;}
     else if(before.threads!==after.threads) {
@@ -362,8 +418,10 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     if(document.activeElement!==card.input)card.input.value=this.drafts.get(thread.id)||'';
     const items=[];
     for(const reply of thread.replies) {
-      const item=document.createElement('div');item.className='cm-comment-reply';
+      const parsed=splitAuthor(reply.text);
+      const item=document.createElement('div');item.className='cm-comment-reply'+(parsed.author?' is-ai':'');
       const meta=document.createElement('div');meta.className='cm-comment-meta';
+      if(parsed.author){const badge=document.createElement('span');badge.className='cm-comment-author';badge.textContent=parsed.author;meta.append(badge);}
       const time=document.createElement('span');time.textContent=timeLabel(reply.created,language,strings);time.title=new Date(reply.created).toLocaleString(language);
       meta.append(time);
       if(reply.edited){const edited=document.createElement('span');edited.textContent=strings.edited;meta.append(edited);}
@@ -393,7 +451,15 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
         item.append(input);
         requestAnimationFrame(()=>{autosize(input);input.focus({preventScroll:true});input.setSelectionRange(input.value.length,input.value.length);this.schedule();});
       } else {
-        const text=document.createElement('div');text.className='cm-comment-text';text.textContent=reply.text;
+        const text=document.createElement('div');text.className='cm-comment-text';
+        const body=parsed.body.trim()?parsed.body:reply.text;
+        text.innerHTML=renderCommentMarkdown(body);
+        text.addEventListener('click',event=>{
+          const link=event.target.closest('a.cm-comment-link');
+          if(!link)return;
+          event.preventDefault();event.stopPropagation();
+          config.post({type:'external',target:link.getAttribute('href'),currentPath:config.path()});
+        });
         text.addEventListener('dblclick',()=>{this.editing={thread:thread.id,reply:reply.id};this.fill(card,this.thread(thread.id),this.strings(),this.view.state.facet(editorLanguage));});
         item.append(text);
       }
