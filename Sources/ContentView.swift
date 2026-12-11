@@ -64,6 +64,7 @@ struct PaperSurface: View {
                 .resizable(resizingMode:.tile)
                 .opacity(colorScheme == .dark ? 0.12 : 0.19)
         }
+        .ignoresSafeArea()
         .allowsHitTesting(false)
     }
 }
@@ -389,7 +390,7 @@ struct TabStrip: View {
                     .padding(.trailing,20)
                     .frame(maxHeight:.infinity,alignment:.center)
             }.padding(.leading,leading).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottomLeading)
-        }.contentShape(Rectangle()).clipped()
+        }.background(Color.adaptive(dark:NSColor.white.withAlphaComponent(0.025),light:NSColor.black.withAlphaComponent(0.028))).contentShape(Rectangle()).clipped()
     }
 }
 struct TabButton: View {

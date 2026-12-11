@@ -20,7 +20,7 @@ struct SplitTabBar: View {
                     .buttonStyle(.plain).foregroundStyle(.secondary).padding(.bottom,(ChromeTab.height - 28) / 2)
                     .help(model.localized("左右互换")).accessibilityLabel(model.localized("左右互换"))
             }.padding(.leading,leading).padding(.trailing,8).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottomLeading)
-        }.contentShape(Rectangle()).clipped()
+        }.background(Color.adaptive(dark:NSColor.white.withAlphaComponent(0.025),light:NSColor.black.withAlphaComponent(0.028))).contentShape(Rectangle()).clipped()
     }
 }
 
