@@ -135,6 +135,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         didSet {
             if oldValue?.relativePath != selected?.relativePath { cancelAutosave() }
             if let path = selected?.relativePath { recordVisit(path) }
+            if let entry = selected, entry.ext == "md", !isDraft { recordModuleLastPage(entry) }
         }
     }
     @Published private(set) var backHistory: [String] = []
@@ -186,6 +187,31 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @Published var showOutline = true
     @Published var imageViewerOpen = false
     @Published var showSidebar = true
+    @Published var focusMode = false
+    private var sidebarBeforeFocus = true
+    func setFocusMode(_ on: Bool) {
+        guard focusMode != on else { return }
+        if on {
+            sidebarBeforeFocus = showSidebar
+            focusMode = true
+            showSidebar = false
+        } else {
+            focusMode = false
+            showSidebar = sidebarBeforeFocus
+        }
+    }
+    func toggleFocusMode() { setFocusMode(!focusMode) }
+    @Published private(set) var lastPageByModule: [String:String] = UserDefaults.standard.dictionary(forKey:"lastPageByModule") as? [String:String] ?? [:]
+    func recordModuleLastPage(_ entry: VaultEntry) {
+        guard let mod = modules.first(where: { entry.relativePath.hasPrefix($0.folder + "/") }),
+              lastPageByModule[mod.id] != entry.relativePath else { return }
+        lastPageByModule[mod.id] = entry.relativePath
+        UserDefaults.standard.set(lastPageByModule,forKey:"lastPageByModule")
+    }
+    func lastReadPage(in module: PageModule) -> VaultEntry? {
+        guard let path = lastPageByModule[module.id] else { return nil }
+        return index?.files.first(where: { $0.relativePath == path && $0.ext == "md" })
+    }
     static let sidebarWidths: ClosedRange<Double> = 200...420
     static let defaultSidebarWidth: Double = 256
     @Published var sidebarWidth: Double = { let stored = UserDefaults.standard.double(forKey:"sidebarWidth"); return stored == 0 ? AppModel.defaultSidebarWidth : min(max(stored,AppModel.sidebarWidths.lowerBound),AppModel.sidebarWidths.upperBound) }()

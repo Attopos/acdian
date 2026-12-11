@@ -443,10 +443,15 @@ struct ModuleHomeView: View {
         let sorted: [VaultEntry] = model.memo("sorted:" + module.folder) { Array(pages.sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }.prefix(200)) }
         ScrollView {
             VStack(alignment:.leading,spacing:24) {
-                Text(module.name)
-                    .font(.system(size:32,weight:.bold,design:.serif))
-                    .tracking(-0.3)
-                    .padding(.horizontal,10)
+                VStack(alignment:.leading,spacing:6) {
+                    Text(module.name)
+                        .font(.system(size:32,weight:.bold,design:.serif))
+                        .tracking(-0.3)
+                        .padding(.horizontal,10)
+                    if let resume = model.lastReadPage(in:module) {
+                        ContinueReadingRow(title:AppModel.editableName(resume)) { model.open(resume) }
+                    }
+                }
                 if sorted.isEmpty {
                     Text(model.localized("这个模块还没有页面，按 ⌘N 新建。"))
                         .font(.system(size:13.5))
@@ -471,6 +476,42 @@ struct ModuleHomeView: View {
             .frame(maxWidth:.infinity)
         }
         .background(Color.canvas)
+    }
+}
+
+struct ContinueReadingRow: View {
+    @EnvironmentObject var model: AppModel
+    let title: String
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action:action) {
+            HStack(spacing:6) {
+                Image(systemName:"book.closed")
+                    .font(.system(size:10.5))
+                    .foregroundStyle(Color.acPink.opacity(hovered ? 0.9 : 0.6))
+                Text(model.localized("继续阅读"))
+                    .font(.system(size:12))
+                    .foregroundStyle(.tertiary)
+                Text(title)
+                    .font(.system(size:12.5,weight:hovered ? .medium : .regular))
+                    .foregroundStyle(hovered ? Color.primary : Color.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                if hovered {
+                    Image(systemName:"arrow.right")
+                        .font(.system(size:9.5,weight:.semibold))
+                        .foregroundStyle(Color.acPink.opacity(0.85))
+                }
+            }
+            .padding(.horizontal,10)
+            .padding(.vertical,4)
+            .background(hovered ? Color.wash : .clear,in:RoundedRectangle(cornerRadius:6,style:.continuous))
+            .contentShape(RoundedRectangle(cornerRadius:6,style:.continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
     }
 }
 

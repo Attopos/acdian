@@ -1429,6 +1429,20 @@ function extensions() {return [
 ];}
 let codeWidthFrame=0;
 const view=new EditorView({state:EditorState.create({doc:'',extensions:extensions()}),parent:document.getElementById('editor')});
+view.scrollDOM.addEventListener('dblclick',event=>{
+  if(event.target!==view.scrollDOM&&event.target!==view.dom)return;
+  event.preventDefault();
+  window.getSelection()?.removeAllRanges();
+  post({type:'toggleFocusMode'});
+});
+function animatePageTurn(){
+  for(const el of [titleBlock,view.contentDOM]){
+    if(!el)continue;
+    el.classList.remove('cm-page-enter');
+    void el.offsetWidth;
+    el.classList.add('cm-page-enter');
+  }
+}
 function syncCodeWidths(){
   const children=view.contentDOM.children,groups=[];
   let current=null;
@@ -1633,7 +1647,7 @@ window.acdianSetDocument=payload=>{
   if(Array.isArray(payload.openTabs))for(const id of [...sessions.keys()])if(!payload.openTabs.includes(id))sessions.delete(id);
   const hasText=typeof payload.text==='string';
   if(hasText&&payload.refresh&&!switched&&previousPath===metadata.currentPath){if(payload.refresh.base===rawSource)refreshFromDisk(payload.text);if(filesUpdated)view.dispatch({effects:vaultFilesEffect.of(null)});}
-  else if(hasText&&(switched||payload.text!==rawSource||previousPath!==metadata.currentPath||previousToken!==metadata.resetToken))installDocument(payload.text,switched?payload.view:null,payload.comments);
+  else if(hasText&&(switched||payload.text!==rawSource||previousPath!==metadata.currentPath||previousToken!==metadata.resetToken)){installDocument(payload.text,switched?payload.view:null,payload.comments);if(switched&&previousDocument)animatePageTurn();}
   else view.dispatch({effects:[editability.reconfigure([EditorView.editable.of(metadata.editable),EditorState.readOnly.of(!metadata.editable)]),localization.reconfigure(localeExtensions()),...(filesUpdated?[vaultFilesEffect.of(null)]:[])]});
   if(!switched&&typeof payload.commentsReload==='string')view.dispatch({effects:reloadComments(view.state,payload.commentsReload),annotations:Transaction.addToHistory.of(false)});
 };

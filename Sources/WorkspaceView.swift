@@ -27,7 +27,12 @@ struct WorkspaceView: View {
             let items = unifiedItems(doc,needle:needle)
             ScrollView {
                 VStack(alignment:.leading,spacing:24) {
-                    header(doc)
+                    VStack(alignment:.leading,spacing:6) {
+                        header(doc)
+                        if let mod = model.activeModule, let resume = model.lastReadPage(in:mod) {
+                            ContinueReadingRow(title:AppModel.editableName(resume)) { model.open(resume) }
+                        }
+                    }
                     if items.isEmpty {
                         emptyState
                     } else {

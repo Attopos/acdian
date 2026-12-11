@@ -55,26 +55,32 @@ struct ContentView: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
         HStack(spacing:0) {
-            if model.showSidebar {
+            if model.showSidebar && !model.focusMode {
                 SidebarView().frame(width:model.sidebarWidth)
                     .overlay(alignment:.trailing) { SidebarResizer().frame(width:8).frame(maxHeight:.infinity).offset(x:4) }
                     .zIndex(1)
+                    .transition(.move(edge:.leading).combined(with:.opacity))
                 Rectangle().fill(Color.faint).frame(width:1)
             }
             VStack(spacing:0) {
                 if model.selected != nil, !model.showingTrash, !model.showingMarket { pageColumns }
                 else {
-                    TabStrip().frame(height:TabStrip.height)
-                    Color.canvas.frame(height:TabStrip.gap)
+                    if !model.focusMode {
+                        TabStrip().frame(height:TabStrip.height)
+                        Color.canvas.frame(height:TabStrip.gap)
+                    }
                     if model.showingTrash { TrashView(model:model) }
                     else if model.showingMarket { ComponentMarketView() }
                     else { HomeArea() }
                 }
-                Rectangle().fill(Color.faint).frame(height:1)
-                statusBar
+                if !model.focusMode {
+                    Rectangle().fill(Color.faint).frame(height:1)
+                    statusBar
+                }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
             .ignoresSafeArea(.container,edges:.top)
         }
+        .animation(.easeInOut(duration:0.2),value:model.focusMode)
         .overlay {
             if model.showingCommands { CommandPaletteView() }
             else if model.showingJump { QuickJumpView() }
@@ -119,8 +125,20 @@ struct ContentView: View {
     }
     @ViewBuilder private func pageColumn(_ split: VaultEntry?, main: Bool, atWindowEdge: Bool) -> some View {
         VStack(spacing:0) {
-            if main { TabStrip(atWindowEdge:atWindowEdge).frame(height:TabStrip.height); Color.canvas.frame(height:TabStrip.gap); documentBody }
-            else if let split { SplitTabBar(entry:split,atWindowEdge:atWindowEdge).frame(height:TabStrip.height); Color.canvas.frame(height:TabStrip.gap); SplitPane(entry:split) }
+            if main {
+                if !model.focusMode {
+                    TabStrip(atWindowEdge:atWindowEdge).frame(height:TabStrip.height)
+                    Color.canvas.frame(height:TabStrip.gap)
+                }
+                documentBody
+            }
+            else if let split {
+                if !model.focusMode {
+                    SplitTabBar(entry:split,atWindowEdge:atWindowEdge).frame(height:TabStrip.height)
+                    Color.canvas.frame(height:TabStrip.gap)
+                }
+                SplitPane(entry:split)
+            }
         }
         .frame(maxHeight:.infinity)
         .background(PaneClickWatcher { if model.splitFocused == main { model.splitFocused = !main } })

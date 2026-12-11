@@ -15,21 +15,26 @@ extension Text {
 struct PaletteOverlay<Content: View>: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.colorScheme) private var scheme
+    @State private var appeared = false
     var width: CGFloat = 680
     let onClose: () -> Void
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         ZStack(alignment:.top) {
-            Color.black.opacity(scheme == .dark ? 0.45 : 0.16).ignoresSafeArea().onTapGesture { onClose() }
+            Color.black.opacity(appeared ? (scheme == .dark ? 0.45 : 0.16) : 0).ignoresSafeArea().onTapGesture { onClose() }
             VStack(spacing:0) { content() }
                 .frame(width:width)
                 .background(Color.rail,in:RoundedRectangle(cornerRadius:16,style:.continuous))
                 .overlay(RoundedRectangle(cornerRadius:16,style:.continuous).strokeBorder(Color.acPink,lineWidth:1))
+                .scaleEffect(appeared ? 1 : 0.985,anchor:.top)
+                .opacity(appeared ? 1 : 0)
+                .offset(y:appeared ? 0 : -6)
                 .padding(.top,84)
                 .frame(maxWidth:.infinity,alignment:.top)
-                .padding(.leading,model.showSidebar ? model.sidebarWidth + 1 : 0)
+                .padding(.leading,model.showSidebar && !model.focusMode ? model.sidebarWidth + 1 : 0)
         }
+        .onAppear { withAnimation(.easeOut(duration:0.15)) { appeared = true } }
         .onExitCommand { onClose() }
     }
 }
