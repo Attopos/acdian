@@ -1123,11 +1123,11 @@ struct SettingsButton: View {
             Image(systemName:"gearshape")
                 .font(.system(size:15.5,weight:.medium))
                 .frame(width:32,height:32)
-                .background(model.showingSettings ? model.accentColor.opacity(0.12) : (hovering ? Color.wash : .clear),in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                .background(model.showingSettings ? Color.acPink.opacity(0.12) : (hovering ? Color.wash : .clear),in:RoundedRectangle(cornerRadius:8,style:.continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(model.showingSettings ? model.accentColor : (hovering ? Color.primary : Color.secondary))
+        .foregroundStyle(model.showingSettings ? Color.acPink : (hovering ? Color.primary : Color.secondary))
         .onHover { hovering = $0 }
         .help(model.localized("设置") + " ⌘,").accessibilityLabel(model.localized("设置")).accessibilityIdentifier("settingsButton")
     }
@@ -1189,7 +1189,7 @@ struct SettingsPanel: View {
         HStack(spacing:0) {
             VStack(alignment:.leading,spacing:0) {
                 VStack(alignment:.leading,spacing:4) {
-                    Text("SETTINGS")
+                    Text("ACDIAN")
                         .font(.system(size:9,weight:.medium))
                         .tracking(2.2)
                         .foregroundStyle(Color.secondary.opacity(0.5))
@@ -1207,7 +1207,7 @@ struct SettingsPanel: View {
                             HStack(spacing:9) {
                                 Image(systemName:item.icon)
                                     .font(.system(size:12,weight:.medium))
-                                    .foregroundStyle(active ? model.accentColor : Color.secondary.opacity(0.75))
+                                    .foregroundStyle(active ? Color.acPink : Color.secondary.opacity(0.75))
                                     .frame(width:16)
                                 Text(model.localized(item.label))
                                     .font(.system(size:13,weight:active ? .medium : .regular))
@@ -1219,7 +1219,7 @@ struct SettingsPanel: View {
                             }
                             .padding(.horizontal,10)
                             .padding(.vertical,7.5)
-                            .background(active ? model.accentColor.opacity(0.10) : .clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                            .background(active ? Color.acPink.opacity(0.10) : .clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -1274,7 +1274,7 @@ struct SettingsPanel: View {
             }
             .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
         }
-        .tint(model.accentColor)
+        .tint(.acPink)
         .alert(model.localized("移动页面到 iCloud？"),isPresented:$confirmingMove) {
             Button(model.localized("移动")) { model.movePagesToICloud() }
             Button(model.localized("取消"),role:.cancel) {}
@@ -1294,8 +1294,8 @@ struct SettingsPanel: View {
                     Button { model.iconStyle = style } label: {
                         VStack(spacing:6) {
                             BrandMark(size:42,style:style).padding(3)
-                                .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(selected ? model.accentColor : Color.faint,lineWidth:selected ? 2 : 1))
-                            Text(model.localized(style.title)).font(.system(size:11)).foregroundStyle(selected ? model.accentColor : .secondary)
+                                .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(selected ? Color.acPink : Color.faint,lineWidth:selected ? 2 : 1))
+                            Text(model.localized(style.title)).font(.system(size:11)).foregroundStyle(selected ? Color.acPink : .secondary)
                         }
                     }.buttonStyle(.plain)
                     .accessibilityLabel(model.localized(style.title)).accessibilityAddTraits(selected ? .isSelected : [])
@@ -1311,7 +1311,7 @@ struct SettingsPanel: View {
                 Spacer()
                 if model.aiKeyConfigured {
                     Button(model.localized(testingAI ? "测试中…" : "测试连接")) { runAITest() }
-                        .buttonStyle(.plain).font(.system(size:12,weight:.medium)).foregroundStyle(model.accentColor).disabled(testingAI)
+                        .buttonStyle(.plain).font(.system(size:12,weight:.medium)).foregroundStyle(Color.acPink).disabled(testingAI)
                     Button(model.localized("清除")) { apiKey = ""; aiTestNote = nil; model.saveAIKey("") }
                         .buttonStyle(.plain).font(.system(size:12)).foregroundStyle(.secondary)
                 }
@@ -1323,19 +1323,19 @@ struct SettingsPanel: View {
                     .onChange(of:apiKey) { _, value in aiTestNote = nil; model.saveAIKey(value) }
             }
             HStack(spacing:12) {
-                settingBlock(title:"Model") {
+                settingBlock(title:"模型") {
                     TextField("deepseek-flash",text:$model.aiModel)
                         .textFieldStyle(.roundedBorder)
                         .font(.system(size:12.5))
                 }
-                settingBlock(title:"Base URL") {
+                settingBlock(title:"接口地址") {
                     TextField("https://api.deepseek.com",text:$model.aiBaseURL)
                         .textFieldStyle(.roundedBorder)
                         .font(.system(size:12.5))
                 }
             }
             if let note = aiTestNote {
-                Text(note).font(.system(size:12)).foregroundStyle(aiTestOK ? Color.green : model.accentColor).fixedSize(horizontal:false,vertical:true)
+                Text(note).font(.system(size:12)).foregroundStyle(aiTestOK ? Color.green : Color.acPink).fixedSize(horizontal:false,vertical:true)
             }
         }
     }
@@ -1412,11 +1412,11 @@ struct SettingsPanel: View {
     }
 }
 struct SettingsSegments<Option: Identifiable & Equatable>: View {
-    @EnvironmentObject var model: AppModel
     let options: [Option]
     let selection: Option
     let title: (Option) -> String
     let choose: (Option) -> Void
+    var accent: Color = .acPink
     var body: some View {
         HStack(spacing:3) {
             ForEach(options) { option in
@@ -1425,7 +1425,7 @@ struct SettingsSegments<Option: Identifiable & Equatable>: View {
                     Text(title(option)).font(.system(size:12,weight:selected ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal,4)
                         .frame(maxWidth:.infinity).padding(.vertical,6)
                         .foregroundStyle(selected ? Color.white : Color.primary.opacity(0.75))
-                        .background(selected ? model.accentColor : .clear,in:RoundedRectangle(cornerRadius:7,style:.continuous))
+                        .background(selected ? accent : .clear,in:RoundedRectangle(cornerRadius:7,style:.continuous))
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
             }

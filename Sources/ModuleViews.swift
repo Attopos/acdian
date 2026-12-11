@@ -676,7 +676,7 @@ struct SubtagRail: View {
         let accent = model.accentColor
         VStack(alignment:.leading,spacing:0) {
             VStack(alignment:.leading,spacing:8) {
-                Text("INDEX")
+                Text(model.localized("索引"))
                     .font(.system(size:9.5,weight:.medium))
                     .tracking(2.2)
                     .foregroundStyle(Color.secondary.opacity(0.45))
@@ -1070,7 +1070,7 @@ struct ModuleWheelOverlay: View {
                                 .frame(width:radius * 1.08,height:radius * 1.08)
                                 .offset(x:-(radius * 0.54 + inset))
                             VStack(alignment:.leading,spacing:6) {
-                                Text("MODULES")
+                                Text(model.localized("模块目录"))
                                     .font(.system(size:8.5,weight:.medium))
                                     .tracking(2.4)
                                     .foregroundStyle(Color.secondary.opacity(0.48))

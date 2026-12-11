@@ -306,7 +306,20 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         "更多模板…": ("More templates…", "Más plantillas…"),
         "对照岗位 JD": ("Compare with Job Description", "Comparar con la oferta"),
         "回到模块首页": ("Module home", "Inicio del módulo"),
-        "新建": ("New", "Nuevo")
+        "新建": ("New", "Nuevo"),
+        "通用": ("General", "General"),
+        "存储与同步": ("Storage & Sync", "Almacenamiento"),
+        "快捷键": ("Shortcuts", "Atajos"),
+        "设置…": ("Settings…", "Ajustes…"),
+        "打开设置": ("Open Settings", "Abrir ajustes"),
+        "命令面板与全局搜索": ("Command Palette & Search", "Paleta de comandos y búsqueda"),
+        "行内代码": ("Inline Code", "Código en línea"),
+        "测试连接": ("Test Connection", "Probar conexión"),
+        "模型": ("Model", "Modelo"),
+        "接口地址": ("Base URL", "URL base"),
+        "没有匹配的项目": ("No matching items", "No hay elementos coincidentes"),
+        "索引": ("INDEX", "ÍNDICE"),
+        "模块目录": ("MODULES", "MÓDULOS")
     ]
 }
 
