@@ -1044,7 +1044,7 @@ struct ModuleWheelOverlay: View {
                 let totalHeight = min(geo.size.height - 40,radius * 2 + 40)
                 ZStack(alignment:.leading) {
                     Color.clear
-                        .frame(width:18,height:360)
+                        .frame(width:36,height:min(geo.size.height - 80,720))
                         .contentShape(Rectangle())
                         .overlay(alignment:.leading) {
                             Capsule()

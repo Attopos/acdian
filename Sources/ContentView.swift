@@ -1215,9 +1215,6 @@ struct SettingsPanel: View {
                                     .font(.system(size:13,weight:active ? .medium : .regular))
                                     .foregroundStyle(active ? Color.ink : Color.secondary)
                                 Spacer(minLength:0)
-                                if item == .ai && model.aiKeyConfigured {
-                                    Circle().fill(Color.green).frame(width:5.5,height:5.5)
-                                }
                             }
                             .padding(.horizontal,10)
                             .padding(.vertical,7.5)
