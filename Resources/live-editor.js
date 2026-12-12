@@ -745,6 +745,24 @@ function separatorChanges(doc,pos) {
   if(line.number<doc.lines&&doc.line(line.number+1).text.trim())changes.push({from:line.to-(line.text.endsWith('\r')?1:0),insert:newline});
   return changes;
 }
+const OLD_BLOCK_PREFIX=/^( {0,3})(#{1,6}[ \t]+|>[ \t]+|[-*+][ \t]+\[[ xX]\][ \t]+|[-*+][ \t]+|\d+[.)][ \t]+)/;
+const NEW_BLOCK_PREFIX=/^(#{1,6} |> |[-*+] \[[ xX]\] |\[\] |[-*+] |\d+[.)] )$/;
+const blockPrefixReplaceFilter=EditorState.transactionFilter.of(tr=>{
+  if(!tr.docChanged||!tr.isUserEvent('input.type')||tr.isUserEvent('input.type.compose'))return tr;
+  if(tr.newSelection.ranges.length!==1||!tr.newSelection.main.empty)return tr;
+  const head=tr.newSelection.main.head,line=tr.newDoc.lineAt(head);
+  const before=line.text.slice(0,head-line.from);
+  if(!before.endsWith(' ')||inCode(tr.startState,Math.min(line.from,tr.startState.doc.length)))return tr;
+  const oldMatch=OLD_BLOCK_PREFIX.exec(before);
+  if(!oldMatch)return tr;
+  const rest=before.slice(oldMatch[0].length);
+  if(!NEW_BLOCK_PREFIX.test(rest))return tr;
+  if(oldMatch[2].startsWith('>')&&/^(?:> |[-*+] |\d+[.)] |\[\] )/.test(rest))return tr;
+  const normalized=rest==='[] '?'- [ ] ':rest;
+  const indent=(normalized.startsWith('#')||normalized.startsWith('>'))?'':oldMatch[1];
+  const insert=indent+normalized;
+  return [tr,{changes:{from:line.from,to:head,insert},selection:{anchor:line.from+insert.length},sequential:true}];
+});
 const blankTypingFilter=EditorState.transactionFilter.of(tr=>{
   if(!tr.isUserEvent('input')||tr.isUserEvent('input.type.compose'))return tr;
   const pos=typedIntoBlank(tr);
@@ -1434,7 +1452,7 @@ function simpleListBackspace(view) {
 }
 function inCode(state,pos){for(let node=syntaxTree(state).resolveInner(pos,-1);node;node=node.parent)if(node.name==='FencedCode'||node.name==='CodeBlock')return true;return false;}
 function extensions() {return [
-  boundaryCaretFilter,EditorView.scrollMargins.of(view=>{const height=view.scrollDOM.clientHeight;return {top:Math.min(56,height*.08),bottom:Math.min(96,height*.12)};}),history(),drawSelection({drawRangeCursor:false}),EditorView.lineWrapping,markdown({extensions:[GFM,cjkEmphasis,frontMatterExt],codeLanguages}),codeHighlight,syntaxHighlighting(defaultHighlightStyle),folding,windowField,windowTracker,boldDelimiterField,inputBlankField,tableWidthField,codePrefs,comments({post,path:()=>metadata.currentPath}),liveField,dividerCaret,tableSelectionFilter,tableColumnResize,tableAddControls,blockHandles,formatSelectionFilter,listClickFilter,leftBlankFilter,emptiedLineFilter,blankSelectionFilter,blankTypingFilter,blankTypingComposition,
+  boundaryCaretFilter,EditorView.scrollMargins.of(view=>{const height=view.scrollDOM.clientHeight;return {top:Math.min(56,height*.08),bottom:Math.min(96,height*.12)};}),history(),drawSelection({drawRangeCursor:false}),EditorView.lineWrapping,markdown({extensions:[GFM,cjkEmphasis,frontMatterExt],codeLanguages}),codeHighlight,syntaxHighlighting(defaultHighlightStyle),folding,windowField,windowTracker,boldDelimiterField,inputBlankField,tableWidthField,codePrefs,comments({post,path:()=>metadata.currentPath}),liveField,dividerCaret,tableSelectionFilter,tableColumnResize,tableAddControls,blockHandles,formatSelectionFilter,listClickFilter,leftBlankFilter,emptiedLineFilter,blankSelectionFilter,blockPrefixReplaceFilter,blankTypingFilter,blankTypingComposition,
   slashCommands({image:()=>post({type:'pickImage',currentPath:metadata.currentPath}),template:()=>post({type:'openCommands',query:'template:',currentPath:metadata.currentPath})}),tablePaste,editorExtras(post,()=>metadata.currentPath),formatToolbar(),touchInput(post),Prec.highest(keymap.of([{key:'Enter',run:view=>enterAbove(view)||splitFormatting(view)}])),markdownInput(),
   localization.of(localeExtensions()),
   editability.of([EditorView.editable.of(metadata.editable),EditorState.readOnly.of(!metadata.editable)]),
