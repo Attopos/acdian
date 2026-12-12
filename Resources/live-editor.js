@@ -28,40 +28,27 @@ titleBlock.className='cm-page-title';titleBlock.spellcheck=false;
 const dateStamp=document.createElement('div');
 dateStamp.className='cm-date-stamp';dateStamp.hidden=true;dateStamp.setAttribute('aria-hidden','true');
 const STAMP_MONTHS=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
-const STAMP_MONTH_MAP={jan:1,january:1,feb:2,february:2,mar:3,march:3,apr:4,april:4,may:5,jun:6,june:6,jul:7,july:7,aug:8,august:8,sep:9,sept:9,september:9,oct:10,october:10,nov:11,november:11,dec:12,december:12};
-function parseStampDate(title,text){
-  const src=String(text||'');
-  const headLines=src.split(/\r?\n/).filter(l=>l.trim()).slice(0,4).join('\n');
-  const fm=/^---\r?\n([\s\S]{0,600}?)\r?\n---/.exec(src);
-  if(fm){
-    const m=/^\s*date\s*:\s*["']?(\d{4})[-./](\d{1,2})(?:[-./](\d{1,2}))?["']?/im.exec(fm[1]);
-    if(m){const y=+m[1],mo=+m[2],d=m[3]?+m[3]:null;if(y>=1990&&y<=2099&&mo>=1&&mo<=12&&(!d||(d>=1&&d<=31)))return{y,m:mo,d};}
-  }
-  const en=/\b(?:date\s*:\s*)?(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?[,]?\s+(\d{4})\b/i.exec(headLines);
-  if(en){const mo=STAMP_MONTH_MAP[en[1].toLowerCase()],d=+en[2],y=+en[3];if(mo&&y>=1990&&y<=2099&&d>=1&&d<=31)return{y,m:mo,d};}
-  const scope=headLines+'\n'+String(title||'');
-  const ymd=/\b(20\d{2}|199\d)[-./](0?[1-9]|1[0-2])[-./](0?[1-9]|[12]\d|3[01])\b/.exec(scope);
-  if(ymd)return{y:+ymd[1],m:+ymd[2],d:+ymd[3]};
-  const ym=/\b(20\d{2}|199\d)[-./](0?[1-9]|1[0-2])(?![-./]\d|\d)\b/.exec(scope);
-  if(ym)return{y:+ym[1],m:+ym[2],d:null};
-  return null;
+function parseStampDate(text){
+  const fm=/^---\r?\n([\s\S]{0,600}?)\r?\n---/.exec(String(text||''));
+  if(!fm)return null;
+  const m=/^\s*date\s*:\s*["']?(\d{4})[-./](1[0-2]|0?[1-9])(?:[-./](3[01]|[12]\d|0?[1-9]))?["']?\s*$/im.exec(fm[1]);
+  if(!m)return null;
+  const y=+m[1],mo=+m[2],d=m[3]?+m[3]:null;
+  if(y<1990||y>2099||mo<1||mo>12||(d&&(d<1||d>31)))return null;
+  return{y,m:mo,d};
 }
 function paintDateStamp(text){
-  const parsed=metadata.pageTitle?parseStampDate(metadata.pageTitle,text):null;
+  const parsed=metadata.pageTitle?parseStampDate(text):null;
   if(!parsed){dateStamp.hidden=true;titleBlock.classList.remove('has-stamp');return;}
   const mon=STAMP_MONTHS[parsed.m-1]||'';
   const top=document.createElement('span');top.className='cm-date-stamp-top';
   const main=document.createElement('span');main.className='cm-date-stamp-main';
-  if(parsed.d!=null){
-    top.textContent=mon+' · '+parsed.y;
-    main.textContent=String(parsed.d).padStart(2,'0');
-    dateStamp.classList.remove('cm-stamp-ym');
-  } else {
-    top.textContent=String(parsed.y);
-    main.textContent=mon;
-    dateStamp.classList.add('cm-stamp-ym');
-  }
-  dateStamp.replaceChildren(top,main);
+  const foot=document.createElement('span');foot.className='cm-date-stamp-foot';
+  top.textContent=String(parsed.y);
+  main.textContent=parsed.d!=null?(mon+' '+String(parsed.d).padStart(2,'0')):mon;
+  foot.textContent='◆';
+  dateStamp.classList.toggle('cm-stamp-ym',parsed.d==null);
+  dateStamp.replaceChildren(top,main,foot);
   dateStamp.hidden=false;
   titleBlock.classList.add('has-stamp');
 }
