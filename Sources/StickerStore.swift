@@ -174,6 +174,7 @@ struct HomepageStickerCanvas: View {
                             StickerCanvasItem(
                                 sticker:sticker,
                                 root:root,
+                                accent:model.accentColor,
                                 canvasSize:geo.size,
                                 viewportHeight:max(1,viewportHeight),
                                 marginWidth:marginW,
@@ -195,8 +196,8 @@ struct HomepageStickerCanvas: View {
 
     private func marginGuide(width: CGFloat) -> some View {
         RoundedRectangle(cornerRadius:12,style:.continuous)
-            .strokeBorder(Color.acPink.opacity(0.24),style:StrokeStyle(lineWidth:1,dash:[5,5]))
-            .background(Color.acPink.opacity(0.025),in:RoundedRectangle(cornerRadius:12,style:.continuous))
+            .strokeBorder(model.accentColor.opacity(0.24),style:StrokeStyle(lineWidth:1,dash:[5,5]))
+            .background(model.accentColor.opacity(0.025),in:RoundedRectangle(cornerRadius:12,style:.continuous))
             .frame(width:max(0,width))
             .frame(maxHeight:.infinity)
     }
@@ -243,6 +244,7 @@ private struct StickerCanvasItem: View {
     @Environment(\.colorScheme) private var colorScheme
     let sticker: HomepageSticker
     let root: URL
+    let accent: Color
     let canvasSize: CGSize
     let viewportHeight: CGFloat
     let marginWidth: CGFloat
@@ -295,21 +297,21 @@ private struct StickerCanvasItem: View {
                     .compositingGroup()
                     if editing {
                         RoundedRectangle(cornerRadius:8,style:.continuous)
-                            .strokeBorder(Color.acPink.opacity(0.65),style:StrokeStyle(lineWidth:1,dash:[4,3]))
+                            .strokeBorder(accent.opacity(0.65),style:StrokeStyle(lineWidth:1,dash:[4,3]))
                             .frame(width:currentSize + 14,height:currentSize + 14)
                             .rotationEffect(.degrees(currentRot))
                             .overlay(alignment:.topLeading) {
-                                handleButton(icon:"xmark",tint:.acPink) { onDelete() }
+                                handleButton(icon:"xmark",tint:accent) { onDelete() }
                                     .offset(x:-10,y:-10)
                             }
                             .overlay(alignment:.bottomLeading) {
-                                handleButton(icon:sticker.multiply ? "seal.fill" : "seal",tint:sticker.multiply ? .acPink : .secondary) {
+                                handleButton(icon:sticker.multiply ? "seal.fill" : "seal",tint:sticker.multiply ? accent : .secondary) {
                                     var next = sticker; next.multiply.toggle(); onUpdate(next)
                                 }
                                 .offset(x:-10,y:10)
                             }
                             .overlay(alignment:.topTrailing) {
-                                handleGlyph(icon:"arrow.clockwise",tint:.acPink)
+                                handleGlyph(icon:"arrow.clockwise",tint:accent)
                                     .offset(x:10,y:-10)
                                     .gesture(DragGesture(coordinateSpace:.named("stickerCanvas")).onChanged { value in
                                         let angle = atan2(Double(value.location.y - pos.y),Double(value.location.x - pos.x)) * 180 / .pi
@@ -326,7 +328,7 @@ private struct StickerCanvasItem: View {
                                     })
                             }
                             .overlay(alignment:.bottomTrailing) {
-                                handleGlyph(icon:"arrow.up.left.and.arrow.down.right",tint:.acPink)
+                                handleGlyph(icon:"arrow.up.left.and.arrow.down.right",tint:accent)
                                     .offset(x:10,y:10)
                                     .gesture(DragGesture(coordinateSpace:.named("stickerCanvas")).onChanged { value in
                                         let dist = hypot(Double(value.location.x - pos.x),Double(value.location.y - pos.y)) * 1.42

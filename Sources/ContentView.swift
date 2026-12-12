@@ -118,18 +118,14 @@ private struct BookScrollAttach: NSViewRepresentable {
             while let v = cursor, !(v is NSScrollView) { cursor = v.superview }
             guard let sv = cursor as? NSScrollView else { return }
             if observedScroll === sv {
-                sv.hasVerticalScroller = false
-                sv.hasHorizontalScroller = false
+                suppress(sv)
                 updateMetrics(sv)
                 return
             }
             detach()
             observedScroll = sv
             state?.scrollView = sv
-            sv.hasVerticalScroller = false
-            sv.hasHorizontalScroller = false
-            sv.verticalScroller?.isHidden = true
-            sv.horizontalScroller?.isHidden = true
+            suppress(sv)
             sv.contentView.postsBoundsChangedNotifications = true
             boundsToken = NotificationCenter.default.addObserver(forName:NSView.boundsDidChangeNotification,object:sv.contentView,queue:.main) { [weak self, weak sv] _ in
                 if let sv { self?.updateMetrics(sv) }
@@ -146,7 +142,16 @@ private struct BookScrollAttach: NSViewRepresentable {
             }
             updateMetrics(sv)
         }
+        private func suppress(_ sv: NSScrollView) {
+            if sv.scrollerStyle != .overlay { sv.scrollerStyle = .overlay }
+            sv.autohidesScrollers = true
+            sv.hasVerticalScroller = false
+            sv.hasHorizontalScroller = false
+            sv.verticalScroller?.isHidden = true
+            sv.horizontalScroller?.isHidden = true
+        }
         private func updateMetrics(_ sv: NSScrollView) {
+            suppress(sv)
             guard let doc = sv.documentView else { return }
             let docH = doc.bounds.height
             let visH = sv.contentView.bounds.height
@@ -254,6 +259,28 @@ struct BookScrollView<Content: View>: View {
 extension View {
     func trackBookScroll(_ state: BookScrollState) -> some View {
         background(BookScrollAttach(state:state).allowsHitTesting(false))
+    }
+    func suppressSystemScrollers() -> some View {
+        background(SystemScrollerSuppressor().allowsHitTesting(false))
+    }
+}
+private struct SystemScrollerSuppressor: NSViewRepresentable {
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ nsView: Probe, context: Context) { nsView.apply() }
+    final class Probe: NSView {
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); apply() }
+        override func layout() { super.layout(); apply() }
+        func apply() {
+            var cursor: NSView? = superview
+            while let v = cursor, !(v is NSScrollView) { cursor = v.superview }
+            guard let sv = cursor as? NSScrollView else { return }
+            if sv.scrollerStyle != .overlay { sv.scrollerStyle = .overlay }
+            sv.autohidesScrollers = true
+            sv.hasVerticalScroller = false
+            sv.hasHorizontalScroller = false
+            sv.verticalScroller?.isHidden = true
+            sv.horizontalScroller?.isHidden = true
+        }
     }
 }
 struct ACdianGlyph: Shape {
