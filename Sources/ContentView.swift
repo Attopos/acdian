@@ -474,8 +474,10 @@ struct ContentView: View {
                                     if model.isDraft { DraftTitleView(model:model,side:Self.pageSide(width),left:Self.pageLeft(width,shift:layout.shift,wide:model.widePage)).id(model.editorDocumentID) }
                                     LiveMarkdownEditor(model:model,centerShift:layout.shift,leftEdge:layout.edge,topRightInset:(!showRefDrawer && !refs.isEmpty) ? CGFloat(refs.reduce(0) { $0 + $1.key.count * 8 + 40 } + 12) : 0).frame(maxWidth:.infinity,maxHeight:.infinity)
                                 }
-                                if model.showOutline && !model.imageViewerOpen && Self.pageLeft(width,shift:layout.shift,wide:model.widePage) + Self.pageSide(width) > 64 {
-                                    FloatingOutline(model:model,title:title,onLeft:model.commentTextLeft != nil,height:geometry.size.height)
+                                let textLeft = Self.pageLeft(width,shift:layout.shift,wide:model.widePage) + Self.pageSide(width)
+                                if model.showOutline && !model.imageViewerOpen && textLeft > 84 {
+                                    let lead = textLeft >= 284 ? textLeft - 236 : max(48,textLeft - 68)
+                                    FloatingOutline(model:model,title:title,onLeft:true,leading:lead,height:geometry.size.height)
                                 }
                                 if !showRefDrawer, !refs.isEmpty {
                                     HStack(spacing:6) {
@@ -554,7 +556,7 @@ struct ContentView: View {
     }
     private var centerShift: CGFloat { 0 }
     static func pageLeft(_ width: CGFloat, shift: CGFloat, wide: Bool = false) -> CGFloat {
-        let col: CGFloat = wide ? min(1260,max(0,width - 32)) : 900
+        let col: CGFloat = wide ? min(1260,max(0,width - 32)) : 876
         return max(0,((width - col) / 2 - shift).rounded(.down))
     }
     static func pageSide(_ width: CGFloat) -> CGFloat { width > 700 ? 58 : width > 450 ? 28 : 19 }
@@ -697,8 +699,8 @@ struct DraftTitleView: View {
                 .onSubmit { titleFocused = false; model.editorFocus?() }
                 .onChange(of:titleFocused) { _,focused in if !focused { model.draftTitleEnded() } }
         }
-        .padding(.horizontal,side).padding(.top,43).padding(.bottom,8)
-        .frame(maxWidth:model.widePage ? 1260 : 900,alignment:.leading)
+        .padding(.horizontal,side).padding(.top,44).padding(.bottom,8)
+        .frame(maxWidth:model.widePage ? 1260 : 876,alignment:.leading)
         .padding(.leading,left)
         .frame(maxWidth:.infinity,alignment:.leading)
         .onAppear { titleFocused = true }
@@ -1131,6 +1133,7 @@ struct FloatingOutline: View {
     @ObservedObject var model: AppModel
     let title: String
     let onLeft: Bool
+    var leading: CGFloat = 12
     let height: CGFloat
     @State private var open = false
     private var rows: Int { model.headings.count + 1 }
@@ -1139,7 +1142,7 @@ struct FloatingOutline: View {
         let panelHeight = min(max(120,height - 96),CGFloat(rows) * 32 + 14)
         OutlineHost(model:model,title:title,onLeft:onLeft,maxHeight:panelHeight,open:$open)
             .frame(width:open ? 276 : 36,height:open ? panelHeight : railHeight)
-            .padding(onLeft ? .leading : .trailing,12).padding(.top,72)
+            .padding(onLeft ? .leading : .trailing,onLeft ? leading : 12).padding(.top,58)
             .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:onLeft ? .topLeading : .topTrailing)
             .allowsHitTesting(true)
     }

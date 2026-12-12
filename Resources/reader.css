@@ -85,7 +85,7 @@ body { margin: 0; color: var(--text); background: transparent; font-size: var(--
 ::-webkit-scrollbar-thumb:hover, .cm-scroller::-webkit-scrollbar-thumb:hover { background: radial-gradient(circle at 6px 50%, var(--pink) 3.2px, color-mix(in srgb, var(--pink) 18%, transparent) 3.4px, color-mix(in srgb, var(--pink) 18%, transparent) 6px, transparent 6.2px); }
 ::-webkit-scrollbar-thumb:horizontal, .cm-scroller::-webkit-scrollbar-thumb:horizontal { background: color-mix(in srgb, var(--pink) 36%, transparent); border-radius: 999px; }
 ::-webkit-scrollbar-thumb:horizontal:hover, .cm-scroller::-webkit-scrollbar-thumb:horizontal:hover { background: color-mix(in srgb, var(--pink) 72%, transparent); }
-#reader { max-width: 900px; margin: 0 auto; padding: 43px 58px 110px; }
+#reader { max-width: 876px; margin: 0 auto; padding: 44px 58px 110px; }
 .markdown-body > :first-child { margin-top: 0; }
 .markdown-body > h1:first-child { margin-top: 2px; }
 .markdown-body > :last-child { margin-bottom: 0; }

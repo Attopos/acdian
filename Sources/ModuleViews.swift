@@ -234,12 +234,11 @@ struct ModuleHomeView: View {
             return parts.count > 1 && parts.dropFirst().joined(separator:" / ") == activeSub
         }
         GeometryReader { viewport in
-            let showRail = hasRail && viewport.size.width >= 780
+            let colWidth = min(max(320,viewport.size.width - 96),760)
+            let textLeft = max(0,(viewport.size.width - colWidth) / 2)
+            let railWidth = min(192,max(0,textLeft - 68))
+            let showRail = hasRail && textLeft >= 216
             BookScrollView(accent:accent,inset:22,trailing:6) {
-                HStack(alignment:.top,spacing:48) {
-                if showRail {
-                    Color.clear.frame(width:208,height:1)
-                }
                 VStack(alignment:.leading,spacing:24) {
                     VStack(alignment:.leading,spacing:6) {
                         HStack(alignment:.firstTextBaseline,spacing:10) {
@@ -301,33 +300,30 @@ struct ModuleHomeView: View {
                         .animation(ACMotion.silk,value:filterKey)
                     }
                 }
-                .frame(maxWidth:.infinity,alignment:.leading)
-            }
-            .padding(.horizontal,48)
-            .padding(.vertical,44)
-            .frame(width:min(viewport.size.width,showRail ? 1020 : 760),alignment:.leading)
-            .frame(width:viewport.size.width,alignment:.top)
-            .frame(minHeight:viewport.size.height,alignment:.top)
-            .overlay {
-                HomepageStickerCanvas(moduleFolder:module.folder,contentWidth:showRail ? 1020 : 760,viewportHeight:viewport.size.height)
-            }
-        }
-        .background(Color.clear)
-        .overlay(alignment:.topLeading) {
-            if showRail {
-                ScrollView(.vertical,showsIndicators:false) {
-                    SubtagRail(groups:groups,totalCount:sorted.count,allLabel:model.localized("全部"),selectedTop:$selectedTop,selectedSub:$selectedSub)
-                        .frame(width:208,alignment:.leading)
-                        .padding(.top,58)
-                        .padding(.bottom,44)
-                        .suppressSystemScrollers()
+                .frame(width:colWidth,alignment:.leading)
+                .padding(.vertical,44)
+                .frame(width:viewport.size.width,alignment:.top)
+                .frame(minHeight:viewport.size.height,alignment:.top)
+                .overlay {
+                    HomepageStickerCanvas(moduleFolder:module.folder,contentWidth:colWidth,leftReserve:showRail ? railWidth + 44 : 0,viewportHeight:viewport.size.height)
                 }
-                .scrollIndicators(.hidden)
-                .frame(width:208)
-                .frame(maxHeight:viewport.size.height,alignment:.topLeading)
-                .padding(.leading,max(0,(viewport.size.width - 1020) / 2) + 48)
             }
-        }
+            .background(Color.clear)
+            .overlay(alignment:.topLeading) {
+                if showRail {
+                    ScrollView(.vertical,showsIndicators:false) {
+                        SubtagRail(groups:groups,totalCount:sorted.count,allLabel:model.localized("全部"),selectedTop:$selectedTop,selectedSub:$selectedSub)
+                            .frame(width:railWidth,alignment:.leading)
+                            .padding(.top,58)
+                            .padding(.bottom,44)
+                            .suppressSystemScrollers()
+                    }
+                    .scrollIndicators(.hidden)
+                    .frame(width:railWidth)
+                    .frame(maxHeight:viewport.size.height,alignment:.topLeading)
+                    .padding(.leading,max(24,textLeft - railWidth - 44))
+                }
+            }
         .contextMenu {
             Button { model.openStickerLibrary() } label: { Label(model.localized("贴纸库…"),systemImage:"sparkles.rectangle.stack") }
             Button { model.pickAndAddSticker(for:module.folder) } label: { Label(model.localized("添加贴纸…"),systemImage:"photo.badge.plus") }

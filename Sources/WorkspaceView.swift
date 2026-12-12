@@ -33,12 +33,11 @@ struct WorkspaceView: View {
             let activeDomain = selectedDomain.flatMap { top in groups.contains { $0.name == top } ? top : nil }
             let items = activeDomain == nil ? allItems : allItems.filter { $0.domain == activeDomain }
             GeometryReader { viewport in
-                let showRail = hasRail && viewport.size.width >= 780
+                let colWidth = min(max(320,viewport.size.width - 96),760)
+                let textLeft = max(0,(viewport.size.width - colWidth) / 2)
+                let railWidth = min(192,max(0,textLeft - 68))
+                let showRail = hasRail && textLeft >= 216
                 BookScrollView(accent:accent,inset:22,trailing:6) {
-                    HStack(alignment:.top,spacing:48) {
-                    if showRail {
-                        Color.clear.frame(width:208,height:1)
-                    }
                     VStack(alignment:.leading,spacing:24) {
                         VStack(alignment:.leading,spacing:6) {
                             HStack(alignment:.firstTextBaseline,spacing:10) {
@@ -90,36 +89,33 @@ struct WorkspaceView: View {
                             .animation(ACMotion.silk,value:filterKey)
                         }
                     }
-                    .frame(maxWidth:.infinity,alignment:.leading)
-                }
-                .padding(.horizontal,48)
-                .padding(.vertical,44)
-                .frame(width:min(viewport.size.width,showRail ? 1020 : 760),alignment:.leading)
-                .frame(width:viewport.size.width,alignment:.top)
-                .frame(minHeight:viewport.size.height,alignment:.top)
-                .overlay {
-                    let folder = file.relativePath.components(separatedBy:"/").first ?? model.activeModule?.folder ?? ""
-                    if !folder.isEmpty {
-                        HomepageStickerCanvas(moduleFolder:folder,contentWidth:showRail ? 1020 : 760,viewportHeight:viewport.size.height)
+                    .frame(width:colWidth,alignment:.leading)
+                    .padding(.vertical,44)
+                    .frame(width:viewport.size.width,alignment:.top)
+                    .frame(minHeight:viewport.size.height,alignment:.top)
+                    .overlay {
+                        let folder = file.relativePath.components(separatedBy:"/").first ?? model.activeModule?.folder ?? ""
+                        if !folder.isEmpty {
+                            HomepageStickerCanvas(moduleFolder:folder,contentWidth:colWidth,leftReserve:showRail ? railWidth + 44 : 0,viewportHeight:viewport.size.height)
+                        }
                     }
                 }
-            }
-            .background(Color.clear)
-            .overlay(alignment:.topLeading) {
-                if showRail {
-                    ScrollView(.vertical,showsIndicators:false) {
-                        SubtagRail(groups:groups,totalCount:allItems.count,allLabel:model.localized("全部"),selectedTop:$selectedDomain,selectedSub:$selectedSub)
-                            .frame(width:208,alignment:.leading)
-                            .padding(.top,58)
-                            .padding(.bottom,44)
-                            .suppressSystemScrollers()
+                .background(Color.clear)
+                .overlay(alignment:.topLeading) {
+                    if showRail {
+                        ScrollView(.vertical,showsIndicators:false) {
+                            SubtagRail(groups:groups,totalCount:allItems.count,allLabel:model.localized("全部"),selectedTop:$selectedDomain,selectedSub:$selectedSub)
+                                .frame(width:railWidth,alignment:.leading)
+                                .padding(.top,58)
+                                .padding(.bottom,44)
+                                .suppressSystemScrollers()
+                        }
+                        .scrollIndicators(.hidden)
+                        .frame(width:railWidth)
+                        .frame(maxHeight:viewport.size.height,alignment:.topLeading)
+                        .padding(.leading,max(24,textLeft - railWidth - 44))
                     }
-                    .scrollIndicators(.hidden)
-                    .frame(width:208)
-                    .frame(maxHeight:viewport.size.height,alignment:.topLeading)
-                    .padding(.leading,max(0,(viewport.size.width - 1020) / 2) + 48)
                 }
-            }
             .contextMenu {
                 if let mod = model.activeModule {
                     Button { model.openStickerLibrary() } label: { Label(model.localized("贴纸库…"),systemImage:"sparkles.rectangle.stack") }

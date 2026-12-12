@@ -138,6 +138,7 @@ struct HomepageStickerCanvas: View {
     @EnvironmentObject var model: AppModel
     let moduleFolder: String
     let contentWidth: CGFloat
+    var leftReserve: CGFloat = 0
     let viewportHeight: CGFloat
 
     var body: some View {
@@ -147,16 +148,22 @@ struct HomepageStickerCanvas: View {
             GeometryReader { geo in
                 let vw = geo.size.width
                 let vh = geo.size.height
-                let marginW = max(0,(vw - contentWidth) / 2)
-                let showStickers = marginW >= 72
+                let rightMarginW = max(0,(vw - contentWidth) / 2)
+                let leftMarginW = max(0,rightMarginW - leftReserve)
+                let showRight = rightMarginW >= 72
+                let showLeft = leftMarginW >= 64
                 ZStack {
-                    if editing && showStickers {
+                    if editing && (showLeft || showRight) {
                         HStack(spacing:0) {
-                            marginGuide(width:marginW - 14)
-                                .padding(.leading,10)
-                            Spacer(minLength:contentWidth)
-                            marginGuide(width:marginW - 14)
-                                .padding(.trailing,10)
+                            if showLeft {
+                                marginGuide(width:leftMarginW - 14)
+                                    .padding(.leading,10)
+                            }
+                            Spacer(minLength:contentWidth + leftReserve)
+                            if showRight {
+                                marginGuide(width:rightMarginW - 14)
+                                    .padding(.trailing,10)
+                            }
                         }
                         .padding(.vertical,14)
                         .allowsHitTesting(false)
@@ -169,20 +176,23 @@ struct HomepageStickerCanvas: View {
                         .frame(width:0,height:0)
                         .allowsHitTesting(false)
                     }
-                    if showStickers, let root = model.index?.root {
+                    if showRight, let root = model.index?.root {
                         ForEach(items) { sticker in
-                            StickerCanvasItem(
-                                sticker:sticker,
-                                root:root,
-                                accent:model.accentColor,
-                                canvasSize:geo.size,
-                                viewportHeight:max(1,viewportHeight),
-                                marginWidth:marginW,
-                                editing:editing,
-                                localized:{ model.localized($0) },
-                                onUpdate:{ updated in model.updateSticker(updated) },
-                                onDelete:{ model.deleteSticker(sticker.id) }
-                            )
+                            if sticker.side == .right || showLeft {
+                                StickerCanvasItem(
+                                    sticker:sticker,
+                                    root:root,
+                                    accent:model.accentColor,
+                                    canvasSize:geo.size,
+                                    viewportHeight:max(1,viewportHeight),
+                                    leftMarginWidth:leftMarginW,
+                                    rightMarginWidth:rightMarginW,
+                                    editing:editing,
+                                    localized:{ model.localized($0) },
+                                    onUpdate:{ updated in model.updateSticker(updated) },
+                                    onDelete:{ model.deleteSticker(sticker.id) }
+                                )
+                            }
                         }
                     }
                 }
@@ -247,7 +257,8 @@ private struct StickerCanvasItem: View {
     let accent: Color
     let canvasSize: CGSize
     let viewportHeight: CGFloat
-    let marginWidth: CGFloat
+    let leftMarginWidth: CGFloat
+    let rightMarginWidth: CGFloat
     let editing: Bool
     let localized: (String) -> String
     let onUpdate: (HomepageSticker) -> Void
@@ -265,9 +276,14 @@ private struct StickerCanvasItem: View {
         sticker.size > 2.0 ? min(0.92,max(0.2,sticker.size / 240.0)) : min(0.92,max(0.2,sticker.size))
     }
 
+    private var activeMarginWidth: CGFloat {
+        sticker.side == .left ? leftMarginWidth : rightMarginWidth
+    }
+
     var body: some View {
         let ratio = liveRatio ?? storedRatio
-        let currentSize = min(max(48,marginWidth - 20),max(48,marginWidth * CGFloat(ratio)))
+        let baseMargin = max(64,activeMarginWidth)
+        let currentSize = min(max(44,baseMargin - 16),max(44,rightMarginWidth * CGFloat(ratio)))
         let currentRot = liveRotation ?? sticker.rotation
         let pos = livePos ?? resolvedPosition(size:currentSize)
         ZStack {
@@ -332,7 +348,7 @@ private struct StickerCanvasItem: View {
                                     .offset(x:10,y:10)
                                     .gesture(DragGesture(coordinateSpace:.named("stickerCanvas")).onChanged { value in
                                         let dist = hypot(Double(value.location.x - pos.x),Double(value.location.y - pos.y)) * 1.42
-                                        let nextRatio = dist / max(1,Double(marginWidth))
+                                        let nextRatio = dist / max(1,Double(rightMarginWidth))
                                         liveRatio = min(0.92,max(0.22,nextRatio))
                                     }.onEnded { _ in
                                         if let r = liveRatio {
@@ -405,11 +421,11 @@ private struct StickerCanvasItem: View {
         let y = min(maxY,max(minY,CGFloat(max(0,sticker.relY)) * viewportHeight))
         if sticker.side == .left {
             let minX = half + pad
-            let maxX = max(minX,marginWidth - half - 10)
+            let maxX = max(minX,leftMarginWidth - half - 10)
             let x = minX + CGFloat(min(1,max(0,sticker.relX))) * (maxX - minX)
             return CGPoint(x:x,y:y)
         } else {
-            let minX = min(canvasSize.width - half - pad,canvasSize.width - marginWidth + half + 10)
+            let minX = min(canvasSize.width - half - pad,canvasSize.width - rightMarginWidth + half + 10)
             let maxX = max(minX,canvasSize.width - half - pad)
             let x = minX + CGFloat(min(1,max(0,sticker.relX))) * (maxX - minX)
             return CGPoint(x:x,y:y)
@@ -423,15 +439,15 @@ private struct StickerCanvasItem: View {
         let maxY = max(minY,canvasSize.height - half - 16)
         let cy = min(maxY,max(minY,raw.y))
         let relY = Double(cy / viewportHeight)
-        let side: HomepageSticker.Side = raw.x < canvasSize.width / 2 ? .left : .right
+        let side: HomepageSticker.Side = (raw.x < canvasSize.width / 2 && leftMarginWidth >= 64) ? .left : .right
         if side == .left {
             let minX = half + pad
-            let maxX = max(minX,marginWidth - half - 10)
+            let maxX = max(minX,leftMarginWidth - half - 10)
             let cx = min(maxX,max(minX,raw.x))
             let relX = maxX > minX ? Double((cx - minX) / (maxX - minX)) : 0.5
             return (CGPoint(x:cx,y:cy),.left,relX,relY)
         } else {
-            let minX = min(canvasSize.width - half - pad,canvasSize.width - marginWidth + half + 10)
+            let minX = min(canvasSize.width - half - pad,canvasSize.width - rightMarginWidth + half + 10)
             let maxX = max(minX,canvasSize.width - half - pad)
             let cx = min(maxX,max(minX,raw.x))
             let relX = maxX > minX ? Double((cx - minX) / (maxX - minX)) : 0.5
