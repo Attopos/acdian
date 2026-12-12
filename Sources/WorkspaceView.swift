@@ -34,7 +34,8 @@ struct WorkspaceView: View {
             let items = activeDomain == nil ? allItems : allItems.filter { $0.domain == activeDomain }
             GeometryReader { viewport in
                 let colWidth = min(max(320,viewport.size.width - 96),760)
-                let textLeft = max(0,(viewport.size.width - colWidth) / 2)
+                let shift: CGFloat = viewport.size.width >= 1120 ? 56 : 0
+                let textLeft = max(48,((viewport.size.width - colWidth) / 2 + shift).rounded(.down))
                 let railWidth = min(192,max(0,textLeft - 68))
                 let showRail = hasRail && textLeft >= 216
                 BookScrollView(accent:accent,inset:22,trailing:6) {
@@ -90,13 +91,14 @@ struct WorkspaceView: View {
                         }
                     }
                     .frame(width:colWidth,alignment:.leading)
+                    .padding(.leading,textLeft)
                     .padding(.vertical,44)
-                    .frame(width:viewport.size.width,alignment:.top)
-                    .frame(minHeight:viewport.size.height,alignment:.top)
+                    .frame(width:viewport.size.width,alignment:.topLeading)
+                    .frame(minHeight:viewport.size.height,alignment:.topLeading)
                     .overlay {
                         let folder = file.relativePath.components(separatedBy:"/").first ?? model.activeModule?.folder ?? ""
                         if !folder.isEmpty {
-                            HomepageStickerCanvas(moduleFolder:folder,contentWidth:colWidth,leftReserve:showRail ? railWidth + 44 : 0,viewportHeight:viewport.size.height)
+                            HomepageStickerCanvas(moduleFolder:folder,contentLeft:textLeft,contentWidth:colWidth,leftReserve:showRail ? railWidth + 44 : 0,viewportHeight:viewport.size.height)
                         }
                     }
                 }

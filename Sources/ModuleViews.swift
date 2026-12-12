@@ -235,7 +235,8 @@ struct ModuleHomeView: View {
         }
         GeometryReader { viewport in
             let colWidth = min(max(320,viewport.size.width - 96),760)
-            let textLeft = max(0,(viewport.size.width - colWidth) / 2)
+            let shift: CGFloat = viewport.size.width >= 1120 ? 56 : 0
+            let textLeft = max(48,((viewport.size.width - colWidth) / 2 + shift).rounded(.down))
             let railWidth = min(192,max(0,textLeft - 68))
             let showRail = hasRail && textLeft >= 216
             BookScrollView(accent:accent,inset:22,trailing:6) {
@@ -301,11 +302,12 @@ struct ModuleHomeView: View {
                     }
                 }
                 .frame(width:colWidth,alignment:.leading)
+                .padding(.leading,textLeft)
                 .padding(.vertical,44)
-                .frame(width:viewport.size.width,alignment:.top)
-                .frame(minHeight:viewport.size.height,alignment:.top)
+                .frame(width:viewport.size.width,alignment:.topLeading)
+                .frame(minHeight:viewport.size.height,alignment:.topLeading)
                 .overlay {
-                    HomepageStickerCanvas(moduleFolder:module.folder,contentWidth:colWidth,leftReserve:showRail ? railWidth + 44 : 0,viewportHeight:viewport.size.height)
+                    HomepageStickerCanvas(moduleFolder:module.folder,contentLeft:textLeft,contentWidth:colWidth,leftReserve:showRail ? railWidth + 44 : 0,viewportHeight:viewport.size.height)
                 }
             }
             .background(Color.clear)
@@ -823,34 +825,50 @@ struct ModuleWheelOverlay: View {
                             if inside { openWheel() } else { scheduleClose() }
                         }
                     if open {
+                        LinearGradient(
+                            stops:[
+                                .init(color:Color.canvas.opacity(0.96),location:0),
+                                .init(color:Color.canvas.opacity(0.88),location:0.58),
+                                .init(color:Color.canvas.opacity(0.42),location:0.82),
+                                .init(color:Color.canvas.opacity(0),location:1)
+                            ],
+                            startPoint:.leading,
+                            endPoint:.trailing
+                        )
+                        .frame(width:radius - inset + 320)
+                        .frame(maxHeight:.infinity)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
                         ZStack(alignment:.leading) {
-                            ZStack {
-                                Circle()
-                                    .fill(.ultraThinMaterial)
-                                    .opacity(0.68)
-                                Circle()
-                                    .fill(Color.canvas.opacity(0.36))
-                            }
-                            .clipShape(Circle())
-                            .overlay(Circle().strokeBorder(Color.ink.opacity(0.08),lineWidth:0.8))
-                            .shadow(color:.black.opacity(0.06),radius:28,x:6,y:0)
-                            .frame(width:radius * 2,height:radius * 2)
-                            .offset(x:-(radius + inset))
+                            PaperSurface()
+                                .frame(width:radius * 2,height:radius * 2)
+                                .clipShape(Circle())
+                                .overlay(Circle().strokeBorder(Color.ink.opacity(0.11),lineWidth:0.8))
+                                .overlay(Circle().inset(by:5).strokeBorder(Color.ink.opacity(0.05),lineWidth:0.6))
+                                .shadow(color:.black.opacity(0.16),radius:28,x:8,y:0)
+                                .offset(x:-(radius + inset))
                             Circle()
-                                .strokeBorder(Color.ink.opacity(0.055),lineWidth:0.75)
+                                .strokeBorder(Color.ink.opacity(0.065),lineWidth:0.7)
                                 .frame(width:radius * 1.56,height:radius * 1.56)
                                 .offset(x:-(radius * 0.78 + inset))
                             Circle()
-                                .strokeBorder(Color.ink.opacity(0.05),style:StrokeStyle(lineWidth:0.75,dash:[2,5]))
+                                .strokeBorder(Color.ink.opacity(0.06),style:StrokeStyle(lineWidth:0.7,dash:[2,5]))
                                 .frame(width:radius * 1.08,height:radius * 1.08)
                                 .offset(x:-(radius * 0.54 + inset))
                             VStack(alignment:.leading,spacing:6) {
                                 Text(model.localized("模块目录"))
                                     .font(.editorial(15,weight:.semibold))
-                                    .foregroundStyle(Color.ink.opacity(0.68))
-                                Rectangle()
-                                    .fill(model.accentColor.opacity(0.45))
-                                    .frame(width:18,height:1)
+                                    .foregroundStyle(Color.ink.opacity(0.76))
+                                HStack(spacing:4) {
+                                    Rectangle()
+                                        .fill(model.accentColor.opacity(0.75))
+                                        .frame(width:3.5,height:3.5)
+                                        .rotationEffect(.degrees(45))
+                                    Rectangle()
+                                        .fill(model.accentColor.opacity(0.45))
+                                        .frame(width:16,height:0.9)
+                                }
                                 if pageCount > 1 {
                                     HStack(spacing:8) {
                                         Button { withAnimation(ACMotion.silk) { pageIndex = (safePage - 1 + pageCount) % pageCount } } label: {

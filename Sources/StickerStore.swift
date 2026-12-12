@@ -137,6 +137,7 @@ enum StickerImages {
 struct HomepageStickerCanvas: View {
     @EnvironmentObject var model: AppModel
     let moduleFolder: String
+    var contentLeft: CGFloat? = nil
     let contentWidth: CGFloat
     var leftReserve: CGFloat = 0
     let viewportHeight: CGFloat
@@ -148,8 +149,9 @@ struct HomepageStickerCanvas: View {
             GeometryReader { geo in
                 let vw = geo.size.width
                 let vh = geo.size.height
-                let rightMarginW = max(0,(vw - contentWidth) / 2)
-                let leftMarginW = max(0,rightMarginW - leftReserve)
+                let leftArea = contentLeft ?? max(0,(vw - contentWidth) / 2)
+                let rightMarginW = max(0,vw - leftArea - contentWidth)
+                let leftMarginW = max(0,leftArea - leftReserve)
                 let showRight = rightMarginW >= 72
                 let showLeft = leftMarginW >= 64
                 ZStack {

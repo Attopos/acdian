@@ -466,8 +466,9 @@ struct ContentView: View {
                 VStack(spacing:0) {
                     if file.ext == "md" {
                         GeometryReader { geometry in
-                            let layout = Self.outlineLayout(geometry.size.width,shift:centerShift,showOutline:model.showOutline)
                             let width = geometry.size.width
+                            let shift: CGFloat = (!model.widePage && width >= 1120) ? -56 : 0
+                            let layout = Self.outlineLayout(width,shift:shift,showOutline:model.showOutline)
                             let title = model.isDraft ? model.draftTitle : file.url.deletingPathExtension().lastPathComponent
                             ZStack(alignment:.topLeading) {
                                 VStack(spacing:0) {
@@ -476,7 +477,7 @@ struct ContentView: View {
                                 }
                                 let textLeft = Self.pageLeft(width,shift:layout.shift,wide:model.widePage) + Self.pageSide(width)
                                 if model.showOutline && !model.imageViewerOpen && textLeft > 84 {
-                                    let lead = textLeft >= 284 ? textLeft - 236 : max(48,textLeft - 68)
+                                    let lead = textLeft >= 312 ? textLeft - 296 : max(48,textLeft - 252)
                                     FloatingOutline(model:model,title:title,onLeft:true,leading:lead,height:geometry.size.height)
                                 }
                                 if !showRefDrawer, !refs.isEmpty {
@@ -1141,7 +1142,7 @@ struct FloatingOutline: View {
         let railHeight = CGFloat(min(rows,48)) * 10.5 + 18
         let panelHeight = min(max(120,height - 96),CGFloat(rows) * 32 + 14)
         OutlineHost(model:model,title:title,onLeft:onLeft,maxHeight:panelHeight,open:$open)
-            .frame(width:open ? 276 : 36,height:open ? panelHeight : railHeight)
+            .frame(width:open ? 256 : 36,height:open ? panelHeight : railHeight)
             .padding(onLeft ? .leading : .trailing,onLeft ? leading : 12).padding(.top,58)
             .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:onLeft ? .topLeading : .topTrailing)
             .allowsHitTesting(true)
@@ -1188,20 +1189,22 @@ struct OutlineFloat: View {
                 ForEach(rows,id:\.index) { row in
                     let active = row.index == model.activeHeading
                     Button { model.anchor = row.index < 0 ? "#" : row.title; model.activeHeading = row.index } label: {
-                        HStack(spacing:12) {
-                            Capsule().fill(active ? model.accentColor : Color.secondary.opacity(0.6)).frame(width:14,height:2.5)
-                            Text(row.title).font(.system(size:14,weight:active ? .semibold : .regular)).foregroundStyle(active ? Color.primary : Color.primary.opacity(0.85)).lineLimit(1).truncationMode(.tail)
+                        HStack(spacing:10) {
+                            Capsule().fill(active ? model.accentColor : Color.secondary.opacity(0.45)).frame(width:active ? 12 : 8,height:1.8)
+                            Text(row.title).font(.editorial(13,weight:active ? .semibold : .regular)).foregroundStyle(active ? model.accentColor : Color.ink.opacity(0.78)).lineLimit(1).truncationMode(.tail)
                         }
-                        .padding(.leading,8 + CGFloat(max(0,row.level - 2)) * 14).padding(.trailing,12).padding(.vertical,6)
+                        .padding(.leading,8 + CGFloat(max(0,row.level - 2)) * 12).padding(.trailing,12).padding(.vertical,5.5)
                         .frame(maxWidth:.infinity,alignment:.leading)
-                        .background(RoundedRectangle(cornerRadius:7).fill(hovered == row.index ? Color.primary.opacity(0.08) : .clear))
+                        .background(RoundedRectangle(cornerRadius:6,style:.continuous).fill(hovered == row.index ? Color.wash : .clear))
                         .contentShape(Rectangle())
                     }.buttonStyle(.plain).onHover { hovered = $0 ? row.index : (hovered == row.index ? nil : hovered) }
                 }
             }.padding(6)
         }
-        .frame(width:260).frame(maxHeight:maxHeight)
-        .background(RoundedRectangle(cornerRadius:12).fill(Color.rail).overlay(RoundedRectangle(cornerRadius:12).strokeBorder(Color.faint,lineWidth:1)))
+        .frame(width:240).frame(maxHeight:maxHeight)
+        .background(PaperSurface().clipShape(RoundedRectangle(cornerRadius:12,style:.continuous)))
+        .overlay(RoundedRectangle(cornerRadius:12,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
+        .shadow(color:.black.opacity(0.18),radius:14,y:6)
         .padding(.horizontal,8)
     }
     private func hover(_ inside: Bool) {
