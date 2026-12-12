@@ -191,6 +191,7 @@ struct HomepageStickerCanvas: View {
                                     rightMarginWidth:rightMarginW,
                                     editing:editing,
                                     localized:{ model.localized($0) },
+                                    onStartEdit:{ withAnimation(ACMotion.gentle) { model.editingStickers = true } },
                                     onUpdate:{ updated in model.updateSticker(updated) },
                                     onDelete:{ model.deleteSticker(sticker.id) }
                                 )
@@ -202,7 +203,6 @@ struct HomepageStickerCanvas: View {
                 .coordinateSpace(name:"stickerCanvas")
                 .animation(ACMotion.gentle,value:editing)
             }
-            .allowsHitTesting(editing)
         }
     }
 
@@ -263,6 +263,7 @@ private struct StickerCanvasItem: View {
     let rightMarginWidth: CGFloat
     let editing: Bool
     let localized: (String) -> String
+    let onStartEdit: () -> Void
     let onUpdate: (HomepageSticker) -> Void
     let onDelete: () -> Void
 
@@ -360,6 +361,9 @@ private struct StickerCanvasItem: View {
                                     })
                             }
                     }
+                }
+                .onTapGesture(count:2) {
+                    if !editing { onStartEdit() }
                 }
                 .position(pos)
                 .gesture(editing ? DragGesture(coordinateSpace:.named("stickerCanvas")).onChanged { value in

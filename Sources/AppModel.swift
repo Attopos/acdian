@@ -345,19 +345,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         stickerLibraryRevision += 1
         refresh()
     }
-    func pickAndAddSticker(for moduleFolder: String) {
-        guard let root = index?.root else { return }
-        let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-        panel.allowedContentTypes = [.png,.jpeg,.webP,.heic,.gif,.svg,.image]
-        panel.prompt = localized("添加贴纸")
-        guard panel.runModal() == .OK, let url = panel.url,
-              let relPath = StickerStore.importImage(from:url,root:root) else { return }
-        stickerLibraryRevision += 1
-        placeStickerFromLibrary(relPath,for:moduleFolder)
-        refresh()
-    }
     #endif
     @Published private(set) var lastPageByModule: [String:String] = UserDefaults.standard.dictionary(forKey:"lastPageByModule") as? [String:String] ?? [:]
     func recordModuleLastPage(_ entry: VaultEntry) {

@@ -328,8 +328,6 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         "点击贴到当前首页": ("Click to place on current homepage", "Haz clic para colocar en la portada actual"),
         "贴到当前首页": ("Place on Homepage", "Colocar en la portada"),
         "从贴纸库移除": ("Remove from Library", "Quitar de la biblioteca"),
-        "添加贴纸": ("Add Sticker", "Añadir pegatina"),
-        "添加贴纸…": ("Add Sticker…", "Añadir pegatina…"),
         "编辑贴纸": ("Edit Stickers", "Editar pegatinas"),
         "完成贴纸编辑": ("Done Editing Stickers", "Terminar edición de pegatinas"),
         "完成": ("Done", "Listo"),

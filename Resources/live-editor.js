@@ -1468,12 +1468,6 @@ function extensions() {return [
 ];}
 let codeWidthFrame=0;
 const view=new EditorView({state:EditorState.create({doc:'',extensions:extensions()}),parent:document.getElementById('editor')});
-view.scrollDOM.addEventListener('dblclick',event=>{
-  if(event.target!==view.scrollDOM&&event.target!==view.dom)return;
-  event.preventDefault();
-  window.getSelection()?.removeAllRanges();
-  post({type:'toggleFocusMode'});
-});
 function animatePageTurn(){
   for(const el of [titleBlock,view.contentDOM]){
     if(!el)continue;
