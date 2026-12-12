@@ -235,7 +235,7 @@ struct ModuleHomeView: View {
         }
         GeometryReader { viewport in
             let colWidth = min(max(320,viewport.size.width - 96),760)
-            let shift: CGFloat = viewport.size.width >= 1120 ? 56 : 0
+            let shift: CGFloat = (hasRail && viewport.size.width >= 1120) ? 96 : 0
             let textLeft = max(48,((viewport.size.width - colWidth) / 2 + shift).rounded(.down))
             let railWidth = min(192,max(0,textLeft - 68))
             let showRail = hasRail && textLeft >= 216
