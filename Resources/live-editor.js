@@ -983,6 +983,15 @@ function decorations(state,reuse=new Map(),blocks=[]) {
     }
     if(name==='FrontMatter') {
       const first=state.doc.lineAt(node.from).number,last=state.doc.lineAt(node.to).number;
+      const sel=state.selection.main,inFM=sel.from<=node.to&&sel.to>=node.from;
+      const bodyRows=[];
+      for(let n=first+1;n<last;n++)bodyRows.push(state.doc.line(n));
+      const onlyDate=bodyRows.length>0&&bodyRows.every(r=>!r.text.trim()||/^\s*date\s*:/i.test(r.text));
+      if(onlyDate&&!inFM){
+        for(let n=first;n<=last;n++)list.push(Decoration.line({class:'cm-code-fence'}).range(state.doc.line(n).from));
+        if(last<state.doc.lines&&!state.doc.line(last+1).text.trim())list.push(Decoration.line({class:'cm-code-fence'}).range(state.doc.line(last+1).from));
+        return false;
+      }
       list.push(Decoration.line({class:'cm-code-fence'}).range(state.doc.line(first).from));
       if(last>first)list.push(Decoration.line({class:'cm-code-fence'}).range(state.doc.line(last).from));
       for(let n=first+1;n<last;n++) {
