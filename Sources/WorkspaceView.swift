@@ -94,7 +94,7 @@ struct WorkspaceView: View {
                 }
                 .padding(.horizontal,48)
                 .padding(.vertical,44)
-                .frame(maxWidth:showRail ? 1020 : 760,alignment:.leading)
+                .frame(width:min(viewport.size.width,showRail ? 1020 : 760),alignment:.leading)
                 .frame(maxWidth:.infinity,minHeight:viewport.size.height,alignment:.top)
                 .overlay {
                     let folder = file.relativePath.components(separatedBy:"/").first ?? model.activeModule?.folder ?? ""

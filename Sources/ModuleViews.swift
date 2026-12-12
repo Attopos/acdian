@@ -324,7 +324,7 @@ struct ModuleHomeView: View {
             }
             .padding(.horizontal,48)
             .padding(.vertical,44)
-            .frame(maxWidth:showRail ? 1020 : 760,alignment:.leading)
+            .frame(width:min(viewport.size.width,showRail ? 1020 : 760),alignment:.leading)
             .frame(maxWidth:.infinity,minHeight:viewport.size.height,alignment:.top)
             .overlay {
                 HomepageStickerCanvas(moduleFolder:module.folder,contentWidth:showRail ? 1020 : 760,viewportHeight:viewport.size.height)
