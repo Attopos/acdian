@@ -22,6 +22,10 @@ struct RoadmapView: NSViewRepresentable {
     static func host(_ model: AppModel, _ file: VaultEntry) -> RoadmapHost {
         let key = key(model,file.relativePath)
         if let host = kept[key], host.model === model, host.web.view.superview == nil { host.file = file; return host }
+        for (oldKey, oldHost) in kept where oldKey != key && oldHost.web.view.superview == nil {
+            oldHost.web.close()
+            kept.removeValue(forKey:oldKey)
+        }
         let host = RoadmapHost(model:model,file:file,kept:kept[key] == nil)
         if host.isKept { kept[key] = host }
         return host

@@ -212,7 +212,7 @@ struct ModuleHomeView: View {
     let module: PageModule
     @State private var selectedTop: String?
     @State private var selectedSub: String?
-    @StateObject private var scroll = BookScrollState()
+    @State private var scroll = BookScrollState()
     @State private var sectionTops: [String:CGFloat] = [:]
     var body: some View {
         let prefix = module.folder + "/"
@@ -241,14 +241,6 @@ struct ModuleHomeView: View {
             let textLeft = max(48,((viewport.size.width - colWidth) / 2 + shift).rounded(.down))
             let railWidth = min(192,max(0,textLeft - 68))
             let showRail = hasRail && textLeft >= 216
-            let spyTop: String? = {
-                guard activeTop == nil, scroll.offsetY >= 48 else { return nil }
-                let ordered = groups.map(\.name).filter { sectionTops[$0] != nil }
-                if scroll.fraction >= 0.985, let last = ordered.last { return last }
-                let lead = 120 + pow(max(0,scroll.fraction),1.6) * max(0,viewport.size.height - 200)
-                let threshold = scroll.offsetY + lead
-                return ordered.last { (sectionTops[$0] ?? .infinity) <= threshold }
-            }()
             TrackedBookScrollView(state:scroll,accent:accent,inset:22,trailing:6) {
                 VStack(alignment:.leading,spacing:24) {
                     VStack(alignment:.leading,spacing:6) {
@@ -329,19 +321,19 @@ struct ModuleHomeView: View {
             .background(Color.clear)
             .overlay(alignment:.topLeading) {
                 if showRail {
-                    ScrollView(.vertical,showsIndicators:false) {
-                        SubtagRail(groups:groups,totalCount:sorted.count,allLabel:model.localized("全部"),selectedTop:$selectedTop,selectedSub:$selectedSub,scrollSpyTop:spyTop) {
-                            scroll.scrollTo(fraction:0)
-                        }
-                        .frame(width:railWidth,alignment:.leading)
-                        .padding(.top,max(28,58 - scroll.offsetY))
-                        .padding(.bottom,44)
-                        .suppressSystemScrollers()
-                    }
-                    .scrollIndicators(.hidden)
-                    .frame(width:railWidth)
-                    .frame(maxHeight:viewport.size.height,alignment:.topLeading)
-                    .padding(.leading,max(24,textLeft - railWidth - 44))
+                    StickySubtagRailOverlay(
+                        scroll:scroll,
+                        groups:groups,
+                        totalCount:sorted.count,
+                        allLabel:model.localized("全部"),
+                        selectedTop:$selectedTop,
+                        selectedSub:$selectedSub,
+                        activeTop:activeTop,
+                        sectionTops:sectionTops,
+                        railWidth:railWidth,
+                        viewportHeight:viewport.size.height,
+                        leading:max(24,textLeft - railWidth - 44)
+                    )
                 }
             }
         .contextMenu {
@@ -455,6 +447,44 @@ struct SectionTopKey: PreferenceKey {
     static var defaultValue: [String:CGFloat] = [:]
     static func reduce(value: inout [String:CGFloat], nextValue: () -> [String:CGFloat]) {
         value.merge(nextValue(),uniquingKeysWith:{ _, new in new })
+    }
+}
+
+struct StickySubtagRailOverlay: View {
+    @ObservedObject var scroll: BookScrollState
+    let groups: [SubtagGroup]
+    let totalCount: Int
+    let allLabel: String
+    @Binding var selectedTop: String?
+    @Binding var selectedSub: String?
+    let activeTop: String?
+    let sectionTops: [String:CGFloat]
+    let railWidth: CGFloat
+    let viewportHeight: CGFloat
+    let leading: CGFloat
+
+    var body: some View {
+        let spyTop: String? = {
+            guard activeTop == nil, scroll.offsetY >= 48 else { return nil }
+            let ordered = groups.map(\.name).filter { sectionTops[$0] != nil }
+            if scroll.fraction >= 0.985, let last = ordered.last { return last }
+            let lead = 120 + pow(max(0,scroll.fraction),1.6) * max(0,viewportHeight - 200)
+            let threshold = scroll.offsetY + lead
+            return ordered.last { (sectionTops[$0] ?? .infinity) <= threshold }
+        }()
+        ScrollView(.vertical,showsIndicators:false) {
+            SubtagRail(groups:groups,totalCount:totalCount,allLabel:allLabel,selectedTop:$selectedTop,selectedSub:$selectedSub,scrollSpyTop:spyTop) {
+                scroll.scrollTo(fraction:0)
+            }
+            .frame(width:railWidth,alignment:.leading)
+            .padding(.top,max(28,58 - scroll.offsetY))
+            .padding(.bottom,44)
+            .suppressSystemScrollers()
+        }
+        .scrollIndicators(.hidden)
+        .frame(width:railWidth)
+        .frame(maxHeight:viewportHeight,alignment:.topLeading)
+        .padding(.leading,leading)
     }
 }
 
@@ -781,13 +811,19 @@ struct AttachmentCard: View {
 }
 
 enum AttachmentThumbnails {
-    private static let cache = NSCache<NSString,NSImage>()
+    private static let cache: NSCache<NSString,NSImage> = {
+        let c = NSCache<NSString,NSImage>()
+        c.countLimit = 60
+        c.totalCostLimit = 24 * 1024 * 1024
+        return c
+    }()
     static func image(for file: VaultEntry) async -> NSImage? {
         let key = "\(file.url.path)|\(file.modified?.timeIntervalSince1970 ?? 0)" as NSString
         if let cached = cache.object(forKey:key) { return cached }
-        let request = QLThumbnailGenerator.Request(fileAt:file.url,size:CGSize(width:380,height:240),scale:2,representationTypes:.thumbnail)
+        let request = QLThumbnailGenerator.Request(fileAt:file.url,size:CGSize(width:240,height:150),scale:2,representationTypes:.thumbnail)
         guard let image = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for:request).nsImage else { return nil }
-        cache.setObject(image,forKey:key)
+        let cost = Int(image.size.width * image.size.height * 4)
+        cache.setObject(image,forKey:key,cost:max(1,cost))
         return image
     }
 }

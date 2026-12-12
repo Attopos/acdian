@@ -97,8 +97,8 @@ enum StickerStore {
 enum StickerImages {
     private static let cache: NSCache<NSString,NSImage> = {
         let c = NSCache<NSString,NSImage>()
-        c.countLimit = 48
-        c.totalCostLimit = 32 * 1024 * 1024
+        c.countLimit = 32
+        c.totalCostLimit = 16 * 1024 * 1024
         return c
     }()
 
@@ -111,7 +111,7 @@ enum StickerImages {
         let key = url.path as NSString
         if let hit = cache.object(forKey:key) { return hit }
         return await Task.detached(priority:.userInitiated) {
-            let image = decodeDownsampled(url:url,maxPixels:512)
+            let image = decodeDownsampled(url:url,maxPixels:384)
             if let image {
                 let cost = Int(image.size.width * image.size.height * 4)
                 cache.setObject(image,forKey:key,cost:max(1,cost))

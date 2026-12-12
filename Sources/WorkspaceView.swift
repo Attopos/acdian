@@ -7,7 +7,7 @@ struct WorkspaceView: View {
     @State private var showFindBar = false
     @State private var selectedDomain: String?
     @State private var selectedSub: String?
-    @StateObject private var scroll = BookScrollState()
+    @State private var scroll = BookScrollState()
     @State private var sectionTops: [String:CGFloat] = [:]
     @FocusState private var findFocused: Bool
 
@@ -40,14 +40,6 @@ struct WorkspaceView: View {
                 let textLeft = max(48,((viewport.size.width - colWidth) / 2 + shift).rounded(.down))
                 let railWidth = min(192,max(0,textLeft - 68))
                 let showRail = hasRail && textLeft >= 216
-                let spyTop: String? = {
-                    guard activeDomain == nil, scroll.offsetY >= 48 else { return nil }
-                    let ordered = groups.map(\.name).filter { sectionTops[$0] != nil }
-                    if scroll.fraction >= 0.985, let last = ordered.last { return last }
-                    let lead = 120 + pow(max(0,scroll.fraction),1.6) * max(0,viewport.size.height - 200)
-                    let threshold = scroll.offsetY + lead
-                    return ordered.last { (sectionTops[$0] ?? .infinity) <= threshold }
-                }()
                 TrackedBookScrollView(state:scroll,accent:accent,inset:22,trailing:6) {
                     VStack(alignment:.leading,spacing:24) {
                         VStack(alignment:.leading,spacing:6) {
@@ -121,19 +113,19 @@ struct WorkspaceView: View {
                 .background(Color.clear)
                 .overlay(alignment:.topLeading) {
                     if showRail {
-                        ScrollView(.vertical,showsIndicators:false) {
-                            SubtagRail(groups:groups,totalCount:allItems.count,allLabel:model.localized("全部"),selectedTop:$selectedDomain,selectedSub:$selectedSub,scrollSpyTop:spyTop) {
-                                scroll.scrollTo(fraction:0)
-                            }
-                            .frame(width:railWidth,alignment:.leading)
-                            .padding(.top,max(28,58 - scroll.offsetY))
-                            .padding(.bottom,44)
-                            .suppressSystemScrollers()
-                        }
-                        .scrollIndicators(.hidden)
-                        .frame(width:railWidth)
-                        .frame(maxHeight:viewport.size.height,alignment:.topLeading)
-                        .padding(.leading,max(24,textLeft - railWidth - 44))
+                        StickySubtagRailOverlay(
+                            scroll:scroll,
+                            groups:groups,
+                            totalCount:allItems.count,
+                            allLabel:model.localized("全部"),
+                            selectedTop:$selectedDomain,
+                            selectedSub:$selectedSub,
+                            activeTop:activeDomain,
+                            sectionTops:sectionTops,
+                            railWidth:railWidth,
+                            viewportHeight:viewport.size.height,
+                            leading:max(24,textLeft - railWidth - 44)
+                        )
                     }
                 }
             .contextMenu {

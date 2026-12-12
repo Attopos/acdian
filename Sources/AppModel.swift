@@ -546,6 +546,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         idleTabTimer = Timer.scheduledTimer(withTimeInterval:60,repeats:true) { [weak self] _ in
             MainActor.assumeIsolated { self?.closeIdleTabs() }
         }
+        idleTabTimer?.tolerance = 15
         do { loadPages(try resolvePageStorage()) }
         catch { self.error = localizedError(error) }
     }
@@ -631,9 +632,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     private var diskCheckRunning = false
     private var activationObserver: NSObjectProtocol?
     private func watchOpenPage() {
-        diskTimer = Timer.scheduledTimer(withTimeInterval:1.5,repeats:true) { [weak self] _ in
+        diskTimer = Timer.scheduledTimer(withTimeInterval:5.0,repeats:true) { [weak self] _ in
             MainActor.assumeIsolated { if self?.services.isActive == true { self?.checkOpenPageOnDisk() } }
         }
+        diskTimer?.tolerance = 1.5
         activationObserver = NotificationCenter.default.addObserver(forName:services.becameActive,object:nil,queue:.main) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkOpenPageOnDisk() }
         }
@@ -644,7 +646,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let known = tabMemory[tab]?.stamp, knownComments = tabMemory[tab]?.commentsStamp, root = index?.root, documentID = editorDocumentID
         diskCheckRunning = true
         DispatchQueue.global(qos:.utility).async {
-            if let root, entry.ext == "md" { try? PageMerge.resolveConflicts(at:entry.url,base:PageBases.standard.read(root:root,path:entry.relativePath),allowedRoot:root) }
+            if let root, entry.ext == "md",
+               let conflicts = NSFileVersion.unresolvedConflictVersionsOfItem(at:entry.url), !conflicts.isEmpty {
+                _ = try? PageMerge.resolveConflicts(at:entry.url,base:PageBases.standard.read(root:root,path:entry.relativePath),allowedRoot:root)
+            }
             let current = FileStamp(of:entry.url)
             let currentComments = FileStamp(of:PageComments.sidecar(of:entry.url))
             let commentsChanged = currentComments != knownComments
