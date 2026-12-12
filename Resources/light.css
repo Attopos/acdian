@@ -73,7 +73,6 @@ html.light .cm-editor ::selection { background: var(--editor-selection); }
 html.light .cm-editor .cm-content ::selection { background: transparent; }
 html.light .empty-note h1 { color: var(--text-strong); }
 
-html.light .cm-editor .cm-callout-icon:hover { background:#0000001a; }
 html.light .cm-callout-picker-colors { border-bottom-color:#00000014; }
 html.light .cm-callout-picker-colors .cm-callout-picker-on { box-shadow:0 0 0 2px #fff,0 0 0 4px #17161b; }
 html.light .cm-callout-picker-grid button:hover { background:#0000000f; }

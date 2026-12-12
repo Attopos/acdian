@@ -516,58 +516,6 @@ export class InlineImageWidget extends WidgetType {
 }
 
 export const calloutHeader=/^[ \t]*>\s*\[!([\w-]+)(?:\|([^\]\n]*))?\][+-]?[ \t]*/;
-const calloutEmoji='💡 📝 📌 ⭐️ 🔥 ✅ ❌ ⚠️ ❗ ❓ ℹ️ 🔔 🎯 🚀 💬 📖 📚 🧠 🔍 🧪 🧮 🔢 📊 📈 🧬 ⚛️ 🌍 🌱 🕒 📅 🎉 🏆 👍 👎 ❤️ 🙂 🤔 😀 😎 🤖 🛠️ 🔒 🔑 📎 🎵 🎨 ✏️ 🗂️'.split(' ');
-const calloutColors=[['note','#d93b86'],['idea','#e0943a'],['tip','#3fae6b'],['info','#4c9be8'],['danger','#e0524d'],['question','#9b6fe0'],['quote','#8d8695']];
-function headerLine(view,icon) {
-  let number=view.state.doc.lineAt(view.posAtDOM(icon)).number;
-  while(number>1&&!calloutHeader.test(view.state.doc.line(number).text)&&/^[ \t]*>/.test(view.state.doc.line(number-1).text))number--;
-  return number;
-}
-function setCallout(view,number,kind,emoji) {
-  const line=view.state.doc.line(number),match=/^([ \t]*>\s*\[!)([\w-]+)(?:\|([^\]\n]*))?\]/.exec(line.text);
-  if(!match)return;
-  const insert=`${match[1]}${kind??match[2]}${emoji??match[3]?`|${emoji??match[3]}`:''}]`;
-  view.dispatch({changes:{from:line.from,to:line.from+match[0].length,insert},userEvent:'input'});
-}
-function openCalloutPicker(view,icon) {
-  document.querySelector('.cm-callout-picker')?.dispatchEvent(new Event('close'));
-  const number=headerLine(view,icon),panel=document.createElement('div');panel.className='cm-callout-picker';
-  const colors=document.createElement('div');colors.className='cm-callout-picker-colors';
-  const current=()=>calloutHeader.exec(view.state.doc.line(number).text)?.[1];
-  const close=()=>{panel.remove();window.removeEventListener('mousedown',outside,true);window.removeEventListener('keydown',key,true);};
-  const outside=event=>{if(!panel.contains(event.target))close();};
-  const key=event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();}};
-  for(const [kind,color] of calloutColors) {
-    const dot=document.createElement('button');dot.type='button';dot.style.background=color;dot.dataset.kind=kind;dot.setAttribute('aria-label',kind);
-    dot.classList.toggle('cm-callout-picker-on',current()===kind);
-    dot.addEventListener('mousedown',event=>event.preventDefault());
-    dot.addEventListener('click',()=>{setCallout(view,number,kind,null);for(const other of colors.children)other.classList.toggle('cm-callout-picker-on',other===dot);});
-    colors.append(dot);
-  }
-  const grid=document.createElement('div');grid.className='cm-callout-picker-grid';
-  for(const emoji of calloutEmoji) {
-    const choice=document.createElement('button');choice.type='button';choice.textContent=emoji;
-    choice.addEventListener('mousedown',event=>event.preventDefault());
-    choice.addEventListener('click',()=>{setCallout(view,number,null,emoji);close();});
-    grid.append(choice);
-  }
-  panel.append(colors,grid);panel.addEventListener('close',close);
-  document.body.append(panel);
-  const at=icon.getBoundingClientRect(),size=panel.getBoundingClientRect();
-  panel.style.left=Math.max(8,Math.min(at.left,innerWidth-size.width-8))+'px';
-  panel.style.top=(at.bottom+size.height+8<innerHeight?at.bottom+4:Math.max(8,at.top-size.height-4))+'px';
-  window.addEventListener('mousedown',outside,true);window.addEventListener('keydown',key,true);
-}
-export class CalloutIconWidget extends WidgetType {
-  constructor(emoji,kind) { super(); this.emoji=emoji; this.kind=kind; }
-  eq(other) { return this.emoji===other.emoji&&this.kind===other.kind; }
-  toDOM(view) {
-    const icon=document.createElement('span');icon.className='cm-callout-icon';icon.textContent=this.emoji;icon.contentEditable='false';icon.title=host.uiText(view.state,'calloutIcon');
-    icon.addEventListener('mousedown',event=>{event.preventDefault();if(view.state.facet(EditorView.editable))openCalloutPicker(view,icon);});
-    return icon;
-  }
-  ignoreEvent() { return true; }
-}
 
 export class TocWidget extends WidgetType {
   constructor(entries) { super(); this.entries=entries; }

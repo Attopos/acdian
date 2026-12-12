@@ -123,44 +123,17 @@ struct CommandPaletteView: View {
     private func allCommands() -> [Item] {
         var list: [Item] = []
         let isMD = model.selected?.ext == "md"
-        list.append(Item(id:"new-page",title:model.localized("新建页面"),subtitle:"",icon:"doc.badge.plus",shortcut:"⌘N",keywords:"new page create 新建页面 笔记") { model.newPageFromEditor() })
-        list.append(Item(id:"quick-jump",title:model.localized("跳转到页面…"),subtitle:"",icon:"arrow.right.doc.on.clipboard",shortcut:"⌘O",keywords:"jump open quick switcher 跳转 打开") { model.showingJump = true })
-        list.append(Item(id:"vault-search",title:model.localized("搜索全部页面"),subtitle:"",icon:"magnifyingglass",shortcut:"⇧⌘F",keywords:"search all global 全局搜索 查找") { model.showingSearch = true })
         if isMD {
-            list.append(Item(id:"add-comment",title:model.localized("添加批注"),subtitle:"",icon:"text.bubble",shortcut:"⌘L",keywords:"comment note 批注 评论") { NotificationCenter.default.post(name:Notification.Name("acdianStartComment"),object:nil) })
-            list.append(Item(id:"ai-ask-comment",title:model.localized("问 DeepSeek"),subtitle:model.aiModel,icon:"sparkles",shortcut:"⌘E",keywords:"ai ask comment question deepseek 问 批注 解答") { NotificationCenter.default.post(name:Notification.Name("acdianAskAI"),object:nil) })
             list.append(Item(id:"ai-summarize-page",title:model.localized("AI 总结当前页"),subtitle:model.aiModel,icon:"sparkles",shortcut:"",keywords:"ai summary summarize deepseek 总结 提炼 摘要") { model.summarizeCurrentPage() })
             list.append(Item(id:"backlinks",title:model.localized("显示或隐藏反向链接"),subtitle:"",icon:"arrow.turn.up.left",shortcut:"⇧⌘B",keywords:"backlinks mentions 反向链接 双链 提及") { withAnimation(.easeOut(duration:0.18)) { model.showBacklinks.toggle() } })
+            list.append(Item(id:"wide-page",title:model.localized(model.widePage ? "标准页宽" : "宽版页面"),subtitle:"",icon:"arrow.left.and.right.square",shortcut:"⌥⌘W",keywords:"wide page narrow width 宽版 页宽 布局") { model.toggleWidePage() })
+        }
+        if let mod = model.activeModule {
+            list.append(Item(id:"ai-summarize-module",title:model.localized("AI 总结当前模块"),subtitle:mod.name,icon:"sparkles",shortcut:"",keywords:"ai module summary overview deepseek 模块 总结 导览") { model.summarizeActiveModule() })
         }
         list.append(Item(id:"sticker-library",title:model.localized("贴纸库"),subtitle:"Attachments/stickers",icon:"sparkles.rectangle.stack",shortcut:"",keywords:"sticker library tray collection ex libris 贴纸 库 收藏") {
             model.openStickerLibrary()
         })
-        if let mod = model.activeModule {
-            list.append(Item(id:"add-sticker",title:model.localized("添加贴纸…"),subtitle:mod.name,icon:"photo.badge.plus",shortcut:"",keywords:"sticker add image ex libris 贴纸 添加 装饰") {
-                model.showModuleHome(mod.id)
-                DispatchQueue.main.async { model.pickAndAddSticker(for:mod.folder) }
-            })
-            list.append(Item(id:"edit-stickers",title:model.localized(model.editingStickers ? "完成贴纸编辑" : "编辑贴纸"),subtitle:mod.name,icon:"slider.horizontal.below.square.and.square.filled",shortcut:"",keywords:"sticker edit move resize rotate 贴纸 编辑 缩放 旋转") {
-                if model.selected != nil { model.showModuleHome(mod.id) }
-                withAnimation(ACMotion.gentle) { model.editingStickers.toggle() }
-            })
-            list.append(Item(id:"ai-summarize-module",title:model.localized("AI 总结当前模块"),subtitle:mod.name,icon:"sparkles",shortcut:"",keywords:"ai module summary overview deepseek 模块 总结 导览") { model.summarizeActiveModule() })
-        }
-        list.append(Item(id:"wide-page",title:model.localized(model.widePage ? "标准页宽" : "宽版页面"),subtitle:"",icon:"arrow.left.and.right.square",shortcut:"⌥⌘W",keywords:"wide page narrow width 宽版 页宽 布局") { model.toggleWidePage() })
-        list.append(Item(id:"focus-mode",title:model.localized(model.focusMode ? "退出沉浸模式" : "沉浸阅读模式"),subtitle:"",icon:"book.pages",shortcut:"⇧⌘\\",keywords:"focus zen reading immerse 沉浸 专注 阅读") { model.toggleFocusMode() })
-        list.append(Item(id:"toggle-outline",title:model.localized("显示或隐藏目录"),subtitle:"",icon:"list.bullet.indent",shortcut:"⇧⌘L",keywords:"outline toc contents 目录 大纲") { model.showOutline.toggle() })
-        if isMD {
-            list.append(Item(id:"find-page",title:model.localized("在页面中查找"),subtitle:"",icon:"text.magnifyingglass",shortcut:"⌘F",keywords:"find in page 页内查找") { model.findInPage(replace:false) })
-            list.append(Item(id:"find-replace",title:model.localized("查找并替换"),subtitle:"",icon:"arrow.left.arrow.right",shortcut:"⌥⌘F",keywords:"replace 替换") { model.findInPage(replace:true) })
-            if !model.selectedIsReadOnly {
-                list.append(Item(id:"insert-attachment",title:model.localized("插入附件…"),subtitle:"",icon:"paperclip",shortcut:"⇧⌘I",keywords:"attachment image file 附件 图片") { model.importAttachment() })
-            }
-            list.append(Item(id:"save-page",title:model.localized("保存页面"),subtitle:"",icon:"square.and.arrow.down",shortcut:"⌘S",keywords:"save 保存") { model.saveFromEditor() })
-        }
-        list.append(Item(id:"zoom-in",title:model.localized("增大字号"),subtitle:"\(Int(model.fontSize)) px",icon:"plus.magnifyingglass",shortcut:"⌘+",keywords:"zoom in font size 放大 字号") { model.zoomIn() })
-        list.append(Item(id:"zoom-out",title:model.localized("减小字号"),subtitle:"\(Int(model.fontSize)) px",icon:"minus.magnifyingglass",shortcut:"⌘-",keywords:"zoom out font size 缩小 字号") { model.zoomOut() })
-        list.append(Item(id:"zoom-reset",title:model.localized("实际大小"),subtitle:"16 px",icon:"textformat.size",shortcut:"⌘0",keywords:"reset zoom font 默认字号 实际大小") { model.resetZoom() })
-
         if model.splitEntry != nil {
             list.append(Item(id:"swap-split",title:model.localized("左右互换"),subtitle:"",icon:"arrow.left.arrow.right.square",shortcut:"",keywords:"split swap 分屏 互换") { model.swapSplitSides() })
             list.append(Item(id:"close-split",title:model.localized("关闭分屏"),subtitle:"",icon:"rectangle.portrait",shortcut:"",keywords:"close split 关闭分屏") { _ = model.closeSplit() })
@@ -168,14 +141,7 @@ struct CommandPaletteView: View {
         if let page = model.persistedPage {
             list.append(Item(id:"reveal-finder",title:model.localized("在 Finder 中显示"),subtitle:page.name,icon:"folder",shortcut:"",keywords:"finder reveal 打开目录") { model.services.reveal(page.url) })
         }
-        list.append(Item(id:"all-pages",title:model.localized("所有页面"),subtitle:"",icon:"square.grid.2x2",shortcut:"⇧⌘A",keywords:"home launcher 所有页面 首页") { model.goHome() })
         list.append(Item(id:"trash",title:model.localized("垃圾桶"),subtitle:"",icon:"trash",shortcut:"",keywords:"trash deleted 垃圾桶 回收站") { model.showTrash() })
-        list.append(Item(id:"refresh",title:model.localized("刷新页面"),subtitle:"",icon:"arrow.clockwise",shortcut:"⌘R",keywords:"refresh reload 刷新") { model.refresh() })
-        for mode in AppAppearance.allCases {
-            list.append(Item(id:"theme:\(mode.rawValue)",title:"\(model.localized("外观"))：\(model.localized(mode.title))",subtitle:"",icon:mode == .dark ? "moon" : mode == .light ? "sun.max" : "circle.lefthalf.filled",shortcut:"",keywords:"theme appearance dark light 外观 主题 深色 浅色 \(mode.rawValue)") {
-                model.appearance = mode
-            })
-        }
         return list
     }
 
