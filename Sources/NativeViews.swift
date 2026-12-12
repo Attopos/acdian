@@ -153,8 +153,9 @@ struct LiveMarkdownEditor: NSViewRepresentable {
         if model.editorDocumentID != documentID { beginDocument(model) }
         else if let path = model.selected?.relativePath, path != documentPath { renamedFrom = documentPath; documentPath = path }
         guard !syncBlocked, let documentID else { return }
+        let accentHex = model.accentHex(dark:appearance == "dark")
         var payload: [String:Any] = ["currentPath":documentPath,"documentID":documentID.uuidString,"tabID":model.activeTabID?.uuidString ?? "","openTabs":model.tabs.map(\.id.uuidString),
-                                     "title":model.isDraft ? model.draftTitle : model.selected?.name ?? "","draft":true,"fontSize":model.fontSize,"widePage":model.widePage,"editable":!model.loading && !model.selectedIsReadOnly,"language":model.language.rawValue,"appearance":appearance,"pageTitle":model.isDraft ? "" : (model.selected?.url.deletingPathExtension().lastPathComponent ?? "")]
+                                     "title":model.isDraft ? model.draftTitle : model.selected?.name ?? "","draft":true,"fontSize":model.fontSize,"widePage":model.widePage,"editable":!model.loading && !model.selectedIsReadOnly,"language":model.language.rawValue,"appearance":appearance,"accentHex":accentHex,"pageTitle":model.isDraft ? "" : (model.selected?.url.deletingPathExtension().lastPathComponent ?? "")]
         let sendText = !documentInstalled || lastJSText.map { !model.text.sameBytes($0) } ?? true
         let sendFiles = sentFilesGeneration != model.indexGeneration
         let sendComments = documentInstalled && sentCommentsGeneration != model.commentsRefreshGeneration
@@ -178,7 +179,6 @@ struct LiveMarkdownEditor: NSViewRepresentable {
             if sendFiles { sentFilesGeneration = genSent }
             if sendText || sendComments { sentCommentsGeneration = commentsGenSent }
             documentInstalled = true; lastConfig = json
-            let accentHex = model.accentHex
             view.evaluateJavaScript("document.documentElement.style.setProperty('--pink','\(accentHex)');window.acdianSetDocument(\(json));") { [weak self] _,error in
                 guard let self, self.isCurrent, self.documentID == documentID else { return }
                 if let error {

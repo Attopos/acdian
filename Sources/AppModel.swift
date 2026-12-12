@@ -204,6 +204,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     func dismissAISummary() {
         aiSummaryTask?.cancel(); aiSummaryTask = nil
         aiSummaryTitle = nil; aiSummaryBody = ""; aiSummaryError = nil; aiSummaryLoading = false
+        if activeOverlay == .ai { activeOverlay = nil }
     }
     func summarizeCurrentPage() {
         guard let entry = selected, entry.ext == "md" else { return }
@@ -236,6 +237,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let config = aiConfig
         aiSummaryTask?.cancel()
         aiSummaryTitle = title; aiSummaryBody = ""; aiSummaryError = nil; aiSummaryLoading = true
+        activeOverlay = .ai
         aiSummaryTask = Task { [weak self] in
             do {
                 let answer = try await AIService.complete(config:config,system:system,user:user)
@@ -304,11 +306,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     #if os(macOS)
     func openStickerLibrary() {
-        showingCommands = false
-        showingJump = false
-        showingSearch = false
-        showingSettings = false
-        showingStickerLibrary = true
+        activeOverlay = .stickers
     }
     func placeStickerFromLibrary(_ relativePath: String, for moduleFolder: String) {
         guard let root = index?.root else { return }
@@ -412,10 +410,37 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @Published var widePage: Bool = UserDefaults.standard.bool(forKey: "widePage") {
         didSet { preferences.set(widePage, forKey: "widePage") }
     }
+    enum ActiveOverlay: Equatable { case commands, jump, search, ai, settings, stickers }
     @Published var showBacklinks = false
-    @Published var showingCommands = false
-    @Published var showingSettings = false
-    @Published var showingStickerLibrary = false
+    @Published var activeOverlay: ActiveOverlay? {
+        didSet {
+            if activeOverlay != nil, editingStickers { editingStickers = false }
+            if oldValue == .ai, activeOverlay != .ai {
+                aiSummaryTask?.cancel(); aiSummaryTask = nil
+                aiSummaryTitle = nil; aiSummaryLoading = false
+            }
+        }
+    }
+    var showingCommands: Bool {
+        get { activeOverlay == .commands }
+        set { if newValue { activeOverlay = .commands } else if activeOverlay == .commands { activeOverlay = nil } }
+    }
+    var showingSettings: Bool {
+        get { activeOverlay == .settings }
+        set { if newValue { activeOverlay = .settings } else if activeOverlay == .settings { activeOverlay = nil } }
+    }
+    var showingStickerLibrary: Bool {
+        get { activeOverlay == .stickers }
+        set { if newValue { activeOverlay = .stickers } else if activeOverlay == .stickers { activeOverlay = nil } }
+    }
+    var showingJump: Bool {
+        get { activeOverlay == .jump }
+        set { if newValue { activeOverlay = .jump } else if activeOverlay == .jump { activeOverlay = nil } }
+    }
+    var showingSearch: Bool {
+        get { activeOverlay == .search }
+        set { if newValue { activeOverlay = .search } else if activeOverlay == .search { activeOverlay = nil } }
+    }
     @Published var stickerLibraryRevision = 0
     @Published var stickers: [HomepageSticker] = []
     @Published var editingStickers = false
@@ -1744,8 +1769,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     enum FileKind: String, CaseIterable { case page, component, pdf, media }
     @Published var facetKinds: Set<FileKind> = []
     @Published var facetTags: Set<String> = []
-    @Published var showingJump = false
-    @Published var showingSearch = false
     var facetsActive: Bool { !facetKinds.isEmpty || !facetTags.isEmpty }
     func clearFacets() { facetKinds = []; facetTags = [] }
     static func kind(of entry: VaultEntry) -> FileKind? {

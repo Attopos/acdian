@@ -158,8 +158,9 @@ struct SplitMarkdownEditor: NSViewRepresentable {
     func render() {
         guard ready, let model, let entry = model.splitEntry, entry.ext == "md", !model.splitLoading else { return }
         let id = model.splitDocumentID
+        let accentHex = ModuleStyle.accentHex(model.moduleColor(for:entry),dark:appearance == "dark")
         var payload: [String:Any] = ["currentPath":entry.relativePath,"documentID":id.uuidString,"tabID":"split","openTabs":["split"],"title":entry.name,"draft":true,"fontSize":model.fontSize,"widePage":model.widePage,
-                                     "editable":!model.isReadOnly(entry.relativePath),"language":model.language.rawValue,"appearance":appearance,"pageTitle":entry.url.deletingPathExtension().lastPathComponent]
+                                     "editable":!model.isReadOnly(entry.relativePath),"language":model.language.rawValue,"appearance":appearance,"accentHex":accentHex,"pageTitle":entry.url.deletingPathExtension().lastPathComponent]
         let newDocument = installed != id
         let sendFiles = sentFilesGeneration != model.indexGeneration
         if sendFiles { payload["files"] = model.index?.files.map(\.relativePath) ?? [] }
@@ -171,7 +172,6 @@ struct SplitMarkdownEditor: NSViewRepresentable {
         if newDocument { latestRevision = -1 }
         if sendFiles { sentFilesGeneration = model.indexGeneration }
         installed = id; lastConfig = json
-        let accentHex = ModuleStyle.accentHex(model.moduleColor(for:entry))
         view.evaluateJavaScript("document.documentElement.style.setProperty('--pink','\(accentHex)');window.acdianSetDocument(\(json));") { [weak self] _,error in
             guard let self else { return }
             if error != nil { if self.installed == id { self.installed = nil; self.lastConfig = ""; self.sentFilesGeneration = -1 }; return }

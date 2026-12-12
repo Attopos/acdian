@@ -5,40 +5,18 @@ import QuickLookThumbnailing
 
 enum ModuleStyle {
     static func tile(_ name: String) -> Color {
-        switch name {
-        case "crimson": return Color.adaptive(dark:NSColor(red:0.84,green:0.43,blue:0.47,alpha:1),light:NSColor(red:0.79,green:0.23,blue:0.29,alpha:1))
-        case "terracotta": return Color.adaptive(dark:NSColor(red:0.87,green:0.56,blue:0.41,alpha:1),light:NSColor(red:0.83,green:0.40,blue:0.24,alpha:1))
-        case "amber": return Color.adaptive(dark:NSColor(red:0.88,green:0.68,blue:0.34,alpha:1),light:NSColor(red:0.83,green:0.53,blue:0.09,alpha:1))
-        case "olive": return Color.adaptive(dark:NSColor(red:0.62,green:0.72,blue:0.50,alpha:1),light:NSColor(red:0.42,green:0.56,blue:0.31,alpha:1))
-        case "emerald": return Color.adaptive(dark:NSColor(red:0.42,green:0.73,blue:0.58,alpha:1),light:NSColor(red:0.18,green:0.55,blue:0.39,alpha:1))
-        case "teal": return Color.adaptive(dark:NSColor(red:0.38,green:0.76,blue:0.70,alpha:1),light:NSColor(red:0.12,green:0.62,blue:0.56,alpha:1))
-        case "sky": return Color.adaptive(dark:NSColor(red:0.50,green:0.69,blue:0.92,alpha:1),light:NSColor(red:0.22,green:0.50,blue:0.92,alpha:1))
-        case "indigo": return Color.adaptive(dark:NSColor(red:0.58,green:0.62,blue:0.88,alpha:1),light:NSColor(red:0.32,green:0.37,blue:0.77,alpha:1))
-        case "plum": return Color.adaptive(dark:NSColor(red:0.72,green:0.56,blue:0.85,alpha:1),light:NSColor(red:0.52,green:0.30,blue:0.70,alpha:1))
-        case "rose": return Color.adaptive(dark:NSColor(red:0.89,green:0.57,blue:0.71,alpha:1),light:NSColor(red:0.88,green:0.42,blue:0.62,alpha:1))
-        case "graphite": return Color.adaptive(dark:NSColor(red:0.64,green:0.62,blue:0.59,alpha:1),light:NSColor(red:0.45,green:0.45,blue:0.50,alpha:1))
-        case "black": return Color.ink
-        default: return .acPink
-        }
+        if name == "black" { return Color.ink }
+        let s = ModuleStore.swatch(name)
+        return Color.adaptive(
+            dark:NSColor(red:s.dark.0,green:s.dark.1,blue:s.dark.2,alpha:1),
+            light:NSColor(red:s.light.0,green:s.light.1,blue:s.light.2,alpha:1)
+        )
     }
     static func accentColor(_ name: String) -> Color {
         name == "black" ? .acPink : tile(name)
     }
-    static func accentHex(_ name: String) -> String {
-        switch name {
-        case "crimson": return "#c93b4b"
-        case "terracotta": return "#d4653e"
-        case "amber": return "#d48817"
-        case "olive": return "#6b8e4e"
-        case "emerald": return "#2e8b63"
-        case "teal": return "#1f9e8f"
-        case "sky": return "#3880eb"
-        case "indigo": return "#525ec4"
-        case "plum": return "#854cb3"
-        case "rose": return "#e06b9e"
-        case "graphite": return "#737380"
-        default: return "#d93b86"
-        }
+    static func accentHex(_ name: String, dark: Bool = false) -> String {
+        ModuleStore.accentHex(name,dark:dark)
     }
     static func glyph(_ name: String, active: Bool) -> LinearGradient {
         let base: Color = active && name == "black" ? .acPink : active && name == "graphite" ? .white : tile(name)
@@ -50,7 +28,9 @@ enum ModuleStyle {
     static let lit = Color.adaptive(dark:NSColor.white.withAlphaComponent(0.18),light:NSColor.white)
     static let litEdge = Color.adaptive(dark:NSColor.white.withAlphaComponent(0.35),light:NSColor(red:0.85,green:0.23,blue:0.53,alpha:0.35))
     static let dark = Color.adaptive(dark:NSColor(red:0.20,green:0.20,blue:0.23,alpha:1),light:NSColor(red:0.16,green:0.16,blue:0.19,alpha:1))
-    static func symbol(_ name: String) -> String { NSImage(systemSymbolName:name,accessibilityDescription:nil) != nil ? name : "folder" }
+    private static let validSymbols: Set<String> = Set(ModuleStore.icons.filter { NSImage(systemSymbolName:$0,accessibilityDescription:nil) != nil })
+    static let availableIcons: [String] = ModuleStore.icons.filter { validSymbols.contains($0) }
+    static func symbol(_ name: String) -> String { validSymbols.contains(name) || NSImage(systemSymbolName:name,accessibilityDescription:nil) != nil ? name : "folder" }
 }
 extension AppModel {
     func moduleColor(for entry: VaultEntry?) -> String {
@@ -61,7 +41,7 @@ extension AppModel {
         return activeModule?.color ?? "pink"
     }
     var accentColor: Color { ModuleStyle.accentColor(moduleColor(for:selected)) }
-    var accentHex: String { ModuleStyle.accentHex(moduleColor(for:selected)) }
+    func accentHex(dark: Bool) -> String { ModuleStyle.accentHex(moduleColor(for:selected),dark:dark) }
 }
 
 struct ModuleTileIcon: View {
@@ -184,7 +164,7 @@ struct ModuleEditor: View {
             Text(model.localized("图标")).font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary)
             BookScrollView(accent:.acPink,inset:8,trailing:2) {
                 LazyVGrid(columns:Array(repeating:GridItem(.fixed(34),spacing:6),count:10),spacing:6) {
-                    ForEach(ModuleStore.icons.filter { NSImage(systemSymbolName:$0,accessibilityDescription:nil) != nil },id:\.self) { symbol in
+                    ForEach(ModuleStyle.availableIcons,id:\.self) { symbol in
                         Button { icon = symbol } label: {
                             Image(systemName:symbol).font(.system(size:15)).frame(width:34,height:30)
                                 .background(icon == symbol ? Color.acPink.opacity(0.18) : Color.wash,in:RoundedRectangle(cornerRadius:7))
@@ -239,7 +219,7 @@ struct ModuleHomeView: View {
         let sorted: [VaultEntry] = model.memo("sorted:" + module.folder) { Array(pages.sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }.prefix(200)) }
         let groups: [SubtagGroup] = model.memo("subtags:" + module.folder) { buildSubtagGroups(sorted,prefix:prefix) }
         let hasRoot: Bool = model.memo("hasRoot:" + module.folder) { sorted.contains { pageParts($0,prefix:prefix).isEmpty } }
-        let showRail = groups.count > 1 || (groups.count == 1 && (!groups[0].children.isEmpty || hasRoot))
+        let hasRail = groups.count > 1 || (groups.count == 1 && (!groups[0].children.isEmpty || hasRoot))
         let activeTop = selectedTop.flatMap { top in groups.contains { $0.name == top } ? top : nil }
         let activeSub = activeTop.flatMap { top in
             selectedSub.flatMap { sub in
@@ -254,6 +234,7 @@ struct ModuleHomeView: View {
             return parts.count > 1 && parts.dropFirst().joined(separator:" / ") == activeSub
         }
         GeometryReader { viewport in
+            let showRail = hasRail && viewport.size.width >= 780
             BookScrollView(accent:accent,inset:22,trailing:6) {
                 HStack(alignment:.top,spacing:48) {
                 if showRail {
@@ -755,11 +736,11 @@ struct AttachmentCard: View {
                 .overlay { if MediaKinds.videos.contains(file.ext) { Image(systemName:"play.circle.fill").font(.system(size:26)).foregroundStyle(.white.opacity(0.9)).shadow(radius:3) } }
                 .clipped()
                 .clipShape(RoundedRectangle(cornerRadius:9,style:.continuous))
-                .overlay(RoundedRectangle(cornerRadius:9,style:.continuous).strokeBorder(hovering ? Color.acPink.opacity(0.7) : Color.faint))
+                .overlay(RoundedRectangle(cornerRadius:9,style:.continuous).strokeBorder(hovering ? model.accentColor.opacity(0.7) : Color.faint))
                 Text(file.name).font(.system(size:11,weight:.medium)).lineLimit(1).truncationMode(.middle)
                 Group {
                     if !counted { Text(" ") }
-                    else if pages.isEmpty { Text(model.localized("未被引用")).foregroundStyle(Color.acPink) }
+                    else if pages.isEmpty { Text(model.localized("未被引用")).foregroundStyle(model.accentColor) }
                     else { Text(" ") }
                 }.font(.system(size:10))
             }.contentShape(Rectangle())

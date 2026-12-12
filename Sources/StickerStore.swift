@@ -445,12 +445,11 @@ struct StickerLibraryOverlay: View {
     @Environment(\.colorScheme) private var scheme
     @State private var appeared = false
     @State private var dropTargeted = false
+    @State private var files: [String] = []
     private let columns = [GridItem(.adaptive(minimum:118,maximum:142),spacing:22,alignment:.center)]
 
     var body: some View {
-        let _ = model.stickerLibraryRevision
         let root = model.index?.root
-        let files = root.map { StickerStore.libraryFiles(root:$0) } ?? []
         let accent = model.accentColor
         ZStack {
             Color.black.opacity(appeared ? (scheme == .dark ? 0.50 : 0.16) : 0)
@@ -553,6 +552,10 @@ struct StickerLibraryOverlay: View {
         }
         .onAppear { withAnimation(ACMotion.overlay) { appeared = true } }
         .onExitCommand { close() }
+        .task(id:model.stickerLibraryRevision) {
+            guard let root = model.index?.root else { files = []; return }
+            files = await Task.detached(priority:.userInitiated) { StickerStore.libraryFiles(root:root) }.value
+        }
     }
 
     private func close() {

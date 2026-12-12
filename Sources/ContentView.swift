@@ -11,8 +11,15 @@ extension Color {
     static let ink = adaptive(dark:NSColor(red:0.902,green:0.875,blue:0.827,alpha:1),light:NSColor(red:0.09,green:0.086,blue:0.106,alpha:1))
     static let wash = adaptive(dark:NSColor(red:0.96,green:0.92,blue:0.86,alpha:0.05),light:NSColor.black.withAlphaComponent(0.04))
 }
+private struct EditorialFontKey: Hashable {
+    let size: Int
+    let weight: Int
+}
 extension Font {
+    private static var editorialCache: [EditorialFontKey:Font] = [:]
     static func editorial(_ size: CGFloat, weight: NSFont.Weight = .regular) -> Font {
+        let key = EditorialFontKey(size:Int((size * 10).rounded()),weight:Int((weight.rawValue * 1000).rounded()))
+        if let cached = editorialCache[key] { return cached }
         let base = NSFont.systemFont(ofSize:size,weight:weight)
         let serifDesc = base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor
         let cjkName: String
@@ -23,7 +30,9 @@ extension Font {
         default: cjkName = "NotoSerifSC-Regular"
         }
         let desc = serifDesc.addingAttributes([.cascadeList:[NSFontDescriptor(name:cjkName,size:size)]])
-        return Font(NSFont(descriptor:desc,size:size) ?? base)
+        let font = Font(NSFont(descriptor:desc,size:size) ?? base)
+        editorialCache[key] = font
+        return font
     }
 }
 enum ACMotion {
@@ -144,11 +153,11 @@ private struct BookScrollAttach: NSViewRepresentable {
         }
         private func suppress(_ sv: NSScrollView) {
             if sv.scrollerStyle != .overlay { sv.scrollerStyle = .overlay }
-            sv.autohidesScrollers = true
-            sv.hasVerticalScroller = false
-            sv.hasHorizontalScroller = false
-            sv.verticalScroller?.isHidden = true
-            sv.horizontalScroller?.isHidden = true
+            if !sv.autohidesScrollers { sv.autohidesScrollers = true }
+            if sv.hasVerticalScroller { sv.hasVerticalScroller = false }
+            if sv.hasHorizontalScroller { sv.hasHorizontalScroller = false }
+            if sv.verticalScroller?.isHidden == false { sv.verticalScroller?.isHidden = true }
+            if sv.horizontalScroller?.isHidden == false { sv.horizontalScroller?.isHidden = true }
         }
         private func updateMetrics(_ sv: NSScrollView) {
             suppress(sv)
@@ -160,6 +169,7 @@ private struct BookScrollAttach: NSViewRepresentable {
             let maxOff = max(0,docH - visH)
             let off = sv.contentView.bounds.origin.y
             let frac: CGFloat = maxOff > 1 ? min(1,max(0,off / maxOff)) : 0
+            if let s = state, abs(s.visibleRatio - ratio) <= 0.002, abs(s.fraction - frac) <= 0.001 { return }
             DispatchQueue.main.async { [weak self] in
                 guard let s = self?.state else { return }
                 if abs(s.visibleRatio - ratio) > 0.002 { s.visibleRatio = ratio }
@@ -332,13 +342,15 @@ struct ContentView: View {
         return "home"
     }
     private var overlayKey: String {
-        if model.showingCommands { return "commands" }
-        if model.showingJump { return "jump" }
-        if model.showingSearch { return "search" }
-        if model.aiSummaryTitle != nil { return "ai" }
-        if model.showingSettings { return "settings" }
-        if model.showingStickerLibrary { return "stickers" }
-        return "none"
+        switch model.activeOverlay {
+        case .commands: return "commands"
+        case .jump: return "jump"
+        case .search: return "search"
+        case .ai: return "ai"
+        case .settings: return "settings"
+        case .stickers: return "stickers"
+        case nil: return "none"
+        }
     }
     var body: some View {
         VStack(spacing:0) {
@@ -371,15 +383,19 @@ struct ContentView: View {
         }
         .overlay {
             ZStack {
-                if model.showingCommands { CommandPaletteView().transition(.opacity) }
-                else if model.showingJump { QuickJumpView().transition(.opacity) }
-                else if model.showingSearch { VaultSearchView().transition(.opacity) }
-                else if model.aiSummaryTitle != nil { AISummaryOverlay().transition(.opacity) }
-                else if model.showingSettings { SettingsOverlay().transition(.opacity) }
-                else if model.showingStickerLibrary { StickerLibraryOverlay().transition(.opacity) }
+                switch model.activeOverlay {
+                case .commands: CommandPaletteView().transition(.opacity)
+                case .jump: QuickJumpView().transition(.opacity)
+                case .search: VaultSearchView().transition(.opacity)
+                case .ai: AISummaryOverlay().transition(.opacity)
+                case .settings: SettingsOverlay().transition(.opacity)
+                case .stickers: StickerLibraryOverlay().transition(.opacity)
+                case nil: EmptyView()
+                }
             }
             .animation(ACMotion.overlay,value:overlayKey)
         }
+        .onChange(of:model.selected?.id) { _, _ in if model.editingStickers { model.editingStickers = false } }
         .background(PaperSurface()).tint(model.accentColor)
         .task(id:model.indexGeneration) {
             try? await Task.sleep(nanoseconds:800_000_000)

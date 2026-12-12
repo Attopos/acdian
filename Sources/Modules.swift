@@ -67,6 +67,36 @@ enum ModuleStore {
     ]
     static let colors = ["crimson","terracotta","amber","olive","emerald","teal","sky","indigo","plum","pink","rose","graphite","black"]
 
+    struct Swatch {
+        let light: (Double, Double, Double)
+        let dark: (Double, Double, Double)
+        func hex(dark isDark: Bool) -> String {
+            let (r,g,b) = isDark ? dark : light
+            return String(format:"#%02x%02x%02x",Int((r * 255).rounded()),Int((g * 255).rounded()),Int((b * 255).rounded()))
+        }
+    }
+
+    static func swatch(_ name: String) -> Swatch {
+        switch name {
+        case "crimson": return Swatch(light:(0.79,0.23,0.29),dark:(0.84,0.43,0.47))
+        case "terracotta": return Swatch(light:(0.83,0.40,0.24),dark:(0.87,0.56,0.41))
+        case "amber": return Swatch(light:(0.83,0.53,0.09),dark:(0.88,0.68,0.34))
+        case "olive": return Swatch(light:(0.42,0.56,0.31),dark:(0.62,0.72,0.50))
+        case "emerald": return Swatch(light:(0.18,0.55,0.39),dark:(0.42,0.73,0.58))
+        case "teal": return Swatch(light:(0.12,0.62,0.56),dark:(0.38,0.76,0.70))
+        case "sky": return Swatch(light:(0.22,0.50,0.92),dark:(0.50,0.69,0.92))
+        case "indigo": return Swatch(light:(0.32,0.37,0.77),dark:(0.58,0.62,0.88))
+        case "plum": return Swatch(light:(0.52,0.30,0.70),dark:(0.72,0.56,0.85))
+        case "rose": return Swatch(light:(0.88,0.42,0.62),dark:(0.89,0.57,0.71))
+        case "graphite": return Swatch(light:(0.45,0.45,0.50),dark:(0.64,0.62,0.59))
+        default: return Swatch(light:(217.0/255,59.0/255,134.0/255),dark:(0.875,0.435,0.620))
+        }
+    }
+
+    static func accentHex(_ name: String, dark: Bool = false) -> String {
+        swatch(name == "black" ? "pink" : name).hex(dark:dark)
+    }
+
     static func load(root: URL) -> [PageModule] {
         if let data = try? Data(contentsOf:root.appendingPathComponent(fileName)),
            let file = try? JSONDecoder().decode(File.self,from:data) { return file.modules }

@@ -2,21 +2,12 @@ import SwiftUI
 
 enum ModuleStyle {
     static func tile(_ name: String) -> Color {
-        switch name {
-        case "crimson": return Color(.sRGB,red:0.79,green:0.23,blue:0.29,opacity:1)
-        case "terracotta": return Color(.sRGB,red:0.83,green:0.40,blue:0.24,opacity:1)
-        case "amber": return Color(.sRGB,red:0.83,green:0.53,blue:0.09,opacity:1)
-        case "olive": return Color(.sRGB,red:0.42,green:0.56,blue:0.31,opacity:1)
-        case "emerald": return Color(.sRGB,red:0.18,green:0.55,blue:0.39,opacity:1)
-        case "teal": return Color(.sRGB,red:0.12,green:0.62,blue:0.56,opacity:1)
-        case "sky": return Color(.sRGB,red:0.22,green:0.50,blue:0.92,opacity:1)
-        case "indigo": return Color(.sRGB,red:0.32,green:0.37,blue:0.77,opacity:1)
-        case "plum": return Color(.sRGB,red:0.52,green:0.30,blue:0.70,opacity:1)
-        case "rose": return Color(.sRGB,red:0.88,green:0.42,blue:0.62,opacity:1)
-        case "graphite": return Color(.sRGB,red:0.45,green:0.45,blue:0.50,opacity:1)
-        case "black": return Color.ink
-        default: return .acPink
-        }
+        if name == "black" { return Color.ink }
+        let s = ModuleStore.swatch(name)
+        return Color.adaptive(
+            dark:UIColor(red:s.dark.0,green:s.dark.1,blue:s.dark.2,alpha:1),
+            light:UIColor(red:s.light.0,green:s.light.1,blue:s.light.2,alpha:1)
+        )
     }
     static func glyph(_ name: String) -> LinearGradient {
         let base = tile(name), second: Color = name == "black" ? .acPink : base.opacity(0.62)
@@ -25,21 +16,8 @@ enum ModuleStyle {
     static func accentColor(_ name: String) -> Color {
         name == "black" ? .acPink : tile(name)
     }
-    static func accentHex(_ name: String) -> String {
-        switch name {
-        case "crimson": return "#c93b4b"
-        case "terracotta": return "#d4653e"
-        case "amber": return "#d48817"
-        case "olive": return "#6b8e4e"
-        case "emerald": return "#2e8b63"
-        case "teal": return "#1f9e8f"
-        case "sky": return "#3880eb"
-        case "indigo": return "#525ec4"
-        case "plum": return "#854cb3"
-        case "rose": return "#e06b9e"
-        case "graphite": return "#737380"
-        default: return "#d93b86"
-        }
+    static func accentHex(_ name: String, dark: Bool = false) -> String {
+        ModuleStore.accentHex(name,dark:dark)
     }
     static let frost = Color.adaptive(dark:UIColor.white.withAlphaComponent(0.07),light:UIColor(red:0.93,green:0.92,blue:0.95,alpha:1))
     static let frostEdge = Color.adaptive(dark:UIColor.white.withAlphaComponent(0.10),light:UIColor.black.withAlphaComponent(0.07))
@@ -54,7 +32,7 @@ extension AppModel {
         return activeModule?.color ?? "pink"
     }
     var accentColor: Color { ModuleStyle.accentColor(moduleColor(for:selected)) }
-    var accentHex: String { ModuleStyle.accentHex(moduleColor(for:selected)) }
+    func accentHex(dark: Bool) -> String { ModuleStyle.accentHex(moduleColor(for:selected),dark:dark) }
 }
 
 struct ModuleTileIcon: View {

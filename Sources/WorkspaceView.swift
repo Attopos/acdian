@@ -10,8 +10,7 @@ struct WorkspaceView: View {
     @FocusState private var findFocused: Bool
 
     private var document: WorkspaceDocument? {
-        let _ = model.indexGeneration
-        return WorkspaceDocument.read(file.url)
+        model.memo("ws:" + file.relativePath) { WorkspaceDocument.read(file.url) }
     }
 
     private struct EntryItem: Identifiable {
@@ -30,10 +29,11 @@ struct WorkspaceView: View {
             let allItems = unifiedItems(doc,needle:needle)
             let groups = buildDomainGroups(allItems)
             let hasRoot = allItems.contains { $0.domain.isEmpty }
-            let showRail = groups.count > 1 || (groups.count == 1 && hasRoot)
+            let hasRail = groups.count > 1 || (groups.count == 1 && hasRoot)
             let activeDomain = selectedDomain.flatMap { top in groups.contains { $0.name == top } ? top : nil }
             let items = activeDomain == nil ? allItems : allItems.filter { $0.domain == activeDomain }
             GeometryReader { viewport in
+                let showRail = hasRail && viewport.size.width >= 780
                 BookScrollView(accent:accent,inset:22,trailing:6) {
                     HStack(alignment:.top,spacing:48) {
                     if showRail {

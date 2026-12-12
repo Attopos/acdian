@@ -10,12 +10,12 @@ struct BacklinksDrawer: View {
         let result = model.backlinks(for:path)
         VStack(spacing:0) {
             HStack(spacing:8) {
-                Image(systemName:"arrow.turn.up.left").font(.system(size:12,weight:.semibold)).foregroundStyle(Color.acPink)
+                Image(systemName:"arrow.turn.up.left").font(.system(size:12,weight:.semibold)).foregroundStyle(model.accentColor)
                 Text(model.localized("反向链接")).font(.system(size:13,weight:.semibold))
                 Text("\(result.linked.count)").font(.system(size:11,weight:.semibold).monospacedDigit())
-                    .foregroundStyle(Color.acPink)
+                    .foregroundStyle(model.accentColor)
                     .padding(.horizontal,6).padding(.vertical,1.5)
-                    .background(Color.acPink.opacity(0.12),in:Capsule())
+                    .background(model.accentColor.opacity(0.12),in:Capsule())
                 Spacer()
                 Button(action:close) {
                     Image(systemName:"xmark").font(.system(size:11,weight:.semibold))
@@ -90,16 +90,16 @@ private struct BacklinkCard: View {
         let folder = (item.entry.relativePath as NSString).deletingLastPathComponent
         VStack(alignment:.leading,spacing:6) {
             HStack(spacing:6) {
-                Image(systemName:"doc.text").font(.system(size:11)).foregroundStyle(Color.acPink)
+                Image(systemName:"doc.text").font(.system(size:11)).foregroundStyle(model.accentColor)
                 TaggedTitle(name:AppModel.editableName(item.entry),size:12.5,weight:.semibold)
                 Spacer(minLength:4)
                 if let linkAction {
                     Button(action:linkAction) {
                         Text(model.localized("链接"))
                             .font(.system(size:10.5,weight:.semibold))
-                            .foregroundStyle(Color.acPink)
+                            .foregroundStyle(model.accentColor)
                             .padding(.horizontal,7).padding(.vertical,2)
-                            .background(Color.acPink.opacity(0.12),in:Capsule())
+                            .background(model.accentColor.opacity(0.12),in:Capsule())
                     }
                     .buttonStyle(.plain)
                     .help(model.localized("转为双向链接"))
@@ -109,7 +109,7 @@ private struct BacklinkCard: View {
                 Text(folder).font(.system(size:10.5)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
             }
             if !item.snippet.isEmpty {
-                Text.highlighted(item.snippet,needle:item.matchText,opacity:0.24,foreground:Color.acPink)
+                Text.highlighted(item.snippet,needle:item.matchText,opacity:0.24,foreground:model.accentColor)
                     .font(.system(size:11.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(3)

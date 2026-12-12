@@ -127,7 +127,7 @@ struct AISummaryOverlay: View {
     var body: some View {
         PaletteOverlay(width:620,onClose:{ model.dismissAISummary() }) {
             HStack(spacing:10) {
-                Image(systemName:"sparkles").font(.system(size:14,weight:.medium)).foregroundStyle(Color.acPink)
+                Image(systemName:"sparkles").font(.system(size:14,weight:.medium)).foregroundStyle(model.accentColor)
                 Text(model.aiSummaryTitle ?? "")
                     .font(.system(size:15,weight:.semibold,design:.serif))
                     .lineLimit(1)
@@ -141,7 +141,7 @@ struct AISummaryOverlay: View {
                     } label: {
                         Text(model.localized(copied ? "已复制" : "复制"))
                             .font(.system(size:11.5,weight:.medium))
-                            .foregroundStyle(copied ? Color.acPink : .secondary)
+                            .foregroundStyle(copied ? model.accentColor : .secondary)
                             .padding(.horizontal,9).padding(.vertical,4)
                             .background(Color.wash,in:Capsule())
                     }
@@ -166,7 +166,7 @@ struct AISummaryOverlay: View {
                         }
                         .padding(.vertical,24)
                     } else if let error = model.aiSummaryError {
-                        Text(error).font(.system(size:13)).foregroundStyle(Color.acPink).textSelection(.enabled)
+                        Text(error).font(.system(size:13)).foregroundStyle(model.accentColor).textSelection(.enabled)
                     } else if let attributed = try? AttributedString(markdown:model.aiSummaryBody,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) {
                         Text(attributed)
                             .font(.system(size:14))
