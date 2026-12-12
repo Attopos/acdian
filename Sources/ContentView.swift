@@ -88,6 +88,7 @@ struct PaperSurface: View {
 final class BookScrollState: ObservableObject {
     @Published var fraction: CGFloat = 0
     @Published var visibleRatio: CGFloat = 1
+    @Published var offsetY: CGFloat = 0
     weak var scrollView: NSScrollView?
     func scrollTo(fraction target: CGFloat) {
         guard let sv = scrollView, let doc = sv.documentView else { return }
@@ -167,13 +168,14 @@ private struct BookScrollAttach: NSViewRepresentable {
             guard visH > 1 else { return }
             let ratio: CGFloat = docH <= visH + 1 ? 1 : min(1,visH / docH)
             let maxOff = max(0,docH - visH)
-            let off = sv.contentView.bounds.origin.y
+            let off = max(0,sv.contentView.bounds.origin.y)
             let frac: CGFloat = maxOff > 1 ? min(1,max(0,off / maxOff)) : 0
-            if let s = state, abs(s.visibleRatio - ratio) <= 0.002, abs(s.fraction - frac) <= 0.001 { return }
+            if let s = state, abs(s.visibleRatio - ratio) <= 0.002, abs(s.fraction - frac) <= 0.001, abs(s.offsetY - off) <= 0.5 { return }
             DispatchQueue.main.async { [weak self] in
                 guard let s = self?.state else { return }
                 if abs(s.visibleRatio - ratio) > 0.002 { s.visibleRatio = ratio }
                 if abs(s.fraction - frac) > 0.001 { s.fraction = frac }
+                if abs(s.offsetY - off) > 0.5 { s.offsetY = off }
             }
         }
         private func detach() {
@@ -257,12 +259,29 @@ struct BookScrollView<Content: View>: View {
         self.content = content()
     }
     var body: some View {
+        TrackedBookScrollView(state:scroll,accent:accent,inset:inset,trailing:trailing) { content }
+    }
+}
+struct TrackedBookScrollView<Content: View>: View {
+    @ObservedObject var state: BookScrollState
+    let accent: Color
+    let inset: CGFloat
+    let trailing: CGFloat
+    let content: Content
+    init(state: BookScrollState, accent: Color = .acPink, inset: CGFloat = 14, trailing: CGFloat = 4, @ViewBuilder content: () -> Content) {
+        self.state = state
+        self.accent = accent
+        self.inset = inset
+        self.trailing = trailing
+        self.content = content()
+    }
+    var body: some View {
         ScrollView {
-            content.trackBookScroll(scroll)
+            content.trackBookScroll(state)
         }
         .scrollIndicators(.hidden)
         .overlay(alignment:.trailing) {
-            BookOrnamentScrollbar(state:scroll,accent:accent,inset:inset,trailing:trailing)
+            BookOrnamentScrollbar(state:state,accent:accent,inset:inset,trailing:trailing)
         }
     }
 }

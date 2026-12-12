@@ -7,6 +7,8 @@ struct WorkspaceView: View {
     @State private var showFindBar = false
     @State private var selectedDomain: String?
     @State private var selectedSub: String?
+    @StateObject private var scroll = BookScrollState()
+    @State private var sectionTops: [String:CGFloat] = [:]
     @FocusState private var findFocused: Bool
 
     private var document: WorkspaceDocument? {
@@ -38,7 +40,15 @@ struct WorkspaceView: View {
                 let textLeft = max(48,((viewport.size.width - colWidth) / 2 + shift).rounded(.down))
                 let railWidth = min(192,max(0,textLeft - 68))
                 let showRail = hasRail && textLeft >= 216
-                BookScrollView(accent:accent,inset:22,trailing:6) {
+                let spyTop: String? = {
+                    guard activeDomain == nil, scroll.offsetY >= 48 else { return nil }
+                    let threshold = scroll.offsetY + 120
+                    return groups.map(\.name).last { name in
+                        if let y = sectionTops[name] { return y <= threshold }
+                        return false
+                    }
+                }()
+                TrackedBookScrollView(state:scroll,accent:accent,inset:22,trailing:6) {
                     VStack(alignment:.leading,spacing:24) {
                         VStack(alignment:.leading,spacing:6) {
                             HStack(alignment:.firstTextBaseline,spacing:10) {
@@ -67,6 +77,9 @@ struct WorkspaceView: View {
                                             EditorialSectionHeader(title:heading,count:section.items.count,accent:accent) {
                                                 withAnimation(ACMotion.silk) { selectedDomain = heading }
                                             }
+                                            .background(GeometryReader { g in
+                                                Color.clear.preference(key:SectionTopKey.self,value:[heading:g.frame(in:.named("homeContent")).minY])
+                                            })
                                         }
                                         let compact = isCompactGrid(section.items.map(\.title))
                                         if compact {
@@ -93,6 +106,8 @@ struct WorkspaceView: View {
                     .frame(width:colWidth,alignment:.leading)
                     .padding(.leading,textLeft)
                     .padding(.vertical,44)
+                    .coordinateSpace(name:"homeContent")
+                    .onPreferenceChange(SectionTopKey.self) { sectionTops = $0 }
                     .frame(width:viewport.size.width,alignment:.topLeading)
                     .frame(minHeight:viewport.size.height,alignment:.topLeading)
                     .overlay {
@@ -106,11 +121,13 @@ struct WorkspaceView: View {
                 .overlay(alignment:.topLeading) {
                     if showRail {
                         ScrollView(.vertical,showsIndicators:false) {
-                            SubtagRail(groups:groups,totalCount:allItems.count,allLabel:model.localized("全部"),selectedTop:$selectedDomain,selectedSub:$selectedSub)
-                                .frame(width:railWidth,alignment:.leading)
-                                .padding(.top,58)
-                                .padding(.bottom,44)
-                                .suppressSystemScrollers()
+                            SubtagRail(groups:groups,totalCount:allItems.count,allLabel:model.localized("全部"),selectedTop:$selectedDomain,selectedSub:$selectedSub,scrollSpyTop:spyTop) {
+                                scroll.scrollTo(fraction:0)
+                            }
+                            .frame(width:railWidth,alignment:.leading)
+                            .padding(.top,max(28,58 - scroll.offsetY))
+                            .padding(.bottom,44)
+                            .suppressSystemScrollers()
                         }
                         .scrollIndicators(.hidden)
                         .frame(width:railWidth)
