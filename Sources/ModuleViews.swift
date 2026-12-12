@@ -471,26 +471,15 @@ struct SubtagRail: View {
     var body: some View {
         let singleParent = groups.count == 1
         let accent = model.accentColor
-        VStack(alignment:.leading,spacing:0) {
-            VStack(alignment:.leading,spacing:8) {
-                Text(model.localized("索引"))
-                    .font(.system(size:9.5,weight:.medium))
-                    .tracking(2.2)
-                    .foregroundStyle(Color.secondary.opacity(0.45))
-                Rectangle()
-                    .fill(Color.secondary.opacity(0.22))
-                    .frame(width:22,height:1)
-            }
-            .padding(.bottom,16)
-            VStack(alignment:.leading,spacing:3) {
-                SubtagRailRow(label:allLabel,count:totalCount,active:selectedTop == nil && scrollSpyTop == nil,indented:false,accent:accent) {
-                    withAnimation(ACMotion.silk) {
-                        selectedTop = nil
-                        selectedSub = nil
-                    }
-                    onSelectAll?()
+        VStack(alignment:.leading,spacing:3) {
+            SubtagRailRow(label:allLabel,count:totalCount,active:selectedTop == nil && scrollSpyTop == nil,indented:false,accent:accent) {
+                withAnimation(ACMotion.silk) {
+                    selectedTop = nil
+                    selectedSub = nil
                 }
-                ForEach(groups) { group in
+                onSelectAll?()
+            }
+            ForEach(groups) { group in
                     let isTopActive = (selectedTop == group.name && selectedSub == nil) || (selectedTop == nil && scrollSpyTop == group.name)
                     let isExpanded = (selectedTop == group.name || singleParent) && !group.children.isEmpty
                     SubtagRailRow(label:group.name,count:group.count,active:isTopActive,indented:false,accent:accent) {
@@ -534,7 +523,6 @@ struct SubtagRail: View {
                 }
             }
             .animation(ACMotion.gentle,value:scrollSpyTop)
-        }
     }
 }
 
