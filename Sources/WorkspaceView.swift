@@ -42,11 +42,11 @@ struct WorkspaceView: View {
                 let showRail = hasRail && textLeft >= 216
                 let spyTop: String? = {
                     guard activeDomain == nil, scroll.offsetY >= 48 else { return nil }
-                    let threshold = scroll.offsetY + 120
-                    return groups.map(\.name).last { name in
-                        if let y = sectionTops[name] { return y <= threshold }
-                        return false
-                    }
+                    let ordered = groups.map(\.name).filter { sectionTops[$0] != nil }
+                    if scroll.fraction >= 0.985, let last = ordered.last { return last }
+                    let lead = 120 + pow(max(0,scroll.fraction),1.6) * max(0,viewport.size.height - 200)
+                    let threshold = scroll.offsetY + lead
+                    return ordered.last { (sectionTops[$0] ?? .infinity) <= threshold }
                 }()
                 TrackedBookScrollView(state:scroll,accent:accent,inset:22,trailing:6) {
                     VStack(alignment:.leading,spacing:24) {
@@ -105,7 +105,8 @@ struct WorkspaceView: View {
                     }
                     .frame(width:colWidth,alignment:.leading)
                     .padding(.leading,textLeft)
-                    .padding(.vertical,44)
+                    .padding(.top,44)
+                    .padding(.bottom,120)
                     .coordinateSpace(name:"homeContent")
                     .onPreferenceChange(SectionTopKey.self) { sectionTops = $0 }
                     .frame(width:viewport.size.width,alignment:.topLeading)
