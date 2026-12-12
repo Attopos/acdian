@@ -2698,7 +2698,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     private var memoStore: (generation: Int, values: [String:Any]) = (-1,[:])
     func memo<T>(_ key: String, _ make: () -> T) -> T {
         if memoStore.generation != indexGeneration { memoStore = (indexGeneration,[:]) }
-        if let value = memoStore.values[key] as? T { return value }
+        if let raw = memoStore.values[key], let value = raw as? T { return value }
         let value = make(); memoStore.values[key] = value
         return value
     }
