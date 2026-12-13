@@ -758,21 +758,37 @@ struct AttachmentsView: View {
     @State private var filter: Filter = .all
     @State private var usage: [String:[String]] = [:]
     @State private var counted = false
+    @State private var confirmingClean = false
     private let columns = [GridItem(.adaptive(minimum:150,maximum:190),spacing:16,alignment:.top)]
+    private static func addedDate(of file: VaultEntry) -> Date {
+        let vals = try? file.url.resourceValues(forKeys:[.addedToDirectoryDateKey,.creationDateKey,.contentModificationDateKey])
+        return vals?.addedToDirectoryDate ?? vals?.creationDate ?? vals?.contentModificationDate ?? file.modified ?? .distantPast
+    }
+    private static func isProtectedSubfolder(_ relativePath: String) -> Bool {
+        relativePath.hasPrefix(StickerStore.folderPath + "/") || relativePath.hasPrefix(BookStore.folderPath + "/")
+    }
     var body: some View {
         let prefix = module.folder + "/"
         let media: [VaultEntry] = model.memo("media:" + module.folder) {
-            (model.index?.files ?? []).filter { $0.relativePath.hasPrefix(prefix) && MediaKinds.isMedia($0.ext) }
+            let items = (model.index?.files ?? []).filter { $0.relativePath.hasPrefix(prefix) && MediaKinds.isMedia($0.ext) }
+            let dated = items.map { ($0, Self.addedDate(of:$0)) }
+            return dated.sorted { a, b in
+                if a.1 != b.1 { return a.1 > b.1 }
+                return a.0.name.localizedStandardCompare(b.0.name) == .orderedAscending
+            }.map(\.0)
         }
         let totalBytes: Int64 = model.memo("mediaBytes:" + module.folder) {
             Int64(media.reduce(0) { $0 + $1.size })
         }
+        let unusedFiles: [VaultEntry] = (counted && model.allPagesSearched)
+            ? media.filter { usage[$0.relativePath] == nil && !Self.isProtectedSubfolder($0.relativePath) }
+            : []
         let shown = media.filter { file in
             switch filter {
             case .all: return true
             case .images: return MediaKinds.images.contains(file.ext)
             case .videos: return MediaKinds.videos.contains(file.ext)
-            case .unused: return counted && model.allPagesSearched && usage[file.relativePath] == nil
+            case .unused: return counted && model.allPagesSearched && usage[file.relativePath] == nil && !Self.isProtectedSubfolder(file.relativePath)
             }
         }
         let accent = ModuleStyle.accentColor(module.color)
@@ -783,10 +799,29 @@ struct AttachmentsView: View {
                     Text(ByteCountFormatter.string(fromByteCount:totalBytes,countStyle:.file)).font(.editorial(13)).foregroundStyle(.secondary)
                     Spacer()
                 }
-                Text(model.localized("在页面中删掉图片或视频后，没有其他页面引用的附件会自动移到垃圾桶，15 天内可恢复。")).font(.system(size:11.5)).foregroundStyle(.secondary)
-                SettingsSegments(options:Filter.allCases,selection:filter,title:{ title($0) },choose:{ filter = $0 },accent:accent).frame(maxWidth:360)
+                HStack(spacing:12) {
+                    SettingsSegments(options:Filter.allCases,selection:filter,title:{ title($0) },choose:{ filter = $0 },accent:accent).frame(maxWidth:360)
+                    Spacer()
+                    if !unusedFiles.isEmpty {
+                        Button {
+                            confirmingClean = true
+                        } label: {
+                            HStack(spacing:5) {
+                                Image(systemName:"trash").font(.system(size:11,weight:.medium))
+                                Text("\(model.localized("清除未使用")) (\(unusedFiles.count))").font(.system(size:11.5,weight:.medium))
+                            }
+                            .foregroundStyle(Color.acPink)
+                            .padding(.horizontal,11).padding(.vertical,6)
+                            .background(Color.acPink.opacity(0.11),in:Capsule())
+                            .overlay(Capsule().strokeBorder(Color.acPink.opacity(0.24),lineWidth:0.8))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
                 LazyVGrid(columns:columns,spacing:18) {
-                    ForEach(shown) { file in AttachmentCard(file:file,pages:usage[file.relativePath] ?? [],counted:counted) }
+                    ForEach(shown) { file in
+                        AttachmentCard(file:file,pages:usage[file.relativePath] ?? [],counted:counted,protected:Self.isProtectedSubfolder(file.relativePath))
+                    }
                 }
                 .padding(.top,4)
                 if shown.isEmpty { Text(model.localized("没有找到匹配的文件")).font(.system(size:12)).foregroundStyle(.tertiary).frame(maxWidth:.infinity).padding(.top,40) }
@@ -797,6 +832,20 @@ struct AttachmentsView: View {
             .frame(maxWidth:.infinity,alignment:.top)
         }
         .background(Color.clear)
+        .confirmationDialog(
+            model.localized("清除未使用"),
+            isPresented:$confirmingClean,
+            titleVisibility:.visible
+        ) {
+            Button(role:.destructive) {
+                for file in unusedFiles { model.delete(file) }
+            } label: {
+                let bytes = Int64(unusedFiles.reduce(0) { $0 + $1.size })
+                let sizeStr = ByteCountFormatter.string(fromByteCount:bytes,countStyle:.file)
+                Text("\(model.localized("移到垃圾桶")) (\(unusedFiles.count) · \(sizeStr))")
+            }
+            Button(model.localized("取消"),role:.cancel) {}
+        }
         .task(id:"\(model.index?.files.count ?? 0)-\(model.searchedPageCount)-\(module.folder)") { await countUsage() }
     }
     private func title(_ filter: Filter) -> String {
@@ -815,11 +864,38 @@ struct AttachmentCard: View {
     let file: VaultEntry
     let pages: [String]
     let counted: Bool
+    var protected: Bool = false
     @State private var thumbnail: NSImage?
     @State private var hovering = false
+    @State private var renaming = false
+    @State private var draftName = ""
+    @FocusState private var nameFocused: Bool
+
+    private func beginRename() {
+        draftName = (file.name as NSString).deletingPathExtension
+        renaming = true
+        DispatchQueue.main.async { nameFocused = true }
+    }
+
+    private func commitRename() {
+        guard renaming else { return }
+        renaming = false
+        let trimmed = draftName.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let finalName: String
+        if !file.ext.isEmpty && !trimmed.lowercased().hasSuffix("." + file.ext) {
+            finalName = trimmed + "." + file.ext
+        } else {
+            finalName = trimmed
+        }
+        guard finalName != file.name else { return }
+        model.renamingPath = file.relativePath
+        model.finishRenaming(file.relativePath,to:finalName)
+    }
+
     var body: some View {
-        Button { model.open(file) } label: {
-            VStack(alignment:.leading,spacing:7) {
+        VStack(alignment:.leading,spacing:7) {
+            Button { model.open(file) } label: {
                 Color.wash.frame(height:118).frame(maxWidth:.infinity)
                 .overlay {
                     if let thumbnail { Image(nsImage:thumbnail).resizable().scaledToFill() }
@@ -829,15 +905,39 @@ struct AttachmentCard: View {
                 .clipped()
                 .clipShape(RoundedRectangle(cornerRadius:9,style:.continuous))
                 .overlay(RoundedRectangle(cornerRadius:9,style:.continuous).strokeBorder(hovering ? model.accentColor.opacity(0.7) : Color.faint))
-                Text(file.name).font(.system(size:11,weight:.medium)).lineLimit(1).truncationMode(.middle)
-                Group {
-                    if !counted { Text(" ") }
-                    else if pages.isEmpty { Text(model.localized("未被引用")).foregroundStyle(model.accentColor) }
-                    else { Text(" ") }
-                }.font(.system(size:10))
-            }.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if renaming {
+                TextField("",text:$draftName)
+                    .textFieldStyle(.plain)
+                    .font(.system(size:11,weight:.medium))
+                    .padding(.horizontal,5).padding(.vertical,2)
+                    .background(Color.wash,in:RoundedRectangle(cornerRadius:4,style:.continuous))
+                    .overlay(RoundedRectangle(cornerRadius:4,style:.continuous).strokeBorder(model.accentColor.opacity(0.7),lineWidth:1))
+                    .focused($nameFocused)
+                    .onSubmit { commitRename() }
+                    .onExitCommand { renaming = false }
+                    .onChange(of:nameFocused) { _, focused in if !focused { commitRename() } }
+            } else {
+                Text(file.name)
+                    .font(.system(size:11,weight:.medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture(count:2) { beginRename() }
+                    .onTapGesture(count:1) { model.open(file) }
+            }
+
+            Group {
+                if !counted || protected { Text(" ") }
+                else if pages.isEmpty { Text(model.localized("未被引用")).foregroundStyle(model.accentColor) }
+                else { Text(" ") }
+            }.font(.system(size:10))
         }
-        .buttonStyle(.plain).help(file.relativePath)
+        .contentShape(Rectangle())
+        .help(file.relativePath)
         .onHover { hovering = $0 }
         .contextMenu {
             if !pages.isEmpty {
@@ -849,6 +949,7 @@ struct AttachmentCard: View {
                     }
                 }
             }
+            Button { beginRename() } label: { Label(model.localized("重命名"),systemImage:"pencil") }
             Button { NSWorkspace.shared.activateFileViewerSelecting([file.url]) } label: { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
             Divider()
             Button(role:.destructive) { model.delete(file) } label: { Label(model.localized("移到垃圾桶"),systemImage:"trash") }

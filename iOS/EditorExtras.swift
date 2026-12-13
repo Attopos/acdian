@@ -122,17 +122,37 @@ struct AttachmentsGrid: View {
     @ObservedObject var model: AppModel
     let module: PageModule
     @State private var usage: [String:[String]] = [:]
+    @State private var counted = false
     @State private var filter: Filter = .all
+    @State private var confirmingClean = false
+    @State private var renamingEntry: VaultEntry?
+    private static func addedDate(of file: VaultEntry) -> Date {
+        let vals = try? file.url.resourceValues(forKeys:[.addedToDirectoryDateKey,.creationDateKey,.contentModificationDateKey])
+        return vals?.addedToDirectoryDate ?? vals?.creationDate ?? vals?.contentModificationDate ?? file.modified ?? .distantPast
+    }
+    private static func isProtectedSubfolder(_ relativePath: String) -> Bool {
+        relativePath.hasPrefix(StickerStore.folderPath + "/") || relativePath.hasPrefix(BookStore.folderPath + "/")
+    }
     var body: some View {
-        let media = (model.index?.files ?? []).filter { $0.relativePath.hasPrefix(module.folder + "/") && MediaKinds.isMedia($0.ext) }
+        let media: [VaultEntry] = model.memo("ios.media:" + module.folder) {
+            let items = (model.index?.files ?? []).filter { $0.relativePath.hasPrefix(module.folder + "/") && MediaKinds.isMedia($0.ext) }
+            let dated = items.map { ($0, Self.addedDate(of:$0)) }
+            return dated.sorted { a, b in
+                if a.1 != b.1 { return a.1 > b.1 }
+                return a.0.name.localizedStandardCompare(b.0.name) == .orderedAscending
+            }.map(\.0)
+        }
         let totalBytes = media.reduce(0) { $0 + $1.size }
         let sizeText = ByteCountFormatter.string(fromByteCount:Int64(totalBytes),countStyle:.file)
+        let unusedFiles: [VaultEntry] = (counted && model.allPagesSearched)
+            ? media.filter { usage[$0.relativePath] == nil && !Self.isProtectedSubfolder($0.relativePath) }
+            : []
         let shown: [VaultEntry] = {
             switch filter {
             case .all: return media
             case .images: return media.filter { MediaKinds.images.contains($0.ext) }
             case .videos: return media.filter { MediaKinds.videos.contains($0.ext) }
-            case .unused: return media.filter { model.allPagesSearched && usage[$0.relativePath] == nil }
+            case .unused: return unusedFiles
             }
         }()
         return ZStack {
@@ -146,6 +166,18 @@ struct AttachmentsGrid: View {
                         .font(.editorial(13))
                         .foregroundStyle(.secondary)
                     Spacer()
+                    if !unusedFiles.isEmpty {
+                        Button { confirmingClean = true } label: {
+                            HStack(spacing:4) {
+                                Image(systemName:"trash").font(.caption)
+                                Text("\(model.localized("清除未使用")) (\(unusedFiles.count))").font(.caption.weight(.medium))
+                            }
+                            .foregroundStyle(Color.acPink)
+                            .padding(.horizontal,10).padding(.vertical,5)
+                            .background(Color.acPink.opacity(0.12),in:Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
                 .padding(.horizontal,20)
                 .padding(.top,16)
@@ -154,7 +186,7 @@ struct AttachmentsGrid: View {
                     Text(model.localized("全部")).tag(Filter.all)
                     Text(model.localized("图片")).tag(Filter.images)
                     Text(model.localized("视频")).tag(Filter.videos)
-                    Text(model.localized("未使用")).tag(Filter.unused)
+                    Text(model.localized("未被引用")).tag(Filter.unused)
                 }
                 .pickerStyle(.segmented)
                 .frame(maxWidth:360)
@@ -179,6 +211,10 @@ struct AttachmentsGrid: View {
                                 }
                             }
                             .buttonStyle(.plain)
+                            .contextMenu {
+                                Button { renamingEntry = file } label: { Label(model.localized("重命名"),systemImage:"pencil") }
+                                Button(role:.destructive) { model.delete(file) } label: { Label(model.localized("移到垃圾桶"),systemImage:"trash") }
+                            }
                         }
                     }
                     .padding(.horizontal,20)
@@ -186,10 +222,22 @@ struct AttachmentsGrid: View {
                 }
             }
         }
+        .sheet(item:$renamingEntry) { entry in RenameSheet(model:model,entry:entry) }
+        .confirmationDialog(model.localized("清除未使用"),isPresented:$confirmingClean,titleVisibility:.visible) {
+            Button(role:.destructive) {
+                for file in unusedFiles { model.delete(file) }
+            } label: {
+                let bytes = Int64(unusedFiles.reduce(0) { $0 + $1.size })
+                let sizeStr = ByteCountFormatter.string(fromByteCount:bytes,countStyle:.file)
+                Text("\(model.localized("移到垃圾桶")) (\(unusedFiles.count) · \(sizeStr))")
+            }
+            Button(model.localized("取消"),role:.cancel) {}
+        }
         .task(id:"\(module.folder)-\(model.searchedPageCount)") {
             guard let index = model.index else { return }
             let pages = model.searchedPages, folder = module.folder
             usage = await Task.detached { AttachmentReferences.usage(pages:pages,index:index,folder:folder) }.value
+            counted = true
         }
     }
 }

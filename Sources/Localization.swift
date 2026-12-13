@@ -136,6 +136,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         "图片": ("Images", "Imágenes"),
         "视频": ("Videos", "Vídeos"),
         "未被引用": ("Unused", "Sin usar"),
+        "清除未使用": ("Clean Unused", "Limpiar sin usar"),
         "引用它的页面": ("Pages using it", "Páginas que lo usan"),
         "未被引用的附件已移到垃圾桶": ("Unused attachments moved to Trash", "Adjuntos sin usar movidos a la papelera"),
         "页面": ("Pages", "Páginas"),
