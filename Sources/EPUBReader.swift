@@ -2783,6 +2783,18 @@ struct EPUBPane: View {
         return HStack(spacing:10) {
             HStack(spacing:2) {
                 Button {
+                    model.openBookLibrary()
+                } label: {
+                    Image(systemName:"books.vertical")
+                        .font(.system(size:12.5,weight:.medium))
+                        .foregroundStyle(fg)
+                        .frame(width:32,height:28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(model.localized("书库"))
+
+                Button {
                     withAnimation(.easeOut(duration:0.18)) {
                         activePanel = activePanel == .toc ? nil : .toc
                     }
@@ -2879,12 +2891,11 @@ struct EPUBPane: View {
                 appearancePopover
             }
         }
-        .padding(.horizontal,18)
-        .padding(.vertical,8)
-        .background(
-            readerBackground.opacity(0.94)
-                .overlay(alignment:.bottom) { Rectangle().fill(Color.primary.opacity(0.07)).frame(height:0.5) }
-        )
+        .padding(.leading,model.fullScreen ? 18 : 78)
+        .padding(.trailing,18)
+        .padding(.top,8)
+        .padding(.bottom,6)
+        .background(readerBackground.opacity(0.92))
         .onHover { topBarHovered = $0 }
     }
 

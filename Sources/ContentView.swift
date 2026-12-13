@@ -620,7 +620,7 @@ struct ContentView: View {
     @ViewBuilder private func pageColumn(_ split: VaultEntry?, main: Bool, atWindowEdge: Bool) -> some View {
         VStack(spacing:0) {
             if main {
-                if !model.focusMode {
+                if !model.focusMode && model.selected?.ext != "epub" {
                     TabStrip(atWindowEdge:atWindowEdge).frame(height:TabStrip.height)
                         .opacity(model.chromeOpacity)
                         .offset(y:(1 - model.chromeOpacity) * -6)
