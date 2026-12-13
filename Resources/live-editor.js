@@ -67,10 +67,10 @@ function showTitle(force){
   titleBlock.hidden=!metadata.pageTitle;
   titleBlock.contentEditable=metadata.editable?'plaintext-only':'false';
 }
-function intoText(){view.focus();view.dispatch({selection:{anchor:0},scrollIntoView:true});}
+function intoText(){view.focus();view.dispatch({selection:{anchor:firstVisiblePos(view.state.doc)},scrollIntoView:true});}
 function intoTitle(view){
-  const range=view.state.selection.main;
-  if(!metadata.pageTitle||!range.empty||view.coordsAtPos(range.head)?.top!==view.coordsAtPos(0)?.top)return false;
+  const range=view.state.selection.main,topPos=firstVisiblePos(view.state.doc);
+  if(!metadata.pageTitle||!range.empty||view.coordsAtPos(range.head)?.top!==view.coordsAtPos(topPos)?.top)return false;
   titleBlock.focus();
   const caret=getSelection();caret.selectAllChildren(titleBlock);caret.collapseToEnd();
   return true;
@@ -282,6 +282,27 @@ class TaskWidget extends WidgetType {
 
 const yamlLine=/^(?:[A-Za-z0-9_\u4e00-\u9fff.-]+[ \t]*:.*|[ \t]+[-A-Za-z0-9_\u4e00-\u9fff"'\[{].*|[ \t]*#.*)$/;
 const yamlKey=/^[A-Za-z0-9_\u4e00-\u9fff.-]+[ \t]*:(?:[ \t]|$)/;
+function frontMatterInfo(doc){
+  if(!doc||doc.lines<3)return null;
+  if(!/^\uFEFF?---[ \t]*$/.test(doc.line(1).text))return null;
+  let last=0;
+  for(let n=2;n<=Math.min(doc.lines,120);n++){
+    if(/^(?:---|\.\.\.)[ \t]*$/.test(doc.line(n).text)){last=n;break;}
+  }
+  if(last<3)return null;
+  const bodyLines=[];
+  for(let n=2;n<last;n++)bodyLines.push(doc.line(n).text);
+  if(!bodyLines.length||!bodyLines.some(l=>yamlKey.test(l))||!bodyLines.every(l=>yamlLine.test(l)))return null;
+  const onlyDate=last<doc.lines&&bodyLines.every(l=>!l.trim()||/^\s*date\s*:/i.test(l));
+  let startLine=onlyDate?last+1:2;
+  if(onlyDate&&startLine<doc.lines&&!doc.line(startLine).text.trim())startLine++;
+  const bodyPos=startLine<=doc.lines?doc.line(startLine).from:doc.length;
+  return {last,onlyDate,end:doc.line(last).to,bodyPos};
+}
+function firstVisiblePos(doc){
+  const fm=frontMatterInfo(doc);
+  return fm?fm.bodyPos:0;
+}
 const frontMatterExt={defineNodes:[{name:'FrontMatter',block:true}],parseBlock:[{name:'FrontMatter',before:'HorizontalRule',parse(cx,line){
   if(cx.lineStart!==0||!/^\uFEFF?---[ \t]*$/.test(line.text))return false;
   const tail=cx.input.read(0,Math.min(cx.input.length,20000));
@@ -985,13 +1006,12 @@ function decorations(state,reuse=new Map(),blocks=[]) {
     }
     if(name==='FrontMatter') {
       const first=state.doc.lineAt(node.from).number,last=state.doc.lineAt(node.to).number;
-      const sel=state.selection.main,inFM=sel.from<=node.to&&sel.to>=node.from;
       const bodyRows=[];
       for(let n=first+1;n<last;n++)bodyRows.push(state.doc.line(n));
-      const onlyDate=bodyRows.length>0&&bodyRows.every(r=>!r.text.trim()||/^\s*date\s*:/i.test(r.text));
-      if(onlyDate&&!inFM){
+      const onlyDate=last<state.doc.lines&&bodyRows.length>0&&bodyRows.every(r=>!r.text.trim()||/^\s*date\s*:/i.test(r.text));
+      if(onlyDate){
         for(let n=first;n<=last;n++)list.push(Decoration.line({class:'cm-code-fence'}).range(state.doc.line(n).from));
-        if(last<state.doc.lines&&!state.doc.line(last+1).text.trim())list.push(Decoration.line({class:'cm-code-fence'}).range(state.doc.line(last+1).from));
+        if(last+1<state.doc.lines&&!state.doc.line(last+1).text.trim())list.push(Decoration.line({class:'cm-code-fence'}).range(state.doc.line(last+1).from));
         return false;
       }
       list.push(Decoration.line({class:'cm-code-fence'}).range(state.doc.line(first).from));
@@ -1179,6 +1199,13 @@ function boldDelimiters(state,windows=decorationRanges(state)) {
   }
   const set=Decoration.set(ranges,true);boldCoverage.set(set,windows);return set;
 }
+function guardHiddenFrontMatter(view) {
+  const {state}=view,range=state.selection.main;
+  if(state.readOnly||!range.empty||state.selection.ranges.length!==1)return false;
+  const fm=frontMatterInfo(state.doc);
+  if(!fm||!fm.onlyDate||range.head>fm.bodyPos)return false;
+  return true;
+}
 function removeBlockPrefix(view) {
   const {state}=view,range=state.selection.main;
   if(state.readOnly||!range.empty||state.selection.ranges.length!==1||inCode(state,range.head))return false;
@@ -1328,7 +1355,7 @@ const boldDelimiterField=StateField.define({
   provide:field=>[
     EditorView.decorations.from(field),
     EditorView.atomicRanges.of(view=>view.state.field(field)),
-    keymap.of([{key:'Backspace',run:view=>codeBlockEdge(view,false)||deleteDivider(view,false)||removeBlockPrefix(view)||deleteAroundBold(view,false)||joinAcrossSeparator(view,false)},{key:'Delete',run:view=>codeBlockEdge(view,true)||deleteDivider(view,true)||deleteAroundBold(view,true)||joinAcrossSeparator(view,true)}])
+    keymap.of([{key:'Backspace',run:view=>guardHiddenFrontMatter(view)||codeBlockEdge(view,false)||deleteDivider(view,false)||removeBlockPrefix(view)||deleteAroundBold(view,false)||joinAcrossSeparator(view,false)},{key:'Delete',run:view=>codeBlockEdge(view,true)||deleteDivider(view,true)||deleteAroundBold(view,true)||joinAcrossSeparator(view,true)}])
   ]
 });
 
@@ -1610,16 +1637,27 @@ function installDocument(text,remembered,savedComments) {
   if(session) {
     ({rawSource,lineBreak,rawSnapshots}=session);
     view.setState(session.state);
+    const fm=frontMatterInfo(view.state.doc),sel=view.state.selection.main;
+    const fixSel=fm&&fm.onlyDate&&sel.empty&&sel.head<fm.bodyPos?EditorSelection.cursor(fm.bodyPos):undefined;
     const reconfigure=session.settings===editorSettings()&&session.state.facet(EditorView.editable)===metadata.editable?[]:[editability.reconfigure([EditorView.editable.of(metadata.editable),EditorState.readOnly.of(!metadata.editable)]),localization.reconfigure(localeExtensions())];
-    view.dispatch({effects:[...reconfigure,scrollTo(session.scroll)].flat()});
+    view.dispatch({selection:fixSel,effects:[...reconfigure,scrollTo(session.scroll)].flat()});
   } else {
     rawSource=text;lineBreak=rawSource.includes('\r\n')?'\r\n':rawSource.includes('\r')?'\r':'\n';rawSnapshots=new Map([[canonical(rawSource),rawSource]]);
-    view.setState(EditorState.create({doc:canonical(rawSource),extensions:extensions()}));
+    const nextDoc=canonical(rawSource);
+    const tempState=EditorState.create({doc:nextDoc,extensions:extensions()});
+    const minPos=firstVisiblePos(tempState.doc);
+    view.setState(tempState);
     const folded=startFolded(view.state);if(folded.length)view.dispatch({effects:folded});
     if(typeof savedComments==='string'&&savedComments)view.dispatch({effects:loadComments(view.state,savedComments)});
     const place=tabSession&&tabSession.path===metadata.currentPath?{anchor:tabSession.state.selection.main.anchor,head:tabSession.state.selection.main.head,scroll:tabSession.scroll}:remembered;
-    const length=view.state.doc.length,clamp=value=>Number.isFinite(value)?Math.max(0,Math.min(value,length)):0;
-    view.dispatch({selection:place?EditorSelection.single(clamp(place.anchor),clamp(place.head)):EditorSelection.cursor(0),effects:scrollTo(place?.scroll)});
+    const length=view.state.doc.length,clamp=value=>Number.isFinite(value)?Math.max(0,Math.min(value,length)):minPos;
+    const fm=frontMatterInfo(view.state.doc);
+    let nextSel=EditorSelection.cursor(minPos);
+    if(place){
+      const a=clamp(place.anchor),h=clamp(place.head);
+      nextSel=fm&&fm.onlyDate&&a===h&&a<minPos?EditorSelection.cursor(minPos):EditorSelection.single(a,h);
+    }
+    view.dispatch({selection:nextSel,effects:scrollTo(place?.scroll)});
   }
   applyingExternal=false;
   lastSource=rawSource;revision=0;
@@ -1697,7 +1735,7 @@ window.acdianRefreshTitle=()=>showTitle(true);
 window.acdianUndo=()=>undo(view);
 window.acdianRedo=()=>redo(view);
 window.acdianScrollTo=raw=>{
-  const anchor=decode(String(raw||'').replace(/^#/,''));let pos=0,found=!anchor;
+  const anchor=decode(String(raw||'').replace(/^#/,''));let pos=anchor?0:firstVisiblePos(view.state.doc),found=!anchor;
   const plain=text=>text.replace(/!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,(m,a,b)=>b||a).replace(/!?\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/[*_`~=]+/g,'').trim().toLowerCase();
   const slug=text=>plain(text).replace(/[^\p{L}\p{N}\s_-]/gu,'').replace(/\s/g,'-');
   const wanted=plain(anchor),seen=new Map();
