@@ -263,7 +263,6 @@ struct LiveMarkdownEditor: NSViewRepresentable {
         if type == "paste" { pasteAttachments() }
         if type == "pickImage" { model.importAttachment(imagesOnly:true) }
         if type == "tagClicked", let tag = value["tag"] as? String { model.filterByTag(tag) }
-        if type == "openCommands" { model.openCommandPalette(prefill:value["query"] as? String ?? "") }
         if type == "applyTemplate", let tplPath = value["path"] as? String { model.applyTemplate(path:tplPath) }
     }
     private func pasteAttachments() {

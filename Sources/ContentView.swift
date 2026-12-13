@@ -515,7 +515,6 @@ struct ContentView: View {
     }
     private var overlayKey: String {
         switch model.activeOverlay {
-        case .commands: return "commands"
         case .jump: return "jump"
         case .search: return "search"
         case .ai: return "ai"
@@ -557,7 +556,6 @@ struct ContentView: View {
         .overlay {
             ZStack {
                 switch model.activeOverlay {
-                case .commands: CommandPaletteView().transition(.opacity)
                 case .jump: QuickJumpView().transition(.opacity)
                 case .search: VaultSearchView().transition(.opacity)
                 case .ai: AISummaryOverlay().transition(.opacity)

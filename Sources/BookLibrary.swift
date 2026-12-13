@@ -345,8 +345,8 @@ struct BookLibraryPage: View {
         let accent = model.accentColor
         GeometryReader { geo in
             let horizontalPad: CGFloat = max(36,min(84,geo.size.width * 0.06))
-            let contentWidth = min(920,max(420,geo.size.width - horizontalPad * 2))
-            let perRow = max(2,min(5,Int((contentWidth + 24) / 172)))
+            let contentWidth = min(1040,max(460,geo.size.width - horizontalPad * 2))
+            let perRow = max(2,min(5,Int((contentWidth + 32) / 188)))
 
             BookScrollView(accent:accent,inset:20,trailing:6) {
                 VStack(alignment:.leading,spacing:0) {
@@ -509,23 +509,27 @@ private struct BookshelfRow: View {
 
     var body: some View {
         VStack(spacing:0) {
-            HStack(alignment:.bottom,spacing:28) {
-                ForEach(books) { book in
-                    BookShelfVolume(
-                        book:book,
-                        progress:BookStore.progress(for:book.relativePath),
-                        accent:accent,
-                        onOpen:{ onOpen(book) },
-                        onReveal:{ onReveal(book) },
-                        onDelete:{ onDelete(book) }
-                    )
+            HStack(alignment:.bottom,spacing:0) {
+                ForEach(0..<perRow,id:\.self) { idx in
+                    if idx > 0 { Spacer(minLength:24) }
+                    if idx < books.count {
+                        let book = books[idx]
+                        BookShelfVolume(
+                            book:book,
+                            progress:BookStore.progress(for:book.relativePath),
+                            accent:accent,
+                            onOpen:{ onOpen(book) },
+                            onReveal:{ onReveal(book) },
+                            onDelete:{ onDelete(book) }
+                        )
+                    } else if idx == books.count && showAddSlot {
+                        AddBookSlot(accent:accent,action:onAdd)
+                    } else {
+                        Color.clear.frame(width:136,height:1)
+                    }
                 }
-                if showAddSlot {
-                    AddBookSlot(accent:accent,action:onAdd)
-                }
-                Spacer(minLength:0)
             }
-            .padding(.horizontal,28)
+            .padding(.horizontal,32)
             .frame(minHeight:206,alignment:.bottom)
             .zIndex(2)
 
@@ -533,18 +537,23 @@ private struct BookshelfRow: View {
                 .zIndex(1)
 
             if !books.isEmpty {
-                HStack(alignment:.top,spacing:28) {
-                    ForEach(books) { book in
-                        BookShelfCaption(
-                            book:book,
-                            progress:BookStore.progress(for:book.relativePath),
-                            accent:accent,
-                            onRename:{ newTitle in onRename(book,newTitle) }
-                        )
+                HStack(alignment:.top,spacing:0) {
+                    ForEach(0..<perRow,id:\.self) { idx in
+                        if idx > 0 { Spacer(minLength:24) }
+                        if idx < books.count {
+                            let book = books[idx]
+                            BookShelfCaption(
+                                book:book,
+                                progress:BookStore.progress(for:book.relativePath),
+                                accent:accent,
+                                onRename:{ newTitle in onRename(book,newTitle) }
+                            )
+                        } else {
+                            Color.clear.frame(width:136,height:1)
+                        }
                     }
-                    Spacer(minLength:0)
                 }
-                .padding(.horizontal,28)
+                .padding(.horizontal,32)
                 .padding(.top,12)
             }
         }

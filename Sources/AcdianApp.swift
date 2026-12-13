@@ -10,8 +10,7 @@ import AppKit
         }.defaultSize(width:1260,height:840).windowStyle(.hiddenTitleBar).commands {
             CommandGroup(replacing:.newItem) {
                 Button(model.localized("新建页面")) { model.newPageFromEditor() }.keyboardShortcut("n")
-                Button(model.localized("跳转到页面…")) { model.showingSearch = false; model.showingCommands = false; model.showingJump = true }.keyboardShortcut("o")
-                Button(model.localized("命令面板…")) { model.showingJump = false; model.showingSearch = false; model.openCommandPalette() }.keyboardShortcut("p")
+                Button(model.localized("跳转到页面…")) { model.showingSearch = false; model.showingJump = true }.keyboardShortcut("o")
             }
             let focusedEntry = (model.splitFocused && model.splitEntry != nil && model.selected != nil) ? model.splitEntry : model.selected
             let hasAnyMarkdown = model.selected?.ext == "md" || model.splitEntry?.ext == "md"

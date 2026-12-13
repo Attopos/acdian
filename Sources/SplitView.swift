@@ -252,7 +252,6 @@ struct SplitMarkdownEditor: NSViewRepresentable {
         if type == "titleTyped", let title = value["title"] as? String { model.splitTitleTyped(title) }
         if type == "titleEnded", !model.splitTitleEditEnded() { view.evaluateJavaScript("window.acdianRefreshTitle()",completionHandler:nil) }
         if type == "tagClicked", let tag = value["tag"] as? String { model.filterByTag(tag) }
-        if type == "openCommands" { model.openCommandPalette(prefill:value["query"] as? String ?? "") }
         if type == "navigate", let target = value["target"] as? String {
             if target.hasPrefix("#") { scroll(to:String(target.dropFirst())); return }
             guard let entry = model.resolveOrCreateForNavigation(target,from:model.splitPath ?? "") else { return }

@@ -470,7 +470,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @Published var widePage: Bool = UserDefaults.standard.bool(forKey: "widePage") {
         didSet { preferences.set(widePage, forKey: "widePage") }
     }
-    enum ActiveOverlay: Equatable { case commands, jump, search, ai, settings, stickers }
+    enum ActiveOverlay: Equatable { case jump, search, ai, settings, stickers }
     @Published var showBacklinks = false
     @Published var activeOverlay: ActiveOverlay? {
         didSet {
@@ -480,10 +480,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 aiSummaryTitle = nil; aiSummaryLoading = false
             }
         }
-    }
-    var showingCommands: Bool {
-        get { activeOverlay == .commands }
-        set { if newValue { activeOverlay = .commands } else if activeOverlay == .commands { activeOverlay = nil } }
     }
     var showingSettings: Bool {
         get { activeOverlay == .settings }
@@ -512,12 +508,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         get { stickerState.editing }
         set { stickerState.setEditing(newValue) }
     }
-    @Published var commandInitialQuery = ""
     func zoomIn() { fontSize = min(28, fontSize + 1) }
     func zoomOut() { fontSize = max(12, fontSize - 1) }
     func resetZoom() { fontSize = 16 }
     func toggleWidePage() { widePage.toggle() }
-    func openCommandPalette(prefill: String = "") { commandInitialQuery = prefill; showingCommands = true }
     private var searchCache: [String:String] = [:] { didSet { searchRevision &+= 1 } }
     private var searchFolded: [String:NSString] = [:]
     private var rawLinksByFile: [String:[String]] = [:]
@@ -2048,7 +2042,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let clean = raw.trimmingCharacters(in:CharacterSet(charactersIn:"# \t\n"))
         guard !clean.isEmpty else { return }
         showingJump = false; showingSearch = false
-        openCommandPalette(prefill:"#\(clean)")
+        query = "#\(clean)"
+        showingSearch = true
     }
     var scopedFiles: [VaultEntry] {
         guard let index else { return [] }
