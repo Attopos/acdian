@@ -124,12 +124,6 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
             baseCol = backTex.sample(samp, in.uv).rgb;
         }
 
-        if (spread > 0.5) {
-            float spineDist = abs(P.x - spineX);
-            float spineAO = exp(-spineDist / 0.022) * 0.055 * darkScale * lift;
-            baseCol *= (1.0 - spineAO);
-        }
-
         if (d > R) {
             float distOut = d - R;
             float castShadow = exp(-distOut / (R * 1.45)) * 0.24 * darkScale * lift;
@@ -196,16 +190,14 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
             }
 
             float nearRoll = exp(d / (R * 1.5)) * 0.095 * darkScale * lift;
-            float spineGrad = spread > 0.5 ? (exp(-abs(P.x - spineX) / 0.03) * 0.06 * darkScale * lift) : 0.0;
-            col *= (1.0 - nearRoll - spineGrad);
+            col *= (1.0 - nearRoll);
             return float4(clamp(col, 0.0, 1.0), 1.0);
         }
 
         if (P.x >= spineX) {
             float3 col = frontTex.sample(samp, in.uv).rgb;
             float rollShadow = exp(d / (R * 1.8)) * 0.14 * darkScale * lift;
-            float spineGrad = spread > 0.5 ? (exp(-abs(P.x - spineX) / 0.025) * 0.05 * darkScale * lift) : 0.0;
-            return float4(col * (1.0 - rollShadow - spineGrad), 1.0);
+            return float4(col * (1.0 - rollShadow), 1.0);
         }
 
         float distPast = max(0.0, Qflat.x - aspect);
