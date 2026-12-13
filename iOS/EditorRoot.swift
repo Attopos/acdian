@@ -78,6 +78,9 @@ struct EditorWorkspace: View {
         .onChange(of:model.showingTrash) { _,showing in
             if showing { compactColumn = .detail }
         }
+        .onChange(of:model.showingBookLibrary) { _,showing in
+            if showing { compactColumn = .detail }
+        }
         .onChange(of:model.activeModuleID) { _,_ in
             if let module = model.activeModule,
                (module.kind == .attachments || (module.home != nil && model.index?.files.contains(where: { $0.relativePath == module.home }) == true)) {
@@ -214,6 +217,8 @@ struct SidebarList: View {
                 Section { OutlineGroup(rows,children:\.children) { entry in row(entry) } }
                 if sizeClass == .compact {
                     Section {
+                        Button { model.openBookLibrary(); compactColumn = .detail } label: { Label(model.localized("书库"),systemImage:"books.vertical").foregroundStyle(Color.ink) }
+                            .accessibilityIdentifier("BookLibrary")
                         Button { model.showTrash(); compactColumn = .detail } label: { Label(model.localized("垃圾桶"),systemImage:"trash").foregroundStyle(Color.ink) }
                             .accessibilityIdentifier("Trash")
                         Button { sheet = .settings } label: { Label(model.localized("设置"),systemImage:"gearshape").foregroundStyle(Color.ink) }
@@ -267,6 +272,8 @@ private struct SidebarFooterModifier: ViewModifier {
             content.safeAreaInset(edge:.bottom,spacing:0) {
                 VStack(alignment:.leading,spacing:0) {
                     Divider()
+                    Button { model.openBookLibrary(); compactColumn = .detail } label: { Label(model.localized("书库"),systemImage:"books.vertical").frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,11).contentShape(Rectangle()) }
+                        .accessibilityIdentifier("BookLibrary")
                     Button { model.showTrash(); compactColumn = .detail } label: { Label(model.localized("垃圾桶"),systemImage:"trash").frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,11).contentShape(Rectangle()) }
                         .accessibilityIdentifier("Trash")
                     Button { sheet = .settings } label: { Label(model.localized("设置"),systemImage:"gearshape").frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,11).contentShape(Rectangle()) }
@@ -298,7 +305,7 @@ struct DetailPane: View {
     var body: some View {
         NavigationStack {
             VStack(spacing:0) {
-                if sizeClass != .compact, !model.tabs.isEmpty, !model.showingTrash { TabStrip(model:model) }
+                if sizeClass != .compact, !model.tabs.isEmpty, !model.showingTrash, !model.showingBookLibrary, model.selected?.ext != "epub" { TabStrip(model:model) }
                 content.frame(maxWidth:.infinity,maxHeight:.infinity)
             }
             .background(Color.canvas)
@@ -352,6 +359,8 @@ struct DetailPane: View {
     }
     @ViewBuilder private var content: some View {
         if model.showingTrash { TrashList(model:model) }
+        else if model.showingBookLibrary { IOSBookLibraryScreen(model:model) }
+        else if let file = model.selected, file.ext == "epub" { IOSEPUBReaderScreen(url:file.url,relativePath:file.relativePath,model:model).id(file.id) }
         else if let file = model.selected, file.ext == "md" {
             HStack(spacing:0) {
                 Group {

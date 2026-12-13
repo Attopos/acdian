@@ -1,0 +1,917 @@
+import SwiftUI
+import UIKit
+import WebKit
+
+final class IOSEPUBHostView: UIView {
+    let webView: WKWebView
+    let curlView: EPUBPageCurlView
+    var onSafeAreaChanged: ((CGFloat, CGFloat) -> Void)?
+    private var lastSafeTop: CGFloat = -1
+    private var lastSafeBot: CGFloat = -1
+
+    init(configuration: WKWebViewConfiguration) {
+        self.webView = WKWebView(frame:.zero,configuration:configuration)
+        self.curlView = EPUBPageCurlView(frame:.zero)
+        super.init(frame:.zero)
+        webView.isOpaque = false
+        webView.backgroundColor = .clear
+        webView.scrollView.backgroundColor = .clear
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
+        webView.allowsBackForwardNavigationGestures = false
+        webView.autoresizingMask = [.flexibleWidth,.flexibleHeight]
+        curlView.autoresizingMask = [.flexibleWidth,.flexibleHeight]
+        addSubview(webView)
+        addSubview(curlView)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) not supported")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        webView.frame = bounds
+        curlView.frame = bounds
+        notifySafeAreaIfNeeded()
+    }
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        notifySafeAreaIfNeeded()
+    }
+
+    private func notifySafeAreaIfNeeded() {
+        let top = safeAreaInsets.top
+        let bot = safeAreaInsets.bottom
+        if abs(top - lastSafeTop) > 0.5 || abs(bot - lastSafeBot) > 0.5 {
+            lastSafeTop = top
+            lastSafeBot = bot
+            onSafeAreaChanged?(top,bot)
+        }
+    }
+}
+
+struct IOSEPUBWebView: UIViewRepresentable {
+    let book: EPUBBook
+    let jumpSignal: (id: Int, elementID: String?, fraction: Double?, highlightID: String?)
+    let highlightsJSON: String
+    let uiLabels: [String:String]
+    let prefs: EPUBPreferences
+    let systemDark: Bool
+    let accentHex: String
+    let onMetrics: (Int, Int, Int, Double) -> Void
+    let onToggleChrome: () -> Void
+    let onHighlightAdd: (String?, Int, Int, Int, Int, String, EPUBHighlightColor, String) -> Void
+    let onHighlightDelete: (String) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent:self) }
+
+    func makeUIView(context: Context) -> IOSEPUBHostView {
+        let config = WKWebViewConfiguration()
+        let handler = EPUBSchemeHandler()
+        handler.bookRoot = book.extractedRoot
+        handler.prefs = prefs
+        handler.systemDark = systemDark
+        handler.accentHex = accentHex
+        handler.bookTitle = book.title
+        handler.uiLabels = uiLabels
+        context.coordinator.schemeHandler = handler
+        config.setURLSchemeHandler(handler,forURLScheme:"acdian-epub")
+        config.userContentController.add(context.coordinator,name:"acdianEpub")
+
+        let host = IOSEPUBHostView(configuration:config)
+        host.webView.navigationDelegate = context.coordinator
+        host.webView.scrollView.isScrollEnabled = prefs.layout == .scroll
+        host.webView.scrollView.bounces = prefs.layout == .scroll
+        host.onSafeAreaChanged = { [weak coord = context.coordinator] top, bot in
+            coord?.pushSafeArea(top:top,bottom:bot)
+        }
+
+        let pan = UIPanGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.handlePan(_:)))
+        pan.delegate = context.coordinator
+        pan.maximumNumberOfTouches = 1
+        host.addGestureRecognizer(pan)
+
+        let tap = UITapGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.handleTap(_:)))
+        tap.delegate = context.coordinator
+        tap.require(toFail:pan)
+        host.addGestureRecognizer(tap)
+
+        context.coordinator.hostView = host
+        context.coordinator.webView = host.webView
+        context.coordinator.curlView = host.curlView
+        context.coordinator.loadBookIfNeeded(book:book,initialJump:jumpSignal)
+        return host
+    }
+
+    func updateUIView(_ host: IOSEPUBHostView, context: Context) {
+        let c = context.coordinator
+        c.parent = self
+        c.schemeHandler?.bookRoot = book.extractedRoot
+        c.schemeHandler?.prefs = prefs
+        c.schemeHandler?.systemDark = systemDark
+        c.schemeHandler?.accentHex = accentHex
+        c.schemeHandler?.bookTitle = book.title
+        c.schemeHandler?.uiLabels = uiLabels
+        host.webView.scrollView.isScrollEnabled = prefs.layout == .scroll
+        host.webView.scrollView.bounces = prefs.layout == .scroll
+
+        let loaded = c.loadBookIfNeeded(book:book,initialJump:jumpSignal)
+        if !loaded {
+            if c.lastPrefs != prefs || c.lastSystemDark != systemDark || c.lastAccent != accentHex || c.lastUILabels != uiLabels {
+                c.lastPrefs = prefs
+                c.lastSystemDark = systemDark
+                c.lastAccent = accentHex
+                c.lastUILabels = uiLabels
+                if let json = c.schemeHandler?.prefsJSON() {
+                    host.webView.evaluateJavaScript("window.acdianEpubApplyPrefs && window.acdianEpubApplyPrefs(\(json))")
+                }
+            }
+            if c.lastHighlightsJSON != highlightsJSON {
+                c.lastHighlightsJSON = highlightsJSON
+                c.pushHighlights(highlightsJSON)
+            }
+            if c.lastJumpID != jumpSignal.id {
+                c.lastJumpID = jumpSignal.id
+                c.applyJump(jumpSignal)
+            }
+        }
+    }
+
+    static func dismantleUIView(_ host: IOSEPUBHostView, coordinator: Coordinator) {
+        host.curlView.hideAndRelease()
+        host.webView.configuration.userContentController.removeScriptMessageHandler(forName:"acdianEpub")
+        host.webView.navigationDelegate = nil
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler, UIGestureRecognizerDelegate {
+        var parent: IOSEPUBWebView
+        weak var hostView: IOSEPUBHostView?
+        weak var webView: WKWebView?
+        weak var curlView: EPUBPageCurlView?
+        var schemeHandler: EPUBSchemeHandler?
+        var loadedBookRoot: URL?
+        var pendingJumpAfterReady: (id: Int, elementID: String?, fraction: Double?, highlightID: String?)?
+        var lastPrefs: EPUBPreferences
+        var lastSystemDark: Bool
+        var lastAccent: String
+        var lastUILabels: [String:String]
+        var lastHighlightsJSON: String
+        var lastJumpID: Int
+
+        private var isReady = false
+        private var pendingSafeArea: (CGFloat, CGFloat)?
+        private var curlSessionID = 0
+        private var activePan: (sid: Int, forward: Bool, origin: Int, target: Int, ready: Bool, progress: Float, angle: Float, pendingEnd: Bool, pendingCommit: Bool)?
+
+        init(parent: IOSEPUBWebView) {
+            self.parent = parent
+            self.lastPrefs = parent.prefs
+            self.lastSystemDark = parent.systemDark
+            self.lastAccent = parent.accentHex
+            self.lastUILabels = parent.uiLabels
+            self.lastHighlightsJSON = parent.highlightsJSON
+            self.lastJumpID = parent.jumpSignal.id
+        }
+
+        @discardableResult
+        func loadBookIfNeeded(book: EPUBBook, initialJump: (id: Int, elementID: String?, fraction: Double?, highlightID: String?)) -> Bool {
+            if loadedBookRoot == book.extractedRoot { return false }
+            loadedBookRoot = book.extractedRoot
+            pendingJumpAfterReady = initialJump
+            isReady = false
+            lastPrefs = parent.prefs
+            lastSystemDark = parent.systemDark
+            lastAccent = parent.accentHex
+            lastUILabels = parent.uiLabels
+            lastHighlightsJSON = parent.highlightsJSON
+            lastJumpID = initialJump.id
+            curlView?.hideAndRelease()
+            if let url = URL(string:"acdian-epub://book/\(book.unifiedHTMLPath)") {
+                webView?.load(URLRequest(url:url))
+            }
+            return true
+        }
+
+        func pushSafeArea(top: CGFloat, bottom: CGFloat) {
+            pendingSafeArea = (top,bottom)
+            guard isReady else { return }
+            webView?.evaluateJavaScript("window.acdianEpubSetSafeArea && window.acdianEpubSetSafeArea(\(Int(top.rounded())),\(Int(bottom.rounded())))")
+        }
+
+        func pushHighlights(_ json: String) {
+            webView?.evaluateJavaScript("window.acdianEpubSetHighlights && window.acdianEpubSetHighlights(\(json))")
+        }
+
+        func applyJump(_ jump: (id: Int, elementID: String?, fraction: Double?, highlightID: String?)) {
+            if let hlID = jump.highlightID, !hlID.isEmpty {
+                let escaped = hlID.replacingOccurrences(of:"'",with:"\\'")
+                webView?.evaluateJavaScript("window.acdianEpubJumpHighlight && window.acdianEpubJumpHighlight('\(escaped)')")
+            } else if let elID = jump.elementID, !elID.isEmpty {
+                let escaped = elID.replacingOccurrences(of:"'",with:"\\'")
+                webView?.evaluateJavaScript("window.acdianEpubJumpElement && window.acdianEpubJumpElement('\(escaped)')")
+            } else if let frac = jump.fraction {
+                webView?.evaluateJavaScript("window.acdianEpubJumpFraction && window.acdianEpubJumpFraction(\(frac))")
+            }
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            if let pan = gestureRecognizer as? UIPanGestureRecognizer {
+                guard parent.prefs.layout != .scroll, activePan == nil else { return false }
+                let vel = pan.velocity(in:hostView)
+                return abs(vel.x) > abs(vel.y) * 1.15 && abs(vel.x) > 10
+            }
+            return true
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            if gestureRecognizer is UITapGestureRecognizer { return true }
+            return false
+        }
+
+        @objc func handleTap(_ gr: UITapGestureRecognizer) {
+            guard gr.state == .ended, let hostView, let webView, activePan == nil else { return }
+            let loc = gr.location(in:hostView)
+            let w = max(1,hostView.bounds.width)
+            let ratio = Double(loc.x / w)
+            webView.evaluateJavaScript("window.acdianEpubHandleTap && window.acdianEpubHandleTap(\(ratio))")
+        }
+
+        @objc func handlePan(_ gr: UIPanGestureRecognizer) {
+            guard let hostView, let webView, let curlView else { return }
+            let w = max(240,hostView.bounds.width)
+            let h = max(240,hostView.bounds.height)
+            let tx = gr.translation(in:hostView).x
+            let vx = gr.velocity(in:hostView).x
+            let locY = gr.location(in:hostView).y
+            let yNorm = Float((locY / h) - 0.5)
+            let angle = max(-0.24,min(0.24,-yNorm * 0.42))
+
+            switch gr.state {
+            case .began:
+                let forward = vx <= 0
+                if parent.prefs.animation != .curl {
+                    webView.evaluateJavaScript("window.acdianEpubTurn && window.acdianEpubTurn(\(forward ? 1 : -1))")
+                    return
+                }
+                guard curlView.isReady else {
+                    webView.evaluateJavaScript("window.acdianEpubTurn && window.acdianEpubTurn(\(forward ? 1 : -1))")
+                    return
+                }
+                curlSessionID += 1
+                let sid = curlSessionID
+                let initP: Float = forward ? 0.0 : 1.0
+                activePan = (sid,forward,0,0,false,initP,angle,false,false)
+                webView.evaluateJavaScript("window.acdianEpubBeginPan && window.acdianEpubBeginPan(\(forward ? "true" : "false"))") { [weak self] result, _ in
+                    guard let self, var pan = self.activePan, pan.sid == sid else { return }
+                    guard let dict = result as? [String:Any],
+                          let origin = dict["originSpread"] as? Int,
+                          let target = dict["targetSpread"] as? Int else {
+                        self.activePan = nil
+                        return
+                    }
+                    let isSpread = dict["isSpread"] as? Bool ?? false
+                    let isDark = dict["isDark"] as? Bool ?? false
+                    pan.origin = origin
+                    pan.target = target
+                    self.activePan = pan
+                    self.captureAndPreparePan(sid:sid,forward:forward,origin:origin,target:target,isSpread:isSpread,isDark:isDark)
+                }
+
+            case .changed:
+                guard var pan = activePan else { return }
+                let span = max(180,w * 0.72)
+                let moved = pan.forward ? Float(min(1,max(0,-tx / span))) : Float(min(1,max(0,tx / span)))
+                pan.progress = pan.forward ? moved : (1.0 - moved)
+                pan.angle = angle
+                activePan = pan
+                if pan.ready {
+                    curlView.updateInteractive(progress:pan.progress,angle:pan.angle)
+                }
+
+            case .ended, .cancelled, .failed:
+                guard var pan = activePan else { return }
+                let moved = pan.forward ? pan.progress : (1.0 - pan.progress)
+                let flicked = (pan.forward && vx < -340) || (!pan.forward && vx > 340)
+                let commit = (gr.state == .ended) && (moved >= 0.22 || flicked)
+                if pan.ready {
+                    finishPan(pan:pan,commit:commit)
+                } else {
+                    pan.pendingEnd = true
+                    pan.pendingCommit = commit
+                    activePan = pan
+                }
+
+            default:
+                break
+            }
+        }
+
+        private func captureAndPreparePan(sid: Int, forward: Bool, origin: Int, target: Int, isSpread: Bool, isDark: Bool) {
+            guard let webView, let curlView else { return }
+            webView.takeSnapshot(with:nil) { [weak self] curImg, _ in
+                guard let self, self.curlSessionID == sid, let curImg, let curTex = curlView.makeTexture(from:curImg) else {
+                    self?.activePan = nil
+                    webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(origin), false)")
+                    return
+                }
+                curlView.prepare(front:curTex,back:curTex,initialProgress:0,angle:0,isSpread:isSpread,isDark:isDark)
+                webView.evaluateJavaScript("window.acdianEpubPreviewSpread && window.acdianEpubPreviewSpread(\(target))") { [weak self] _, _ in
+                    DispatchQueue.main.asyncAfter(deadline:.now() + 0.018) { [weak self] in
+                        guard let self, self.curlSessionID == sid else { return }
+                        webView.takeSnapshot(with:nil) { [weak self] destImg, _ in
+                            guard let self, self.curlSessionID == sid, var pan = self.activePan, pan.sid == sid,
+                                  let destImg, let destTex = curlView.makeTexture(from:destImg) else {
+                                curlView.hideAndRelease()
+                                self?.activePan = nil
+                                webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(origin), false)")
+                                return
+                            }
+                            let front = forward ? curTex : destTex
+                            let back = forward ? destTex : curTex
+                            curlView.prepare(front:front,back:back,initialProgress:pan.progress,angle:pan.angle,isSpread:isSpread,isDark:isDark)
+                            pan.ready = true
+                            self.activePan = pan
+                            if pan.pendingEnd {
+                                self.finishPan(pan:pan,commit:pan.pendingCommit)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private func finishPan(pan: (sid: Int, forward: Bool, origin: Int, target: Int, ready: Bool, progress: Float, angle: Float, pendingEnd: Bool, pendingCommit: Bool), commit: Bool) {
+            guard let webView, let curlView else { activePan = nil; return }
+            let endP: Float = commit ? (pan.forward ? 1.0 : 0.0) : (pan.forward ? 0.0 : 1.0)
+            let dur = max(0.16, Double(abs(endP - pan.progress)) * 0.42)
+            curlView.animate(to:endP,duration:dur) { [weak self] in
+                guard let self, self.curlSessionID == pan.sid else { return }
+                self.activePan = nil
+                if commit {
+                    curlView.hideAndRelease()
+                    webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(pan.target), true)")
+                } else {
+                    webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(pan.origin), false)") { [weak self] _, _ in
+                        DispatchQueue.main.asyncAfter(deadline:.now() + 0.016) { [weak self] in
+                            guard let self, self.curlSessionID == pan.sid else { return }
+                            curlView.hideAndRelease()
+                        }
+                    }
+                }
+            }
+        }
+
+        private func handleCurlTurn(forward: Bool, target: Int, isSpread: Bool, isDark: Bool) {
+            guard let webView, let curlView, curlView.isReady else {
+                webView?.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(target), true)")
+                return
+            }
+            curlSessionID += 1
+            let sid = curlSessionID
+            webView.takeSnapshot(with:nil) { [weak self] curImg, _ in
+                guard let self, self.curlSessionID == sid, let curImg, let curTex = curlView.makeTexture(from:curImg) else {
+                    webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(target), true)")
+                    return
+                }
+                curlView.prepare(front:curTex,back:curTex,initialProgress:0,angle:0,isSpread:isSpread,isDark:isDark)
+                webView.evaluateJavaScript("window.acdianEpubPreviewSpread && window.acdianEpubPreviewSpread(\(target))") { [weak self] _, _ in
+                    DispatchQueue.main.asyncAfter(deadline:.now() + 0.018) { [weak self] in
+                        guard let self, self.curlSessionID == sid else { return }
+                        webView.takeSnapshot(with:nil) { [weak self] destImg, _ in
+                            guard let self, self.curlSessionID == sid, let destImg, let destTex = curlView.makeTexture(from:destImg) else {
+                                curlView.hideAndRelease()
+                                webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(target), true)")
+                                return
+                            }
+                            let front = forward ? curTex : destTex
+                            let back = forward ? destTex : curTex
+                            let startP: Float = forward ? 0.0 : 1.0
+                            let endP: Float = forward ? 1.0 : 0.0
+                            let angle: Float = forward ? -0.10 : 0.08
+                            curlView.prepare(front:front,back:back,initialProgress:startP,angle:angle,isSpread:isSpread,isDark:isDark)
+                            curlView.animate(to:endP,duration:0.46) { [weak self] in
+                                guard let self, self.curlSessionID == sid else { return }
+                                curlView.hideAndRelease()
+                                webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(target), true)")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard let body = message.body as? [String:Any], let type = body["type"] as? String else { return }
+            switch type {
+            case "ready":
+                isReady = true
+                if let sa = pendingSafeArea { pushSafeArea(top:sa.0,bottom:sa.1) }
+                pushHighlights(lastHighlightsJSON)
+                if let jump = pendingJumpAfterReady {
+                    pendingJumpAfterReady = nil
+                    applyJump(jump)
+                }
+            case "metrics":
+                let pIdx = body["pageIndex"] as? Int ?? 0
+                let pCnt = max(1,body["pageCount"] as? Int ?? 1)
+                let chIdx = body["chapterIndex"] as? Int ?? 0
+                let frac = body["fraction"] as? Double ?? 0
+                parent.onMetrics(pIdx,pCnt,chIdx,frac)
+            case "toggleChrome":
+                parent.onToggleChrome()
+            case "curlTurn":
+                let forward = body["forward"] as? Bool ?? true
+                let target = body["targetSpread"] as? Int ?? 0
+                let isSpread = body["isSpread"] as? Bool ?? false
+                let isDark = body["isDark"] as? Bool ?? false
+                handleCurlTurn(forward:forward,target:target,isSpread:isSpread,isDark:isDark)
+            case "highlightAdd":
+                let customID = body["id"] as? String
+                let chIdx = body["chapterIndex"] as? Int ?? 0
+                let startOff = body["startOffset"] as? Int ?? 0
+                let endOff = body["endOffset"] as? Int ?? 0
+                let pageNum = body["pageNumber"] as? Int ?? 1
+                let text = body["text"] as? String ?? ""
+                let color = EPUBHighlightColor(rawValue:body["color"] as? String ?? "yellow") ?? .yellow
+                let note = body["note"] as? String ?? ""
+                parent.onHighlightAdd(customID,chIdx,startOff,endOff,pageNum,text,color,note)
+            case "highlightDelete":
+                if let id = body["id"] as? String {
+                    parent.onHighlightDelete(id)
+                }
+            case "copyText":
+                if let text = body["text"] as? String {
+                    UIPasteboard.general.string = text
+                }
+            case "external":
+                if let href = body["href"] as? String, let url = URL(string:href) {
+                    UIApplication.shared.open(url)
+                }
+            default:
+                break
+            }
+        }
+    }
+}
+
+struct IOSEPUBReaderScreen: View {
+    let url: URL
+    let relativePath: String
+    @ObservedObject var model: AppModel
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    @State private var book: EPUBBook?
+    @State private var loadError: String?
+    @State private var chapterIndex = 0
+    @State private var pageIndex = 0
+    @State private var pageCount = 1
+    @State private var overallFraction: Double = 0
+    @State private var jumpSignal: (id: Int, elementID: String?, fraction: Double?, highlightID: String?) = (0, nil, nil, nil)
+    @State private var highlights: [EPUBHighlight] = []
+    @State private var showChrome = false
+    @State private var showTOC = false
+    @State private var showAppearance = false
+    @State private var tocFilter = ""
+    @State private var prefs = EPUBPreferences.load()
+
+    private var readerBackground: Color {
+        switch prefs.theme {
+        case .paper: return Color(red:0.937,green:0.890,blue:0.808)
+        case .auto: return Color.canvas
+        case .white: return .white
+        case .night: return Color(red:0.078,green:0.078,blue:0.075)
+        }
+    }
+
+    private var accentHex: String {
+        model.accentHex(dark:scheme == .dark)
+    }
+
+    var body: some View {
+        ZStack {
+            readerBackground.ignoresSafeArea()
+            if let book {
+                IOSEPUBWebView(
+                    book:book,
+                    jumpSignal:jumpSignal,
+                    highlightsJSON:EPUBHighlightStore.jsonString(for:highlights),
+                    uiLabels:[
+                        "copy": model.localized("复制"),
+                        "delete": model.localized("删除")
+                    ],
+                    prefs:prefs,
+                    systemDark:scheme == .dark,
+                    accentHex:accentHex,
+                    onMetrics:{ pIdx, pCnt, chIdx, frac in
+                        pageIndex = pIdx
+                        pageCount = pCnt
+                        chapterIndex = chIdx
+                        overallFraction = frac
+                        BookStore.saveProgress(
+                            BookReadingProgress(chapterIndex:0,scrollFraction:frac,chapterCount:1000,lastReadAt:Date()),
+                            for:relativePath
+                        )
+                    },
+                    onToggleChrome:{
+                        withAnimation(.easeInOut(duration:0.2)) { showChrome.toggle() }
+                    },
+                    onHighlightAdd:{ customID, chIdx, startOff, endOff, pageNum, text, color, note in
+                        guard let root = model.index?.root else { return }
+                        let chTitle = (chIdx >= 0 && chIdx < book.chapters.count) ? book.chapters[chIdx].title : ""
+                        let hlID = customID ?? ("hl_" + String(UUID().uuidString.prefix(8)).lowercased())
+                        let item = EPUBHighlight(
+                            id:hlID,
+                            bookRelativePath:relativePath,
+                            chapterIndex:chIdx,
+                            chapterTitle:chTitle,
+                            pageNumber:pageNum,
+                            startOffset:startOff,
+                            endOffset:endOff,
+                            text:text,
+                            note:note,
+                            color:color,
+                            createdAt:Date()
+                        )
+                        let res = EPUBHighlightStore.upsert(item,bookTitle:book.title,author:book.author,root:root)
+                        highlights = res.highlights
+                        model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
+                    },
+                    onHighlightDelete:{ id in
+                        guard let root = model.index?.root else { return }
+                        let res = EPUBHighlightStore.delete(id:id,bookRelativePath:relativePath,bookTitle:book.title,author:book.author,root:root)
+                        highlights = res.highlights
+                        model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
+                    }
+                )
+                .ignoresSafeArea()
+
+                if showChrome {
+                    VStack(spacing:0) {
+                        topOverlay(book:book)
+                        Spacer()
+                        bottomOverlay(book:book)
+                    }
+                    .transition(.opacity)
+                }
+            } else if let loadError {
+                VStack(spacing:14) {
+                    Image(systemName:"book.closed").font(.system(size:40,weight:.ultraLight)).foregroundStyle(Color.acPink)
+                    Text(loadError).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+                .padding(24)
+            } else {
+                VStack(spacing:12) {
+                    ProgressView()
+                    Text(model.localized("正在打开电子书…")).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .toolbar(.hidden,for:.navigationBar)
+        .statusBarHidden(!showChrome)
+        .onChange(of:prefs) { _, updated in updated.save() }
+        .onChange(of:model.anchor) { _, next in
+            if next.hasPrefix("hl=") {
+                let hlID = String(next.dropFirst(3))
+                jumpSignal = (jumpSignal.id + 1, nil, nil, hlID)
+                model.anchor = ""
+            }
+        }
+        .sheet(isPresented:$showTOC) {
+            if let book { tocSheet(book:book) }
+        }
+        .sheet(isPresented:$showAppearance) {
+            appearanceSheet
+                .presentationDetents([.medium,.large])
+                .presentationDragIndicator(.visible)
+        }
+        .task(id:url) {
+            loadError = nil
+            do {
+                try await ReaderFiles.materialize(url)
+                let loaded = try await Task.detached(priority:.userInitiated) { try EPUBParser.openBook(at:url) }.value
+                if let root = model.index?.root {
+                    highlights = EPUBHighlightStore.load(bookRelativePath:relativePath,root:root)
+                }
+                let anchorHL: String? = model.anchor.hasPrefix("hl=") ? String(model.anchor.dropFirst(3)) : nil
+                if anchorHL != nil { model.anchor = "" }
+                let saved = BookStore.progress(for:relativePath)
+                let startFrac = saved.map { $0.chapterCount == 1000 ? $0.scrollFraction : $0.overallFraction } ?? 0
+                overallFraction = startFrac
+                if let anchorHL {
+                    jumpSignal = (jumpSignal.id + 1, nil, nil, anchorHL)
+                } else {
+                    jumpSignal = (jumpSignal.id + 1, nil, startFrac > 0.001 ? startFrac : nil, nil)
+                }
+                book = loaded
+            } catch {
+                loadError = error.localizedDescription
+            }
+        }
+    }
+
+    private func topOverlay(book: EPUBBook) -> some View {
+        let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
+        let fg: Color = isDarkTheme ? Color(white:0.88) : Color(red:0.22,green:0.18,blue:0.15)
+        return HStack(spacing:12) {
+            Button {
+                model.openBookLibrary()
+            } label: {
+                Image(systemName:"chevron.left")
+                    .font(.system(size:16,weight:.semibold))
+                    .foregroundStyle(fg)
+                    .frame(width:36,height:36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Text(book.title)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(fg)
+                .lineLimit(1)
+
+            Spacer()
+
+            Button { showTOC = true } label: {
+                Image(systemName:"list.bullet")
+                    .font(.system(size:16,weight:.medium))
+                    .foregroundStyle(fg)
+                    .frame(width:36,height:36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                model.openBookNotes(bookTitle:book.title,bookRelativePath:relativePath,author:book.author)
+            } label: {
+                HStack(spacing:3) {
+                    Image(systemName:"highlighter").font(.system(size:15,weight:.medium))
+                    if !highlights.isEmpty {
+                        Text("\(highlights.count)").font(.caption.monospacedDigit())
+                    }
+                }
+                .foregroundStyle(fg)
+                .padding(.horizontal,6)
+                .frame(height:36)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button { showAppearance = true } label: {
+                Text("Aa")
+                    .font(.system(size:16,weight:.semibold,design:.serif))
+                    .foregroundStyle(fg)
+                    .frame(width:38,height:36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal,14)
+        .padding(.vertical,8)
+        .background(.ultraThinMaterial)
+    }
+
+    private func bottomOverlay(book: EPUBBook) -> some View {
+        let currentTitle = (chapterIndex >= 0 && chapterIndex < book.chapters.count) ? book.chapters[chapterIndex].title : ""
+        return VStack(spacing:8) {
+            HStack {
+                Text(currentTitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer()
+                Text("\(pageIndex + 1) / \(pageCount) · \(Int((overallFraction * 100).rounded()))%")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            if pageCount > 1 {
+                Slider(
+                    value:Binding(
+                        get:{ overallFraction },
+                        set:{ next in
+                            overallFraction = next
+                            jumpSignal = (jumpSignal.id + 1, nil, next, nil)
+                        }
+                    ),
+                    in:0...1
+                )
+                .tint(model.accentColor)
+            }
+        }
+        .padding(.horizontal,20)
+        .padding(.vertical,12)
+        .background(.ultraThinMaterial)
+    }
+
+    private func tocSheet(book: EPUBBook) -> some View {
+        let needle = tocFilter.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
+        let filtered = needle.isEmpty ? book.toc : book.toc.filter { $0.title.lowercased().contains(needle) }
+        return NavigationStack {
+            List(filtered) { item in
+                let isCurrent = item.chapterIndex == chapterIndex
+                Button {
+                    let targetID = item.fragment.map { "ac-c\(item.chapterIndex)-\($0)" } ?? "ac-ch-\(item.chapterIndex)"
+                    chapterIndex = item.chapterIndex
+                    jumpSignal = (jumpSignal.id + 1, targetID, nil, nil)
+                    showTOC = false
+                    withAnimation(.easeOut(duration:0.18)) { showChrome = false }
+                } label: {
+                    Text(item.title)
+                        .font(item.depth == 0 ? .subheadline.weight(isCurrent ? .semibold : .medium) : .subheadline)
+                        .foregroundStyle(isCurrent ? Color.acPink : Color.ink)
+                        .padding(.leading,CGFloat(min(3,item.depth)) * 16)
+                        .lineLimit(2)
+                }
+            }
+            .listStyle(.plain)
+            .searchable(text:$tocFilter,prompt:model.localized("筛选目录…"))
+            .navigationTitle(model.localized("目录"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement:.topBarTrailing) {
+                    Button(model.localized("完成")) { showTOC = false }
+                }
+            }
+        }
+    }
+
+    private var appearanceSheet: some View {
+        let accent = model.accentColor
+        let layouts: [EPUBLayoutMode] = sizeClass == .compact ? [.single,.scroll] : EPUBLayoutMode.allCases
+        return ScrollView {
+            VStack(alignment:.leading,spacing:18) {
+                VStack(alignment:.leading,spacing:8) {
+                    Text(model.localized("渲染模式")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    HStack(spacing:4) {
+                        ForEach(layouts) { mode in
+                            let on = prefs.layout == mode || (sizeClass == .compact && mode == .single && prefs.layout == .spread)
+                            Button { prefs.layout = mode } label: {
+                                HStack(spacing:5) {
+                                    Image(systemName:mode.icon).font(.caption)
+                                    Text(model.localized(mode.label)).font(.subheadline.weight(on ? .semibold : .regular)).lineLimit(1)
+                                }
+                                .foregroundStyle(on ? accent : Color.primary)
+                                .frame(maxWidth:.infinity)
+                                .padding(.vertical,9)
+                                .background(on ? accent.opacity(0.14) : Color.clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(3)
+                    .background(Color.wash,in:RoundedRectangle(cornerRadius:10,style:.continuous))
+                }
+
+                if prefs.layout != .scroll {
+                    VStack(alignment:.leading,spacing:8) {
+                        Text(model.localized("翻页动画")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        HStack(spacing:4) {
+                            ForEach(EPUBPageAnimation.allCases) { anim in
+                                let on = prefs.animation == anim
+                                Button { prefs.animation = anim } label: {
+                                    Text(model.localized(anim.label))
+                                        .font(.subheadline.weight(on ? .semibold : .regular))
+                                        .lineLimit(1)
+                                        .foregroundStyle(on ? accent : Color.primary)
+                                        .frame(maxWidth:.infinity)
+                                        .padding(.vertical,9)
+                                        .background(on ? accent.opacity(0.14) : Color.clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(3)
+                        .background(Color.wash,in:RoundedRectangle(cornerRadius:10,style:.continuous))
+                    }
+                }
+
+                VStack(alignment:.leading,spacing:8) {
+                    Text(model.localized("纸张主题")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    HStack(spacing:10) {
+                        ForEach(EPUBThemeMode.allCases) { mode in
+                            let on = prefs.theme == mode
+                            Button { prefs.theme = mode } label: {
+                                VStack(spacing:6) {
+                                    ZStack {
+                                        if mode == .auto {
+                                            Circle()
+                                                .fill(Color.white)
+                                                .overlay(
+                                                    GeometryReader { geo in
+                                                        Color(red:0.12,green:0.12,blue:0.115)
+                                                            .frame(width:geo.size.width / 2)
+                                                            .frame(maxWidth:.infinity,alignment:.trailing)
+                                                    }
+                                                )
+                                                .clipShape(Circle())
+                                        } else {
+                                            Circle().fill(mode.swatchColor)
+                                        }
+                                        Circle().strokeBorder(on ? accent : Color.primary.opacity(0.18),lineWidth:on ? 2.5 : 1)
+                                    }
+                                    .frame(width:34,height:34)
+                                    Text(model.localized(mode.label))
+                                        .font(.caption.weight(on ? .semibold : .regular))
+                                        .lineLimit(1)
+                                        .foregroundStyle(on ? accent : .secondary)
+                                }
+                                .frame(maxWidth:.infinity)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                VStack(alignment:.leading,spacing:8) {
+                    Text(model.localized("字体")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    HStack(spacing:3) {
+                        ForEach(EPUBFontFamily.allCases) { fam in
+                            let on = prefs.font == fam
+                            Button { prefs.font = fam } label: {
+                                Text(model.localized(fam.label))
+                                    .font(.footnote.weight(on ? .semibold : .regular))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                                    .foregroundStyle(on ? accent : Color.primary)
+                                    .frame(maxWidth:.infinity)
+                                    .padding(.vertical,9)
+                                    .background(on ? accent.opacity(0.14) : Color.clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(3)
+                    .background(Color.wash,in:RoundedRectangle(cornerRadius:10,style:.continuous))
+                }
+
+                HStack {
+                    Text(model.localized("字号")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    Spacer()
+                    HStack(spacing:2) {
+                        Button { prefs.fontSize = max(13,prefs.fontSize - 1) } label: {
+                            Text("A-").font(.subheadline.weight(.medium)).frame(width:56,height:34)
+                        }
+                        .buttonStyle(.plain)
+                        Rectangle().fill(Color.faint).frame(width:1,height:16)
+                        Text("\(Int(prefs.fontSize))").font(.subheadline.weight(.medium).monospacedDigit()).frame(width:44,height:34)
+                        Rectangle().fill(Color.faint).frame(width:1,height:16)
+                        Button { prefs.fontSize = min(28,prefs.fontSize + 1) } label: {
+                            Text("A+").font(.subheadline.weight(.medium)).frame(width:56,height:34)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .background(Color.wash,in:RoundedRectangle(cornerRadius:9,style:.continuous))
+                }
+
+                VStack(spacing:12) {
+                    iosSliderRow(title:"行距",value:$prefs.lineHeight,range:1.45...2.35,step:0.05,display:String(format:"%.2f",prefs.lineHeight))
+                    iosSliderRow(title:"字距",value:$prefs.letterSpacing,range:0.0...0.12,step:0.01,display:String(format:"%.2f",prefs.letterSpacing))
+                    iosSliderRow(title:"段距",value:$prefs.paragraphSpacing,range:0.35...1.6,step:0.05,display:String(format:"%.2f",prefs.paragraphSpacing))
+                }
+
+                VStack(alignment:.leading,spacing:8) {
+                    Text(model.localized("页边距")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    HStack(spacing:4) {
+                        ForEach(EPUBMarginSize.allCases) { m in
+                            let on = prefs.margin == m
+                            Button { prefs.margin = m } label: {
+                                Text(model.localized(m.label))
+                                    .font(.subheadline.weight(on ? .semibold : .regular))
+                                    .lineLimit(1)
+                                    .foregroundStyle(on ? accent : Color.primary)
+                                    .frame(maxWidth:.infinity)
+                                    .padding(.vertical,9)
+                                    .background(on ? accent.opacity(0.14) : Color.clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(3)
+                    .background(Color.wash,in:RoundedRectangle(cornerRadius:10,style:.continuous))
+                }
+
+                VStack(spacing:10) {
+                    Toggle(model.localized("首行缩进"),isOn:$prefs.firstLineIndent).tint(accent)
+                    Toggle(model.localized("两端对齐"),isOn:$prefs.justify).tint(accent)
+                }
+            }
+            .padding(20)
+        }
+    }
+
+    private func iosSliderRow(title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double, display: String) -> some View {
+        let snapped = Binding<Double>(
+            get:{ value.wrappedValue },
+            set:{ raw in
+                let q = (raw / step).rounded() * step
+                value.wrappedValue = min(range.upperBound,max(range.lowerBound,q))
+            }
+        )
+        return HStack(spacing:12) {
+            Text(model.localized(title)).font(.caption.weight(.medium)).foregroundStyle(.secondary).frame(width:44,alignment:.leading)
+            Slider(value:snapped,in:range).tint(model.accentColor)
+            Text(display).font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width:36,alignment:.trailing)
+        }
+    }
+}

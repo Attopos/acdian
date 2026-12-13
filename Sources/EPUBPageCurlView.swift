@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import Metal
 import MetalKit
 import QuartzCore
@@ -210,7 +214,7 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
     }
     """
 
-    init(frame: NSRect) {
+    init(frame: CGRect) {
         let dev = MTLCreateSystemDefaultDevice()
         super.init(frame:frame,device:dev)
         self.delegate = self
@@ -218,7 +222,13 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
         self.enableSetNeedsDisplay = true
         self.clearColor = MTLClearColor(red:0,green:0,blue:0,alpha:0)
         self.colorPixelFormat = .bgra8Unorm
+        #if os(macOS)
         self.layer?.isOpaque = false
+        #else
+        self.isOpaque = false
+        self.backgroundColor = .clear
+        self.isUserInteractionEnabled = false
+        #endif
         self.isHidden = true
         setupPipeline()
     }
@@ -227,7 +237,17 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
         fatalError("init(coder:) not supported")
     }
 
+    #if os(macOS)
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    #endif
+
+    private func triggerRedraw() {
+        #if os(macOS)
+        setNeedsDisplay(bounds)
+        #else
+        setNeedsDisplay()
+        #endif
+    }
 
     private func setupPipeline() {
         guard let dev = device else { return }
@@ -251,10 +271,14 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
 
     var isReady: Bool { pipeline != nil && commandQueue != nil }
 
-    func makeTexture(from image: NSImage) -> MTLTexture? {
+    func makeTexture(from image: PlatformBookImage) -> MTLTexture? {
         guard let dev = device else { return nil }
+        #if os(macOS)
         var rect = NSRect(origin:.zero,size:image.size)
         guard let cg = image.cgImage(forProposedRect:&rect,context:nil,hints:nil) else { return nil }
+        #else
+        guard let cg = image.cgImage else { return nil }
+        #endif
         let width = cg.width
         let height = cg.height
         guard width > 0, height > 0 else { return nil }
@@ -280,7 +304,7 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
         self.isSpread = isSpread
         self.isDark = isDark
         self.isHidden = false
-        self.setNeedsDisplay(bounds)
+        triggerRedraw()
     }
 
     func updateInteractive(progress: Float, angle: Float) {
@@ -288,7 +312,7 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
         self.progress = max(0,min(1,progress))
         self.curlAngle = angle
         self.isHidden = false
-        self.setNeedsDisplay(bounds)
+        triggerRedraw()
     }
 
     func animate(to target: Float, duration: CFTimeInterval, completion: @escaping () -> Void) {
@@ -327,7 +351,7 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
             : 1.0 - pow(-2.0 * raw + 2.0, 3.0) / 2.0
         progress = animFrom + (animTo - animFrom) * eased
         curlAngle = animStartAngle * (1.0 - eased * 0.35)
-        setNeedsDisplay(bounds)
+        triggerRedraw()
         if raw >= 1.0 {
             let done = animCompletion
             stopAnimation()

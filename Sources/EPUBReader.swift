@@ -1,5 +1,7 @@
 import SwiftUI
+#if os(macOS)
 import AppKit
+#endif
 import WebKit
 
 struct EPUBQuickMetadata {
@@ -175,25 +177,8 @@ struct EPUBPreferences: Codable, Equatable {
 }
 
 enum EPUBParser {
-    private static func runUnzip(arguments: [String]) -> Data? {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath:"/usr/bin/unzip")
-        process.arguments = arguments
-        let out = Pipe()
-        process.standardOutput = out
-        process.standardError = FileHandle.nullDevice
-        do {
-            try process.run()
-            let data = out.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            return process.terminationStatus == 0 ? data : nil
-        } catch {
-            return nil
-        }
-    }
-
     static func extractEntryData(epubURL: URL, entryPath: String) -> Data? {
-        runUnzip(arguments:["-p",epubURL.path,entryPath])
+        EPUBZipArchive.extractEntry(at:epubURL,entryPath:entryPath)
     }
 
     private static func containerOPFPath(from data: Data) -> String? {
@@ -233,16 +218,7 @@ enum EPUBParser {
         if !FileManager.default.fileExists(atPath:marker.path) {
             try? FileManager.default.removeItem(at:dest)
             try FileManager.default.createDirectory(at:dest,withIntermediateDirectories:true)
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath:"/usr/bin/unzip")
-            proc.arguments = ["-oq",url.path,"-d",dest.path]
-            proc.standardOutput = FileHandle.nullDevice
-            proc.standardError = FileHandle.nullDevice
-            try proc.run()
-            proc.waitUntilExit()
-            guard proc.terminationStatus == 0 else {
-                throw NSError(domain:"acdian.epub",code:1,userInfo:[NSLocalizedDescriptionKey:"无法解压 EPUB 文件。"])
-            }
+            try EPUBZipArchive.extractAll(at:url,to:dest)
         }
 
         let containerURL = dest.appendingPathComponent("META-INF/container.xml")
@@ -1270,6 +1246,14 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             }
 
             var topY = 54, botY = 50;
+            if (vw < 740) {
+              var safeTop = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-top') || '0', 10) || 0;
+              var safeBot = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-bottom') || '0', 10) || 0;
+              topY = Math.max(46, safeTop + 34);
+              botY = Math.max(42, safeBot + 32);
+              if (els.topTitle) els.topTitle.style.top = Math.max(12, safeTop + 10) + 'px';
+              if (els.numLeft) els.numLeft.style.bottom = Math.max(12, safeBot + 10) + 'px';
+            }
             var frameH = Math.max(160, vh - topY - botY);
             var baseMargin = p.margin || 86;
             var padX, gap, colW, frameW;
@@ -1280,6 +1264,12 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
               if ((usable - gap) % 2 !== 0) gap += 1;
               colW = Math.max(180, (usable - gap) / 2);
               frameW = colW * 2 + gap;
+            } else if (vw < 740) {
+              var mobileMargin = baseMargin <= 60 ? 18 : (baseMargin >= 110 ? 34 : 24);
+              padX = mobileMargin;
+              colW = Math.max(200, vw - padX * 2);
+              gap = 40;
+              frameW = colW;
             } else {
               var targetCol = Math.min(680, vw - Math.max(64, baseMargin));
               colW = Math.max(220, Math.round(targetCol));
@@ -1930,6 +1920,49 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
 
           window.acdianEpubTurn = function(delta) { turnPage(delta); };
 
+          window.acdianEpubSetSafeArea = function(topPx, botPx) {
+            var r = document.documentElement.style;
+            r.setProperty('--ac-safe-top', Math.round(topPx || 0) + 'px');
+            r.setProperty('--ac-safe-bottom', Math.round(botPx || 0) + 'px');
+            layoutContent(currentFraction());
+          };
+
+          window.acdianEpubHandleTap = function(xRatio) {
+            var sel = window.getSelection && window.getSelection();
+            if (sel && !sel.isCollapsed) return;
+            if (els.hlPop && els.hlPop.style.display !== 'none') {
+              hideHighlightPopover();
+              return;
+            }
+            if (state.prefs.layout !== 'scroll') {
+              if (xRatio >= 0.72) { turnPage(1); return; }
+              if (xRatio <= 0.28) { turnPage(-1); return; }
+            }
+            post({ type: 'toggleChrome' });
+          };
+
+          window.acdianEpubCanPanTurn = function() {
+            if (state.prefs.layout === 'scroll' || state.flipping) return false;
+            var sel = window.getSelection && window.getSelection();
+            if (sel && !sel.isCollapsed) return false;
+            return true;
+          };
+
+          window.acdianEpubBeginPan = function(forward) {
+            if (state.prefs.layout === 'scroll' || state.flipping) return null;
+            var target = state.spreadIndex + (forward ? 1 : -1);
+            if (target < 0 || target >= state.spreadCount) return null;
+            hideHighlightPopover();
+            clearSelOverlay();
+            state.flipping = true;
+            return {
+              originSpread: state.spreadIndex,
+              targetSpread: target,
+              isSpread: state.isSpread,
+              isDark: !!state.prefs.dark
+            };
+          };
+
           window.acdianEpubApplyPrefs = function(nextPrefs) {
             var frac = currentFraction();
             state.prefs = Object.assign({}, state.prefs, nextPrefs || {});
@@ -2161,6 +2194,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 }
 
+#if os(macOS)
 final class EPUBHostView: NSView {
     let webView: WKWebView
     let curlView: EPUBPageCurlView
@@ -3073,3 +3107,5 @@ struct EPUBPane: View {
         )
     }
 }
+
+#endif

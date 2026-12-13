@@ -12,8 +12,8 @@ settings:
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: DC9UKDP974
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "1.8.0"
-    CURRENT_PROJECT_VERSION: "6"
+    MARKETING_VERSION: "1.9.0"
+    CURRENT_PROJECT_VERSION: "1"
 targets:
   ACdian:
     type: application
@@ -35,6 +35,11 @@ targets:
       - path: Sources/Localization.swift
       - path: Sources/PagesStorage.swift
       - path: Sources/StickerStore.swift
+      - path: Sources/EPUBZipArchive.swift
+      - path: Sources/BookLibrary.swift
+      - path: Sources/EPUBHighlights.swift
+      - path: Sources/EPUBPageCurlView.swift
+      - path: Sources/EPUBReader.swift
       - path: Sources/AIService.swift
       - path: Sources/AppModel.swift
       - path: iOS

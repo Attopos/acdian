@@ -346,6 +346,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         stickerLibraryRevision += 1
         refresh()
     }
+    #endif
     func openBookLibrary() {
         showingBookLibrary = true
         bookLibraryRevision += 1
@@ -395,6 +396,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             refresh()
         }
     }
+    #if os(macOS)
     func pickBooksForLibrary() {
         guard index?.root != nil else { return }
         let panel = NSOpenPanel()
@@ -405,6 +407,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
         importBooksToLibrary(urls:panel.urls)
     }
+    #endif
     func deleteBookFromLibrary(_ relativePath: String) {
         guard let root = index?.root else { return }
         if selected?.relativePath == relativePath {
@@ -415,7 +418,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         bookLibraryRevision += 1
         refresh()
     }
-    #endif
     @Published private(set) var lastPageByModule: [String:String] = UserDefaults.standard.dictionary(forKey:"lastPageByModule") as? [String:String] ?? [:]
     func recordModuleLastPage(_ entry: VaultEntry) {
         guard let mod = modules.first(where: { entry.relativePath.hasPrefix($0.folder + "/") }),

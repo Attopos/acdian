@@ -1,5 +1,11 @@
 import SwiftUI
+#if os(macOS)
 import AppKit
+typealias PlatformBookImage = NSImage
+#else
+import UIKit
+typealias PlatformBookImage = UIImage
+#endif
 import PDFKit
 import UniformTypeIdentifiers
 
@@ -167,13 +173,13 @@ enum BookStore {
 }
 
 enum BookCovers {
-    private static let cache: NSCache<NSString,NSImage> = {
-        let c = NSCache<NSString,NSImage>()
+    private static let cache: NSCache<NSString,PlatformBookImage> = {
+        let c = NSCache<NSString,PlatformBookImage>()
         c.countLimit = 48
         return c
     }()
 
-    static func cached(for relativePath: String) -> NSImage? {
+    static func cached(for relativePath: String) -> PlatformBookImage? {
         cache.object(forKey:relativePath as NSString)
     }
 
@@ -181,13 +187,13 @@ enum BookCovers {
         cache.removeObject(forKey:relativePath as NSString)
     }
 
-    static func loadAsync(for book: BookItem) async -> NSImage? {
+    static func loadAsync(for book: BookItem) async -> PlatformBookImage? {
         if let hit = cached(for:book.relativePath) { return hit }
-        let img = await Task.detached(priority:.userInitiated) { () -> NSImage? in
+        let img = await Task.detached(priority:.userInitiated) { () -> PlatformBookImage? in
             if book.ext == "epub" {
                 guard let coverEntry = book.coverEntryPath,
                       let data = EPUBParser.extractEntryData(epubURL:book.url,entryPath:coverEntry),
-                      let image = NSImage(data:data) else { return nil }
+                      let image = PlatformBookImage(data:data) else { return nil }
                 return image
             } else if book.ext == "pdf" {
                 guard let doc = PDFDocument(url:book.url), let page = doc.page(at:0) else { return nil }
@@ -202,6 +208,7 @@ enum BookCovers {
     }
 }
 
+#if os(macOS)
 struct BookLibraryButton: View {
     @EnvironmentObject var model: AppModel
     @State private var hovering = false
@@ -683,3 +690,5 @@ private struct BookShelfVolume: View {
         .frame(width:coverWidth,height:coverHeight)
     }
 }
+
+#endif
