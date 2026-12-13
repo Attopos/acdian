@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 enum EPUBHighlightColor: String, CaseIterable, Codable, Identifiable {
     case yellow, green, blue, pink
@@ -11,6 +12,14 @@ enum EPUBHighlightColor: String, CaseIterable, Codable, Identifiable {
         case .pink: return "🩷"
         }
     }
+    func uiBackground(dark: Bool) -> Color {
+        switch self {
+        case .yellow: return dark ? Color(red:0.89,green:0.72,blue:0.23).opacity(0.36) : Color(red:0.96,green:0.82,blue:0.29).opacity(0.62)
+        case .green: return dark ? Color(red:0.41,green:0.73,blue:0.46).opacity(0.34) : Color(red:0.50,green:0.82,blue:0.53).opacity(0.46)
+        case .blue: return dark ? Color(red:0.38,green:0.65,blue:0.88).opacity(0.34) : Color(red:0.45,green:0.73,blue:0.94).opacity(0.44)
+        case .pink: return dark ? Color(red:0.88,green:0.46,blue:0.62).opacity(0.34) : Color(red:0.94,green:0.55,blue:0.69).opacity(0.44)
+        }
+    }
 }
 
 struct EPUBHighlight: Identifiable, Codable, Equatable {
@@ -21,10 +30,55 @@ struct EPUBHighlight: Identifiable, Codable, Equatable {
     let pageNumber: Int
     let startOffset: Int
     let endOffset: Int
+    let contextPrefix: String
     let text: String
     var note: String
     var color: EPUBHighlightColor
     let createdAt: Date
+
+    init(
+        id: String,
+        bookRelativePath: String,
+        chapterIndex: Int,
+        chapterTitle: String,
+        pageNumber: Int,
+        startOffset: Int,
+        endOffset: Int,
+        contextPrefix: String = "",
+        text: String,
+        note: String,
+        color: EPUBHighlightColor,
+        createdAt: Date
+    ) {
+        self.id = id
+        self.bookRelativePath = bookRelativePath
+        self.chapterIndex = chapterIndex
+        self.chapterTitle = chapterTitle
+        self.pageNumber = pageNumber
+        self.startOffset = startOffset
+        self.endOffset = endOffset
+        self.contextPrefix = contextPrefix
+        self.text = text
+        self.note = note
+        self.color = color
+        self.createdAt = createdAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy:CodingKeys.self)
+        id = try c.decode(String.self,forKey:.id)
+        bookRelativePath = try c.decode(String.self,forKey:.bookRelativePath)
+        chapterIndex = try c.decode(Int.self,forKey:.chapterIndex)
+        chapterTitle = try c.decode(String.self,forKey:.chapterTitle)
+        pageNumber = try c.decode(Int.self,forKey:.pageNumber)
+        startOffset = try c.decode(Int.self,forKey:.startOffset)
+        endOffset = try c.decode(Int.self,forKey:.endOffset)
+        contextPrefix = try c.decodeIfPresent(String.self,forKey:.contextPrefix) ?? ""
+        text = try c.decode(String.self,forKey:.text)
+        note = try c.decode(String.self,forKey:.note)
+        color = try c.decode(EPUBHighlightColor.self,forKey:.color)
+        createdAt = try c.decode(Date.self,forKey:.createdAt)
+    }
 }
 
 enum EPUBHighlightStore {
@@ -181,5 +235,60 @@ enum EPUBHighlightStore {
         guard let data = try? JSONSerialization.data(withJSONObject:payload),
               let str = String(data:data,encoding:.utf8) else { return "[]" }
         return str
+    }
+}
+
+struct EPUBHighlightRow: View {
+    let item: EPUBHighlight
+    let isDark: Bool
+    let localeIdentifier: String
+
+    private static func formatDate(_ date: Date, localeID: String) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier:localeID)
+        f.dateStyle = .full
+        f.timeStyle = .none
+        return f.string(from:date)
+    }
+
+    private var excerpt: AttributedString {
+        var out = AttributedString()
+        if !item.contextPrefix.isEmpty {
+            out += AttributedString(item.contextPrefix)
+        }
+        let body = item.text.replacingOccurrences(of:"\r\n",with:" ").replacingOccurrences(of:"\n",with:" ")
+        var hl = AttributedString(body)
+        hl.backgroundColor = item.color.uiBackground(dark:isDark)
+        out += hl
+        return out
+    }
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:6) {
+            HStack(alignment:.top,spacing:10) {
+                Text(excerpt)
+                    .font(.system(size:12.5))
+                    .foregroundStyle(isDark ? Color(white:0.90) : Color(red:0.20,green:0.17,blue:0.14))
+                    .lineSpacing(3.5)
+                    .lineLimit(2)
+                    .truncationMode(.tail)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+
+                if item.pageNumber > 0 {
+                    Text("\(item.pageNumber)")
+                        .font(.system(size:11.5).monospacedDigit())
+                        .foregroundStyle(isDark ? Color(white:0.58) : Color(red:0.46,green:0.41,blue:0.35))
+                        .padding(.top,1)
+                }
+            }
+
+            Text(Self.formatDate(item.createdAt,localeID:localeIdentifier))
+                .font(.system(size:11))
+                .foregroundStyle(isDark ? Color(white:0.55) : Color(red:0.48,green:0.43,blue:0.37))
+                .lineLimit(1)
+        }
+        .padding(.vertical,10)
+        .contentShape(Rectangle())
     }
 }

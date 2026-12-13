@@ -386,7 +386,9 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         "复制": ("Copy", "Copiar"),
         "复制链接": ("Copy Link", "Copiar enlace"),
         "书摘": ("Notes", "Notas"),
-        "添加批注（回车保存）": ("Add a note (Return to save)", "Añadir nota (Enter para guardar)")
+        "添加批注（回车保存）": ("Add a note (Return to save)", "Añadir nota (Enter para guardar)"),
+        "高亮与笔记": ("Highlights & Notes", "Subrayados y notas"),
+        "暂无高亮": ("No Highlights", "Sin subrayados")
     ]
 }
 

@@ -61,7 +61,7 @@ struct IOSEPUBWebView: UIViewRepresentable {
     let accentHex: String
     let onMetrics: (Int, Int, Int, Double) -> Void
     let onToggleChrome: () -> Void
-    let onHighlightAdd: (String?, Int, Int, Int, Int, String, EPUBHighlightColor, String) -> Void
+    let onHighlightAdd: (String?, Int, Int, Int, String, Int, String, EPUBHighlightColor, String) -> Void
     let onHighlightDelete: (String) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(parent:self) }
@@ -431,11 +431,12 @@ struct IOSEPUBWebView: UIViewRepresentable {
                 let chIdx = body["chapterIndex"] as? Int ?? 0
                 let startOff = body["startOffset"] as? Int ?? 0
                 let endOff = body["endOffset"] as? Int ?? 0
+                let ctxPrefix = body["contextPrefix"] as? String ?? ""
                 let pageNum = body["pageNumber"] as? Int ?? 1
                 let text = body["text"] as? String ?? ""
                 let color = EPUBHighlightColor(rawValue:body["color"] as? String ?? "yellow") ?? .yellow
                 let note = body["note"] as? String ?? ""
-                parent.onHighlightAdd(customID,chIdx,startOff,endOff,pageNum,text,color,note)
+                parent.onHighlightAdd(customID,chIdx,startOff,endOff,ctxPrefix,pageNum,text,color,note)
             case "highlightDelete":
                 if let id = body["id"] as? String {
                     parent.onHighlightDelete(id)
@@ -472,6 +473,7 @@ struct IOSEPUBReaderScreen: View {
     @State private var highlights: [EPUBHighlight] = []
     @State private var showChrome = false
     @State private var showTOC = false
+    @State private var showHighlights = false
     @State private var showAppearance = false
     @State private var tocFilter = ""
     @State private var prefs = EPUBPreferences.load()
@@ -488,6 +490,8 @@ struct IOSEPUBReaderScreen: View {
     private var accentHex: String {
         model.accentHex(dark:scheme == .dark)
     }
+
+    private var localeID: String { model.language.rawValue }
 
     var body: some View {
         ZStack {
@@ -517,7 +521,7 @@ struct IOSEPUBReaderScreen: View {
                     onToggleChrome:{
                         withAnimation(.easeInOut(duration:0.2)) { showChrome.toggle() }
                     },
-                    onHighlightAdd:{ customID, chIdx, startOff, endOff, pageNum, text, color, note in
+                    onHighlightAdd:{ customID, chIdx, startOff, endOff, ctxPrefix, pageNum, text, color, note in
                         guard let root = model.index?.root else { return }
                         let chTitle = (chIdx >= 0 && chIdx < book.chapters.count) ? book.chapters[chIdx].title : ""
                         let hlID = customID ?? ("hl_" + String(UUID().uuidString.prefix(8)).lowercased())
@@ -529,6 +533,7 @@ struct IOSEPUBReaderScreen: View {
                             pageNumber:pageNum,
                             startOffset:startOff,
                             endOffset:endOff,
+                            contextPrefix:ctxPrefix,
                             text:text,
                             note:note,
                             color:color,
@@ -580,6 +585,9 @@ struct IOSEPUBReaderScreen: View {
         }
         .sheet(isPresented:$showTOC) {
             if let book { tocSheet(book:book) }
+        }
+        .sheet(isPresented:$showHighlights) {
+            if let book { highlightsSheet(book:book) }
         }
         .sheet(isPresented:$showAppearance) {
             appearanceSheet
@@ -643,7 +651,7 @@ struct IOSEPUBReaderScreen: View {
             .buttonStyle(.plain)
 
             Button {
-                model.openBookNotes(bookTitle:book.title,bookRelativePath:relativePath,author:book.author)
+                showHighlights = true
             } label: {
                 HStack(spacing:3) {
                     Image(systemName:"highlighter").font(.system(size:15,weight:.medium))
@@ -731,6 +739,64 @@ struct IOSEPUBReaderScreen: View {
             .toolbar {
                 ToolbarItem(placement:.topBarTrailing) {
                     Button(model.localized("完成")) { showTOC = false }
+                }
+            }
+        }
+    }
+
+    private func highlightsSheet(book: EPUBBook) -> some View {
+        let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
+        return NavigationStack {
+            Group {
+                if highlights.isEmpty {
+                    VStack(spacing:12) {
+                        Image(systemName:"highlighter")
+                            .font(.system(size:32,weight:.ultraLight))
+                            .foregroundStyle(.secondary)
+                        Text(model.localized("暂无高亮"))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                } else {
+                    List {
+                        ForEach(highlights) { item in
+                            Button {
+                                jumpSignal = (jumpSignal.id + 1, nil, nil, item.id)
+                                showHighlights = false
+                                withAnimation(.easeOut(duration:0.18)) { showChrome = false }
+                            } label: {
+                                EPUBHighlightRow(item:item,isDark:isDarkTheme,localeIdentifier:localeID)
+                            }
+                            .buttonStyle(.plain)
+                            .swipeActions(edge:.trailing,allowsFullSwipe:true) {
+                                Button(role:.destructive) {
+                                    guard let root = model.index?.root else { return }
+                                    let res = EPUBHighlightStore.delete(id:item.id,bookRelativePath:relativePath,bookTitle:book.title,author:book.author,root:root)
+                                    highlights = res.highlights
+                                    model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
+                                } label: {
+                                    Label(model.localized("删除"),systemImage:"trash")
+                                }
+                            }
+                        }
+                    }
+                    .listStyle(.plain)
+                }
+            }
+            .navigationTitle(model.localized("高亮与笔记"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement:.topBarLeading) {
+                    Button {
+                        showHighlights = false
+                        model.openBookNotes(bookTitle:book.title,bookRelativePath:relativePath,author:book.author)
+                    } label: {
+                        Image(systemName:"doc.text")
+                    }
+                }
+                ToolbarItem(placement:.topBarTrailing) {
+                    Button(model.localized("完成")) { showHighlights = false }
                 }
             }
         }

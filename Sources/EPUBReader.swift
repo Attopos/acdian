@@ -1652,9 +1652,24 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             var pre = document.createRange();
             pre.selectNodeContents(sec);
             pre.setEnd(range.startContainer, range.startOffset);
-            var startOff = pre.toString().length;
+            var preText = pre.toString();
+            var startOff = preText.length;
             var text = range.toString();
             var endOff = startOff + text.length;
+            var block = el && el.closest ? el.closest('p, li, blockquote, div') : sec;
+            var prefixRaw = '';
+            if (block && sec.contains(block)) {
+              var pRange = document.createRange();
+              pRange.selectNodeContents(block);
+              pRange.setEnd(range.startContainer, range.startOffset);
+              prefixRaw = pRange.toString();
+            } else {
+              prefixRaw = preText.slice(-16);
+            }
+            prefixRaw = prefixRaw.replace(/[\\r\\n]+/g, ' ').replace(/^\\s+/, '');
+            var lastStop = Math.max(prefixRaw.lastIndexOf('。'), prefixRaw.lastIndexOf('！'), prefixRaw.lastIndexOf('？'), prefixRaw.lastIndexOf('. '), prefixRaw.lastIndexOf('! '), prefixRaw.lastIndexOf('? '));
+            if (lastStop >= 0) prefixRaw = prefixRaw.slice(lastStop + 1).replace(/^\\s+/, '');
+            if (prefixRaw.length > 10) prefixRaw = prefixRaw.slice(-10);
             var rect = range.getBoundingClientRect();
             var colIdx = state.isSpread ? state.spreadIndex * 2 : state.spreadIndex;
             if (state.isSpread && rect && rect.left + rect.width / 2 >= state.vw / 2) {
@@ -1664,6 +1679,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
               chapterIndex: chIdx,
               startOffset: startOff,
               endOffset: endOff,
+              contextPrefix: prefixRaw,
               text: text,
               pageNumber: colIdx + 1,
               rect: rect
@@ -1816,6 +1832,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
                     chapterIndex: info.chapterIndex,
                     startOffset: info.startOffset,
                     endOffset: info.endOffset,
+                    contextPrefix: info.contextPrefix || '',
                     pageNumber: info.pageNumber,
                     text: info.text,
                     color: color,
@@ -2232,7 +2249,7 @@ struct EPUBWebView: NSViewRepresentable {
     let accentHex: String
     let onMetrics: (Int, Int, Int, Double) -> Void
     let onChromeHover: (Bool) -> Void
-    let onHighlightAdd: (String?, Int, Int, Int, Int, String, EPUBHighlightColor, String) -> Void
+    let onHighlightAdd: (String?, Int, Int, Int, String, Int, String, EPUBHighlightColor, String) -> Void
     let onHighlightUpdate: (String, EPUBHighlightColor, String) -> Void
     let onHighlightDelete: (String) -> Void
     let onHighlightCopyLink: (String) -> Void
@@ -2520,12 +2537,13 @@ struct EPUBWebView: NSViewRepresentable {
                 let chIdx = body["chapterIndex"] as? Int ?? 0
                 let startOff = body["startOffset"] as? Int ?? 0
                 let endOff = body["endOffset"] as? Int ?? 0
+                let ctxPrefix = body["contextPrefix"] as? String ?? ""
                 let pageNum = body["pageNumber"] as? Int ?? 1
                 let text = body["text"] as? String ?? ""
                 let colorRaw = body["color"] as? String ?? "yellow"
                 let color = EPUBHighlightColor(rawValue:colorRaw) ?? .yellow
                 let note = body["note"] as? String ?? ""
-                parent.onHighlightAdd(customID,chIdx,startOff,endOff,pageNum,text,color,note)
+                parent.onHighlightAdd(customID,chIdx,startOff,endOff,ctxPrefix,pageNum,text,color,note)
             case "highlightUpdate":
                 if let id = body["id"] as? String {
                     let color = EPUBHighlightColor(rawValue:body["color"] as? String ?? "yellow") ?? .yellow
@@ -2572,7 +2590,8 @@ struct EPUBPane: View {
     @State private var jumpSignal: (id: Int, elementID: String?, fraction: Double?, highlightID: String?) = (0, nil, nil, nil)
     @State private var turnSignal: (id: Int, delta: Int) = (0, 0)
     @State private var highlights: [EPUBHighlight] = []
-    @State private var showTOC = false
+    enum SidePanel { case toc, highlights }
+    @State private var activePanel: SidePanel? = nil
     @State private var showAppearance = false
     @State private var topBarHovered = false
     @State private var webNearTop = false
@@ -2594,99 +2613,102 @@ struct EPUBPane: View {
     }
 
     private var showTopControls: Bool {
-        !model.focusMode && (topBarHovered || webNearTop || showTOC || showAppearance)
+        !model.focusMode && (topBarHovered || webNearTop || activePanel != nil || showAppearance)
     }
+
+    private var localeID: String { model.language.rawValue }
 
     var body: some View {
         ZStack {
             if let book {
-                HStack(spacing:0) {
-                    if showTOC {
-                        tocSidebar(book:book)
-                            .frame(width:284)
-                            .transition(.move(edge:.leading).combined(with:.opacity))
-                        Rectangle().fill(Color.faint).frame(width:1)
-                    }
-                    ZStack(alignment:.top) {
-                        EPUBWebView(
-                            book:book,
-                            jumpSignal:jumpSignal,
-                            turnSignal:turnSignal,
-                            highlightsJSON:EPUBHighlightStore.jsonString(for:highlights),
-                            uiLabels:[
-                                "note": model.localized("批注"),
-                                "copy": model.localized("复制"),
-                                "copyLink": model.localized("复制链接"),
-                                "notes": model.localized("书摘"),
-                                "delete": model.localized("删除"),
-                                "notePlaceholder": model.localized("添加批注（回车保存）")
-                            ],
-                            prefs:prefs,
-                            systemDark:scheme == .dark,
-                            accentHex:accentHex,
-                            onMetrics:{ pIdx, pCnt, chIdx, frac in
-                                pageIndex = pIdx
-                                pageCount = pCnt
-                                chapterIndex = chIdx
-                                overallFraction = frac
-                                persistProgress(book:book,fraction:frac)
-                            },
-                            onChromeHover:{ near in
-                                if webNearTop != near {
-                                    withAnimation(.easeOut(duration:0.18)) { webNearTop = near }
-                                }
-                            },
-                            onHighlightAdd:{ customID, chIdx, startOff, endOff, pageNum, text, color, note in
-                                guard let root = model.index?.root else { return }
-                                let chTitle = (chIdx >= 0 && chIdx < book.chapters.count) ? book.chapters[chIdx].title : ""
-                                let hlID = customID ?? ("hl_" + String(UUID().uuidString.prefix(8)).lowercased())
-                                let item = EPUBHighlight(
-                                    id:hlID,
-                                    bookRelativePath:relativePath,
-                                    chapterIndex:chIdx,
-                                    chapterTitle:chTitle,
-                                    pageNumber:pageNum,
-                                    startOffset:startOff,
-                                    endOffset:endOff,
-                                    text:text,
-                                    note:note,
-                                    color:color,
-                                    createdAt:Date()
-                                )
-                                let res = EPUBHighlightStore.upsert(item,bookTitle:book.title,author:book.author,root:root)
-                                highlights = res.highlights
-                                model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
-                            },
-                            onHighlightUpdate:{ id, color, note in
-                                guard let root = model.index?.root, var existing = highlights.first(where: { $0.id == id }) else { return }
-                                existing.color = color
-                                existing.note = note
-                                let res = EPUBHighlightStore.upsert(existing,bookTitle:book.title,author:book.author,root:root)
-                                highlights = res.highlights
-                                model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
-                            },
-                            onHighlightDelete:{ id in
-                                guard let root = model.index?.root else { return }
-                                let res = EPUBHighlightStore.delete(id:id,bookRelativePath:relativePath,bookTitle:book.title,author:book.author,root:root)
-                                highlights = res.highlights
-                                model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
-                            },
-                            onHighlightCopyLink:{ id in
-                                let label = "《\(book.title)》"
-                                let link = EPUBHighlightStore.deepLink(bookRelativePath:relativePath,highlightID:id,label:label)
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(link,forType:.string)
-                            },
-                            onOpenNotes:{
-                                model.openBookNotes(bookTitle:book.title,bookRelativePath:relativePath,author:book.author)
+                ZStack(alignment:.topLeading) {
+                    EPUBWebView(
+                        book:book,
+                        jumpSignal:jumpSignal,
+                        turnSignal:turnSignal,
+                        highlightsJSON:EPUBHighlightStore.jsonString(for:highlights),
+                        uiLabels:[
+                            "note": model.localized("批注"),
+                            "copy": model.localized("复制"),
+                            "copyLink": model.localized("复制链接"),
+                            "notes": model.localized("书摘"),
+                            "delete": model.localized("删除"),
+                            "notePlaceholder": model.localized("添加批注（回车保存）")
+                        ],
+                        prefs:prefs,
+                        systemDark:scheme == .dark,
+                        accentHex:accentHex,
+                        onMetrics:{ pIdx, pCnt, chIdx, frac in
+                            pageIndex = pIdx
+                            pageCount = pCnt
+                            chapterIndex = chIdx
+                            overallFraction = frac
+                            persistProgress(book:book,fraction:frac)
+                        },
+                        onChromeHover:{ near in
+                            if webNearTop != near {
+                                withAnimation(.easeOut(duration:0.18)) { webNearTop = near }
                             }
-                        )
-                        .frame(maxWidth:.infinity,maxHeight:.infinity)
+                        },
+                        onHighlightAdd:{ customID, chIdx, startOff, endOff, ctxPrefix, pageNum, text, color, note in
+                            guard let root = model.index?.root else { return }
+                            let chTitle = (chIdx >= 0 && chIdx < book.chapters.count) ? book.chapters[chIdx].title : ""
+                            let hlID = customID ?? ("hl_" + String(UUID().uuidString.prefix(8)).lowercased())
+                            let item = EPUBHighlight(
+                                id:hlID,
+                                bookRelativePath:relativePath,
+                                chapterIndex:chIdx,
+                                chapterTitle:chTitle,
+                                pageNumber:pageNum,
+                                startOffset:startOff,
+                                endOffset:endOff,
+                                contextPrefix:ctxPrefix,
+                                text:text,
+                                note:note,
+                                color:color,
+                                createdAt:Date()
+                            )
+                            let res = EPUBHighlightStore.upsert(item,bookTitle:book.title,author:book.author,root:root)
+                            highlights = res.highlights
+                            model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
+                        },
+                        onHighlightUpdate:{ id, color, note in
+                            guard let root = model.index?.root, var existing = highlights.first(where: { $0.id == id }) else { return }
+                            existing.color = color
+                            existing.note = note
+                            let res = EPUBHighlightStore.upsert(existing,bookTitle:book.title,author:book.author,root:root)
+                            highlights = res.highlights
+                            model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
+                        },
+                        onHighlightDelete:{ id in
+                            guard let root = model.index?.root else { return }
+                            let res = EPUBHighlightStore.delete(id:id,bookRelativePath:relativePath,bookTitle:book.title,author:book.author,root:root)
+                            highlights = res.highlights
+                            model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
+                        },
+                        onHighlightCopyLink:{ id in
+                            let label = "《\(book.title)》"
+                            let link = EPUBHighlightStore.deepLink(bookRelativePath:relativePath,highlightID:id,label:label)
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(link,forType:.string)
+                        },
+                        onOpenNotes:{
+                            model.openBookNotes(bookTitle:book.title,bookRelativePath:relativePath,author:book.author)
+                        }
+                    )
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
 
-                        topAutoHideBar(book:book)
-                            .opacity(showTopControls ? 1 : 0)
-                            .allowsHitTesting(showTopControls)
-                            .animation(.easeOut(duration:0.18),value:showTopControls)
+                    topAutoHideBar(book:book)
+                        .opacity(showTopControls ? 1 : 0)
+                        .allowsHitTesting(showTopControls)
+                        .animation(.easeOut(duration:0.18),value:showTopControls)
+
+                    if let panel = activePanel {
+                        floatingPanel(panel:panel,book:book)
+                            .padding(.leading,14)
+                            .padding(.top,50)
+                            .padding(.bottom,16)
+                            .transition(.opacity.combined(with:.move(edge:.leading)))
                     }
                 }
             } else if let loadError {
@@ -2752,18 +2774,40 @@ struct EPUBPane: View {
         let subFg: Color = isDarkTheme ? Color(white:0.60) : Color(red:0.48,green:0.42,blue:0.35)
         let currentTitle = (chapterIndex >= 0 && chapterIndex < book.chapters.count) ? book.chapters[chapterIndex].title : ""
 
-        return HStack(spacing:12) {
-            Button {
-                withAnimation(.easeOut(duration:0.18)) { showTOC.toggle() }
-            } label: {
-                Image(systemName:"list.bullet")
-                    .font(.system(size:13,weight:.medium))
-                    .foregroundStyle(showTOC ? model.accentColor : fg)
-                    .frame(width:30,height:28)
-                    .background(Color.primary.opacity(showTOC ? 0.08 : 0.04),in:RoundedRectangle(cornerRadius:7,style:.continuous))
+        return HStack(spacing:10) {
+            HStack(spacing:2) {
+                Button {
+                    withAnimation(.easeOut(duration:0.18)) {
+                        activePanel = activePanel == .toc ? nil : .toc
+                    }
+                } label: {
+                    Image(systemName:"list.bullet")
+                        .font(.system(size:13,weight:.medium))
+                        .foregroundStyle(activePanel == .toc ? model.accentColor : fg)
+                        .frame(width:32,height:28)
+                        .background(activePanel == .toc ? Color.primary.opacity(0.08) : Color.clear,in:Capsule())
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(model.localized("目录"))
+
+                Button {
+                    withAnimation(.easeOut(duration:0.18)) {
+                        activePanel = activePanel == .highlights ? nil : .highlights
+                    }
+                } label: {
+                    Image(systemName:"text.badge.star")
+                        .font(.system(size:13,weight:.medium))
+                        .foregroundStyle(activePanel == .highlights ? model.accentColor : fg)
+                        .frame(width:32,height:28)
+                        .background(activePanel == .highlights ? Color.primary.opacity(0.08) : Color.clear,in:Capsule())
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(model.localized("高亮与笔记"))
             }
-            .buttonStyle(.plain)
-            .help(model.localized("目录"))
+            .padding(2)
+            .background(Color.primary.opacity(0.04),in:Capsule())
 
             if !currentTitle.isEmpty {
                 Text(currentTitle)
@@ -2798,7 +2842,9 @@ struct EPUBPane: View {
             }
 
             Button {
-                model.openBookNotes(bookTitle:book.title,bookRelativePath:relativePath,author:book.author)
+                withAnimation(.easeOut(duration:0.18)) {
+                    activePanel = activePanel == .highlights ? nil : .highlights
+                }
             } label: {
                 HStack(spacing:4) {
                     Image(systemName:"highlighter").font(.system(size:12,weight:.medium))
@@ -2806,13 +2852,13 @@ struct EPUBPane: View {
                         Text("\(highlights.count)").font(.system(size:11).monospacedDigit())
                     }
                 }
-                .foregroundStyle(fg)
+                .foregroundStyle(activePanel == .highlights ? model.accentColor : fg)
                 .padding(.horizontal,8)
                 .frame(height:28)
-                .background(Color.primary.opacity(0.04),in:RoundedRectangle(cornerRadius:7,style:.continuous))
+                .background(Color.primary.opacity(activePanel == .highlights ? 0.08 : 0.04),in:RoundedRectangle(cornerRadius:7,style:.continuous))
             }
             .buttonStyle(.plain)
-            .help(model.localized("打开书摘笔记"))
+            .help(model.localized("高亮与笔记"))
 
             Button { showAppearance.toggle() } label: {
                 Text("Aa")
@@ -3034,6 +3080,102 @@ struct EPUBPane: View {
         }
     }
 
+    private func floatingPanel(panel: SidePanel, book: EPUBBook) -> some View {
+        let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
+        let panelBg: Color = isDarkTheme
+            ? Color(red:0.14,green:0.14,blue:0.13).opacity(0.95)
+            : Color(red:0.965,green:0.925,blue:0.855).opacity(0.95)
+        let borderCol: Color = isDarkTheme ? Color.white.opacity(0.10) : Color.black.opacity(0.10)
+
+        return Group {
+            switch panel {
+            case .toc:
+                tocSidebar(book:book)
+            case .highlights:
+                highlightsPanel(book:book,isDarkTheme:isDarkTheme)
+            }
+        }
+        .frame(width:304)
+        .frame(maxHeight:.infinity)
+        .background(panelBg,in:RoundedRectangle(cornerRadius:14,style:.continuous))
+        .overlay(RoundedRectangle(cornerRadius:14,style:.continuous).strokeBorder(borderCol,lineWidth:0.8))
+        .shadow(color:.black.opacity(isDarkTheme ? 0.45 : 0.16),radius:18,y:8)
+    }
+
+    private func highlightsPanel(book: EPUBBook, isDarkTheme: Bool) -> some View {
+        VStack(spacing:0) {
+            ZStack {
+                Text(model.localized("高亮与笔记"))
+                    .font(.system(size:12.5,weight:.semibold))
+                    .foregroundStyle(isDarkTheme ? Color(white:0.78) : Color(red:0.42,green:0.37,blue:0.32))
+                HStack {
+                    Spacer()
+                    Button {
+                        model.openBookNotes(bookTitle:book.title,bookRelativePath:relativePath,author:book.author)
+                    } label: {
+                        Image(systemName:"doc.text")
+                            .font(.system(size:12))
+                            .foregroundStyle(.secondary)
+                            .frame(width:26,height:26)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(model.localized("打开书摘笔记"))
+                }
+            }
+            .padding(.horizontal,12)
+            .padding(.vertical,10)
+
+            Rectangle().fill(Color.primary.opacity(0.08)).frame(height:0.5)
+
+            if highlights.isEmpty {
+                VStack(spacing:10) {
+                    Image(systemName:"highlighter")
+                        .font(.system(size:26,weight:.ultraLight))
+                        .foregroundStyle(.secondary)
+                    Text(model.localized("暂无高亮"))
+                        .font(.system(size:12.5))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth:.infinity,maxHeight:.infinity)
+            } else {
+                BookScrollView(accent:model.accentColor,inset:6,trailing:4) {
+                    LazyVStack(alignment:.leading,spacing:0) {
+                        ForEach(highlights) { item in
+                            Button {
+                                jumpSignal = (jumpSignal.id + 1, nil, nil, item.id)
+                            } label: {
+                                EPUBHighlightRow(item:item,isDark:isDarkTheme,localeIdentifier:localeID)
+                                    .padding(.horizontal,14)
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button {
+                                    model.openBookNotes(bookTitle:book.title,bookRelativePath:relativePath,author:book.author)
+                                } label: {
+                                    Label(model.localized("打开书摘笔记"),systemImage:"doc.text")
+                                }
+                                Button(role:.destructive) {
+                                    guard let root = model.index?.root else { return }
+                                    let res = EPUBHighlightStore.delete(id:item.id,bookRelativePath:relativePath,bookTitle:book.title,author:book.author,root:root)
+                                    highlights = res.highlights
+                                    model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
+                                } label: {
+                                    Label(model.localized("删除"),systemImage:"trash")
+                                }
+                            }
+                            Rectangle()
+                                .fill(Color.primary.opacity(0.08))
+                                .frame(height:0.5)
+                                .padding(.horizontal,14)
+                        }
+                    }
+                    .padding(.vertical,4)
+                }
+            }
+        }
+    }
+
     private func tocSidebar(book: EPUBBook) -> some View {
         let needle = tocFilter.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
         let filtered = needle.isEmpty ? book.toc : book.toc.filter { $0.title.lowercased().contains(needle) }
@@ -3097,7 +3239,6 @@ struct EPUBPane: View {
                 .padding(.vertical,10)
             }
         }
-        .background(PaperSurface())
     }
 
     private func persistProgress(book: EPUBBook, fraction: Double) {
