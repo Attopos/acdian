@@ -986,10 +986,24 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           pointer-events: none;
         }
         ::selection {
-          background: rgba(235, 194, 72, 0.24);
+          background: transparent !important;
         }
-        html.ac-dark ::selection {
-          background: rgba(235, 194, 72, 0.28);
+        #ac-sel-layer {
+          position: fixed;
+          inset: 0;
+          pointer-events: none;
+          z-index: 20;
+        }
+        .ac-sel-rect {
+          position: fixed;
+          border-radius: 3px;
+          background: rgba(235, 194, 72, 0.30);
+          mix-blend-mode: multiply;
+          pointer-events: none;
+        }
+        html.ac-dark .ac-sel-rect {
+          background: rgba(226, 184, 58, 0.30);
+          mix-blend-mode: normal;
         }
         .ac-flow mark.ac-hl {
           color: inherit !important;
@@ -1168,6 +1182,9 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
                 '<div id="ac-leaf-back" class="ac-leaf-face"><div class="ac-face-body"></div><div class="ac-face-shade" id="ac-sh-back"></div></div>' +
               '</div>';
 
+            var selLayer = document.createElement('div');
+            selLayer.id = 'ac-sel-layer';
+
             var hlPop = document.createElement('div');
             hlPop.id = 'ac-hl-pop';
 
@@ -1175,6 +1192,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             body.appendChild(topTitle);
             body.appendChild(numLeft);
             body.appendChild(numRight);
+            body.appendChild(selLayer);
             body.appendChild(rig);
             body.appendChild(hlPop);
 
@@ -1185,6 +1203,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
               topTitle: topTitle,
               numLeft: numLeft,
               numRight: numRight,
+              selLayer: selLayer,
               rig: rig,
               hlPop: hlPop,
               underLeft: document.getElementById('ac-under-left'),
@@ -1313,6 +1332,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
 
           function syncStaticSpread() {
             if (state.prefs.layout === 'scroll' || !els.content) return;
+            clearSelOverlay();
             var leftCol = state.isSpread ? state.spreadIndex * 2 : state.spreadIndex;
             var x = -leftCol * state.colStep;
             els.content.style.transition = 'none';
@@ -1543,6 +1563,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
 
             var fromSpread = state.spreadIndex;
             hideHighlightPopover();
+            clearSelOverlay();
+            window.getSelection()?.removeAllRanges();
             state.flipping = true;
             post({
               type: 'curlTurn',
@@ -1565,6 +1587,50 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             syncStaticSpread();
             if (report) reportMetrics();
           };
+
+          function clearSelOverlay() {
+            if (els.selLayer) els.selLayer.replaceChildren();
+          }
+
+          function renderSelOverlay() {
+            if (!els.selLayer) return;
+            var sel = window.getSelection && window.getSelection();
+            if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+              els.selLayer.replaceChildren();
+              return;
+            }
+            var range = sel.getRangeAt(0);
+            var startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+            if (!startEl || !startEl.closest || !startEl.closest('#ac-epub-content')) {
+              els.selLayer.replaceChildren();
+              return;
+            }
+            var rects = range.getClientRects();
+            var fs = state.prefs.fontSize || 18;
+            var maxH = fs * 1.24;
+            var frag = document.createDocumentFragment();
+            for (var i = 0; i < rects.length; i++) {
+              var r = rects[i];
+              if (r.width < 1 || r.height < 1) continue;
+              var h = r.height;
+              var top = r.top;
+              if (h > maxH) {
+                var targetH = fs * 1.18;
+                top = r.bottom - targetH;
+                h = targetH;
+              }
+              var box = document.createElement('div');
+              box.className = 'ac-sel-rect';
+              box.style.left = (r.left - 1.5).toFixed(1) + 'px';
+              box.style.top = (top - 0.5).toFixed(1) + 'px';
+              box.style.width = (r.width + 3).toFixed(1) + 'px';
+              box.style.height = (h + 1).toFixed(1) + 'px';
+              frag.appendChild(box);
+            }
+            els.selLayer.replaceChildren(frag);
+          }
+
+          document.addEventListener('selectionchange', renderSelOverlay);
 
           function hideHighlightPopover() {
             state.pendingSel = null;
@@ -1948,6 +2014,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           var scrollTimer = null;
           window.addEventListener('scroll', function(){
             if (state.prefs.layout !== 'scroll') return;
+            renderSelOverlay();
             if (scrollTimer) clearTimeout(scrollTimer);
             scrollTimer = setTimeout(reportMetrics, 160);
           }, { passive: true });
