@@ -206,7 +206,10 @@ struct BookLibraryButton: View {
     @EnvironmentObject var model: AppModel
     @State private var hovering = false
     var body: some View {
-        Button { model.showingBookLibrary.toggle() } label: {
+        Button {
+            if model.showingBookLibrary { model.showingBookLibrary = false }
+            else { model.openBookLibrary() }
+        } label: {
             Image(systemName:"books.vertical")
                 .font(.system(size:14.5,weight:.medium))
                 .frame(width:32,height:32)
@@ -221,132 +224,166 @@ struct BookLibraryButton: View {
     }
 }
 
-struct BookLibraryOverlay: View {
+struct BookLibraryPage: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.colorScheme) private var scheme
-    @State private var appeared = false
-    @State private var dropTargeted = false
     @State private var books: [BookItem] = []
-    private let columns = [GridItem(.adaptive(minimum:136,maximum:162),spacing:28,alignment:.top)]
+    @State private var searchText = ""
+    @State private var filterKind = 0
+    @State private var dropTargeted = false
+
+    private var filteredBooks: [BookItem] {
+        let needle = searchText.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
+        return books.filter { book in
+            if filterKind == 1, (BookStore.progress(for:book.relativePath)?.overallFraction ?? 0) <= 0.005 { return false }
+            if filterKind == 2, book.ext != "epub" { return false }
+            if filterKind == 3, book.ext != "pdf" { return false }
+            if needle.isEmpty { return true }
+            return book.title.lowercased().contains(needle) || book.author.lowercased().contains(needle)
+        }
+    }
 
     var body: some View {
         let root = model.index?.root
         let accent = model.accentColor
-        ZStack {
-            Color.black.opacity(appeared ? (scheme == .dark ? 0.50 : 0.16) : 0)
-                .ignoresSafeArea()
-                .onTapGesture { close() }
-            VStack(spacing:0) {
-                HStack(alignment:.center,spacing:10) {
-                    HStack(alignment:.firstTextBaseline,spacing:8) {
-                        Text(model.localized("书库"))
-                            .font(.editorial(21,weight:.semibold))
-                            .foregroundStyle(Color.ink)
-                        if !books.isEmpty {
-                            Text("\(books.count)")
-                                .font(.editorial(12))
-                                .foregroundStyle(Color.secondary.opacity(0.55))
-                        }
-                    }
-                    Spacer()
-                    Button { model.pickBooksForLibrary() } label: {
-                        HStack(spacing:5) {
-                            Image(systemName:"plus")
-                                .font(.system(size:10.5,weight:.semibold))
-                            Text(model.localized("导入书籍"))
-                                .font(.system(size:12,weight:.medium))
-                        }
-                        .foregroundStyle(accent)
-                        .padding(.horizontal,11)
-                        .padding(.vertical,5.5)
-                        .background(accent.opacity(0.11),in:Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    Button { close() } label: {
-                        Image(systemName:"xmark")
-                            .font(.system(size:11,weight:.semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(width:26,height:26)
-                            .background(Color.wash,in:Circle())
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Esc")
-                }
-                .padding(.horizontal,24)
-                .padding(.top,18)
-                .padding(.bottom,14)
+        GeometryReader { geo in
+            let horizontalPad: CGFloat = max(36,min(84,geo.size.width * 0.06))
+            let contentWidth = min(1080,max(420,geo.size.width - horizontalPad * 2))
+            let perRow = max(2,min(6,Int((contentWidth + 24) / 172)))
 
-                Rectangle().fill(Color.faint).frame(height:1)
+            BookScrollView(accent:accent,inset:20,trailing:6) {
+                VStack(alignment:.leading,spacing:0) {
+                    headerBar(accent:accent)
+                        .padding(.bottom,28)
 
-                if let root {
-                    if books.isEmpty {
-                        VStack(spacing:12) {
-                            Image(systemName:"books.vertical")
-                                .font(.system(size:34,weight:.ultraLight))
-                                .foregroundStyle(accent.opacity(0.55))
-                            Text(model.localized("把 EPUB 或 PDF 电子书拖到这里"))
-                                .font(.editorial(14.5))
-                                .foregroundStyle(Color.ink.opacity(0.75))
-                            Text(model.localized("书籍会保存在 Attachments/books，支持直接打开阅读并记住进度"))
-                                .font(.system(size:11.5))
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth:.infinity,maxHeight:.infinity)
-                        .padding(32)
-                    } else {
-                        BookScrollView(accent:accent,inset:14,trailing:5) {
-                            LazyVGrid(columns:columns,spacing:30) {
-                                ForEach(books) { book in
-                                    BookShelfCard(
-                                        book:book,
-                                        progress:BookStore.progress(for:book.relativePath),
+                    if let root {
+                        if filteredBooks.isEmpty && !books.isEmpty {
+                            VStack(spacing:10) {
+                                Image(systemName:"magnifyingglass").font(.system(size:28,weight:.ultraLight)).foregroundStyle(.tertiary)
+                                Text(model.localized("没有匹配的书籍")).font(.editorial(14)).foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth:.infinity)
+                            .padding(.vertical,96)
+                        } else {
+                            let rows = shelfRows(from:filteredBooks,perRow:perRow)
+                            let minShelves = max(rows.count,2)
+                            VStack(spacing:38) {
+                                ForEach(0..<minShelves,id:\.self) { rowIndex in
+                                    let rowBooks = rowIndex < rows.count ? rows[rowIndex] : []
+                                    let showAddSlot = rowIndex == max(0,rows.count - 1) && rowBooks.count < perRow && searchText.isEmpty && filterKind == 0
+                                    BookshelfRow(
+                                        books:rowBooks,
+                                        perRow:perRow,
+                                        showAddSlot:showAddSlot,
+                                        root:root,
                                         accent:accent,
-                                        onOpen:{ open(book) },
-                                        onReveal:{ model.services.reveal(root.appendingPathComponent(book.relativePath)) },
-                                        onDelete:{ model.deleteBookFromLibrary(book.relativePath) }
+                                        onOpen:{ model.openBook($0.relativePath) },
+                                        onAdd:{ model.pickBooksForLibrary() },
+                                        onReveal:{ model.services.reveal(root.appendingPathComponent($0.relativePath)) },
+                                        onDelete:{ model.deleteBookFromLibrary($0.relativePath) }
                                     )
                                 }
                             }
-                            .padding(.horizontal,30)
-                            .padding(.vertical,28)
+                            .padding(.bottom,64)
                         }
                     }
                 }
-            }
-            .frame(width:740,height:540)
-            .background(PaperSurface())
-            .clipShape(RoundedRectangle(cornerRadius:16,style:.continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius:16,style:.continuous)
-                    .strokeBorder(
-                        dropTargeted ? accent.opacity(0.65) : Color.faint,
-                        style:dropTargeted ? StrokeStyle(lineWidth:1.8,dash:[6,5]) : StrokeStyle(lineWidth:1)
-                    )
-            )
-            .shadow(color:.black.opacity(scheme == .dark ? 0.50 : 0.16),radius:30,y:12)
-            .scaleEffect(appeared ? 1 : 0.965)
-            .opacity(appeared ? 1 : 0)
-            .onDrop(of:[.fileURL],isTargeted:$dropTargeted) { providers in
-                handleDrop(providers)
+                .frame(width:contentWidth,alignment:.leading)
+                .padding(.top,42)
+                .frame(maxWidth:.infinity,alignment:.center)
             }
         }
-        .onAppear { withAnimation(ACMotion.overlay) { appeared = true } }
-        .onExitCommand { close() }
+        .background(PaperSurface())
+        .overlay {
+            if dropTargeted {
+                RoundedRectangle(cornerRadius:14,style:.continuous)
+                    .strokeBorder(model.accentColor.opacity(0.65),style:StrokeStyle(lineWidth:2,dash:[8,6]))
+                    .background(model.accentColor.opacity(0.04),in:RoundedRectangle(cornerRadius:14,style:.continuous))
+                    .padding(16)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onDrop(of:[.fileURL],isTargeted:$dropTargeted) { providers in
+            handleDrop(providers)
+        }
         .task(id:model.bookLibraryRevision) {
             guard let root = model.index?.root else { books = []; return }
             books = await Task.detached(priority:.userInitiated) { BookStore.libraryBooks(root:root) }.value
         }
     }
 
-    private func close() {
-        model.showingBookLibrary = false
+    private func headerBar(accent: Color) -> some View {
+        VStack(alignment:.leading,spacing:16) {
+            HStack(alignment:.firstTextBaseline,spacing:12) {
+                Text(model.localized("书库"))
+                    .font(.editorial(32,weight:.semibold))
+                    .foregroundStyle(Color.ink)
+                if !books.isEmpty {
+                    Text("\(books.count) \(model.localized("册"))")
+                        .font(.editorial(13.5))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                HStack(spacing:7) {
+                    Image(systemName:"magnifyingglass").font(.system(size:11.5)).foregroundStyle(.tertiary)
+                    TextField(model.localized("搜索书名或作者…"),text:$searchText)
+                        .textFieldStyle(.plain)
+                        .font(.system(size:12.5))
+                        .frame(width:168)
+                    if !searchText.isEmpty {
+                        Button { searchText = "" } label: { Image(systemName:"xmark.circle.fill").font(.system(size:11)).foregroundStyle(.tertiary) }
+                            .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal,10).padding(.vertical,6)
+                .background(Color.wash,in:Capsule())
+                .overlay(Capsule().strokeBorder(Color.faint,lineWidth:1))
+
+                Button { model.pickBooksForLibrary() } label: {
+                    HStack(spacing:5) {
+                        Image(systemName:"plus").font(.system(size:10.5,weight:.semibold))
+                        Text(model.localized("导入书籍")).font(.system(size:12.5,weight:.medium))
+                    }
+                    .foregroundStyle(accent)
+                    .padding(.horizontal,13).padding(.vertical,6.5)
+                    .background(accent.opacity(0.11),in:Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+
+            HStack(spacing:16) {
+                ForEach([(0,"全部"),(1,"在读"),(2,"EPUB"),(3,"PDF")],id:\.0) { idx, title in
+                    let active = filterKind == idx
+                    Button { filterKind = idx } label: {
+                        VStack(spacing:5) {
+                            Text(model.localized(title))
+                                .font(.system(size:12.5,weight:active ? .semibold : .regular))
+                                .foregroundStyle(active ? Color.ink : .secondary)
+                            Rectangle()
+                                .fill(active ? accent : Color.clear)
+                                .frame(height:1.5)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer()
+            }
+            .overlay(alignment:.bottom) {
+                Rectangle().fill(Color.faint).frame(height:1)
+            }
+        }
     }
 
-    private func open(_ book: BookItem) {
-        guard model.showingBookLibrary else { return }
-        close()
-        model.openBook(book.relativePath)
+    private func shelfRows(from items: [BookItem], perRow: Int) -> [[BookItem]] {
+        guard !items.isEmpty else { return [] }
+        var result: [[BookItem]] = []
+        var i = 0
+        while i < items.count {
+            let end = min(items.count,i + perRow)
+            result.append(Array(items[i..<end]))
+            i = end
+        }
+        return result
     }
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
@@ -373,7 +410,160 @@ struct BookLibraryOverlay: View {
     }
 }
 
-private struct BookShelfCard: View {
+private struct BookshelfRow: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.colorScheme) private var scheme
+    let books: [BookItem]
+    let perRow: Int
+    let showAddSlot: Bool
+    let root: URL
+    let accent: Color
+    let onOpen: (BookItem) -> Void
+    let onAdd: () -> Void
+    let onReveal: (BookItem) -> Void
+    let onDelete: (BookItem) -> Void
+
+    var body: some View {
+        VStack(spacing:0) {
+            HStack(alignment:.bottom,spacing:28) {
+                ForEach(books) { book in
+                    BookShelfVolume(
+                        book:book,
+                        progress:BookStore.progress(for:book.relativePath),
+                        accent:accent,
+                        onOpen:{ onOpen(book) },
+                        onReveal:{ onReveal(book) },
+                        onDelete:{ onDelete(book) }
+                    )
+                }
+                if showAddSlot {
+                    AddBookSlot(accent:accent,action:onAdd)
+                }
+                Spacer(minLength:0)
+            }
+            .padding(.horizontal,28)
+            .frame(minHeight:206,alignment:.bottom)
+            .zIndex(2)
+
+            shelfPlank
+                .zIndex(1)
+
+            if !books.isEmpty {
+                HStack(alignment:.top,spacing:28) {
+                    ForEach(books) { book in
+                        let prog = BookStore.progress(for:book.relativePath)
+                        VStack(alignment:.leading,spacing:2.5) {
+                            Text(book.title)
+                                .font(.editorial(13,weight:.semibold))
+                                .foregroundStyle(Color.ink)
+                                .lineLimit(2)
+                            HStack(spacing:6) {
+                                if !book.author.isEmpty {
+                                    Text(book.author)
+                                        .font(.system(size:11))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                if let prog, prog.overallFraction > 0.005 {
+                                    Text("\(Int((prog.overallFraction * 100).rounded()))%")
+                                        .font(.system(size:10.5).monospacedDigit())
+                                        .foregroundStyle(accent.opacity(0.9))
+                                }
+                            }
+                        }
+                        .frame(width:136,alignment:.leading)
+                    }
+                    Spacer(minLength:0)
+                }
+                .padding(.horizontal,28)
+                .padding(.top,12)
+            }
+        }
+    }
+
+    private var shelfPlank: some View {
+        VStack(spacing:0) {
+            LinearGradient(
+                colors:scheme == .dark
+                    ? [Color(red:0.20,green:0.18,blue:0.16),Color(red:0.15,green:0.135,blue:0.12)]
+                    : [Color(red:0.935,green:0.910,blue:0.862),Color(red:0.892,green:0.860,blue:0.802)],
+                startPoint:.top,
+                endPoint:.bottom
+            )
+            .frame(height:9)
+            .overlay(alignment:.top) {
+                Rectangle()
+                    .fill(scheme == .dark ? Color.white.opacity(0.08) : Color.white.opacity(0.70))
+                    .frame(height:1)
+            }
+
+            LinearGradient(
+                colors:scheme == .dark
+                    ? [Color(red:0.13,green:0.115,blue:0.10),Color(red:0.10,green:0.09,blue:0.08)]
+                    : [Color(red:0.855,green:0.818,blue:0.754),Color(red:0.815,green:0.774,blue:0.706)],
+                startPoint:.top,
+                endPoint:.bottom
+            )
+            .frame(height:11)
+            .clipShape(RoundedRectangle(cornerRadius:2.5,style:.continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius:2.5,style:.continuous)
+                    .strokeBorder(scheme == .dark ? Color.black.opacity(0.45) : Color.black.opacity(0.08),lineWidth:0.6)
+            )
+            .shadow(color:.black.opacity(scheme == .dark ? 0.55 : 0.16),radius:10,y:6)
+
+            LinearGradient(
+                colors:[
+                    Color.black.opacity(scheme == .dark ? 0.28 : 0.07),
+                    Color.clear
+                ],
+                startPoint:.top,
+                endPoint:.bottom
+            )
+            .frame(height:12)
+            .padding(.horizontal,6)
+        }
+    }
+}
+
+private struct AddBookSlot: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.colorScheme) private var scheme
+    let accent: Color
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action:action) {
+            VStack(spacing:8) {
+                Image(systemName:"plus")
+                    .font(.system(size:18,weight:.light))
+                    .foregroundStyle(hovering ? accent : .secondary)
+                Text(model.localized("放一本书"))
+                    .font(.editorial(12))
+                    .foregroundStyle(hovering ? accent : .secondary)
+            }
+            .frame(width:136,height:196)
+            .background(
+                RoundedRectangle(cornerRadius:5,style:.continuous)
+                    .fill(hovering ? accent.opacity(0.05) : Color.wash.opacity(scheme == .dark ? 0.35 : 0.5))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius:5,style:.continuous)
+                    .strokeBorder(
+                        hovering ? accent.opacity(0.55) : Color.faint,
+                        style:StrokeStyle(lineWidth:1.2,dash:[5,4])
+                    )
+            )
+            .offset(y:hovering ? -3 : 0)
+            .animation(ACMotion.overlay,value:hovering)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
+private struct BookShelfVolume: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.colorScheme) private var scheme
     let book: BookItem
@@ -385,12 +575,18 @@ private struct BookShelfCard: View {
     @State private var cover: NSImage?
     @State private var hovering = false
 
-    private var coverWidth: CGFloat { 132 }
-    private var coverHeight: CGFloat { 192 }
+    private var coverWidth: CGFloat { 136 }
+    private var coverHeight: CGFloat { 196 }
 
     var body: some View {
         Button(action:onOpen) {
-            VStack(alignment:.leading,spacing:10) {
+            ZStack(alignment:.bottom) {
+                Ellipse()
+                    .fill(Color.black.opacity(scheme == .dark ? 0.60 : 0.22))
+                    .frame(width:coverWidth - 10,height:8)
+                    .blur(radius:hovering ? 5 : 2.5)
+                    .offset(y:3)
+
                 ZStack(alignment:.bottom) {
                     Group {
                         if let img = cover ?? BookCovers.cached(for:book.relativePath) {
@@ -406,15 +602,20 @@ private struct BookShelfCard: View {
                     .overlay(alignment:.leading) {
                         LinearGradient(
                             colors:[
-                                Color.black.opacity(0.20),
-                                Color.white.opacity(0.14),
-                                Color.black.opacity(0.06),
+                                Color.black.opacity(0.24),
+                                Color.white.opacity(0.18),
+                                Color.black.opacity(0.08),
                                 Color.clear
                             ],
                             startPoint:.leading,
                             endPoint:.trailing
                         )
-                        .frame(width:12)
+                        .frame(width:13)
+                    }
+                    .overlay(alignment:.trailing) {
+                        Rectangle()
+                            .fill(Color.white.opacity(scheme == .dark ? 0.14 : 0.45))
+                            .frame(width:2)
                     }
                     .overlay(alignment:.topTrailing) {
                         if hovering {
@@ -440,42 +641,20 @@ private struct BookShelfCard: View {
                     }
                 }
                 .frame(width:coverWidth,height:coverHeight)
-                .clipShape(RoundedRectangle(cornerRadius:5,style:.continuous))
+                .clipShape(RoundedRectangle(cornerRadius:4,style:.continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius:5,style:.continuous)
-                        .strokeBorder(scheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.10),lineWidth:0.8)
+                    RoundedRectangle(cornerRadius:4,style:.continuous)
+                        .strokeBorder(scheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.11),lineWidth:0.8)
                 )
                 .shadow(
-                    color:.black.opacity(hovering ? (scheme == .dark ? 0.56 : 0.24) : (scheme == .dark ? 0.40 : 0.14)),
-                    radius:hovering ? 14 : 6,
-                    x:hovering ? 0 : 1,
-                    y:hovering ? 8 : 3
+                    color:.black.opacity(hovering ? (scheme == .dark ? 0.60 : 0.28) : (scheme == .dark ? 0.42 : 0.16)),
+                    radius:hovering ? 16 : 6,
+                    x:hovering ? 2 : 1,
+                    y:hovering ? 10 : 3
                 )
-                .scaleEffect(hovering ? 1.03 : 1)
-                .offset(y:hovering ? -4 : 0)
+                .scaleEffect(hovering ? 1.035 : 1,anchor:.bottom)
+                .offset(y:hovering ? -6 : 0)
                 .animation(ACMotion.overlay,value:hovering)
-
-                VStack(alignment:.leading,spacing:3) {
-                    Text(book.title)
-                        .font(.editorial(13,weight:.semibold))
-                        .foregroundStyle(Color.ink)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                    HStack(spacing:6) {
-                        if !book.author.isEmpty {
-                            Text(book.author)
-                                .font(.system(size:11))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        if let progress, progress.overallFraction > 0.005 {
-                            Text("\(Int((progress.overallFraction * 100).rounded()))%")
-                                .font(.system(size:10.5).monospacedDigit())
-                                .foregroundStyle(accent.opacity(0.85))
-                        }
-                    }
-                }
-                .frame(width:coverWidth,alignment:.leading)
             }
             .contentShape(Rectangle())
         }

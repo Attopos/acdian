@@ -347,10 +347,12 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         refresh()
     }
     func openBookLibrary() {
-        activeOverlay = .books
+        showingBookLibrary = true
+        bookLibraryRevision += 1
     }
     func openBook(_ relativePath: String) {
         guard let root = index?.root else { return }
+        showingBookLibrary = false
         let entry = index?.files.first(where: { $0.relativePath == relativePath }) ?? Self.createdEntry(relativePath,at:root.appendingPathComponent(relativePath),root:root)
         open(entry)
     }
@@ -399,8 +401,9 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @Published var sidebarWidth: Double = { let stored = UserDefaults.standard.double(forKey:"sidebarWidth"); return stored == 0 ? AppModel.defaultSidebarWidth : min(max(stored,AppModel.sidebarWidths.lowerBound),AppModel.sidebarWidths.upperBound) }()
     func storeSidebarWidth() { UserDefaults.standard.set(sidebarWidth,forKey:"sidebarWidth") }
     @Published var fullScreen = false
-    @Published var showingTrash = false { didSet { if showingTrash { showingMarket = false } } }
-    @Published var showingMarket = false { didSet { if showingMarket { showingTrash = false } } }
+    @Published var showingTrash = false { didSet { if showingTrash { showingMarket = false; showingBookLibrary = false } } }
+    @Published var showingMarket = false { didSet { if showingMarket { showingTrash = false; showingBookLibrary = false } } }
+    @Published var showingBookLibrary = false { didSet { if showingBookLibrary { showingTrash = false; showingMarket = false; activeOverlay = nil; if editingStickers { editingStickers = false } } } }
     @Published private(set) var trashEntries: [PageTrash.Entry] = []
     @Published var error: String?
     private let preferences: UserDefaults
@@ -434,7 +437,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @Published var widePage: Bool = UserDefaults.standard.bool(forKey: "widePage") {
         didSet { preferences.set(widePage, forKey: "widePage") }
     }
-    enum ActiveOverlay: Equatable { case commands, jump, search, ai, settings, stickers, books }
+    enum ActiveOverlay: Equatable { case commands, jump, search, ai, settings, stickers }
     @Published var showBacklinks = false
     @Published var activeOverlay: ActiveOverlay? {
         didSet {
@@ -456,10 +459,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     var showingStickerLibrary: Bool {
         get { activeOverlay == .stickers }
         set { if newValue { activeOverlay = .stickers } else if activeOverlay == .stickers { activeOverlay = nil } }
-    }
-    var showingBookLibrary: Bool {
-        get { activeOverlay == .books }
-        set { if newValue { activeOverlay = .books } else if activeOverlay == .books { activeOverlay = nil } }
     }
     var showingJump: Bool {
         get { activeOverlay == .jump }
@@ -622,7 +621,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 DispatchQueue.main.async {
                     guard self.loadID == request else { return }
                     self.index = newIndex; self.selected = nil; self.text = ""; self.originalText = ""; self.clearDraftState(); self.query = ""; self.insertion = nil; self.loading = false; self.editorDocumentID = UUID()
-                    self.showingTrash = false; self.showingMarket = false; self.loadModules(); self.rebuildSearch(); self.statusValue = .openedPages(newIndex.files.count)
+                    self.showingTrash = false; self.showingMarket = false; self.showingBookLibrary = false; self.loadModules(); self.rebuildSearch(); self.statusValue = .openedPages(newIndex.files.count)
                     self.refreshTrash(); self.restoreTabs(openActive:true)
                 }
             } catch { DispatchQueue.main.async { guard self.loadID == request else { return }; self.loading = false; self.error = self.localizedError(error) } }
@@ -1196,7 +1195,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     private func openAfterSnapshot(_ entry: VaultEntry, fragment: String, skipConfirmation: Bool, fromDisk: Bool, inPlace: Bool = true) {
         guard skipConfirmation || leavePage() else { return }
         if entry.relativePath == splitPath { guard closeSplit() else { return } }
-        showingTrash = false; showingMarket = false
+        showingTrash = false; showingMarket = false; showingBookLibrary = false
         let tab = tabs.first(where: { $0.path == entry.relativePath })?.id ?? (isDraft && draftFile == nil || inPlace ? activeTabID ?? tabs.first?.id : nil)
         let needsText = entry.ext == "md" || Self.textExtensions.contains(entry.ext)
         let request = UUID(); openID = request
@@ -1285,7 +1284,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         openID = UUID()
         withEditorSnapshot {
             guard self.leavePage(), self.closeSplit() else { return }
-            self.clearOpenDocument(); self.showingTrash = false; self.showingMarket = false; self.statusValue = .ready
+            self.clearOpenDocument(); self.showingTrash = false; self.showingMarket = false; self.showingBookLibrary = false; self.statusValue = .ready
             self.activeModuleID = nil; self.query = ""
         }
     }
@@ -1825,14 +1824,14 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     var moduleHomes: Set<String> { Set(modules.compactMap { $0.home }.filter { $0.hasSuffix("." + ComponentStore.fileExtension) }) }
     func enterModule(_ id: String?) {
-        if let id, let module = modules.first(where: { $0.id == id }), module.home.map(moduleHomes.contains) == true, selected != nil || showingTrash || showingMarket {
+        if let id, let module = modules.first(where: { $0.id == id }), module.home.map(moduleHomes.contains) == true, selected != nil || showingTrash || showingMarket || showingBookLibrary {
             showModuleHome(id); return
         }
         guard activeModuleID != id else { return }
         activeModuleID = id; query = ""
     }
     func toggleModule(_ id: String) {
-        let showingHome = selected == nil && !showingTrash && !showingMarket
+        let showingHome = selected == nil && !showingTrash && !showingMarket && !showingBookLibrary
         if activeModuleID == id, showingHome || modules.first(where: { $0.id == id })?.home.map(moduleHomes.contains) != true { enterModule(nil) }
         else { enterModule(id) }
     }
@@ -1840,7 +1839,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         openID = UUID()
         withEditorSnapshot {
             guard self.leavePage(), self.closeSplit() else { return }
-            self.clearOpenDocument(); self.showingTrash = false; self.showingMarket = false; self.statusValue = .ready
+            self.clearOpenDocument(); self.showingTrash = false; self.showingMarket = false; self.showingBookLibrary = false; self.statusValue = .ready
             self.activeModuleID = id; self.query = ""
             completion?()
         }
@@ -2824,7 +2823,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     func openInSplit(_ entry: VaultEntry) {
         guard !entry.isDirectory, entry.relativePath != splitPath else { return }
-        guard selected != nil, !showingTrash, !showingMarket else { open(entry); return }
+        guard selected != nil, !showingTrash, !showingMarket, !showingBookLibrary else { open(entry); return }
         guard entry.relativePath != currentPagePath, saveSplit() else { return }
         splitTitleEditEnded()
         splitSaveTask?.cancel(); splitSaveTask = nil; splitTypedTitle = nil
@@ -2856,7 +2855,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     func swapSplitSides() { splitOnLeft.toggle(); splitFraction = 1 - splitFraction }
     func openInFocusedColumn(_ entry: VaultEntry) {
-        guard selected != nil, !showingTrash, !showingMarket else { open(entry); return }
+        guard selected != nil, !showingTrash, !showingMarket, !showingBookLibrary else { open(entry); return }
         if entry.relativePath == splitPath { splitFocused = true; return }
         if entry.relativePath == currentPagePath { splitFocused = false; return }
         if splitFocused, splitEntry != nil, !entry.isDirectory { openInSplit(entry) } else { open(entry) }

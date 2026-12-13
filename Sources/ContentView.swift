@@ -507,9 +507,10 @@ struct BrandMark: View {
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
     private var stageKey: String {
-        if model.selected != nil, !model.showingTrash, !model.showingMarket { return "page" }
+        if model.selected != nil, !model.showingTrash, !model.showingMarket, !model.showingBookLibrary { return "page" }
         if model.showingTrash { return "trash" }
         if model.showingMarket { return "market" }
+        if model.showingBookLibrary { return "books" }
         return "home"
     }
     private var overlayKey: String {
@@ -520,14 +521,13 @@ struct ContentView: View {
         case .ai: return "ai"
         case .settings: return "settings"
         case .stickers: return "stickers"
-        case .books: return "books"
         case nil: return "none"
         }
     }
     var body: some View {
         VStack(spacing:0) {
             ZStack {
-                if model.selected != nil, !model.showingTrash, !model.showingMarket {
+                if model.selected != nil, !model.showingTrash, !model.showingMarket, !model.showingBookLibrary {
                     pageColumns
                         .transition(.opacity)
                 } else {
@@ -540,6 +540,7 @@ struct ContentView: View {
                         }
                         if model.showingTrash { TrashView(model:model).transition(.opacity) }
                         else if model.showingMarket { ComponentMarketView().transition(.opacity) }
+                        else if model.showingBookLibrary { BookLibraryPage().transition(.opacity) }
                         else { HomeArea().transition(.opacity) }
                     }
                     .transition(.opacity)
@@ -562,7 +563,6 @@ struct ContentView: View {
                 case .ai: AISummaryOverlay().transition(.opacity)
                 case .settings: SettingsOverlay().transition(.opacity)
                 case .stickers: StickerLibraryOverlay().transition(.opacity)
-                case .books: BookLibraryOverlay().transition(.opacity)
                 case nil: EmptyView()
                 }
             }
@@ -765,7 +765,7 @@ struct TabStrip: View {
             let count = CGFloat(model.tabs.count)
             let room = max(ChromeTab.minWidth,geometry.size.width - leading - logoReserve - 24 - rightReserve)
             let width = model.tabs.isEmpty ? 0 : min(ChromeTab.maxWidth,max(ChromeTab.minWidth,(room + (count - 1) * ChromeTab.overlap) / count))
-            let activeID: UUID? = model.selected != nil && !model.showingTrash && !model.showingMarket ? model.activeTabID : nil
+            let activeID: UUID? = model.selected != nil && !model.showingTrash && !model.showingMarket && !model.showingBookLibrary ? model.activeTabID : nil
             HStack(alignment:.bottom,spacing:0) {
                 Button {
                     model.splitFocused = false
@@ -810,7 +810,13 @@ struct TabButton: View {
     var body: some View {
         let hovering = hovered == tab.id
         ChromeTab(title:model.tabTitle(tab),symbol:FileRow.symbol(ext:((tab.path ?? "x.md") as NSString).pathExtension.lowercased()),active:active,dimmed:dimmed,hovering:hovering,separator:separator,width:width,accent:model.accentColor,closeLabel:model.localized("关闭标签页")) { model.closeTab(tab.id) }
-            .onTapGesture { model.splitFocused = false; model.selectTab(tab.id) }
+            .onTapGesture {
+                model.splitFocused = false
+                model.showingBookLibrary = false
+                model.showingTrash = false
+                model.showingMarket = false
+                model.selectTab(tab.id)
+            }
             .onHover { inside in if inside { hovered = tab.id } else if hovered == tab.id { hovered = nil } }
             .help(tab.path ?? "")
     }
