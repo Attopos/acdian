@@ -229,17 +229,13 @@ struct BookLibraryPage: View {
     @Environment(\.colorScheme) private var scheme
     @State private var books: [BookItem] = []
     @State private var searchText = ""
-    @State private var filterKind = 0
     @State private var dropTargeted = false
 
     private var filteredBooks: [BookItem] {
         let needle = searchText.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
+        guard !needle.isEmpty else { return books }
         return books.filter { book in
-            if filterKind == 1, (BookStore.progress(for:book.relativePath)?.overallFraction ?? 0) <= 0.005 { return false }
-            if filterKind == 2, book.ext != "epub" { return false }
-            if filterKind == 3, book.ext != "pdf" { return false }
-            if needle.isEmpty { return true }
-            return book.title.lowercased().contains(needle) || book.author.lowercased().contains(needle)
+            book.title.lowercased().contains(needle) || book.author.lowercased().contains(needle)
         }
     }
 
@@ -270,7 +266,7 @@ struct BookLibraryPage: View {
                             VStack(spacing:38) {
                                 ForEach(0..<minShelves,id:\.self) { rowIndex in
                                     let rowBooks = rowIndex < rows.count ? rows[rowIndex] : []
-                                    let showAddSlot = rowIndex == max(0,rows.count - 1) && rowBooks.count < perRow && searchText.isEmpty && filterKind == 0
+                                    let showAddSlot = rowIndex == max(0,rows.count - 1) && rowBooks.count < perRow && searchText.isEmpty
                                     BookshelfRow(
                                         books:rowBooks,
                                         perRow:perRow,
@@ -313,64 +309,45 @@ struct BookLibraryPage: View {
     }
 
     private func headerBar(accent: Color) -> some View {
-        VStack(alignment:.leading,spacing:16) {
-            HStack(alignment:.firstTextBaseline,spacing:12) {
-                Text(model.localized("书库"))
-                    .font(.editorial(32,weight:.semibold))
-                    .foregroundStyle(Color.ink)
-                if !books.isEmpty {
-                    Text(books.count == 1 ? model.localized("1 册") : model.localized("%@ 册",model.language.number(books.count)))
-                        .font(.editorial(13.5))
-                        .foregroundStyle(.secondary)
+        HStack(alignment:.firstTextBaseline,spacing:12) {
+            Text(model.localized("书库"))
+                .font(.editorial(32,weight:.semibold))
+                .foregroundStyle(Color.ink)
+            if !books.isEmpty {
+                Text(books.count == 1 ? model.localized("1 册") : model.localized("%@ 册",model.language.number(books.count)))
+                    .font(.editorial(13.5))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            HStack(spacing:7) {
+                Image(systemName:"magnifyingglass").font(.system(size:11.5)).foregroundStyle(.tertiary)
+                TextField(model.localized("搜索书名或作者…"),text:$searchText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size:12.5))
+                    .frame(width:168)
+                if !searchText.isEmpty {
+                    Button { searchText = "" } label: { Image(systemName:"xmark.circle.fill").font(.system(size:11)).foregroundStyle(.tertiary) }
+                        .buttonStyle(.plain)
                 }
-                Spacer()
-                HStack(spacing:7) {
-                    Image(systemName:"magnifyingglass").font(.system(size:11.5)).foregroundStyle(.tertiary)
-                    TextField(model.localized("搜索书名或作者…"),text:$searchText)
-                        .textFieldStyle(.plain)
-                        .font(.system(size:12.5))
-                        .frame(width:168)
-                    if !searchText.isEmpty {
-                        Button { searchText = "" } label: { Image(systemName:"xmark.circle.fill").font(.system(size:11)).foregroundStyle(.tertiary) }
-                            .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal,10).padding(.vertical,6)
-                .background(Color.wash,in:Capsule())
-                .overlay(Capsule().strokeBorder(Color.faint,lineWidth:1))
+            }
+            .padding(.horizontal,10).padding(.vertical,6)
+            .background(Color.wash,in:Capsule())
+            .overlay(Capsule().strokeBorder(Color.faint,lineWidth:1))
 
-                Button { model.pickBooksForLibrary() } label: {
-                    HStack(spacing:5) {
-                        Image(systemName:"plus").font(.system(size:10.5,weight:.semibold))
-                        Text(model.localized("导入书籍")).font(.system(size:12.5,weight:.medium))
-                    }
-                    .foregroundStyle(accent)
-                    .padding(.horizontal,13).padding(.vertical,6.5)
-                    .background(accent.opacity(0.11),in:Capsule())
+            Button { model.pickBooksForLibrary() } label: {
+                HStack(spacing:5) {
+                    Image(systemName:"plus").font(.system(size:10.5,weight:.semibold))
+                    Text(model.localized("导入书籍")).font(.system(size:12.5,weight:.medium))
                 }
-                .buttonStyle(.plain)
+                .foregroundStyle(accent)
+                .padding(.horizontal,13).padding(.vertical,6.5)
+                .background(accent.opacity(0.11),in:Capsule())
             }
-
-            HStack(spacing:16) {
-                ForEach([(0,"全部"),(1,"在读"),(2,"EPUB"),(3,"PDF")],id:\.0) { idx, title in
-                    let active = filterKind == idx
-                    Button { filterKind = idx } label: {
-                        VStack(spacing:5) {
-                            Text(model.localized(title))
-                                .font(.system(size:12.5,weight:active ? .semibold : .regular))
-                                .foregroundStyle(active ? Color.ink : .secondary)
-                            Rectangle()
-                                .fill(active ? accent : Color.clear)
-                                .frame(height:1.5)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
-                Spacer()
-            }
-            .overlay(alignment:.bottom) {
-                Rectangle().fill(Color.faint).frame(height:1)
-            }
+            .buttonStyle(.plain)
+        }
+        .padding(.bottom,14)
+        .overlay(alignment:.bottom) {
+            Rectangle().fill(Color.faint).frame(height:1)
         }
     }
 
