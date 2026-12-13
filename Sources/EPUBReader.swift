@@ -891,7 +891,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         }
         #ac-top-title {
           position: fixed;
-          top: 16px;
+          top: 20px;
           left: 0;
           right: 0;
           text-align: center;
@@ -905,11 +905,11 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
-          padding: 0 120px;
+          padding: 0 160px;
         }
         .ac-page-num {
           position: fixed;
-          bottom: 18px;
+          bottom: 22px;
           transform: translateX(-50%);
           font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
           font-size: 11px;
@@ -1276,7 +1276,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
               return;
             }
 
-            var topY = 54, botY = 50;
+            var topY = 70, botY = 58;
             if (vw < 740) {
               var safeTop = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-top') || '0', 10) || 0;
               var safeBot = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-bottom') || '0', 10) || 0;
@@ -2307,9 +2307,9 @@ struct EPUBBookmarkRibbonScrubber: View {
                             EPUBRibbonSwallowtail()
                                 .stroke(Color.white.opacity(isDark ? 0.22 : 0.35),lineWidth:0.5)
                         )
-                        .frame(width:thumbW,height:active ? 16.5 : 14.5)
+                        .frame(width:thumbW,height:active ? 15.5 : 13.5)
                         .shadow(color:accent.opacity(active ? 0.42 : 0.24),radius:active ? 4 : 2,y:1.5)
-                        .offset(x:x,y:2)
+                        .offset(x:x,y:0.5)
                         .animation(.easeOut(duration:0.14),value:active)
                 }
                 .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
@@ -2861,9 +2861,9 @@ struct EPUBPane: View {
 
                     if let panel = activePanel {
                         floatingPanel(panel:panel,book:book)
-                            .padding(.leading,14)
-                            .padding(.top,50)
-                            .padding(.bottom,16)
+                            .padding(.leading,20)
+                            .padding(.top,56)
+                            .padding(.bottom,20)
                             .transition(.opacity.combined(with:.move(edge:.leading)))
                     }
                 }
@@ -3002,14 +3002,15 @@ struct EPUBPane: View {
                 .buttonStyle(.plain)
                 .help(model.localized("高亮与笔记"))
             }
-            .padding(2)
+            .padding(.horizontal,4)
+            .padding(.vertical,2)
             .background(pillBg,in:Capsule())
             .overlay(Capsule().strokeBorder(pillBorder,lineWidth:0.6))
             .shadow(color:.black.opacity(isDarkTheme ? 0.32 : 0.08),radius:8,y:2)
 
             Spacer()
 
-            HStack(spacing:8) {
+            HStack(spacing:10) {
                 if pageCount > 1 {
                     EPUBBookmarkRibbonScrubber(
                         value:Binding(
@@ -3024,7 +3025,7 @@ struct EPUBPane: View {
                         accent:model.accentColor,
                         inkColor:subFg,
                         isDark:isDarkTheme,
-                        trackWidth:98
+                        trackWidth:104
                     )
                     .padding(.leading,10)
 
@@ -3045,15 +3046,16 @@ struct EPUBPane: View {
                     appearancePopover
                 }
             }
-            .padding(2)
+            .padding(.horizontal,4)
+            .padding(.vertical,2)
             .background(pillBg,in:Capsule())
             .overlay(Capsule().strokeBorder(pillBorder,lineWidth:0.6))
             .shadow(color:.black.opacity(isDarkTheme ? 0.32 : 0.08),radius:8,y:2)
         }
-        .padding(.leading,model.fullScreen ? 16 : 78)
-        .padding(.trailing,16)
-        .padding(.top,8)
-        .padding(.bottom,6)
+        .padding(.leading,model.fullScreen ? 22 : 86)
+        .padding(.trailing,22)
+        .padding(.top,10)
+        .padding(.bottom,8)
         .onHover { inside in
             hideChromeTask?.cancel()
             topBarHovered = inside
