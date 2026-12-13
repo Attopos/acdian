@@ -239,6 +239,7 @@ function renderInlineMarkdown(text) {
 function renderCommentMarkdown(raw) {
   const parts=raw.split(/(```[^\n]*\n[\s\S]*?```)/g);
   const html=[];
+  let olCount=0;
   for(const part of parts) {
     if(!part)continue;
     if(part.startsWith('```')&&part.endsWith('```')) {
@@ -250,16 +251,34 @@ function renderCommentMarkdown(raw) {
     const lines=part.split('\n');
     let list=null,para=[];
     const flushPara=()=>{if(para.length){html.push('<p>'+para.map(renderInlineMarkdown).join('<br>')+'</p>');para=[];}};
-    const flushList=()=>{if(list){html.push('<'+list.tag+' class="cm-comment-list">'+list.items.map(s=>'<li>'+renderInlineMarkdown(s)+'</li>').join('')+'</'+list.tag+'>');list=null;}};
+    const flushList=()=>{
+      if(list){
+        const attr=list.tag==='ol'&&list.start>1?` start="${list.start}"`:'';
+        html.push('<'+list.tag+' class="cm-comment-list"'+attr+'>'+list.items.map(s=>'<li>'+renderInlineMarkdown(s)+'</li>').join('')+'</'+list.tag+'>');
+        list=null;
+      }
+    };
     for(const line of lines) {
       if(!line.trim()){flushPara();flushList();continue;}
       const ul=/^\s*[-*•]\s+(.+)$/.exec(line);
       if(ul){flushPara();if(!list||list.tag!=='ul'){flushList();list={tag:'ul',items:[]};}list.items.push(ul[1]);continue;}
-      const ol=/^\s*\d+\.\s+(.+)$/.exec(line);
-      if(ol){flushPara();if(!list||list.tag!=='ol'){flushList();list={tag:'ol',items:[]};}list.items.push(ol[1]);continue;}
+      const ol=/^\s*(\d+)\.\s+(.+)$/.exec(line);
+      if(ol){
+        flushPara();
+        if(!list||list.tag!=='ol'){
+          flushList();
+          const start=olCount>0?olCount+1:Math.max(1,Number(ol[1]));
+          list={tag:'ol',start,items:[]};
+          olCount=start-1;
+        }
+        list.items.push(ol[2]);
+        olCount++;
+        continue;
+      }
       const bq=/^\s*>\s?(.*)$/.exec(line);
       if(bq){flushPara();flushList();html.push('<blockquote class="cm-comment-bq">'+renderInlineMarkdown(bq[1])+'</blockquote>');continue;}
       flushList();
+      if(/^\s*(?:#{1,6}\s+|(?:---+|\*\*\*+)\s*$)/.test(line))olCount=0;
       para.push(line);
     }
     flushPara();flushList();
