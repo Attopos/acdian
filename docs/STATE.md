@@ -5,13 +5,13 @@
 ## 现在
 
 Mac 和 iOS 版 **1.8.0**（Mind Palace 架构升级版，iOS Build 5 已发 TestFlight）。
-- 页面光标与纯日期 frontmatter 修复（2026-12-13，`Resources/live-editor.js`）：纯 `date` frontmatter 始终折叠为右上角日期邮戳，不再因初始光标落在偏移 `0` 而误展多余日期框；统一修正打开页面、恢复会话、标题与正文互跳、回顶及 `Backspace` 在 frontmatter 边界的光标落点。
-- 全局搜索性能、分组区分、静默刷新与回车修复（2026-12-13，`Sources/AppModel.swift`、`Sources/QuickJump.swift`、`Sources/CommandPalette.swift`、`Sources/Localization.swift`）：`VaultSearchView` 改为后台异步搜索 + 35ms 防抖 + `LazyVStack` + 偏移窗口快速摘录，分区展示「标题匹配」与「正文提到」；切回 App 或打开面板时静默刷新磁盘新增文件；`PaletteKeyHandler` 接管回车、方向键与 Esc。
-- 全局图书花边滚动条、首页留白贴纸（Ex Libris）、自适应 115% 宽表、`PaperSurface` 柔噪棉纸、左缘模块轮盘与 `⌘,` 双栏设置弹窗均已落地。
+- 贴纸画布原生 CoreAnimation 重写（2026-12-13，`Sources/StickerStore.swift`）：将 `StickerCanvasItem` 改为单层 `NSView` + `CALayer`（`shouldRasterize` 纹理缓存、`CATransaction.setDisableActions(true)` 直接驱动 `mouseDragged` 位移/旋转/缩放），拖动与缩放旋转全程零 SwiftUI 重排，彻底消除卡顿。
+- 页面光标与纯日期 frontmatter 修复（2026-12-13，`Resources/live-editor.js`）：纯 `date` frontmatter 始终折叠为右上角邮戳，统一修正打开页面、恢复会话、标题与正文互跳、回顶及 `Backspace` 在 frontmatter 边界的光标落点。
+- 全局搜索性能、分组区分、静默刷新与回车修复（2026-12-13，`Sources/AppModel.swift`、`Sources/QuickJump.swift`、`Sources/CommandPalette.swift`、`Sources/Localization.swift`）：异步搜索 + 防抖 + `LazyVStack`、分区展示「标题匹配」与「正文提到」、静默发现磁盘新增文件、`PaletteKeyHandler` 接管回车与方向键。
 
 ## 下一步
 
-- 在 ACdian Mac 端核验纯日期 frontmatter 页面的初始光标与标题/正文切换，以及 `⇧⌘F` 搜索分组与流畅度。
+- 在 ACdian Mac 端核验贴纸拖动/旋转/缩放顺滑度、纯日期页光标与 `⇧⌘F` 搜索体验。
 
 ## 注意
 

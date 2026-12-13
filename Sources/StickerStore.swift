@@ -2,7 +2,9 @@ import Foundation
 import SwiftUI
 #if os(macOS)
 import AppKit
+import CoreImage
 import ImageIO
+import QuartzCore
 import UniformTypeIdentifiers
 #endif
 
@@ -170,6 +172,31 @@ enum StickerImages {
         guard let cg = CGImageSourceCreateThumbnailAtIndex(source,0,options as CFDictionary) else { return NSImage(contentsOf:url) }
         return NSImage(cgImage:cg,size:NSSize(width:cg.width,height:cg.height))
     }
+
+    static func cgImage(from image: NSImage, inverted: Bool = false) -> CGImage? {
+        var rect = CGRect(origin:.zero,size:image.size)
+        guard let base = image.cgImage(forProposedRect:&rect,context:nil,hints:nil) else {
+            let w = max(1,Int(ceil(image.size.width * 2))), h = max(1,Int(ceil(image.size.height * 2)))
+            guard let ctx = CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:0,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext:ctx,flipped:false)
+            image.draw(in:CGRect(x:0,y:0,width:w,height:h))
+            NSGraphicsContext.restoreGraphicsState()
+            guard let rendered = ctx.makeImage() else { return nil }
+            return inverted ? invertRGB(rendered) : rendered
+        }
+        return inverted ? invertRGB(base) : base
+    }
+
+    private static let ciContext = CIContext(options:nil)
+
+    private static func invertRGB(_ cg: CGImage) -> CGImage {
+        let input = CIImage(cgImage:cg)
+        guard let filter = CIFilter(name:"CIColorInvert") else { return cg }
+        filter.setValue(input,forKey:kCIInputImageKey)
+        guard let out = filter.outputImage, let result = ciContext.createCGImage(out,from:input.extent) else { return cg }
+        return result
+    }
 }
 
 struct HomepageStickerCanvas: View {
@@ -223,11 +250,6 @@ private struct StickerCanvasStage: View {
                 let showRight = rightMarginW >= 72
                 let showLeft = leftMarginW >= 64
                 ZStack {
-                    if editing && state.activeID != nil {
-                        Color.clear
-                            .contentShape(Rectangle())
-                            .onTapGesture { state.select(nil) }
-                    }
                     if editing && (showLeft || showRight) {
                         HStack(spacing:0) {
                             if showLeft {
@@ -251,32 +273,25 @@ private struct StickerCanvasStage: View {
                         .allowsHitTesting(false)
                     }
                     if showRight, let root {
-                        ForEach(items) { sticker in
-                            if sticker.side == .right || showLeft {
-                                let isActive = editing && state.activeID == sticker.id
-                                StickerCanvasItem(
-                                    sticker:sticker,
-                                    root:root,
-                                    accent:accent,
-                                    canvasSize:geo.size,
-                                    viewportHeight:max(1,viewportHeight),
-                                    leftMarginWidth:leftMarginW,
-                                    rightMarginWidth:rightMarginW,
-                                    editing:editing,
-                                    isActive:isActive,
-                                    localized:localized,
-                                    onSelect:{ state.select(sticker.id) },
-                                    onStartEdit:{ state.enterEdit(selecting:sticker.id) },
-                                    onUpdate:onUpdate,
-                                    onDelete:{ onDelete(sticker.id) }
-                                )
-                                .zIndex(isActive ? 10 : 0)
-                            }
-                        }
+                        StickerInteractiveCanvas(
+                            items:items.filter { $0.side == .right || showLeft },
+                            root:root,
+                            accent:NSColor(accent),
+                            canvasSize:geo.size,
+                            viewportHeight:max(1,viewportHeight),
+                            leftMarginWidth:leftMarginW,
+                            rightMarginWidth:rightMarginW,
+                            editing:editing,
+                            activeID:editing ? state.activeID : nil,
+                            localized:localized,
+                            onSelect:{ state.select($0) },
+                            onStartEdit:{ state.enterEdit(selecting:$0) },
+                            onUpdate:onUpdate,
+                            onDelete:onDelete
+                        )
                     }
                 }
                 .frame(width:vw,height:vh)
-                .coordinateSpace(name:"stickerCanvas")
             }
         }
     }
@@ -327,279 +342,613 @@ private struct StickerEditKeyCatcher: NSViewRepresentable {
     }
 }
 
-private struct StickerImageLayer: View, Equatable {
-    let image: NSImage
-    let size: CGFloat
-    let multiply: Bool
-    let isDark: Bool
-
-    static func == (lhs: StickerImageLayer, rhs: StickerImageLayer) -> Bool {
-        lhs.image === rhs.image && lhs.size == rhs.size && lhs.multiply == rhs.multiply && lhs.isDark == rhs.isDark
-    }
-
-    var body: some View {
-        Group {
-            if multiply && isDark {
-                Image(nsImage:image)
-                    .resizable()
-                    .scaledToFit()
-                    .colorInvert()
-                    .opacity(0.78)
-                    .blendMode(.screen)
-            } else {
-                Image(nsImage:image)
-                    .resizable()
-                    .scaledToFit()
-                    .saturation(isDark && !multiply ? 0.9 : 1)
-                    .brightness(isDark && !multiply ? -0.09 : 0)
-                    .opacity(isDark && !multiply ? 0.92 : 1)
-                    .blendMode(multiply ? .multiply : .normal)
-            }
-        }
-        .frame(width:size,height:size)
-        .shadow(color:multiply ? .clear : .black.opacity(isDark ? 0.32 : 0.09),radius:4,y:1.5)
-    }
-}
-
-private struct StickerCanvasItem: View {
-    private static let minRatio: Double = 0.16
-    private static let maxRatio: Double = 1.80
-    private static let maxMarginScale: CGFloat = 1.65
-
-    @Environment(\.colorScheme) private var colorScheme
-    let sticker: HomepageSticker
+private struct StickerInteractiveCanvas: NSViewRepresentable {
+    let items: [HomepageSticker]
     let root: URL
-    let accent: Color
+    let accent: NSColor
     let canvasSize: CGSize
     let viewportHeight: CGFloat
     let leftMarginWidth: CGFloat
     let rightMarginWidth: CGFloat
     let editing: Bool
-    let isActive: Bool
+    let activeID: String?
     let localized: (String) -> String
-    let onSelect: () -> Void
-    let onStartEdit: () -> Void
+    let onSelect: (String?) -> Void
+    let onStartEdit: (String) -> Void
     let onUpdate: (HomepageSticker) -> Void
-    let onDelete: () -> Void
+    let onDelete: (String) -> Void
 
-    @State private var loadedImage: NSImage?
-    @State private var hovering = false
-    @State private var dragStart: CGPoint?
-    @State private var rotateStartAngle: Double?
-    @State private var rotateBaseDegrees: Double?
-    @State private var liveOffset: CGSize = .zero
-    @State private var liveRatio: Double?
-    @State private var liveRotation: Double?
-
-    private var storedRatio: Double {
-        let raw = sticker.size > 2.0 ? sticker.size / 240.0 : sticker.size
-        return min(Self.maxRatio,max(Self.minRatio,raw))
+    func makeNSView(context: Context) -> StageView {
+        let view = StageView()
+        apply(to:view)
+        return view
     }
 
-    private var activeMarginWidth: CGFloat {
-        sticker.side == .left ? leftMarginWidth : rightMarginWidth
+    func updateNSView(_ nsView: StageView, context: Context) {
+        apply(to:nsView)
     }
 
-    private func resolvedSize(for ratio: Double) -> CGFloat {
-        let baseMargin = max(64,activeMarginWidth)
-        let cap = max(44,baseMargin * Self.maxMarginScale)
-        return min(cap,max(44,rightMarginWidth * CGFloat(ratio)))
+    private func apply(to view: StageView) {
+        view.configure(
+            items:items,
+            root:root,
+            accent:accent,
+            canvasSize:canvasSize,
+            viewportHeight:viewportHeight,
+            leftMarginWidth:leftMarginWidth,
+            rightMarginWidth:rightMarginWidth,
+            editing:editing,
+            activeID:activeID,
+            localized:localized,
+            onSelect:onSelect,
+            onStartEdit:onStartEdit,
+            onUpdate:onUpdate,
+            onDelete:onDelete
+        )
     }
 
-    var body: some View {
-        let baseSize = resolvedSize(for:storedRatio)
-        let targetSize = liveRatio.map { resolvedSize(for:$0) } ?? baseSize
-        let liveScale = baseSize > 0 ? targetSize / baseSize : 1
-        let currentRot = liveRotation ?? sticker.rotation
-        let basePos = resolvedPosition(size:baseSize)
-        let isDragging = dragStart != nil
-        let isRotating = liveRotation != nil
-        let isScaling = liveRatio != nil
-        let showAllHandles = isActive && !isDragging && !isRotating && !isScaling
-        ZStack {
-            if let image = loadedImage ?? StickerImages.cached(for:sticker.file,root:root) {
-                ZStack {
-                    StickerImageLayer(image:image,size:baseSize,multiply:sticker.multiply,isDark:colorScheme == .dark)
-                        .equatable()
-                        .scaleEffect(liveScale)
-                        .rotationEffect(.degrees(currentRot))
-                    if editing && !isActive && hovering {
-                        RoundedRectangle(cornerRadius:8,style:.continuous)
-                            .strokeBorder(accent.opacity(0.35),style:StrokeStyle(lineWidth:1,dash:[4,3]))
-                            .frame(width:baseSize + 10,height:baseSize + 10)
-                            .rotationEffect(.degrees(currentRot))
-                            .allowsHitTesting(false)
-                    }
-                    if isActive {
-                        RoundedRectangle(cornerRadius:8,style:.continuous)
-                            .strokeBorder(accent.opacity(0.65),style:StrokeStyle(lineWidth:1,dash:[4,3]))
-                            .frame(width:targetSize + 14,height:targetSize + 14)
-                            .rotationEffect(.degrees(currentRot))
-                            .overlay(alignment:.topLeading) {
-                                if showAllHandles {
-                                    handleButton(icon:"xmark",tint:accent) { onDelete() }
-                                        .offset(x:-10,y:-10)
-                                }
-                            }
-                            .overlay(alignment:.bottomLeading) {
-                                if showAllHandles {
-                                    handleButton(icon:sticker.multiply ? "seal.fill" : "seal",tint:sticker.multiply ? accent : .secondary) {
-                                        var next = sticker; next.multiply.toggle(); onUpdate(next)
-                                    }
-                                    .offset(x:-10,y:10)
-                                }
-                            }
-                            .overlay(alignment:.topTrailing) {
-                                if showAllHandles || isRotating {
-                                    handleGlyph(icon:"arrow.clockwise",tint:accent)
-                                        .offset(x:10,y:-10)
-                                        .gesture(DragGesture(coordinateSpace:.named("stickerCanvas")).onChanged { value in
-                                            let angle = atan2(Double(value.location.y - basePos.y),Double(value.location.x - basePos.x)) * 180 / .pi
-                                            if rotateStartAngle == nil {
-                                                rotateStartAngle = angle
-                                                rotateBaseDegrees = sticker.rotation
-                                            }
-                                            liveRotation = (rotateBaseDegrees ?? sticker.rotation) + (angle - (rotateStartAngle ?? angle))
-                                        }.onEnded { _ in
-                                            if let r = liveRotation {
-                                                var next = sticker; next.rotation = r; onUpdate(next)
-                                            }
-                                            rotateStartAngle = nil; rotateBaseDegrees = nil; liveRotation = nil
-                                        })
-                                }
-                            }
-                            .overlay(alignment:.bottomTrailing) {
-                                if showAllHandles || isScaling {
-                                    handleGlyph(icon:"arrow.up.left.and.arrow.down.right",tint:accent)
-                                        .offset(x:10,y:10)
-                                        .gesture(DragGesture(coordinateSpace:.named("stickerCanvas")).onChanged { value in
-                                            let dist = hypot(Double(value.location.x - basePos.x),Double(value.location.y - basePos.y)) * 1.42
-                                            let nextRatio = dist / max(1,Double(rightMarginWidth))
-                                            liveRatio = min(Self.maxRatio,max(Self.minRatio,nextRatio))
-                                        }.onEnded { _ in
-                                            if let r = liveRatio {
-                                                var next = sticker; next.size = r; onUpdate(next)
-                                            }
-                                            liveRatio = nil
-                                        })
-                                }
-                            }
+    final class StageView: NSView {
+        private static let minRatio: Double = 0.16
+        private static let maxRatio: Double = 1.80
+        private static let maxMarginScale: CGFloat = 1.65
+
+        private enum HandleKind: CaseIterable { case delete, multiply, rotate, scale }
+        private enum Interaction {
+            case move(id: String, startMouse: CGPoint, startCenter: CGPoint, baseSize: CGFloat, currentPoint: CGPoint, moved: Bool)
+            case rotate(id: String, center: CGPoint, startAngle: Double, baseDegrees: Double, currentDegrees: Double)
+            case scale(id: String, center: CGPoint, baseSize: CGFloat, rotation: Double, currentRatio: Double)
+        }
+
+        private final class Node {
+            let root = CALayer()
+            let imageHolder = CALayer()
+            let imageLayer = CALayer()
+            let borderLayer = CAShapeLayer()
+            var handles: [HandleKind: CALayer] = [:]
+            var sticker: HomepageSticker
+            var baseSize: CGFloat = 100
+            var basePos: CGPoint = .zero
+            var renderedFile: String = ""
+            var renderedMultiply: Bool = false
+            var renderedDark: Bool = false
+            var loadingTask: Task<Void, Never>?
+
+            init(sticker: HomepageSticker) {
+                self.sticker = sticker
+                root.anchorPoint = CGPoint(x:0.5,y:0.5)
+                imageHolder.anchorPoint = CGPoint(x:0.5,y:0.5)
+                imageLayer.contentsGravity = .resizeAspect
+                imageHolder.addSublayer(imageLayer)
+                root.addSublayer(imageHolder)
+                borderLayer.fillColor = nil
+                borderLayer.lineWidth = 1
+                borderLayer.lineDashPattern = [4,3]
+                root.addSublayer(borderLayer)
+                for kind in HandleKind.allCases {
+                    let h = CALayer()
+                    h.bounds = CGRect(x:0,y:0,width:22,height:22)
+                    h.cornerRadius = 11
+                    h.borderWidth = 1
+                    h.shadowColor = NSColor.black.cgColor
+                    h.shadowOpacity = 0.14
+                    h.shadowRadius = 2.5
+                    h.shadowOffset = CGSize(width:0,height:1)
+                    h.isHidden = true
+                    let glyph = CALayer()
+                    glyph.frame = CGRect(x:5,y:5,width:12,height:12)
+                    glyph.contentsGravity = .resizeAspect
+                    h.addSublayer(glyph)
+                    root.addSublayer(h)
+                    handles[kind] = h
+                }
+            }
+        }
+
+        private var items: [HomepageSticker] = []
+        private var nodes: [String: Node] = [:]
+        private var rootURL: URL?
+        private var accentColor: NSColor = .systemPink
+        private var canvasSize: CGSize = .zero
+        private var viewportHeight: CGFloat = 1
+        private var leftMarginWidth: CGFloat = 0
+        private var rightMarginWidth: CGFloat = 0
+        private var editing = false
+        private var activeID: String?
+        private var hoveredID: String?
+        private var localized: (String) -> String = { $0 }
+        private var onSelect: (String?) -> Void = { _ in }
+        private var onStartEdit: (String) -> Void = { _ in }
+        private var onUpdate: (HomepageSticker) -> Void = { _ in }
+        private var onDelete: (String) -> Void = { _ in }
+        private var interaction: Interaction?
+        private var trackingArea: NSTrackingArea?
+        private var menuTargetID: String?
+
+        override var isFlipped: Bool { true }
+
+        override init(frame frameRect: NSRect) {
+            super.init(frame:frameRect)
+            wantsLayer = true
+            layer?.masksToBounds = false
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        deinit {
+            for node in nodes.values { node.loadingTask?.cancel() }
+        }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let trackingArea { removeTrackingArea(trackingArea) }
+            let area = NSTrackingArea(rect:bounds,options:[.mouseMoved,.mouseEnteredAndExited,.activeInKeyWindow,.inVisibleRect],owner:self,userInfo:nil)
+            addTrackingArea(area)
+            trackingArea = area
+        }
+
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            syncLayers()
+        }
+
+        private var isDark: Bool {
+            effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua
+        }
+
+        private var backingScale: CGFloat {
+            window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        }
+
+        func configure(
+            items: [HomepageSticker],
+            root: URL,
+            accent: NSColor,
+            canvasSize: CGSize,
+            viewportHeight: CGFloat,
+            leftMarginWidth: CGFloat,
+            rightMarginWidth: CGFloat,
+            editing: Bool,
+            activeID: String?,
+            localized: @escaping (String) -> String,
+            onSelect: @escaping (String?) -> Void,
+            onStartEdit: @escaping (String) -> Void,
+            onUpdate: @escaping (HomepageSticker) -> Void,
+            onDelete: @escaping (String) -> Void
+        ) {
+            self.items = items
+            self.rootURL = root
+            self.accentColor = accent
+            self.canvasSize = canvasSize
+            self.viewportHeight = viewportHeight
+            self.leftMarginWidth = leftMarginWidth
+            self.rightMarginWidth = rightMarginWidth
+            self.editing = editing
+            self.activeID = activeID
+            self.localized = localized
+            self.onSelect = onSelect
+            self.onStartEdit = onStartEdit
+            self.onUpdate = onUpdate
+            self.onDelete = onDelete
+            if !editing { hoveredID = nil }
+            syncLayers()
+        }
+
+        private func storedRatio(for sticker: HomepageSticker) -> Double {
+            let raw = sticker.size > 2.0 ? sticker.size / 240.0 : sticker.size
+            return min(Self.maxRatio,max(Self.minRatio,raw))
+        }
+
+        private func resolvedSize(for sticker: HomepageSticker, ratio: Double) -> CGFloat {
+            let sideWidth = sticker.side == .left ? leftMarginWidth : rightMarginWidth
+            let baseMargin = max(64,sideWidth)
+            let cap = max(44,baseMargin * Self.maxMarginScale)
+            return min(cap,max(44,rightMarginWidth * CGFloat(ratio)))
+        }
+
+        private func horizontalBounds(side: HomepageSticker.Side, size: CGFloat) -> (minX: CGFloat, maxX: CGFloat) {
+            let half = size / 2
+            let pad: CGFloat = 14
+            if side == .left {
+                let maxX = leftMarginWidth - half - 10
+                let minX = min(maxX,half + pad)
+                return (minX,maxX)
+            } else {
+                let minX = canvasSize.width - rightMarginWidth + half + 10
+                let maxX = max(minX,canvasSize.width - half - pad)
+                return (minX,maxX)
+            }
+        }
+
+        private func resolvedPosition(for sticker: HomepageSticker, size: CGFloat) -> CGPoint {
+            let half = size / 2
+            let minY = half + 16
+            let maxY = max(minY,canvasSize.height - half - 16)
+            let y = min(maxY,max(minY,CGFloat(max(0,sticker.relY)) * viewportHeight))
+            let bounds = horizontalBounds(side:sticker.side,size:size)
+            let x = bounds.minX + CGFloat(min(1,max(0,sticker.relX))) * (bounds.maxX - bounds.minX)
+            return CGPoint(x:x,y:y)
+        }
+
+        private func clampedPosition(_ raw: CGPoint, size: CGFloat) -> (point: CGPoint, side: HomepageSticker.Side, relX: Double, relY: Double) {
+            let half = size / 2
+            let minY = half + 16
+            let maxY = max(minY,canvasSize.height - half - 16)
+            let cy = min(maxY,max(minY,raw.y))
+            let relY = Double(cy / viewportHeight)
+            let side: HomepageSticker.Side = (raw.x < canvasSize.width / 2 && leftMarginWidth >= 64) ? .left : .right
+            let bounds = horizontalBounds(side:side,size:size)
+            let cx = min(bounds.maxX,max(bounds.minX,raw.x))
+            let relX = bounds.maxX > bounds.minX ? Double((cx - bounds.minX) / (bounds.maxX - bounds.minX)) : 0.5
+            return (CGPoint(x:cx,y:cy),side,relX,relY)
+        }
+
+        private func syncLayers() {
+            guard let hostLayer = layer else { return }
+            let dark = isDark
+            let scale = backingScale
+            let validIDs = Set(items.map(\.id))
+            for (id, node) in nodes where !validIDs.contains(id) {
+                node.loadingTask?.cancel()
+                node.root.removeFromSuperlayer()
+                nodes.removeValue(forKey:id)
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            for sticker in items {
+                let node: Node
+                if let existing = nodes[sticker.id] {
+                    node = existing
+                    node.sticker = sticker
+                } else {
+                    node = Node(sticker:sticker)
+                    nodes[sticker.id] = node
+                    hostLayer.addSublayer(node.root)
+                }
+                let ratio = storedRatio(for:sticker)
+                let size = resolvedSize(for:sticker,ratio:ratio)
+                let pos = resolvedPosition(for:sticker,size:size)
+                node.baseSize = size
+                node.basePos = pos
+
+                let isInteractingThis: Bool
+                switch interaction {
+                case .move(let id, _, _, _, _, _), .rotate(let id, _, _, _, _), .scale(let id, _, _, _, _):
+                    isInteractingThis = (id == sticker.id)
+                case nil:
+                    isInteractingThis = false
+                }
+
+                let isActive = editing && activeID == sticker.id
+                let isHovered = editing && !isActive && hoveredID == sticker.id
+                node.root.zPosition = isActive ? 10 : 0
+
+                if !isInteractingThis {
+                    let frameSize = size + 14
+                    node.root.bounds = CGRect(x:0,y:0,width:frameSize,height:frameSize)
+                    node.root.position = pos
+                    node.root.transform = CATransform3DMakeRotation(CGFloat(sticker.rotation * .pi / 180),0,0,1)
+                    node.imageHolder.bounds = CGRect(x:0,y:0,width:size,height:size)
+                    node.imageHolder.position = CGPoint(x:frameSize / 2,y:frameSize / 2)
+                    node.imageLayer.frame = node.imageHolder.bounds
+                }
+
+                updateImageAppearance(node:node,dark:dark,scale:scale)
+                updateChrome(node:node,isActive:isActive,isHovered:isHovered,interacting:isInteractingThis,dark:dark,scale:scale)
+            }
+            CATransaction.commit()
+        }
+
+        private func updateImageAppearance(node: Node, dark: Bool, scale: CGFloat) {
+            guard let rootURL else { return }
+            let sticker = node.sticker
+            let needsReload = node.renderedFile != sticker.file || node.renderedMultiply != sticker.multiply || node.renderedDark != dark || node.imageLayer.contents == nil
+            if needsReload {
+                node.renderedFile = sticker.file
+                node.renderedMultiply = sticker.multiply
+                node.renderedDark = dark
+                if let cached = StickerImages.cached(for:sticker.file,root:rootURL) {
+                    node.imageLayer.contents = StickerImages.cgImage(from:cached,inverted:sticker.multiply && dark)
+                } else {
+                    node.loadingTask?.cancel()
+                    let file = sticker.file
+                    let invert = sticker.multiply && dark
+                    node.loadingTask = Task { @MainActor [weak self, weak node] in
+                        let img = await StickerImages.loadAsync(for:file,root:rootURL)
+                        guard let self, let node, !Task.isCancelled, node.sticker.file == file else { return }
+                        if let img {
+                            CATransaction.begin()
+                            CATransaction.setDisableActions(true)
+                            node.imageLayer.contents = StickerImages.cgImage(from:img,inverted:invert)
+                            CATransaction.commit()
+                            self.needsDisplay = true
+                        }
                     }
                 }
-                .contentShape(Rectangle())
-                .onHover { hovering = editing && !isActive && $0 }
-                .onTapGesture(count:editing ? 1 : 2) {
-                    if !editing {
-                        onStartEdit()
-                    } else if !isActive {
-                        onSelect()
+            }
+            if sticker.multiply && dark {
+                node.imageHolder.opacity = 0.78
+                node.imageHolder.compositingFilter = "screenBlendMode"
+                node.imageHolder.shadowOpacity = 0
+                node.imageHolder.shouldRasterize = false
+            } else if sticker.multiply {
+                node.imageHolder.opacity = 1
+                node.imageHolder.compositingFilter = "multiplyBlendMode"
+                node.imageHolder.shadowOpacity = 0
+                node.imageHolder.shouldRasterize = false
+            } else {
+                node.imageHolder.opacity = dark ? 0.92 : 1
+                node.imageHolder.compositingFilter = nil
+                node.imageHolder.shadowColor = NSColor.black.cgColor
+                node.imageHolder.shadowOpacity = dark ? 0.32 : 0.09
+                node.imageHolder.shadowRadius = 4
+                node.imageHolder.shadowOffset = CGSize(width:0,height:1.5)
+                node.imageHolder.shouldRasterize = true
+                node.imageHolder.rasterizationScale = scale
+            }
+        }
+
+        private func updateChrome(node: Node, isActive: Bool, isHovered: Bool, interacting: Bool, dark: Bool, scale: CGFloat) {
+            let w = node.root.bounds.width
+            let h = node.root.bounds.height
+            if isActive {
+                node.borderLayer.isHidden = false
+                node.borderLayer.strokeColor = accentColor.withAlphaComponent(0.65).cgColor
+                node.borderLayer.path = CGPath(roundedRect:CGRect(x:0,y:0,width:w,height:h),cornerWidth:8,cornerHeight:8,transform:nil)
+            } else if isHovered {
+                node.borderLayer.isHidden = false
+                node.borderLayer.strokeColor = accentColor.withAlphaComponent(0.35).cgColor
+                node.borderLayer.path = CGPath(roundedRect:CGRect(x:2,y:2,width:w - 4,height:h - 4),cornerWidth:8,cornerHeight:8,transform:nil)
+            } else {
+                node.borderLayer.isHidden = true
+            }
+
+            let canvasBg = (dark ? NSColor(white:0.12,alpha:1) : NSColor(red:0.973,green:0.961,blue:0.933,alpha:1)).cgColor
+            let borderBg = (dark ? NSColor.white.withAlphaComponent(0.14) : NSColor.black.withAlphaComponent(0.10)).cgColor
+            let positions: [HandleKind: CGPoint] = [
+                .delete: CGPoint(x:0,y:0),
+                .multiply: CGPoint(x:0,y:h),
+                .rotate: CGPoint(x:w,y:0),
+                .scale: CGPoint(x:w,y:h)
+            ]
+            let showAll = isActive && !interacting
+            for kind in HandleKind.allCases {
+                guard let handle = node.handles[kind] else { continue }
+                let show: Bool
+                if showAll {
+                    show = true
+                } else if isActive {
+                    switch (kind, interaction) {
+                    case (.rotate, .rotate): show = true
+                    case (.scale, .scale): show = true
+                    default: show = false
+                    }
+                } else {
+                    show = false
+                }
+                handle.isHidden = !show
+                if show {
+                    handle.position = positions[kind] ?? .zero
+                    handle.backgroundColor = canvasBg
+                    handle.borderColor = borderBg
+                    handle.contentsScale = scale
+                    let symbolName: String
+                    let tint: NSColor
+                    switch kind {
+                    case .delete: symbolName = "xmark"; tint = accentColor
+                    case .multiply: symbolName = node.sticker.multiply ? "seal.fill" : "seal"; tint = node.sticker.multiply ? accentColor : .secondaryLabelColor
+                    case .rotate: symbolName = "arrow.clockwise"; tint = accentColor
+                    case .scale: symbolName = "arrow.up.left.and.arrow.down.right"; tint = accentColor
+                    }
+                    if let glyph = handle.sublayers?.first {
+                        glyph.contents = symbolCGImage(name:symbolName,tint:tint)
+                        glyph.contentsScale = scale
                     }
                 }
-                .gesture(isActive ? DragGesture(coordinateSpace:.named("stickerCanvas")).onChanged { value in
-                    if dragStart == nil { dragStart = basePos }
-                    let raw = CGPoint(x:(dragStart?.x ?? basePos.x) + value.translation.width,y:(dragStart?.y ?? basePos.y) + value.translation.height)
-                    let clamped = clampedPosition(raw,size:baseSize).point
-                    liveOffset = CGSize(width:clamped.x - basePos.x,height:clamped.y - basePos.y)
-                }.onEnded { value in
-                    let start = dragStart ?? basePos
-                    let raw = CGPoint(x:start.x + value.translation.width,y:start.y + value.translation.height)
-                    let clamped = clampedPosition(raw,size:baseSize)
-                    var next = sticker
+            }
+        }
+
+        private func symbolCGImage(name: String, tint: NSColor) -> CGImage? {
+            let config = NSImage.SymbolConfiguration(pointSize:10,weight:.semibold).applying(NSImage.SymbolConfiguration(paletteColors:[tint]))
+            guard let img = NSImage(systemSymbolName:name,accessibilityDescription:nil)?.withSymbolConfiguration(config) else { return nil }
+            var rect = CGRect(origin:.zero,size:img.size)
+            return img.cgImage(forProposedRect:&rect,context:nil,hints:nil)
+        }
+
+        private func localPoint(in node: Node, from canvasPoint: CGPoint) -> CGPoint {
+            let dx = canvasPoint.x - node.root.position.x
+            let dy = canvasPoint.y - node.root.position.y
+            let rad = -CGFloat(node.sticker.rotation * .pi / 180)
+            let c = cos(rad), s = sin(rad)
+            return CGPoint(x:dx * c - dy * s + node.root.bounds.width / 2,y:dx * s + dy * c + node.root.bounds.height / 2)
+        }
+
+        private func hitHandle(at point: CGPoint) -> (Node, HandleKind)? {
+            guard editing, let activeID, let node = nodes[activeID] else { return nil }
+            let local = localPoint(in:node,from:point)
+            for kind in HandleKind.allCases {
+                guard let handle = node.handles[kind], !handle.isHidden else { continue }
+                if hypot(local.x - handle.position.x,local.y - handle.position.y) <= 14 {
+                    return (node,kind)
+                }
+            }
+            return nil
+        }
+
+        private func hitNode(at point: CGPoint) -> Node? {
+            if editing, let activeID, let active = nodes[activeID] {
+                let local = localPoint(in:active,from:point)
+                if active.root.bounds.insetBy(dx:-4,dy:-4).contains(local) { return active }
+            }
+            for sticker in items.reversed() {
+                guard let node = nodes[sticker.id] else { continue }
+                let local = localPoint(in:node,from:point)
+                if node.root.bounds.contains(local) { return node }
+            }
+            return nil
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            let local = convert(point,from:superview)
+            guard bounds.contains(local) else { return nil }
+            if hitHandle(at:local) != nil || hitNode(at:local) != nil { return self }
+            if editing && activeID != nil, NSApp.currentEvent?.type == .leftMouseDown { return self }
+            return nil
+        }
+
+        override func mouseMoved(with event: NSEvent) {
+            guard editing, interaction == nil else { return }
+            let pt = convert(event.locationInWindow,from:nil)
+            let hit = hitNode(at:pt)?.sticker.id
+            let nextHover = (hit == activeID) ? nil : hit
+            if nextHover != hoveredID {
+                hoveredID = nextHover
+                syncLayers()
+            }
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            if hoveredID != nil {
+                hoveredID = nil
+                syncLayers()
+            }
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            let pt = convert(event.locationInWindow,from:nil)
+            if let (node, kind) = hitHandle(at:pt) {
+                switch kind {
+                case .delete:
+                    onDelete(node.sticker.id)
+                case .multiply:
+                    var next = node.sticker
+                    next.multiply.toggle()
+                    onUpdate(next)
+                case .rotate:
+                    let center = node.root.position
+                    let angle = atan2(Double(pt.y - center.y),Double(pt.x - center.x)) * 180 / .pi
+                    interaction = .rotate(id:node.sticker.id,center:center,startAngle:angle,baseDegrees:node.sticker.rotation,currentDegrees:node.sticker.rotation)
+                    syncLayers()
+                case .scale:
+                    let ratio = storedRatio(for:node.sticker)
+                    interaction = .scale(id:node.sticker.id,center:node.root.position,baseSize:node.baseSize,rotation:node.sticker.rotation,currentRatio:ratio)
+                    syncLayers()
+                }
+                return
+            }
+
+            if let node = hitNode(at:pt) {
+                if !editing {
+                    if event.clickCount == 2 { onStartEdit(node.sticker.id) }
+                    return
+                }
+                if activeID != node.sticker.id {
+                    onSelect(node.sticker.id)
+                    return
+                }
+                interaction = .move(id:node.sticker.id,startMouse:pt,startCenter:node.root.position,baseSize:node.baseSize,currentPoint:node.root.position,moved:false)
+                syncLayers()
+                return
+            }
+
+            if editing && activeID != nil {
+                onSelect(nil)
+            }
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let active = interaction else { return }
+            let pt = convert(event.locationInWindow,from:nil)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            switch active {
+            case .move(let id, let startMouse, let startCenter, let baseSize, _, _):
+                guard let node = nodes[id] else { break }
+                let raw = CGPoint(x:startCenter.x + (pt.x - startMouse.x),y:startCenter.y + (pt.y - startMouse.y))
+                let clamped = clampedPosition(raw,size:baseSize).point
+                node.root.position = clamped
+                interaction = .move(id:id,startMouse:startMouse,startCenter:startCenter,baseSize:baseSize,currentPoint:clamped,moved:true)
+            case .rotate(let id, let center, let startAngle, let baseDegrees, _):
+                guard let node = nodes[id] else { break }
+                let angle = atan2(Double(pt.y - center.y),Double(pt.x - center.x)) * 180 / .pi
+                let nextDeg = baseDegrees + (angle - startAngle)
+                node.root.transform = CATransform3DMakeRotation(CGFloat(nextDeg * .pi / 180),0,0,1)
+                interaction = .rotate(id:id,center:center,startAngle:startAngle,baseDegrees:baseDegrees,currentDegrees:nextDeg)
+            case .scale(let id, let center, let baseSize, let rotation, _):
+                guard let node = nodes[id] else { break }
+                let dist = hypot(Double(pt.x - center.x),Double(pt.y - center.y)) * 1.42
+                let nextRatio = min(Self.maxRatio,max(Self.minRatio,dist / max(1,Double(rightMarginWidth))))
+                let targetSize = resolvedSize(for:node.sticker,ratio:nextRatio)
+                let s = baseSize > 0 ? targetSize / baseSize : 1
+                let rot = CATransform3DMakeRotation(CGFloat(rotation * .pi / 180),0,0,1)
+                node.root.transform = CATransform3DConcat(CATransform3DMakeScale(s,s,1),rot)
+                interaction = .scale(id:id,center:center,baseSize:baseSize,rotation:rotation,currentRatio:nextRatio)
+            }
+            CATransaction.commit()
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            guard let active = interaction else { return }
+            interaction = nil
+            switch active {
+            case .move(let id, _, _, let baseSize, let currentPoint, let moved):
+                if moved, let node = nodes[id] {
+                    let clamped = clampedPosition(currentPoint,size:baseSize)
+                    var next = node.sticker
                     next.side = clamped.side
                     next.relX = clamped.relX
                     next.relY = clamped.relY
-                    next.size = storedRatio
+                    next.size = storedRatio(for:node.sticker)
                     onUpdate(next)
-                    dragStart = nil; liveOffset = .zero
-                } : nil)
-                .contextMenu {
-                    if editing {
-                        Button { var next = sticker; next.multiply.toggle(); onUpdate(next) } label: {
-                            Label(localized(sticker.multiply ? "普通模式" : "印章模式"),systemImage:"seal")
-                        }
-                        Button { var next = sticker; next.rotation = 0; onUpdate(next) } label: {
-                            Label(localized("重置角度"),systemImage:"arrow.counterclockwise")
-                        }
-                        Divider()
-                        Button(role:.destructive) { onDelete() } label: {
-                            Label(localized("删除"),systemImage:"trash")
-                        }
-                    }
                 }
-                .offset(liveOffset)
-                .position(basePos)
+            case .rotate(let id, _, _, _, let currentDegrees):
+                if let node = nodes[id] {
+                    var next = node.sticker
+                    next.rotation = currentDegrees
+                    onUpdate(next)
+                }
+            case .scale(let id, _, _, _, let currentRatio):
+                if let node = nodes[id] {
+                    var next = node.sticker
+                    next.size = currentRatio
+                    onUpdate(next)
+                }
             }
+            syncLayers()
         }
-        .onChange(of:isActive) { _, active in
-            if !active {
-                hovering = false
-                dragStart = nil
-                rotateStartAngle = nil
-                rotateBaseDegrees = nil
-                liveOffset = .zero
-                liveRatio = nil
-                liveRotation = nil
-            }
+
+        override func menu(for event: NSEvent) -> NSMenu? {
+            guard editing else { return nil }
+            let pt = convert(event.locationInWindow,from:nil)
+            guard let node = hitNode(at:pt) else { return nil }
+            menuTargetID = node.sticker.id
+            let menu = NSMenu()
+            let mul = NSMenuItem(title:localized(node.sticker.multiply ? "普通模式" : "印章模式"),action:#selector(toggleMultiplyMenu),keyEquivalent:"")
+            mul.target = self
+            menu.addItem(mul)
+            let reset = NSMenuItem(title:localized("重置角度"),action:#selector(resetRotationMenu),keyEquivalent:"")
+            reset.target = self
+            menu.addItem(reset)
+            menu.addItem(.separator())
+            let del = NSMenuItem(title:localized("删除"),action:#selector(deleteStickerMenu),keyEquivalent:"")
+            del.target = self
+            menu.addItem(del)
+            return menu
         }
-        .onChange(of:editing) { _, isEditing in
-            if !isEditing { hovering = false }
+
+        @objc private func toggleMultiplyMenu() {
+            guard let id = menuTargetID, let node = nodes[id] else { return }
+            var next = node.sticker; next.multiply.toggle(); onUpdate(next)
         }
-        .task(id:sticker.file) {
-            if loadedImage == nil {
-                loadedImage = await StickerImages.loadAsync(for:sticker.file,root:root)
-            }
+
+        @objc private func resetRotationMenu() {
+            guard let id = menuTargetID, let node = nodes[id] else { return }
+            var next = node.sticker; next.rotation = 0; onUpdate(next)
         }
-    }
 
-    private func handleButton(icon: String, tint: Color, action: @escaping () -> Void) -> some View {
-        Button(action:action) { handleGlyph(icon:icon,tint:tint) }.buttonStyle(.plain)
-    }
-
-    private func handleGlyph(icon: String, tint: Color) -> some View {
-        Image(systemName:icon)
-            .font(.system(size:9,weight:.semibold))
-            .foregroundStyle(tint)
-            .frame(width:22,height:22)
-            .background(Color.canvas,in:Circle())
-            .overlay(Circle().strokeBorder(Color.faint,lineWidth:1))
-            .shadow(color:.black.opacity(0.12),radius:3,y:1)
-    }
-
-    private func horizontalBounds(side: HomepageSticker.Side, size: CGFloat) -> (minX: CGFloat, maxX: CGFloat) {
-        let half = size / 2
-        let pad: CGFloat = 14
-        if side == .left {
-            let maxX = leftMarginWidth - half - 10
-            let minX = min(maxX,half + pad)
-            return (minX,maxX)
-        } else {
-            let minX = canvasSize.width - rightMarginWidth + half + 10
-            let maxX = max(minX,canvasSize.width - half - pad)
-            return (minX,maxX)
+        @objc private func deleteStickerMenu() {
+            guard let id = menuTargetID else { return }
+            onDelete(id)
         }
-    }
-
-    private func resolvedPosition(size: CGFloat) -> CGPoint {
-        let half = size / 2
-        let minY = half + 16
-        let maxY = max(minY,canvasSize.height - half - 16)
-        let y = min(maxY,max(minY,CGFloat(max(0,sticker.relY)) * viewportHeight))
-        let bounds = horizontalBounds(side:sticker.side,size:size)
-        let x = bounds.minX + CGFloat(min(1,max(0,sticker.relX))) * (bounds.maxX - bounds.minX)
-        return CGPoint(x:x,y:y)
-    }
-
-    private func clampedPosition(_ raw: CGPoint, size: CGFloat) -> (point: CGPoint, side: HomepageSticker.Side, relX: Double, relY: Double) {
-        let half = size / 2
-        let minY = half + 16
-        let maxY = max(minY,canvasSize.height - half - 16)
-        let cy = min(maxY,max(minY,raw.y))
-        let relY = Double(cy / viewportHeight)
-        let side: HomepageSticker.Side = (raw.x < canvasSize.width / 2 && leftMarginWidth >= 64) ? .left : .right
-        let bounds = horizontalBounds(side:side,size:size)
-        let cx = min(bounds.maxX,max(bounds.minX,raw.x))
-        let relX = bounds.maxX > bounds.minX ? Double((cx - bounds.minX) / (bounds.maxX - bounds.minX)) : 0.5
-        return (CGPoint(x:cx,y:cy),side,relX,relY)
     }
 }
 
