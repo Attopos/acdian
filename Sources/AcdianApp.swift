@@ -75,17 +75,23 @@ import AppKit
             window.delegate = self; window.title = "ACdian"; window.titleVisibility = .hidden
             window.backgroundColor = NSColor(name:nil) { $0.bestMatch(from:[.darkAqua,.aqua]) == .aqua ? NSColor(red:0.973,green:0.961,blue:0.933,alpha:1) : NSColor(red:0.065,green:0.065,blue:0.078,alpha:1) }
             window.isMovableByWindowBackground = true; window.tabbingMode = .disallowed
-            window.toolbar = nil
+            let tb = NSToolbar(identifier:"ACdianUnifiedToolbar")
+            tb.showsBaselineSeparator = false
+            window.toolbar = tb
+            window.toolbarStyle = .unified
             positionTrafficLights(in:window)
         }
     }
     private func positionTrafficLights(in window: NSWindow) {
         let buttons: [NSWindow.ButtonType] = [.closeButton,.miniaturizeButton,.zoomButton]
         guard let close = window.standardWindowButton(.closeButton), let titlebar = close.superview else { return }
-        let y = max(0,titlebar.bounds.height - TabStrip.height / 2 - close.frame.height / 2)
+        let targetCenterY: CGFloat = TabStrip.height / 2
+        let y = titlebar.isFlipped
+            ? max(4, targetCenterY - close.frame.height / 2)
+            : max(0, titlebar.bounds.height - targetCenterY - close.frame.height / 2)
         for (index, kind) in buttons.enumerated() {
             guard let button = window.standardWindowButton(kind) else { continue }
-            button.setFrameOrigin(NSPoint(x:14 + CGFloat(index) * 20,y:y))
+            button.setFrameOrigin(NSPoint(x:18 + CGFloat(index) * 20,y:y))
         }
     }
     func windowDidResize(_ notification: Notification) {

@@ -3023,8 +3023,8 @@ struct EPUBPane: View {
                 Button {
                     model.openBookLibrary()
                 } label: {
-                    Image(systemName:"books.vertical")
-                        .font(.system(size:12.5,weight:.medium))
+                    Image(systemName:"chevron.left")
+                        .font(.system(size:12.5,weight:.semibold))
                         .foregroundStyle(fg)
                         .frame(width:30,height:26)
                         .contentShape(Rectangle())
