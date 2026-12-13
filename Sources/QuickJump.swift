@@ -272,18 +272,37 @@ struct VaultSearchView: View {
                 if hits.isEmpty {
                     Text(model.localized("没有找到匹配的文件")).font(.system(size:12)).foregroundStyle(.tertiary).frame(maxWidth:.infinity,alignment:.leading).padding(18)
                 } else {
+                    let titleHits = hits.filter(\.titleMatch)
+                    let bodyHits = hits.filter { !$0.titleMatch }
+                    let sectionOverhead = (titleHits.isEmpty ? 0 : 30) + (bodyHits.isEmpty ? 0 : 30) + (!titleHits.isEmpty && !bodyHits.isEmpty ? 13 : 0)
                     ScrollViewReader { proxy in
                         BookScrollView(accent:model.accentColor,inset:12,trailing:4) {
                             LazyVStack(alignment:.leading,spacing:0) {
-                                ForEach(Array(hits.enumerated()),id:\.element.id) { i,hit in
-                                    SearchHitRow(hit:hit,query:settledQuery,selected:i == selection,accent:model.accentColor)
-                                        .equatable()
-                                        .id(i)
-                                        .onTapGesture { model.openHit(hit.entry,text:text) }
+                                if !titleHits.isEmpty {
+                                    SearchSectionHeader(title:model.localized("标题匹配"),count:titleHits.count,icon:"doc.text.fill",tint:model.accentColor,prominent:true)
+                                    ForEach(Array(titleHits.enumerated()),id:\.element.id) { i,hit in
+                                        SearchHitRow(hit:hit,query:settledQuery,selected:i == selection,accent:model.accentColor)
+                                            .equatable()
+                                            .id(i)
+                                            .onTapGesture { model.openHit(hit.entry,text:text) }
+                                    }
+                                }
+                                if !titleHits.isEmpty && !bodyHits.isEmpty {
+                                    Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,18).padding(.vertical,6)
+                                }
+                                if !bodyHits.isEmpty {
+                                    SearchSectionHeader(title:model.localized("正文提到"),count:bodyHits.count,icon:"text.alignleft",tint:.secondary,prominent:false)
+                                    ForEach(Array(bodyHits.enumerated()),id:\.element.id) { i,hit in
+                                        let idx = titleHits.count + i
+                                        SearchHitRow(hit:hit,query:settledQuery,selected:idx == selection,accent:model.accentColor)
+                                            .equatable()
+                                            .id(idx)
+                                            .onTapGesture { model.openHit(hit.entry,text:text) }
+                                    }
                                 }
                             }.padding(.vertical,6)
                         }
-                        .frame(height:min(CGFloat(hits.count) * 62 + 12,520))
+                        .frame(height:min(CGFloat(hits.count) * 62 + CGFloat(sectionOverhead) + 12,520))
                         .onChange(of:selection) { _,value in proxy.scrollTo(value) }
                     }
                 }
@@ -345,6 +364,26 @@ struct VaultSearchView: View {
     }
 }
 
+private struct SearchSectionHeader: View {
+    let title: String
+    let count: Int
+    let icon: String
+    let tint: Color
+    let prominent: Bool
+    var body: some View {
+        HStack(spacing:6) {
+            Image(systemName:icon).font(.system(size:10.5,weight:.semibold)).foregroundStyle(prominent ? tint : .secondary)
+            Text(title).font(.system(size:11,weight:.semibold)).foregroundStyle(prominent ? tint : .secondary)
+            Text("\(count)").font(.system(size:10,weight:.semibold).monospacedDigit())
+                .foregroundStyle(prominent ? tint : .secondary)
+                .padding(.horizontal,6).padding(.vertical,1.5)
+                .background(prominent ? tint.opacity(0.14) : Color.wash,in:Capsule())
+            Spacer(minLength:0)
+        }
+        .padding(.horizontal,18).padding(.top,8).padding(.bottom,4)
+    }
+}
+
 private struct SearchHitRow: View, Equatable {
     let hit: AppModel.SearchHit
     let query: String
@@ -355,20 +394,42 @@ private struct SearchHitRow: View, Equatable {
     }
     var body: some View {
         let name = AppModel.editableName(hit.entry), folder = (hit.entry.relativePath as NSString).deletingLastPathComponent
+        let isTitle = hit.titleMatch
         HStack(alignment:.top,spacing:12) {
-            Image(systemName:"doc.text").font(.system(size:14)).foregroundStyle(accent).frame(width:16).padding(.top,2)
+            Image(systemName:isTitle ? "doc.text.fill" : "text.alignleft")
+                .font(.system(size:isTitle ? 14 : 13))
+                .foregroundStyle(isTitle ? accent : .secondary)
+                .frame(width:16).padding(.top,2)
             VStack(alignment:.leading,spacing:3) {
                 HStack(spacing:8) {
-                    Text.highlighted(name,needle:query).font(.system(size:14,weight:.semibold)).lineLimit(1)
+                    if isTitle {
+                        Text.highlighted(name,needle:query,opacity:0.34).font(.system(size:14.5,weight:.semibold)).lineLimit(1)
+                    } else {
+                        Text(name).font(.system(size:13.5,weight:.medium)).foregroundStyle(.primary.opacity(0.84)).lineLimit(1)
+                    }
                     Text(folder).font(.system(size:11)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
                 }
-                if !hit.snippet.isEmpty { Text.highlighted(hit.snippet,needle:query).font(.system(size:12)).foregroundStyle(.secondary).lineLimit(2) }
+                if !hit.snippet.isEmpty {
+                    Text.highlighted(hit.snippet,needle:query,opacity:isTitle ? 0.22 : 0.30)
+                        .font(.system(size:12))
+                        .foregroundStyle(Color.secondary.opacity(isTitle ? 0.85 : 1))
+                        .lineLimit(2)
+                }
             }
             Spacer(minLength:0)
         }
-        .padding(.horizontal,18).padding(.vertical,8)
+        .padding(.horizontal,18).padding(.vertical,isTitle ? 9 : 8)
         .frame(maxWidth:.infinity,alignment:.leading)
         .background(selected ? accent.opacity(0.14) : .clear)
+        .overlay(alignment:.leading) {
+            if isTitle {
+                RoundedRectangle(cornerRadius:1.5)
+                    .fill(accent.opacity(selected ? 0.9 : 0.45))
+                    .frame(width:3)
+                    .padding(.vertical,7)
+                    .padding(.leading,6)
+            }
+        }
         .contentShape(Rectangle())
     }
 }

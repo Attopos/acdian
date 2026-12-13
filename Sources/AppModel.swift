@@ -2089,9 +2089,15 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     struct SearchHit: Identifiable, Equatable {
         let entry: VaultEntry
         let snippet: String
+        let titleMatch: Bool
+        init(entry: VaultEntry, snippet: String, titleMatch: Bool = false) {
+            self.entry = entry
+            self.snippet = snippet
+            self.titleMatch = titleMatch
+        }
         var id: String { entry.relativePath }
         static func == (lhs: SearchHit, rhs: SearchHit) -> Bool {
-            lhs.entry.relativePath == rhs.entry.relativePath && lhs.snippet == rhs.snippet
+            lhs.entry.relativePath == rhs.entry.relativePath && lhs.snippet == rhs.snippet && lhs.titleMatch == rhs.titleMatch
         }
     }
     nonisolated private static func fastSnippet(body: NSString, raw: String, hintLocation: Int?, before: Int = 30, after: Int = 90) -> String {
@@ -2239,12 +2245,12 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             } else {
                 snippet = ""
             }
-            results.append(SearchHit(entry:item.entry,snippet:snippet))
+            results.append(SearchHit(entry:item.entry,snippet:snippet,titleMatch:true))
         }
         for item in inText {
             if results.count >= limit { break }
             let snippet = (rawBodies[item.entry.relativePath] as NSString?).map { Self.fastSnippet(body:$0,raw:raw,hintLocation:item.loc) } ?? ""
-            results.append(SearchHit(entry:item.entry,snippet:snippet))
+            results.append(SearchHit(entry:item.entry,snippet:snippet,titleMatch:false))
         }
         return results
     }
