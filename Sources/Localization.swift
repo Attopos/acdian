@@ -388,7 +388,14 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         "书摘": ("Notes", "Notas"),
         "添加批注（回车保存）": ("Add a note (Return to save)", "Añadir nota (Enter para guardar)"),
         "高亮与笔记": ("Highlights & Notes", "Subrayados y notas"),
-        "暂无高亮": ("No Highlights", "Sin subrayados")
+        "暂无高亮": ("No Highlights", "Sin subrayados"),
+        "主题与设置": ("Themes & Settings", "Temas y ajustes"),
+        "自定义": ("Customize", "Personalizar"),
+        "自定义主题": ("Customize Theme", "Personalizar tema"),
+        "文字": ("Text", "Texto"),
+        "粗体文字": ("Bold Text", "Texto en negrita"),
+        "排版与间距": ("Layout & Spacing", "Diseño y espaciado"),
+        "重置主题": ("Reset Theme", "Restablecer tema")
     ]
 }
 

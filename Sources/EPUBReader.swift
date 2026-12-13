@@ -158,8 +158,27 @@ struct EPUBPreferences: Codable, Equatable {
     var theme: EPUBThemeMode = .paper
     var justify: Bool = true
     var firstLineIndent: Bool = false
+    var boldText: Bool = false
 
     private static let key = "acdian.epubPreferences.v2"
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy:CodingKeys.self)
+        font = try c.decodeIfPresent(EPUBFontFamily.self,forKey:.font) ?? .songti
+        fontSize = try c.decodeIfPresent(Double.self,forKey:.fontSize) ?? 18
+        lineHeight = try c.decodeIfPresent(Double.self,forKey:.lineHeight) ?? 1.92
+        letterSpacing = try c.decodeIfPresent(Double.self,forKey:.letterSpacing) ?? 0.02
+        paragraphSpacing = try c.decodeIfPresent(Double.self,forKey:.paragraphSpacing) ?? 1.02
+        margin = try c.decodeIfPresent(EPUBMarginSize.self,forKey:.margin) ?? .medium
+        layout = try c.decodeIfPresent(EPUBLayoutMode.self,forKey:.layout) ?? .spread
+        animation = try c.decodeIfPresent(EPUBPageAnimation.self,forKey:.animation) ?? .curl
+        theme = try c.decodeIfPresent(EPUBThemeMode.self,forKey:.theme) ?? .paper
+        justify = try c.decodeIfPresent(Bool.self,forKey:.justify) ?? true
+        firstLineIndent = try c.decodeIfPresent(Bool.self,forKey:.firstLineIndent) ?? false
+        boldText = try c.decodeIfPresent(Bool.self,forKey:.boldText) ?? false
+    }
 
     static func load() -> EPUBPreferences {
         guard let data = UserDefaults.standard.data(forKey:key),
@@ -675,6 +694,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             "animation": prefs.animation.rawValue,
             "justify": prefs.justify,
             "indent": prefs.firstLineIndent,
+            "bold": prefs.boldText,
             "bookTitle": bookTitle,
             "ui": uiLabels
         ]
@@ -800,6 +820,10 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           border: none !important;
           orphans: 2;
           widows: 2;
+        }
+        html.ac-bold .ac-flow, html.ac-bold .ac-flow p {
+          font-weight: 600 !important;
+          -webkit-text-stroke: 0.34px currentColor;
         }
         .ac-flow h1, .ac-flow h2, .ac-flow h3, .ac-flow h4, .ac-flow h5, .ac-flow h6 {
           color: var(--ac-heading) !important;
@@ -1219,6 +1243,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             r.setProperty('--ac-indent', p.indent ? '2em' : '0');
             r.setProperty('--ac-align', p.justify ? 'justify' : 'left');
             document.documentElement.classList.toggle('ac-dark', !!p.dark);
+            document.documentElement.classList.toggle('ac-bold', !!p.bold);
             if (els.topTitle) els.topTitle.textContent = p.bookTitle || '';
           }
 
@@ -2599,6 +2624,7 @@ struct EPUBPane: View {
     enum SidePanel { case toc, highlights }
     @State private var activePanel: SidePanel? = nil
     @State private var showAppearance = false
+    @State private var showCustomizeTheme = false
     @State private var topBarHovered = false
     @State private var webNearTop = false
     @State private var hideChromeTask: DispatchWorkItem?
@@ -2620,7 +2646,7 @@ struct EPUBPane: View {
     }
 
     private var showTopControls: Bool {
-        !model.focusMode && (topBarHovered || webNearTop || activePanel != nil || showAppearance)
+        !model.focusMode && (topBarHovered || webNearTop || activePanel != nil || showAppearance || showCustomizeTheme)
     }
 
     private var localeID: String { model.language.rawValue }
@@ -2752,6 +2778,9 @@ struct EPUBPane: View {
             setWindowTrafficLights(visible:visible,animated:true)
         }
         .onChange(of:prefs) { _, updated in updated.save() }
+        .sheet(isPresented:$showCustomizeTheme) {
+            customizeThemeSheet
+        }
         .onChange(of:model.anchor) { _, next in
             if next.hasPrefix("hl=") {
                 let hlID = String(next.dropFirst(3))
@@ -2919,190 +2948,321 @@ struct EPUBPane: View {
         }
     }
 
-    private var appearancePopover: some View {
-        let accent = model.accentColor
-        return VStack(alignment:.leading,spacing:14) {
-            VStack(alignment:.leading,spacing:6) {
-                Text(model.localized("渲染模式")).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
-                HStack(spacing:4) {
-                    ForEach(EPUBLayoutMode.allCases) { mode in
-                        let on = prefs.layout == mode
-                        Button { prefs.layout = mode } label: {
-                            HStack(spacing:5) {
-                                Image(systemName:mode.icon).font(.system(size:11))
-                                Text(model.localized(mode.label)).font(.system(size:11.5,weight:on ? .semibold : .regular)).lineLimit(1)
-                            }
-                            .foregroundStyle(on ? accent : Color.primary)
-                            .frame(maxWidth:.infinity)
-                            .padding(.vertical,6)
-                            .background(on ? accent.opacity(0.14) : Color.clear,in:RoundedRectangle(cornerRadius:6,style:.continuous))
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(3)
-                .background(Color.wash,in:RoundedRectangle(cornerRadius:8,style:.continuous))
-            }
-
-            if prefs.layout != .scroll {
-                VStack(alignment:.leading,spacing:6) {
-                    Text(model.localized("翻页动画")).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
-                    HStack(spacing:4) {
-                        ForEach(EPUBPageAnimation.allCases) { anim in
-                            let on = prefs.animation == anim
-                            Button { prefs.animation = anim } label: {
-                                Text(model.localized(anim.label))
-                                    .font(.system(size:11.5,weight:on ? .semibold : .regular))
-                                    .lineLimit(1)
-                                    .foregroundStyle(on ? accent : Color.primary)
-                                    .frame(maxWidth:.infinity)
-                                    .padding(.vertical,6)
-                                    .background(on ? accent.opacity(0.14) : Color.clear,in:RoundedRectangle(cornerRadius:6,style:.continuous))
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(3)
-                    .background(Color.wash,in:RoundedRectangle(cornerRadius:8,style:.continuous))
-                }
-            }
-
-            Divider()
-
-            VStack(alignment:.leading,spacing:8) {
-                Text(model.localized("纸张主题")).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
-                HStack(spacing:8) {
-                    ForEach(EPUBThemeMode.allCases) { mode in
-                        let on = prefs.theme == mode
-                        Button { prefs.theme = mode } label: {
-                            VStack(spacing:5) {
-                                ZStack {
-                                    if mode == .auto {
-                                        Circle()
-                                            .fill(Color.white)
-                                            .overlay(
-                                                GeometryReader { geo in
-                                                    Color(red:0.12,green:0.12,blue:0.115)
-                                                        .frame(width:geo.size.width / 2)
-                                                        .frame(maxWidth:.infinity,alignment:.trailing)
-                                                }
-                                            )
-                                            .clipShape(Circle())
-                                    } else {
-                                        Circle().fill(mode.swatchColor)
-                                    }
-                                    Circle().strokeBorder(on ? accent : Color.primary.opacity(0.16),lineWidth:on ? 2 : 1)
-                                }
-                                .frame(width:28,height:28)
-                                Text(model.localized(mode.label))
-                                    .font(.system(size:11,weight:on ? .semibold : .regular))
-                                    .lineLimit(1)
-                                    .foregroundStyle(on ? accent : .secondary)
-                            }
-                            .frame(maxWidth:.infinity)
-                            .padding(.vertical,2)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-
-            Divider()
-
-            VStack(alignment:.leading,spacing:6) {
-                Text(model.localized("字体")).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
-                HStack(spacing:3) {
-                    ForEach(EPUBFontFamily.allCases) { fam in
-                        let on = prefs.font == fam
-                        Button { prefs.font = fam } label: {
-                            Text(model.localized(fam.label))
-                                .font(.system(size:11,weight:on ? .semibold : .regular))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                                .foregroundStyle(on ? accent : Color.primary)
-                                .frame(maxWidth:.infinity)
-                                .padding(.vertical,6)
-                                .padding(.horizontal,2)
-                                .background(on ? accent.opacity(0.14) : Color.clear,in:RoundedRectangle(cornerRadius:6,style:.continuous))
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(3)
-                .background(Color.wash,in:RoundedRectangle(cornerRadius:8,style:.continuous))
-            }
-
-            HStack(spacing:10) {
-                Text(model.localized("字号")).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
-                Spacer()
-                HStack(spacing:2) {
-                    Button { prefs.fontSize = max(13,prefs.fontSize - 1) } label: {
-                        Text("A-")
-                            .font(.system(size:12,weight:.medium))
-                            .frame(width:48,height:26)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    Rectangle().fill(Color.faint).frame(width:1,height:14)
-                    Text("\(Int(prefs.fontSize))")
-                        .font(.system(size:12,weight:.medium).monospacedDigit())
-                        .frame(width:40,height:26)
-                    Rectangle().fill(Color.faint).frame(width:1,height:14)
-                    Button { prefs.fontSize = min(28,prefs.fontSize + 1) } label: {
-                        Text("A+")
-                            .font(.system(size:12,weight:.medium))
-                            .frame(width:48,height:26)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                .background(Color.wash,in:RoundedRectangle(cornerRadius:7,style:.continuous))
-            }
-
-            VStack(spacing:9) {
-                sliderRow(title:"行距",value:$prefs.lineHeight,range:1.45...2.35,step:0.05,display:String(format:"%.2f",prefs.lineHeight))
-                sliderRow(title:"字距",value:$prefs.letterSpacing,range:0.0...0.12,step:0.01,display:String(format:"%.2f",prefs.letterSpacing))
-                sliderRow(title:"段距",value:$prefs.paragraphSpacing,range:0.35...1.6,step:0.05,display:String(format:"%.2f",prefs.paragraphSpacing))
-            }
-
-            VStack(alignment:.leading,spacing:6) {
-                Text(model.localized("页边距")).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
-                HStack(spacing:4) {
-                    ForEach(EPUBMarginSize.allCases) { m in
-                        let on = prefs.margin == m
-                        Button { prefs.margin = m } label: {
-                            Text(model.localized(m.label))
-                                .font(.system(size:11.5,weight:on ? .semibold : .regular))
-                                .lineLimit(1)
-                                .foregroundStyle(on ? accent : Color.primary)
-                                .frame(maxWidth:.infinity)
-                                .padding(.vertical,6)
-                                .background(on ? accent.opacity(0.14) : Color.clear,in:RoundedRectangle(cornerRadius:6,style:.continuous))
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(3)
-                .background(Color.wash,in:RoundedRectangle(cornerRadius:8,style:.continuous))
-            }
-
-            HStack(spacing:16) {
-                Toggle(isOn:$prefs.firstLineIndent) { Text(model.localized("首行缩进")).font(.system(size:11.5)).lineLimit(1) }.toggleStyle(.checkbox)
-                Toggle(isOn:$prefs.justify) { Text(model.localized("两端对齐")).font(.system(size:11.5)).lineLimit(1) }.toggleStyle(.checkbox)
-                Spacer()
-            }
-            .padding(.top,2)
+    private func themeCardColors(_ mode: EPUBThemeMode) -> (bg: Color, fg: Color) {
+        switch mode {
+        case .paper: return (Color(red:0.937,green:0.890,blue:0.808),Color(red:0.21,green:0.18,blue:0.16))
+        case .auto: return scheme == .dark ? (Color(red:0.14,green:0.14,blue:0.13),Color(white:0.90)) : (Color(red:0.98,green:0.97,blue:0.95),Color(red:0.15,green:0.14,blue:0.13))
+        case .white: return (.white,Color(red:0.11,green:0.11,blue:0.12))
+        case .night: return (Color(red:0.12,green:0.12,blue:0.115),Color(white:0.88))
         }
-        .padding(18)
-        .frame(width:348)
     }
 
-    private func sliderRow(title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double, display: String) -> some View {
+    private var appearancePopover: some View {
+        let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
+        let pillBg: Color = isDarkTheme ? Color.white.opacity(0.08) : Color.black.opacity(0.055)
+        let cardBorder: Color = isDarkTheme ? Color.white.opacity(0.14) : Color.black.opacity(0.12)
+
+        return VStack(spacing:14) {
+            Text(model.localized("主题与设置"))
+                .font(.system(size:12,weight:.semibold))
+                .foregroundStyle(.secondary)
+
+            HStack(spacing:8) {
+                HStack(spacing:0) {
+                    Button { prefs.fontSize = max(13,prefs.fontSize - 1) } label: {
+                        Text("A")
+                            .font(.system(size:12.5,weight:.medium))
+                            .frame(maxWidth:.infinity,minHeight:34)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Rectangle().fill(Color.primary.opacity(0.10)).frame(width:0.8,height:16)
+
+                    Button { prefs.fontSize = min(28,prefs.fontSize + 1) } label: {
+                        Text("A")
+                            .font(.system(size:17,weight:.medium))
+                            .frame(maxWidth:.infinity,minHeight:34)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .background(pillBg,in:Capsule())
+
+                Button {
+                    let all = EPUBLayoutMode.allCases
+                    if let idx = all.firstIndex(of:prefs.layout) {
+                        prefs.layout = all[(idx + 1) % all.count]
+                    }
+                } label: {
+                    Image(systemName:prefs.layout.icon)
+                        .font(.system(size:14,weight:.medium))
+                        .frame(width:46,height:34)
+                        .background(pillBg,in:Capsule())
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(model.localized(prefs.layout.label))
+            }
+
+            LazyVGrid(columns:[GridItem(.flexible(),spacing:10),GridItem(.flexible(),spacing:10)],spacing:10) {
+                ForEach(EPUBThemeMode.allCases) { mode in
+                    let on = prefs.theme == mode
+                    let pal = themeCardColors(mode)
+                    Button { prefs.theme = mode } label: {
+                        VStack(spacing:3) {
+                            HStack(alignment:.firstTextBaseline,spacing:1) {
+                                Text("大").font(.system(size:19,weight:prefs.boldText ? .semibold : .medium,design:.serif))
+                                Text("小").font(.system(size:12,weight:prefs.boldText ? .semibold : .regular,design:.serif))
+                            }
+                            .foregroundStyle(pal.fg)
+                            Text(model.localized(mode.label))
+                                .font(.system(size:10.5,weight:on ? .semibold : .regular))
+                                .foregroundStyle(pal.fg.opacity(0.76))
+                        }
+                        .frame(maxWidth:.infinity)
+                        .frame(height:64)
+                        .background(pal.bg,in:RoundedRectangle(cornerRadius:12,style:.continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius:12,style:.continuous)
+                                .strokeBorder(on ? Color.primary.opacity(0.78) : cardBorder,lineWidth:on ? 1.8 : 0.8)
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            Button {
+                showAppearance = false
+                DispatchQueue.main.asyncAfter(deadline:.now() + 0.08) {
+                    showCustomizeTheme = true
+                }
+            } label: {
+                HStack(spacing:6) {
+                    Image(systemName:"slider.horizontal.3").font(.system(size:12,weight:.medium))
+                    Text(model.localized("自定义")).font(.system(size:12.5,weight:.medium))
+                }
+                .frame(maxWidth:.infinity)
+                .frame(height:34)
+                .background(pillBg,in:Capsule())
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(16)
+        .frame(width:264)
+    }
+
+    private var customizeThemeSheet: some View {
+        let accent = model.accentColor
+        let pal = themeCardColors(prefs.theme)
+        let cardBg = scheme == .dark ? Color.white.opacity(0.06) : Color.white
+        let sheetBg = scheme == .dark ? Color(red:0.10,green:0.10,blue:0.10) : Color(red:0.945,green:0.945,blue:0.953)
+
+        return VStack(spacing:0) {
+            ZStack(alignment:.top) {
+                pal.bg
+                VStack(alignment:.leading,spacing:12) {
+                    HStack {
+                        Button { showCustomizeTheme = false } label: {
+                            Image(systemName:"xmark")
+                                .font(.system(size:12,weight:.semibold))
+                                .foregroundStyle(pal.fg.opacity(0.8))
+                                .frame(width:28,height:28)
+                                .background(pal.fg.opacity(0.08),in:Circle())
+                        }
+                        .buttonStyle(.plain)
+
+                        Spacer()
+
+                        Text(model.localized("自定义主题"))
+                            .font(.system(size:13,weight:.semibold))
+                            .foregroundStyle(pal.fg)
+
+                        Spacer()
+
+                        Button { showCustomizeTheme = false } label: {
+                            Image(systemName:"checkmark")
+                                .font(.system(size:12,weight:.bold))
+                                .foregroundStyle(.white)
+                                .frame(width:28,height:28)
+                                .background(accent,in:Circle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    HStack(alignment:.firstTextBaseline,spacing:2) {
+                        Text("大").font(.system(size:26,weight:prefs.boldText ? .bold : .medium,design:.serif))
+                        Text("小").font(.system(size:14,weight:prefs.boldText ? .semibold : .regular,design:.serif))
+                    }
+                    .foregroundStyle(pal.fg)
+                    .padding(.top,4)
+
+                    Text("历史总是表现为细节的，而对历史细节的考证，也为我们理解更宏大的时代脉络提供了坚实的基础。")
+                        .font(.system(size:min(22,max(14,prefs.fontSize * 0.92)),weight:prefs.boldText ? .semibold : .regular,design:.serif))
+                        .tracking(prefs.letterSpacing * 10)
+                        .lineSpacing(max(2,(prefs.lineHeight - 1.2) * 10))
+                        .foregroundStyle(pal.fg)
+                        .lineLimit(3)
+                        .mask(
+                            LinearGradient(
+                                stops:[.init(color:.black,location:0),.init(color:.black,location:0.65),.init(color:.black.opacity(0.35),location:1)],
+                                startPoint:.top,
+                                endPoint:.bottom
+                            )
+                        )
+                }
+                .padding(.horizontal,20)
+                .padding(.vertical,16)
+            }
+            .frame(height:186)
+
+            ScrollView {
+                VStack(alignment:.leading,spacing:16) {
+                    VStack(alignment:.leading,spacing:6) {
+                        Text(model.localized("文字"))
+                            .font(.system(size:11.5,weight:.medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.leading,6)
+
+                        VStack(spacing:0) {
+                            HStack {
+                                Label(model.localized("字体"),systemImage:"textformat")
+                                    .font(.system(size:13))
+                                    .foregroundStyle(Color.primary)
+                                Spacer()
+                                Picker("",selection:$prefs.font) {
+                                    ForEach(EPUBFontFamily.allCases) { fam in
+                                        Text(model.localized(fam.label)).tag(fam)
+                                    }
+                                }
+                                .labelsHidden()
+                                .frame(width:120)
+                            }
+                            .padding(.horizontal,14)
+                            .padding(.vertical,10)
+
+                            Divider().padding(.leading,14)
+
+                            Toggle(isOn:$prefs.boldText) {
+                                Label(model.localized("粗体文字"),systemImage:"bold")
+                                    .font(.system(size:13))
+                            }
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                            .tint(accent)
+                            .padding(.horizontal,14)
+                            .padding(.vertical,10)
+                        }
+                        .background(cardBg,in:RoundedRectangle(cornerRadius:11,style:.continuous))
+                    }
+
+                    VStack(alignment:.leading,spacing:6) {
+                        Text(model.localized("排版与间距"))
+                            .font(.system(size:11.5,weight:.medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.leading,6)
+
+                        VStack(spacing:12) {
+                            customizeSliderRow(title:"行距",icon:"arrow.up.and.down.text.horizontal",value:$prefs.lineHeight,range:1.45...2.35,step:0.05,display:String(format:"%.2f",prefs.lineHeight),accent:accent)
+                            customizeSliderRow(title:"字距",icon:"character.textbox",value:$prefs.letterSpacing,range:0.0...0.12,step:0.01,display:"\(Int((prefs.letterSpacing * 100).rounded()))%",accent:accent)
+                            customizeSliderRow(title:"段距",icon:"paragraphsign",value:$prefs.paragraphSpacing,range:0.35...1.6,step:0.05,display:String(format:"%.2f",prefs.paragraphSpacing),accent:accent)
+
+                            Divider()
+
+                            HStack {
+                                Text(model.localized("页边距")).font(.system(size:13))
+                                Spacer()
+                                Picker("",selection:$prefs.margin) {
+                                    ForEach(EPUBMarginSize.allCases) { m in
+                                        Text(model.localized(m.label)).tag(m)
+                                    }
+                                }
+                                .pickerStyle(.segmented)
+                                .labelsHidden()
+                                .frame(width:186)
+                            }
+                        }
+                        .padding(14)
+                        .background(cardBg,in:RoundedRectangle(cornerRadius:11,style:.continuous))
+                    }
+
+                    VStack(spacing:0) {
+                        HStack {
+                            Text(model.localized("渲染模式")).font(.system(size:13))
+                            Spacer()
+                            Picker("",selection:$prefs.layout) {
+                                ForEach(EPUBLayoutMode.allCases) { mode in
+                                    Text(model.localized(mode.label)).tag(mode)
+                                }
+                            }
+                            .labelsHidden()
+                            .frame(width:120)
+                        }
+                        .padding(.horizontal,14)
+                        .padding(.vertical,10)
+
+                        if prefs.layout != .scroll {
+                            Divider().padding(.leading,14)
+                            HStack {
+                                Text(model.localized("翻页动画")).font(.system(size:13))
+                                Spacer()
+                                Picker("",selection:Binding(get:{ prefs.animation },set:{ prefs.animation = $0 })) {
+                                    ForEach(EPUBPageAnimation.allCases) { anim in
+                                        Text(model.localized(anim.label)).tag(anim)
+                                    }
+                                }
+                                .labelsHidden()
+                                .frame(width:120)
+                            }
+                            .padding(.horizontal,14)
+                            .padding(.vertical,10)
+                        }
+
+                        Divider().padding(.leading,14)
+
+                        Toggle(model.localized("首行缩进"),isOn:$prefs.firstLineIndent)
+                            .font(.system(size:13))
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                            .tint(accent)
+                            .padding(.horizontal,14)
+                            .padding(.vertical,10)
+
+                        Divider().padding(.leading,14)
+
+                        Toggle(model.localized("两端对齐"),isOn:$prefs.justify)
+                            .font(.system(size:13))
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                            .tint(accent)
+                            .padding(.horizontal,14)
+                            .padding(.vertical,10)
+                    }
+                    .background(cardBg,in:RoundedRectangle(cornerRadius:11,style:.continuous))
+
+                    Button {
+                        prefs = EPUBPreferences()
+                    } label: {
+                        Text(model.localized("重置主题"))
+                            .font(.system(size:13,weight:.medium))
+                            .foregroundStyle(.red)
+                            .frame(maxWidth:.infinity)
+                            .padding(.vertical,11)
+                            .background(cardBg,in:RoundedRectangle(cornerRadius:11,style:.continuous))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(18)
+            }
+            .background(sheetBg)
+        }
+        .frame(width:440,height:620)
+    }
+
+    private func customizeSliderRow(title: String, icon: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double, display: String, accent: Color) -> some View {
         let snapped = Binding<Double>(
             get:{ value.wrappedValue },
             set:{ raw in
@@ -3110,10 +3270,23 @@ struct EPUBPane: View {
                 value.wrappedValue = min(range.upperBound,max(range.lowerBound,q))
             }
         )
-        return HStack(spacing:10) {
-            Text(model.localized(title)).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary).frame(width:48,alignment:.leading).lineLimit(1)
-            Slider(value:snapped,in:range).controlSize(.small)
-            Text(display).font(.system(size:11).monospacedDigit()).foregroundStyle(.secondary).frame(width:34,alignment:.trailing)
+        return VStack(alignment:.leading,spacing:5) {
+            Text(model.localized(title).uppercased())
+                .font(.system(size:10.5,weight:.medium))
+                .foregroundStyle(.secondary)
+            HStack(spacing:10) {
+                Image(systemName:icon)
+                    .font(.system(size:12))
+                    .foregroundStyle(.secondary)
+                    .frame(width:18)
+                Slider(value:snapped,in:range)
+                    .tint(accent)
+                    .controlSize(.small)
+                Text(display)
+                    .font(.system(size:11.5).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .frame(width:38,alignment:.trailing)
+            }
         }
     }
 

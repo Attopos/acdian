@@ -475,6 +475,7 @@ struct IOSEPUBReaderScreen: View {
     @State private var showTOC = false
     @State private var showHighlights = false
     @State private var showAppearance = false
+    @State private var showCustomizeTheme = false
     @State private var tocFilter = ""
     @State private var prefs = EPUBPreferences.load()
 
@@ -591,7 +592,12 @@ struct IOSEPUBReaderScreen: View {
         }
         .sheet(isPresented:$showAppearance) {
             appearanceSheet
-                .presentationDetents([.medium,.large])
+                .presentationDetents([.height(340)])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented:$showCustomizeTheme) {
+            iosCustomizeThemeSheet
+                .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
         .task(id:url) {
@@ -802,167 +808,215 @@ struct IOSEPUBReaderScreen: View {
         }
     }
 
+    private func iosThemeCardColors(_ mode: EPUBThemeMode) -> (bg: Color, fg: Color) {
+        switch mode {
+        case .paper: return (Color(red:0.937,green:0.890,blue:0.808),Color(red:0.21,green:0.18,blue:0.16))
+        case .auto: return scheme == .dark ? (Color(red:0.14,green:0.14,blue:0.13),Color(white:0.90)) : (Color(red:0.98,green:0.97,blue:0.95),Color(red:0.15,green:0.14,blue:0.13))
+        case .white: return (.white,Color(red:0.11,green:0.11,blue:0.12))
+        case .night: return (Color(red:0.12,green:0.12,blue:0.115),Color(white:0.88))
+        }
+    }
+
     private var appearanceSheet: some View {
-        let accent = model.accentColor
+        let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
+        let pillBg: Color = isDarkTheme ? Color.white.opacity(0.08) : Color.black.opacity(0.055)
+        let cardBorder: Color = isDarkTheme ? Color.white.opacity(0.14) : Color.black.opacity(0.12)
         let layouts: [EPUBLayoutMode] = sizeClass == .compact ? [.single,.scroll] : EPUBLayoutMode.allCases
-        return ScrollView {
-            VStack(alignment:.leading,spacing:18) {
-                VStack(alignment:.leading,spacing:8) {
-                    Text(model.localized("渲染模式")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                    HStack(spacing:4) {
-                        ForEach(layouts) { mode in
-                            let on = prefs.layout == mode || (sizeClass == .compact && mode == .single && prefs.layout == .spread)
-                            Button { prefs.layout = mode } label: {
-                                HStack(spacing:5) {
-                                    Image(systemName:mode.icon).font(.caption)
-                                    Text(model.localized(mode.label)).font(.subheadline.weight(on ? .semibold : .regular)).lineLimit(1)
-                                }
-                                .foregroundStyle(on ? accent : Color.primary)
-                                .frame(maxWidth:.infinity)
-                                .padding(.vertical,9)
-                                .background(on ? accent.opacity(0.14) : Color.clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(3)
-                    .background(Color.wash,in:RoundedRectangle(cornerRadius:10,style:.continuous))
-                }
 
-                if prefs.layout != .scroll {
-                    VStack(alignment:.leading,spacing:8) {
-                        Text(model.localized("翻页动画")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                        HStack(spacing:4) {
-                            ForEach(EPUBPageAnimation.allCases) { anim in
-                                let on = prefs.animation == anim
-                                Button { prefs.animation = anim } label: {
-                                    Text(model.localized(anim.label))
-                                        .font(.subheadline.weight(on ? .semibold : .regular))
-                                        .lineLimit(1)
-                                        .foregroundStyle(on ? accent : Color.primary)
-                                        .frame(maxWidth:.infinity)
-                                        .padding(.vertical,9)
-                                        .background(on ? accent.opacity(0.14) : Color.clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(3)
-                        .background(Color.wash,in:RoundedRectangle(cornerRadius:10,style:.continuous))
-                    }
-                }
+        return VStack(spacing:16) {
+            Text(model.localized("主题与设置"))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.top,8)
 
-                VStack(alignment:.leading,spacing:8) {
-                    Text(model.localized("纸张主题")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                    HStack(spacing:10) {
-                        ForEach(EPUBThemeMode.allCases) { mode in
-                            let on = prefs.theme == mode
-                            Button { prefs.theme = mode } label: {
-                                VStack(spacing:6) {
-                                    ZStack {
-                                        if mode == .auto {
-                                            Circle()
-                                                .fill(Color.white)
-                                                .overlay(
-                                                    GeometryReader { geo in
-                                                        Color(red:0.12,green:0.12,blue:0.115)
-                                                            .frame(width:geo.size.width / 2)
-                                                            .frame(maxWidth:.infinity,alignment:.trailing)
-                                                    }
-                                                )
-                                                .clipShape(Circle())
-                                        } else {
-                                            Circle().fill(mode.swatchColor)
-                                        }
-                                        Circle().strokeBorder(on ? accent : Color.primary.opacity(0.18),lineWidth:on ? 2.5 : 1)
-                                    }
-                                    .frame(width:34,height:34)
-                                    Text(model.localized(mode.label))
-                                        .font(.caption.weight(on ? .semibold : .regular))
-                                        .lineLimit(1)
-                                        .foregroundStyle(on ? accent : .secondary)
-                                }
-                                .frame(maxWidth:.infinity)
-                            }
-                            .buttonStyle(.plain)
-                        }
+            HStack(spacing:10) {
+                HStack(spacing:0) {
+                    Button { prefs.fontSize = max(13,prefs.fontSize - 1) } label: {
+                        Text("A")
+                            .font(.system(size:14,weight:.medium))
+                            .frame(maxWidth:.infinity,minHeight:40)
+                            .contentShape(Rectangle())
                     }
-                }
+                    .buttonStyle(.plain)
 
-                VStack(alignment:.leading,spacing:8) {
-                    Text(model.localized("字体")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                    HStack(spacing:3) {
+                    Rectangle().fill(Color.primary.opacity(0.10)).frame(width:0.8,height:18)
+
+                    Button { prefs.fontSize = min(28,prefs.fontSize + 1) } label: {
+                        Text("A")
+                            .font(.system(size:19,weight:.medium))
+                            .frame(maxWidth:.infinity,minHeight:40)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .background(pillBg,in:Capsule())
+
+                Button {
+                    if let idx = layouts.firstIndex(of:prefs.layout) {
+                        prefs.layout = layouts[(idx + 1) % layouts.count]
+                    } else {
+                        prefs.layout = layouts[0]
+                    }
+                } label: {
+                    Image(systemName:prefs.layout.icon)
+                        .font(.system(size:16,weight:.medium))
+                        .frame(width:54,height:40)
+                        .background(pillBg,in:Capsule())
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            LazyVGrid(columns:[GridItem(.flexible(),spacing:12),GridItem(.flexible(),spacing:12)],spacing:12) {
+                ForEach(EPUBThemeMode.allCases) { mode in
+                    let on = prefs.theme == mode
+                    let pal = iosThemeCardColors(mode)
+                    Button { prefs.theme = mode } label: {
+                        VStack(spacing:3) {
+                            HStack(alignment:.firstTextBaseline,spacing:1) {
+                                Text("大").font(.system(size:20,weight:prefs.boldText ? .semibold : .medium,design:.serif))
+                                Text("小").font(.system(size:13,weight:prefs.boldText ? .semibold : .regular,design:.serif))
+                            }
+                            .foregroundStyle(pal.fg)
+                            Text(model.localized(mode.label))
+                                .font(.caption.weight(on ? .semibold : .regular))
+                                .foregroundStyle(pal.fg.opacity(0.76))
+                        }
+                        .frame(maxWidth:.infinity)
+                        .frame(height:68)
+                        .background(pal.bg,in:RoundedRectangle(cornerRadius:14,style:.continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius:14,style:.continuous)
+                                .strokeBorder(on ? Color.primary.opacity(0.78) : cardBorder,lineWidth:on ? 2 : 0.8)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            Button {
+                showAppearance = false
+                DispatchQueue.main.asyncAfter(deadline:.now() + 0.12) {
+                    showCustomizeTheme = true
+                }
+            } label: {
+                HStack(spacing:6) {
+                    Image(systemName:"slider.horizontal.3").font(.subheadline)
+                    Text(model.localized("自定义")).font(.subheadline.weight(.medium))
+                }
+                .frame(maxWidth:.infinity)
+                .frame(height:42)
+                .background(pillBg,in:Capsule())
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal,20)
+        .padding(.bottom,18)
+    }
+
+    private var iosCustomizeThemeSheet: some View {
+        let accent = model.accentColor
+        let pal = iosThemeCardColors(prefs.theme)
+        let layouts: [EPUBLayoutMode] = sizeClass == .compact ? [.single,.scroll] : EPUBLayoutMode.allCases
+
+        return VStack(spacing:0) {
+            ZStack(alignment:.top) {
+                pal.bg
+                VStack(alignment:.leading,spacing:12) {
+                    HStack {
+                        Button { showCustomizeTheme = false } label: {
+                            Image(systemName:"xmark")
+                                .font(.system(size:14,weight:.semibold))
+                                .foregroundStyle(pal.fg.opacity(0.8))
+                                .frame(width:32,height:32)
+                                .background(pal.fg.opacity(0.08),in:Circle())
+                        }
+                        .buttonStyle(.plain)
+
+                        Spacer()
+
+                        Text(model.localized("自定义主题"))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(pal.fg)
+
+                        Spacer()
+
+                        Button { showCustomizeTheme = false } label: {
+                            Image(systemName:"checkmark")
+                                .font(.system(size:14,weight:.bold))
+                                .foregroundStyle(.white)
+                                .frame(width:32,height:32)
+                                .background(accent,in:Circle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    HStack(alignment:.firstTextBaseline,spacing:2) {
+                        Text("大").font(.system(size:26,weight:prefs.boldText ? .bold : .medium,design:.serif))
+                        Text("小").font(.system(size:14,weight:prefs.boldText ? .semibold : .regular,design:.serif))
+                    }
+                    .foregroundStyle(pal.fg)
+
+                    Text("历史总是表现为细节的，而对历史细节的考证，也为我们理解更宏大的时代脉络提供了坚实的基础。")
+                        .font(.system(size:min(22,max(14,prefs.fontSize * 0.92)),weight:prefs.boldText ? .semibold : .regular,design:.serif))
+                        .tracking(prefs.letterSpacing * 10)
+                        .lineSpacing(max(2,(prefs.lineHeight - 1.2) * 10))
+                        .foregroundStyle(pal.fg)
+                        .lineLimit(3)
+                }
+                .padding(.horizontal,20)
+                .padding(.vertical,16)
+            }
+            .frame(height:186)
+
+            Form {
+                Section(model.localized("文字")) {
+                    Picker(model.localized("字体"),selection:$prefs.font) {
                         ForEach(EPUBFontFamily.allCases) { fam in
-                            let on = prefs.font == fam
-                            Button { prefs.font = fam } label: {
-                                Text(model.localized(fam.label))
-                                    .font(.footnote.weight(on ? .semibold : .regular))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
-                                    .foregroundStyle(on ? accent : Color.primary)
-                                    .frame(maxWidth:.infinity)
-                                    .padding(.vertical,9)
-                                    .background(on ? accent.opacity(0.14) : Color.clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
-                            }
-                            .buttonStyle(.plain)
+                            Text(model.localized(fam.label)).tag(fam)
                         }
                     }
-                    .padding(3)
-                    .background(Color.wash,in:RoundedRectangle(cornerRadius:10,style:.continuous))
+                    Toggle(model.localized("粗体文字"),isOn:$prefs.boldText).tint(accent)
                 }
 
-                HStack {
-                    Text(model.localized("字号")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                    Spacer()
-                    HStack(spacing:2) {
-                        Button { prefs.fontSize = max(13,prefs.fontSize - 1) } label: {
-                            Text("A-").font(.subheadline.weight(.medium)).frame(width:56,height:34)
-                        }
-                        .buttonStyle(.plain)
-                        Rectangle().fill(Color.faint).frame(width:1,height:16)
-                        Text("\(Int(prefs.fontSize))").font(.subheadline.weight(.medium).monospacedDigit()).frame(width:44,height:34)
-                        Rectangle().fill(Color.faint).frame(width:1,height:16)
-                        Button { prefs.fontSize = min(28,prefs.fontSize + 1) } label: {
-                            Text("A+").font(.subheadline.weight(.medium)).frame(width:56,height:34)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .background(Color.wash,in:RoundedRectangle(cornerRadius:9,style:.continuous))
-                }
-
-                VStack(spacing:12) {
+                Section(model.localized("排版与间距")) {
                     iosSliderRow(title:"行距",value:$prefs.lineHeight,range:1.45...2.35,step:0.05,display:String(format:"%.2f",prefs.lineHeight))
-                    iosSliderRow(title:"字距",value:$prefs.letterSpacing,range:0.0...0.12,step:0.01,display:String(format:"%.2f",prefs.letterSpacing))
+                    iosSliderRow(title:"字距",value:$prefs.letterSpacing,range:0.0...0.12,step:0.01,display:"\(Int((prefs.letterSpacing * 100).rounded()))%")
                     iosSliderRow(title:"段距",value:$prefs.paragraphSpacing,range:0.35...1.6,step:0.05,display:String(format:"%.2f",prefs.paragraphSpacing))
-                }
-
-                VStack(alignment:.leading,spacing:8) {
-                    Text(model.localized("页边距")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                    HStack(spacing:4) {
+                    Picker(model.localized("页边距"),selection:$prefs.margin) {
                         ForEach(EPUBMarginSize.allCases) { m in
-                            let on = prefs.margin == m
-                            Button { prefs.margin = m } label: {
-                                Text(model.localized(m.label))
-                                    .font(.subheadline.weight(on ? .semibold : .regular))
-                                    .lineLimit(1)
-                                    .foregroundStyle(on ? accent : Color.primary)
-                                    .frame(maxWidth:.infinity)
-                                    .padding(.vertical,9)
-                                    .background(on ? accent.opacity(0.14) : Color.clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
-                            }
-                            .buttonStyle(.plain)
+                            Text(model.localized(m.label)).tag(m)
                         }
                     }
-                    .padding(3)
-                    .background(Color.wash,in:RoundedRectangle(cornerRadius:10,style:.continuous))
                 }
 
-                VStack(spacing:10) {
+                Section {
+                    Picker(model.localized("渲染模式"),selection:$prefs.layout) {
+                        ForEach(layouts) { mode in
+                            Text(model.localized(mode.label)).tag(mode)
+                        }
+                    }
+                    if prefs.layout != .scroll {
+                        Picker(model.localized("翻页动画"),selection:Binding(get:{ prefs.animation },set:{ prefs.animation = $0 })) {
+                            ForEach(EPUBPageAnimation.allCases) { anim in
+                                Text(model.localized(anim.label)).tag(anim)
+                            }
+                        }
+                    }
                     Toggle(model.localized("首行缩进"),isOn:$prefs.firstLineIndent).tint(accent)
                     Toggle(model.localized("两端对齐"),isOn:$prefs.justify).tint(accent)
                 }
+
+                Section {
+                    Button(role:.destructive) {
+                        prefs = EPUBPreferences()
+                    } label: {
+                        Text(model.localized("重置主题"))
+                            .frame(maxWidth:.infinity,alignment:.center)
+                    }
+                }
             }
-            .padding(20)
         }
     }
 
