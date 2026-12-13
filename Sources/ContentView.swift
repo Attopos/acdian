@@ -761,7 +761,7 @@ struct TabStrip: View {
         GeometryReader { geometry in
             let leading: CGFloat = !atWindowEdge || model.fullScreen ? 16 : 88
             let logoReserve: CGFloat = 46
-            let rightReserve: CGFloat = 96
+            let rightReserve: CGFloat = 132
             let count = CGFloat(model.tabs.count)
             let room = max(ChromeTab.minWidth,geometry.size.width - leading - logoReserve - 24 - rightReserve)
             let width = model.tabs.isEmpty ? 0 : min(ChromeTab.maxWidth,max(ChromeTab.minWidth,(room + (count - 1) * ChromeTab.overlap) / count))
@@ -790,6 +790,7 @@ struct TabStrip: View {
                 Spacer(minLength:16)
                 HStack(spacing:4) {
                     BookLibraryButton().frame(width:32,height:32)
+                    StickerLibraryButton().frame(width:32,height:32)
                     SettingsButton().frame(width:32,height:32)
                 }
                 .padding(.trailing,20)

@@ -1020,6 +1020,25 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
     }
 }
 
+struct StickerLibraryButton: View {
+    @EnvironmentObject var model: AppModel
+    @State private var hovering = false
+    var body: some View {
+        Button { model.showingStickerLibrary.toggle() } label: {
+            Image(systemName:"sparkles.rectangle.stack")
+                .font(.system(size:14.5,weight:.medium))
+                .frame(width:32,height:32)
+                .background(model.showingStickerLibrary ? Color.acPink.opacity(0.12) : (hovering ? Color.wash : .clear),in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(model.showingStickerLibrary ? Color.acPink : (hovering ? Color.primary : Color.secondary))
+        .onHover { hovering = $0 }
+        .help(model.localized("贴纸库"))
+        .accessibilityLabel(model.localized("贴纸库"))
+    }
+}
+
 struct StickerLibraryOverlay: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.colorScheme) private var scheme
