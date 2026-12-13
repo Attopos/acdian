@@ -5,7 +5,7 @@ HOME = os.path.expanduser("~")
 SOURCE = os.path.join(HOME, "Library/Mobile Documents/iCloud~com~acdian~reader/Documents")
 BACKUP = os.path.join(HOME, "Developer/acdian/Backup")
 HOLDING = os.path.join(HOME, "Developer/acdian/Backup-deleted")
-KEEP_DAYS, MAX_DELETE, MIN_FILES = 7, 0.05, 1000
+KEEP_DAYS, MAX_DELETE, MIN_FILES = 7, 0.10, 1000
 SKIP = (".DS_Store",)
 DATALESS = 0x40000000
 
