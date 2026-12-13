@@ -425,31 +425,6 @@ struct BookLibraryPage: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            HStack(spacing:7) {
-                Image(systemName:"magnifyingglass").font(.system(size:11.5)).foregroundStyle(.tertiary)
-                TextField(model.localized("搜索书名或作者…"),text:$searchText)
-                    .textFieldStyle(.plain)
-                    .font(.system(size:12.5))
-                    .frame(width:168)
-                if !searchText.isEmpty {
-                    Button { searchText = "" } label: { Image(systemName:"xmark.circle.fill").font(.system(size:11)).foregroundStyle(.tertiary) }
-                        .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal,10).padding(.vertical,6)
-            .background(Color.wash,in:Capsule())
-            .overlay(Capsule().strokeBorder(Color.faint,lineWidth:1))
-
-            Button { model.pickBooksForLibrary() } label: {
-                HStack(spacing:5) {
-                    Image(systemName:"plus").font(.system(size:10.5,weight:.semibold))
-                    Text(model.localized("导入书籍")).font(.system(size:12.5,weight:.medium))
-                }
-                .foregroundStyle(accent)
-                .padding(.horizontal,13).padding(.vertical,6.5)
-                .background(accent.opacity(0.11),in:Capsule())
-            }
-            .buttonStyle(.plain)
         }
         .padding(.bottom,14)
         .overlay(alignment:.bottom) {
