@@ -1968,6 +1968,11 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
 
           window.acdianEpubTurn = function(delta) { turnPage(delta); };
 
+          window.acdianEpubSetTitleCenterY = function(centerY) {
+            if (!els.topTitle || typeof centerY !== 'number' || centerY <= 0) return;
+            els.topTitle.style.top = Math.round(centerY - 7) + 'px';
+          };
+
           window.acdianEpubSetSafeArea = function(topPx, botPx) {
             var r = document.documentElement.style;
             r.setProperty('--ac-safe-top', Math.round(topPx || 0) + 'px');
@@ -2307,9 +2312,9 @@ struct EPUBBookmarkRibbonScrubber: View {
                             EPUBRibbonSwallowtail()
                                 .stroke(Color.white.opacity(isDark ? 0.22 : 0.35),lineWidth:0.5)
                         )
-                        .frame(width:thumbW,height:active ? 15.5 : 13.5)
+                        .frame(width:thumbW,height:active ? 15 : 13)
                         .shadow(color:accent.opacity(active ? 0.42 : 0.24),radius:active ? 4 : 2,y:1.5)
-                        .offset(x:x,y:0.5)
+                        .offset(x:x,y:0)
                         .animation(.easeOut(duration:0.14),value:active)
                 }
                 .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
@@ -2389,6 +2394,7 @@ struct EPUBWebView: NSViewRepresentable {
     let turnSignal: (id: Int, delta: Int)
     let highlightsJSON: String
     let uiLabels: [String:String]
+    let titleCenterY: CGFloat
     let prefs: EPUBPreferences
     let systemDark: Bool
     let accentHex: String
@@ -2446,6 +2452,10 @@ struct EPUBWebView: NSViewRepresentable {
                 c.lastHighlightsJSON = highlightsJSON
                 c.pushHighlights(highlightsJSON)
             }
+            if abs(c.lastTitleCenterY - titleCenterY) > 0.5 {
+                c.lastTitleCenterY = titleCenterY
+                c.pushTitleCenterY(titleCenterY)
+            }
             if c.lastJumpID != jumpSignal.id {
                 c.lastJumpID = jumpSignal.id
                 c.applyJump(jumpSignal)
@@ -2477,6 +2487,7 @@ struct EPUBWebView: NSViewRepresentable {
         var lastAccent: String
         var lastUILabels: [String:String]
         var lastHighlightsJSON: String
+        var lastTitleCenterY: CGFloat
         var lastJumpID: Int
         var lastTurnID: Int
 
@@ -2493,6 +2504,7 @@ struct EPUBWebView: NSViewRepresentable {
             self.lastAccent = parent.accentHex
             self.lastUILabels = parent.uiLabels
             self.lastHighlightsJSON = parent.highlightsJSON
+            self.lastTitleCenterY = parent.titleCenterY
             self.lastJumpID = parent.jumpSignal.id
             self.lastTurnID = parent.turnSignal.id
         }
@@ -2507,6 +2519,7 @@ struct EPUBWebView: NSViewRepresentable {
             lastAccent = parent.accentHex
             lastUILabels = parent.uiLabels
             lastHighlightsJSON = parent.highlightsJSON
+            lastTitleCenterY = parent.titleCenterY
             lastJumpID = initialJump.id
             lastTurnID = parent.turnSignal.id
             curlView?.hideAndRelease()
@@ -2518,6 +2531,10 @@ struct EPUBWebView: NSViewRepresentable {
 
         func pushHighlights(_ json: String) {
             webView?.evaluateJavaScript("window.acdianEpubSetHighlights && window.acdianEpubSetHighlights(\(json))")
+        }
+
+        func pushTitleCenterY(_ y: CGFloat) {
+            webView?.evaluateJavaScript("window.acdianEpubSetTitleCenterY && window.acdianEpubSetTitleCenterY(\(Double(y)))")
         }
 
         func applyJump(_ jump: (id: Int, elementID: String?, fraction: Double?, highlightID: String?)) {
@@ -2632,6 +2649,7 @@ struct EPUBWebView: NSViewRepresentable {
             switch type {
             case "ready":
                 pushHighlights(lastHighlightsJSON)
+                pushTitleCenterY(lastTitleCenterY)
                 if let jump = pendingJumpAfterReady {
                     pendingJumpAfterReady = nil
                     applyJump(jump)
@@ -2742,6 +2760,9 @@ struct EPUBPane: View {
     @State private var topBarHovered = false
     @State private var webNearTop = false
     @State private var hideChromeTask: DispatchWorkItem?
+    @State private var trafficCenterY: CGFloat = 20
+    @State private var trafficRightX: CGFloat = 68
+    @State private var trafficLeftX: CGFloat = 14
     @State private var tocFilter = ""
     @State private var prefs = EPUBPreferences.load()
 
@@ -2782,6 +2803,7 @@ struct EPUBPane: View {
                             "delete": model.localized("删除"),
                             "notePlaceholder": model.localized("添加批注（回车保存）")
                         ],
+                        titleCenterY:trafficCenterY,
                         prefs:prefs,
                         systemDark:scheme == .dark,
                         accentHex:accentHex,
@@ -2883,12 +2905,20 @@ struct EPUBPane: View {
             }
         }
         .background(readerBackground)
-        .onAppear { setWindowTrafficLights(visible:showTopControls,animated:false) }
+        .onAppear {
+            measureTrafficLights()
+            setWindowTrafficLights(visible:showTopControls,animated:false)
+            DispatchQueue.main.async { measureTrafficLights() }
+        }
         .onDisappear {
             hideChromeTask?.cancel()
             setWindowTrafficLights(visible:true,animated:false)
         }
+        .onChange(of:model.fullScreen) { _, _ in
+            DispatchQueue.main.async { measureTrafficLights() }
+        }
         .onChange(of:showTopControls) { _, visible in
+            measureTrafficLights()
             setWindowTrafficLights(visible:visible,animated:true)
         }
         .onChange(of:prefs) { _, updated in updated.save() }
@@ -2935,6 +2965,31 @@ struct EPUBPane: View {
         }
     }
 
+    private func measureTrafficLights() {
+        guard !model.fullScreen,
+              let window = NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first(where: { $0.isVisible }),
+              let contentView = window.contentView,
+              let close = window.standardWindowButton(.closeButton),
+              let zoom = window.standardWindowButton(.zoomButton) else {
+            trafficCenterY = 22
+            trafficLeftX = 16
+            trafficRightX = 68
+            return
+        }
+        let closeRect = close.convert(close.bounds,to:contentView)
+        let zoomRect = zoom.convert(zoom.bounds,to:contentView)
+        let topDist = contentView.isFlipped ? closeRect.midY : (contentView.bounds.height - closeRect.midY)
+        if topDist > 6 && topDist < 48 {
+            trafficCenterY = topDist.rounded()
+        }
+        if closeRect.minX > 2 && closeRect.minX < 40 {
+            trafficLeftX = closeRect.minX.rounded()
+        }
+        if zoomRect.maxX > 40 && zoomRect.maxX < 120 {
+            trafficRightX = zoomRect.maxX.rounded()
+        }
+    }
+
     private func setWindowTrafficLights(visible: Bool, animated: Bool) {
         guard let window = NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first(where: { $0.isVisible }) else { return }
         let alpha: CGFloat = visible ? 1 : 0
@@ -2958,6 +3013,11 @@ struct EPUBPane: View {
             : Color(red:0.975,green:0.945,blue:0.895).opacity(0.90)
         let pillBorder: Color = isDarkTheme ? Color.white.opacity(0.12) : Color.black.opacity(0.10)
 
+        let pillHeight: CGFloat = 30
+        let topPad = max(4, trafficCenterY - pillHeight / 2)
+        let leftPad = model.fullScreen ? max(16, trafficLeftX) : (trafficRightX + 16)
+        let rightPad = max(16, trafficLeftX + 2)
+
         return HStack(spacing:10) {
             HStack(spacing:2) {
                 Button {
@@ -2966,7 +3026,7 @@ struct EPUBPane: View {
                     Image(systemName:"books.vertical")
                         .font(.system(size:12.5,weight:.medium))
                         .foregroundStyle(fg)
-                        .frame(width:32,height:28)
+                        .frame(width:30,height:26)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -2980,7 +3040,7 @@ struct EPUBPane: View {
                     Image(systemName:"list.bullet")
                         .font(.system(size:13,weight:.medium))
                         .foregroundStyle(activePanel == .toc ? model.accentColor : fg)
-                        .frame(width:32,height:28)
+                        .frame(width:30,height:26)
                         .background(activePanel == .toc ? Color.primary.opacity(0.09) : Color.clear,in:Capsule())
                         .contentShape(Rectangle())
                 }
@@ -2995,7 +3055,7 @@ struct EPUBPane: View {
                     Image(systemName:"text.badge.star")
                         .font(.system(size:13,weight:.medium))
                         .foregroundStyle(activePanel == .highlights ? model.accentColor : fg)
-                        .frame(width:32,height:28)
+                        .frame(width:30,height:26)
                         .background(activePanel == .highlights ? Color.primary.opacity(0.09) : Color.clear,in:Capsule())
                         .contentShape(Rectangle())
                 }
@@ -3003,7 +3063,7 @@ struct EPUBPane: View {
                 .help(model.localized("高亮与笔记"))
             }
             .padding(.horizontal,4)
-            .padding(.vertical,2)
+            .frame(height:pillHeight)
             .background(pillBg,in:Capsule())
             .overlay(Capsule().strokeBorder(pillBorder,lineWidth:0.6))
             .shadow(color:.black.opacity(isDarkTheme ? 0.32 : 0.08),radius:8,y:2)
@@ -3036,7 +3096,7 @@ struct EPUBPane: View {
                     Text("Aa")
                         .font(.editorial(13,weight:.semibold))
                         .foregroundStyle(showAppearance ? model.accentColor : fg)
-                        .frame(width:34,height:28)
+                        .frame(width:32,height:26)
                         .background(showAppearance ? Color.primary.opacity(0.09) : Color.clear,in:Capsule())
                         .contentShape(Rectangle())
                 }
@@ -3047,14 +3107,14 @@ struct EPUBPane: View {
                 }
             }
             .padding(.horizontal,4)
-            .padding(.vertical,2)
+            .frame(height:pillHeight)
             .background(pillBg,in:Capsule())
             .overlay(Capsule().strokeBorder(pillBorder,lineWidth:0.6))
             .shadow(color:.black.opacity(isDarkTheme ? 0.32 : 0.08),radius:8,y:2)
         }
-        .padding(.leading,model.fullScreen ? 22 : 86)
-        .padding(.trailing,22)
-        .padding(.top,10)
+        .padding(.leading,leftPad)
+        .padding(.trailing,rightPad)
+        .padding(.top,topPad)
         .padding(.bottom,8)
         .onHover { inside in
             hideChromeTask?.cancel()
