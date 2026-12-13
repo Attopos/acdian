@@ -534,7 +534,7 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     const replies=document.createElement('div');replies.className='cm-comment-replies';
     const composer=document.createElement('div');composer.className='cm-comment-composer';
     const aiHeader=document.createElement('div');aiHeader.className='cm-comment-ai-head';aiHeader.hidden=true;
-    const aiLabel=document.createElement('span');aiLabel.className='cm-comment-ai-label';aiLabel.innerHTML=deepseekIcon+'<span>@deepseek</span>';
+    const aiLabel=document.createElement('span');aiLabel.className='cm-comment-ai-label';aiLabel.append(makeStickerBadge('ai','@deepseek',config.path(),'is-mini'));
     const aiPromptBtn=document.createElement('button');aiPromptBtn.type='button';aiPromptBtn.className='cm-comment-prompt-pill';aiPromptBtn.innerHTML=icons.prompt+'<span>Prompt</span>';
     aiPromptBtn.addEventListener('click',event=>{event.stopPropagation();this.togglePromptPanel(aiPromptBtn);});
     aiHeader.append(aiLabel,aiPromptBtn);
@@ -656,16 +656,7 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
       const foldBtn=this.tool(()=>this.toggleReplyFold(thread.id,reply.id));
       foldBtn.classList.add('cm-comment-reply-fold');foldBtn.innerHTML=icons.chevron;
       meta.append(foldBtn);
-      if(parsed.author){
-        if(isCollapsed){
-          meta.append(makeStickerBadge('ai',parsed.author,config.path(),'is-mini'));
-        } else {
-          const label=document.createElement('span');label.className='cm-comment-author';label.textContent=parsed.author;
-          meta.append(label);
-        }
-      } else {
-        meta.append(makeStickerBadge('user',null,config.path(),isCollapsed?'is-mini':''));
-      }
+      meta.append(makeStickerBadge(parsed.author?'ai':'user',parsed.author,config.path(),isCollapsed?'is-mini':''));
       if(isCollapsed) {
         const preview=document.createElement('span');preview.className='cm-comment-preview';
         preview.textContent=previewSummary(body);
@@ -686,9 +677,6 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
       remove.innerHTML=icons.remove;remove.title=strings.deleteReply;remove.setAttribute('aria-label',strings.deleteReply);
       tools.append(edit,remove);meta.append(tools);
       item.append(meta);
-      if(parsed.author&&!isCollapsed&&!isEditing){
-        item.append(makeStickerBadge('ai',parsed.author,config.path(),'is-stamp'));
-      }
       if(isEditing) {
         const input=document.createElement('textarea');input.className='cm-comment-input cm-comment-editor';input.rows=1;input.spellcheck=false;input.value=reply.text;
         input.setAttribute('aria-label',strings.edit);
