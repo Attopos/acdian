@@ -102,7 +102,7 @@ export function serializeComments(state) {
   const doc=state.doc,threads=[];
   for(const thread of state.field(commentsField).threads) {
     if(!thread.replies.length)continue;
-    const replies=thread.replies.map(r=>{const item={id:r.id,text:r.text,created:r.created};if(r.edited)item.edited=r.edited;if(r.collapsed===false)item.collapsed=false;return item;});
+    const replies=thread.replies.map(r=>{const item={id:r.id,text:r.text,created:r.created};if(r.edited)item.edited=r.edited;if(r.collapsed)item.collapsed=true;return item;});
     const item={id:thread.id,created:thread.created,replies};
     if(thread.solved)item.solved=true;
     if(thread.collapsed)item.collapsed=true;
@@ -160,7 +160,7 @@ export function placeComments(text,json) {
   const threads=[];
   for(const saved of data.threads) {
     if(!saved||typeof saved.id!=='string'||!Array.isArray(saved.replies))continue;
-    const replies=saved.replies.filter(reply=>reply&&typeof reply.text==='string'&&reply.text.trim()).map(reply=>({id:typeof reply.id==='string'?reply.id:newID(),text:reply.text,created:Number(reply.created)||Date.now(),...(Number(reply.edited)?{edited:Number(reply.edited)}:{}),...(reply.collapsed===false?{collapsed:false}:{})}));
+    const replies=saved.replies.filter(reply=>reply&&typeof reply.text==='string'&&reply.text.trim()).map(reply=>({id:typeof reply.id==='string'?reply.id:newID(),text:reply.text,created:Number(reply.created)||Date.now(),...(Number(reply.edited)?{edited:Number(reply.edited)}:{}),...(reply.collapsed?{collapsed:true}:{})}));
     if(!replies.length)continue;
     const base={id:saved.id,created:Number(saved.created)||replies[0].created,replies,solved:!!saved.solved,...(saved.collapsed?{collapsed:true}:{})};
     if(saved.whole){threads.push({...base,whole:true,from:0,to:0});continue;}
@@ -512,7 +512,7 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
   }
   toggleReplyFold(threadID,replyID) {
     const thread=this.thread(threadID);if(!thread)return;
-    const replies=thread.replies.map(r=>r.id===replyID?{...r,collapsed:r.collapsed===false}:r);
+    const replies=thread.replies.map(r=>r.id===replyID?{...r,collapsed:!r.collapsed}:r);
     this.dispatch(updateThread.of({id:threadID,replies}));
   }
   makeCard(id) {
@@ -652,7 +652,7 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
       const parsed=splitAuthor(reply.text);
       const body=parsed.body.trim()?parsed.body:reply.text;
       const isEditing=this.editing?.thread===thread.id&&this.editing.reply===reply.id;
-      const isCollapsed=reply.collapsed!==false&&!isEditing;
+      const isCollapsed=!!reply.collapsed&&!isEditing;
       const item=document.createElement('div');item.className='cm-comment-reply'+(parsed.author?' is-ai':'')+(isCollapsed?' is-collapsed':'');
       const avatarBtn=document.createElement('button');avatarBtn.type='button';avatarBtn.className='cm-comment-avatar-btn';
       avatarBtn.title=isCollapsed?(language.startsWith('zh')?'展开':'Expand'):(language.startsWith('zh')?'折叠':'Collapse');
