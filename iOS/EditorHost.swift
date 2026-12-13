@@ -12,6 +12,8 @@ import UniformTypeIdentifiers
     var appearance = "dark"
     @Published private(set) var focused = false
     @Published var imageMenu: (target: String, page: String)?
+    @Published var scrollTop: CGFloat = 0
+    @Published var scrollHeight: CGFloat = 0
     private var ready = false
     private var documentID: UUID?
     private var documentPath = ""
@@ -34,6 +36,30 @@ import UniformTypeIdentifiers
         let collapsed = UserDefaults.standard.bool(forKey:"commentsCollapsed") ? "1" : "0"
         config.userContentController.addUserScript(WKUserScript(source:"window.acdianTouch=true;try{localStorage.setItem('acdian.commentsCollapsed','\(collapsed)')}catch(e){}",injectionTime:.atDocumentStart,forMainFrameOnly:true))
         config.userContentController.addUserScript(WKUserScript(source:ReaderWebView.touchBasics,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            let scrollScript = """
+            (function(){
+              var bound=null,raf=0;
+              function send(){
+                raf=0;
+                if(!bound)return;
+                window.webkit.messageHandlers.acdian.postMessage({type:'scrollMetrics',top:bound.scrollTop,height:bound.scrollHeight});
+              }
+              function hook(){
+                var sc=document.querySelector('.cm-scroller');
+                if(sc&&sc!==bound){
+                  bound=sc;
+                  sc.addEventListener('scroll',function(){ if(!raf)raf=requestAnimationFrame(send); },{passive:true});
+                  send();
+                }
+              }
+              new MutationObserver(hook).observe(document.documentElement,{childList:true,subtree:true});
+              setInterval(send,600);
+              hook();
+            })();
+            """
+            config.userContentController.addUserScript(WKUserScript(source:scrollScript,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
+        }
         view = MenuFreeWebView(frame:.zero,configuration:config)
         super.init()
         schemes.host = self
@@ -83,8 +109,9 @@ import UniformTypeIdentifiers
             installed = false; lastSent = nil; lastRevision = -1; lastConfig = ""
         } else if let path = model.selected?.relativePath, path != documentPath { documentPath = path }
         guard let documentID else { return }
+        let effectiveFont = UIDevice.current.userInterfaceIdiom == .phone ? max(18, model.fontSize) : model.fontSize
         var payload: [String:Any] = ["currentPath":documentPath,"documentID":documentID.uuidString,"tabID":model.activeTabID?.uuidString ?? "","openTabs":model.tabs.map(\.id.uuidString),
-                                     "title":model.isDraft ? model.draftTitle : model.selected?.name ?? "","draft":true,"fontSize":model.fontSize,"widePage":model.widePage,"editable":!model.loading && !model.selectedIsReadOnly,"language":model.language.rawValue,"appearance":appearance,
+                                     "title":model.isDraft ? model.draftTitle : model.selected?.name ?? "","draft":true,"fontSize":effectiveFont,"widePage":model.widePage,"editable":!model.loading && !model.selectedIsReadOnly,"language":model.language.rawValue,"appearance":appearance,
                                      "pageTitle":model.isDraft ? "" : (model.selected?.url.deletingPathExtension().lastPathComponent ?? "")]
         let sendText = !installed || lastSent.map { !model.text.sameBytes($0) } ?? true
         let sendFiles = sentFilesGeneration != model.indexGeneration
@@ -151,6 +178,11 @@ import UniformTypeIdentifiers
         if type == "ready" { ready = true; render(); return }
         if type == "commentsCollapsed" { UserDefaults.standard.set(value["collapsed"] as? Bool ?? false,forKey:"commentsCollapsed"); return }
         if type == "focus" { focused = value["focused"] as? Bool ?? false; return }
+        if type == "scrollMetrics" {
+            if let top = (value["top"] as? NSNumber)?.doubleValue { scrollTop = CGFloat(top) }
+            if let height = (value["height"] as? NSNumber)?.doubleValue { scrollHeight = CGFloat(height) }
+            return
+        }
         if type == "imageMenu", let target = value["target"] as? String { imageMenu = (target,documentPath); return }
         if type == "comments" { model?.storeComments(value["data"] as? String,page:value["currentPath"] as? String); return }
         if model?.answerEditorRequest(value,reply:{ [weak self] script in self?.view.evaluateJavaScript(script,completionHandler:nil) }) == true { return }
@@ -181,6 +213,10 @@ import UniformTypeIdentifiers
             else if let text = UIPasteboard.general.string { model.insertText(text) }
         }
         if type == "pickImage" { model.importAttachment(imagesOnly:true) }
+    }
+    func setScrollTop(_ y: CGFloat) {
+        scrollTop = y
+        view.evaluateJavaScript("var s=document.querySelector('.cm-scroller');if(s)s.scrollTop=\(Double(y));",completionHandler:nil)
     }
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         decisionHandler(ComponentBridge.allows(action) ? .allow : .cancel)

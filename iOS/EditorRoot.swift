@@ -302,7 +302,15 @@ struct DetailPane: View {
     @State private var shareURL: URL?
     @State private var showRefDrawer = false
     @State private var refDrawerKey = "JD"
+    @State private var pencilActive = false
+    @State private var pencilClearSignal = 0
     @ObservedObject private var host = EditorHost.shared
+    private var isTeachingPad: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad
+            && model.selected?.ext == "md"
+            && !model.showingTrash
+            && (model.selected?.relativePath.hasPrefix("Teaching/") == true)
+    }
     private var refs: [RefDocItem] {
         guard let page = model.selected, page.ext == "md", !model.showingTrash else { return [] }
         return RefDocItem.discover(for:page,in:model.index?.files ?? [])
@@ -318,6 +326,23 @@ struct DetailPane: View {
             .toolbar {
                 if model.selected?.ext == "md", !model.showingTrash {
                     ToolbarItemGroup(placement:.topBarTrailing) {
+                        if isTeachingPad {
+                            if pencilActive {
+                                Button { pencilClearSignal += 1 } label: {
+                                    Image(systemName:"trash")
+                                        .foregroundStyle(Color.secondary)
+                                }
+                                .accessibilityLabel(model.localized("清空"))
+                            }
+                            Button {
+                                if !pencilActive { EditorHost.shared.dismissKeyboard() }
+                                pencilActive.toggle()
+                            } label: {
+                                Image(systemName:pencilActive ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle")
+                                    .foregroundStyle(pencilActive ? Color.acPink : Color.primary)
+                            }
+                            .accessibilityIdentifier("teachingPencil")
+                        }
                         if !refs.isEmpty {
                             Button {
                                 if !refs.contains(where: { $0.key == refDrawerKey }), let first = refs.first { refDrawerKey = first.key }
@@ -347,6 +372,7 @@ struct DetailPane: View {
             .presentationDetents([.medium,.large])
         }
         .onChange(of:model.selected?.id) { _,_ in
+            if !isTeachingPad { pencilActive = false }
             let currentRefs = refs
             if currentRefs.isEmpty { showRefDrawer = false }
             else if !currentRefs.contains(where: { $0.key == refDrawerKey }), let first = currentRefs.first { refDrawerKey = first.key }
@@ -374,7 +400,20 @@ struct DetailPane: View {
                     } else {
                         VStack(spacing:0) {
                             if model.isDraft { DraftTitleField(model:model) }
-                            EditorWebView(model:model)
+                            ZStack {
+                                EditorWebView(model:model)
+                                if isTeachingPad {
+                                    TeachingPencilOverlayView(
+                                        pagePath:file.relativePath,
+                                        vaultRoot:model.index?.root,
+                                        active:pencilActive,
+                                        clearSignal:pencilClearSignal,
+                                        scrollTop:host.scrollTop,
+                                        scrollHeight:host.scrollHeight,
+                                        onCanvasScroll:{ y in host.setScrollTop(y) }
+                                    )
+                                }
+                            }
                         }.ignoresSafeArea(edges:.bottom)
                     }
                 }

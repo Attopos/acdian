@@ -480,6 +480,7 @@ struct IOSEPUBReaderScreen: View {
     @State private var showCustomizeTheme = false
     @State private var tocFilter = ""
     @State private var prefs = EPUBPreferences.load()
+    @State private var brightness: Double = Double(UIScreen.main.brightness)
 
     private var isPhone: Bool {
         UIDevice.current.userInterfaceIdiom == .phone
@@ -487,7 +488,10 @@ struct IOSEPUBReaderScreen: View {
 
     private var effectivePrefs: EPUBPreferences {
         var p = prefs
-        if isPhone { p.layout = .single }
+        if isPhone {
+            p.layout = .single
+            p.fontSize = max(14, min(30, prefs.fontSize + 2))
+        }
         return p
     }
 
@@ -613,7 +617,7 @@ struct IOSEPUBReaderScreen: View {
         }
         .sheet(isPresented:$showAppearance) {
             appearanceSheet
-                .presentationDetents([.height(340)])
+                .presentationDetents([.height(410)])
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented:$showCustomizeTheme) {
@@ -900,17 +904,30 @@ struct IOSEPUBReaderScreen: View {
         let anims = EPUBPageAnimation.allCases
 
         return VStack(spacing:16) {
-            Text(model.localized("主题与设置"))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.top,8)
+            HStack(spacing:12) {
+                Button { showAppearance = false } label: {
+                    Image(systemName:"xmark")
+                        .font(.system(size:14,weight:.bold))
+                        .foregroundStyle(.primary)
+                        .frame(width:34,height:34)
+                        .background(pillBg,in:Circle())
+                }
+                .buttonStyle(.plain)
+
+                Text(model.localized("主题与设置"))
+                    .font(.headline.weight(.semibold))
+                    .foregroundStyle(.primary)
+
+                Spacer()
+            }
+            .padding(.top,6)
 
             HStack(spacing:10) {
                 HStack(spacing:0) {
                     Button { prefs.fontSize = max(13,prefs.fontSize - 1) } label: {
                         Text("A")
-                            .font(.system(size:14,weight:.medium))
-                            .frame(maxWidth:.infinity,minHeight:40)
+                            .font(.system(size:14,weight:.semibold))
+                            .frame(maxWidth:.infinity,minHeight:42)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -919,29 +936,64 @@ struct IOSEPUBReaderScreen: View {
 
                     Button { prefs.fontSize = min(28,prefs.fontSize + 1) } label: {
                         Text("A")
-                            .font(.system(size:19,weight:.medium))
-                            .frame(maxWidth:.infinity,minHeight:40)
+                            .font(.system(size:19,weight:.semibold))
+                            .frame(maxWidth:.infinity,minHeight:42)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
                 .background(pillBg,in:Capsule())
 
-                Button {
-                    if let idx = anims.firstIndex(of:prefs.animation) {
-                        prefs.animation = anims[(idx + 1) % anims.count]
-                    } else {
-                        prefs.animation = .curl
+                HStack(spacing:0) {
+                    Button {
+                        if let idx = anims.firstIndex(of:prefs.animation) {
+                            prefs.animation = anims[(idx + 1) % anims.count]
+                        } else {
+                            prefs.animation = .curl
+                        }
+                    } label: {
+                        Image(systemName:pageTurnIcon)
+                            .font(.system(size:16,weight:.medium))
+                            .frame(width:48,height:42)
+                            .contentShape(Rectangle())
                     }
-                } label: {
-                    Image(systemName:pageTurnIcon)
-                        .font(.system(size:16,weight:.medium))
-                        .frame(width:54,height:40)
-                        .background(pillBg,in:Capsule())
-                        .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+
+                    Rectangle().fill(Color.primary.opacity(0.10)).frame(width:0.8,height:18)
+
+                    Button {
+                        prefs.theme = isDarkTheme ? .paper : .night
+                    } label: {
+                        Image(systemName:isDarkTheme ? "sun.max.fill" : "moon.fill")
+                            .font(.system(size:15,weight:.medium))
+                            .frame(width:48,height:42)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
+                .background(pillBg,in:Capsule())
             }
+
+            HStack(spacing:10) {
+                Image(systemName:"sun.min")
+                    .font(.system(size:13,weight:.medium))
+                    .foregroundStyle(.secondary)
+                Slider(
+                    value:Binding(
+                        get:{ brightness },
+                        set:{ next in
+                            brightness = next
+                            UIScreen.main.brightness = CGFloat(next)
+                        }
+                    ),
+                    in:0.05...1.0
+                )
+                .tint(.primary)
+                Image(systemName:"sun.max")
+                    .font(.system(size:16,weight:.medium))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal,2)
 
             LazyVGrid(columns:[GridItem(.flexible(),spacing:12),GridItem(.flexible(),spacing:12)],spacing:12) {
                 ForEach(EPUBThemeMode.allCases) { mode in

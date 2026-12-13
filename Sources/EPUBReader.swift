@@ -706,6 +706,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     private func injectReaderAssets(into html: String) -> String {
         let initialJSON = prefsJSON().replacingOccurrences(of:"</",with:"<\\/")
         let assets = """
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
         <style id="acdian-epub-style">
         :root {
           --ac-bg: #EFE3CE;
@@ -1291,10 +1292,10 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             if (vw < 740) {
               var safeTop = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-top') || '0', 10) || 0;
               var safeBot = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-bottom') || '0', 10) || 0;
-              topY = Math.max(46, safeTop + 34);
-              botY = Math.max(42, safeBot + 32);
-              if (els.topTitle) els.topTitle.style.top = Math.max(12, safeTop + 10) + 'px';
-              if (els.numLeft) els.numLeft.style.bottom = Math.max(12, safeBot + 10) + 'px';
+              topY = Math.max(66, safeTop + 36);
+              botY = Math.max(46, safeBot + 26);
+              if (els.topTitle) els.topTitle.style.top = Math.max(14, safeTop + 8) + 'px';
+              if (els.numLeft) els.numLeft.style.bottom = Math.max(12, safeBot + 8) + 'px';
             }
             var frameH = Math.max(160, vh - topY - botY);
             var baseMargin = p.margin || 86;
@@ -1307,7 +1308,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
               colW = Math.max(180, (usable - gap) / 2);
               frameW = colW * 2 + gap;
             } else if (vw < 740) {
-              var mobileMargin = baseMargin <= 60 ? 18 : (baseMargin >= 110 ? 34 : 24);
+              var mobileMargin = baseMargin <= 60 ? 20 : (baseMargin >= 110 ? 34 : 26);
               padX = mobileMargin;
               colW = Math.max(200, vw - padX * 2);
               gap = 40;
