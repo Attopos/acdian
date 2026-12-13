@@ -86,10 +86,40 @@ struct PaperSurface: View {
     }
 }
 final class BookScrollState: ObservableObject {
-    @Published var fraction: CGFloat = 0
     @Published var visibleRatio: CGFloat = 1
-    @Published var offsetY: CGFloat = 0
+    private(set) var fraction: CGFloat = 0
+    private(set) var offsetY: CGFloat = 0
     weak var scrollView: NSScrollView?
+    private var listeners: [UUID: (CGFloat, CGFloat) -> Void] = [:]
+
+    func addListener(_ handler: @escaping (CGFloat, CGFloat) -> Void) -> UUID {
+        let id = UUID()
+        listeners[id] = handler
+        return id
+    }
+
+    func removeListener(_ id: UUID) {
+        listeners.removeValue(forKey:id)
+    }
+
+    func update(fraction nextFrac: CGFloat, offsetY nextOff: CGFloat, visibleRatio nextRatio: CGFloat) {
+        let ratioChanged = abs(visibleRatio - nextRatio) > 0.002
+        let scrollChanged = abs(fraction - nextFrac) > 0.0005 || abs(offsetY - nextOff) > 0.25
+        if ratioChanged {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, abs(self.visibleRatio - nextRatio) > 0.002 else { return }
+                self.visibleRatio = nextRatio
+            }
+        }
+        if scrollChanged || ratioChanged {
+            fraction = nextFrac
+            offsetY = nextOff
+            for listener in listeners.values {
+                listener(nextFrac,nextOff)
+            }
+        }
+    }
+
     func scrollTo(fraction target: CGFloat) {
         guard let sv = scrollView, let doc = sv.documentView else { return }
         let maxOffset = max(0,doc.bounds.height - sv.contentView.bounds.height)
@@ -170,13 +200,7 @@ private struct BookScrollAttach: NSViewRepresentable {
             let maxOff = max(0,docH - visH)
             let off = max(0,sv.contentView.bounds.origin.y)
             let frac: CGFloat = maxOff > 1 ? min(1,max(0,off / maxOff)) : 0
-            if let s = state, abs(s.visibleRatio - ratio) <= 0.002, abs(s.fraction - frac) <= 0.001, abs(s.offsetY - off) <= 0.5 { return }
-            DispatchQueue.main.async { [weak self] in
-                guard let s = self?.state else { return }
-                if abs(s.visibleRatio - ratio) > 0.002 { s.visibleRatio = ratio }
-                if abs(s.fraction - frac) > 0.001 { s.fraction = frac }
-                if abs(s.offsetY - off) > 0.5 { s.offsetY = off }
-            }
+            state?.update(fraction:frac,offsetY:off,visibleRatio:ratio)
         }
         private func detach() {
             if let t = boundsToken { NotificationCenter.default.removeObserver(t) }
@@ -192,58 +216,180 @@ struct BookOrnamentScrollbar: View {
     let accent: Color
     var inset: CGFloat = 22
     var trailing: CGFloat = 6
-    @State private var hovering = false
-    @State private var dragging = false
 
     var body: some View {
         if state.visibleRatio < 0.995 {
-            GeometryReader { geo in
-                let pad = min(inset,max(6,geo.size.height * 0.12))
-                let trackH = max(24,geo.size.height - pad * 2)
-                let beadY = pad + state.fraction * trackH
-                let lit = hovering || dragging
-                ZStack(alignment:.top) {
-                    VStack(spacing:0) {
-                        ornamentDiamond(size:3,color:Color.ink.opacity(lit ? 0.24 : 0.13))
-                        Rectangle()
-                            .fill(Color.ink.opacity(lit ? 0.15 : 0.08))
-                            .frame(width:0.8)
-                            .frame(maxHeight:.infinity)
-                        ornamentDiamond(size:3,color:Color.ink.opacity(lit ? 0.24 : 0.13))
-                    }
-                    .frame(height:trackH)
-                    .offset(y:pad)
-                    ZStack {
-                        if lit {
-                            Circle()
-                                .fill(accent.opacity(0.16))
-                                .frame(width:14,height:14)
-                        }
-                        ornamentDiamond(size:lit ? 7 : 5.5,color:accent.opacity(lit ? 0.95 : 0.65))
-                    }
-                    .frame(width:14,height:14)
-                    .offset(y:beadY - 7)
-                }
-                .frame(width:16,height:geo.size.height)
-                .contentShape(Rectangle())
-                .onHover { hovering = $0 }
-                .gesture(DragGesture(minimumDistance:0).onChanged { value in
-                    dragging = true
-                    let target = trackH > 0 ? (value.location.y - pad) / trackH : 0
-                    state.scrollTo(fraction:min(1,max(0,target)))
-                }.onEnded { _ in dragging = false })
-                .animation(ACMotion.gentle,value:lit)
-            }
-            .frame(width:16)
-            .padding(.trailing,trailing)
+            BookScrollbarTrackView(state:state,accent:NSColor(accent),inset:inset)
+                .frame(width:16)
+                .padding(.trailing,trailing)
         }
     }
+}
 
-    private func ornamentDiamond(size: CGFloat, color: Color) -> some View {
-        Rectangle()
-            .fill(color)
-            .frame(width:size,height:size)
-            .rotationEffect(.degrees(45))
+private struct BookScrollbarTrackView: NSViewRepresentable {
+    let state: BookScrollState
+    let accent: NSColor
+    let inset: CGFloat
+
+    func makeNSView(context: Context) -> TrackView {
+        let view = TrackView()
+        view.configure(state:state,accent:accent,inset:inset)
+        return view
+    }
+
+    func updateNSView(_ nsView: TrackView, context: Context) {
+        nsView.configure(state:state,accent:accent,inset:inset)
+    }
+
+    final class TrackView: NSView {
+        private weak var state: BookScrollState?
+        private var listenerID: UUID?
+        private var accentColor: NSColor = .systemPink
+        private var insetValue: CGFloat = 22
+        private var hovering = false
+        private var dragging = false
+        private var fraction: CGFloat = 0
+        private var trackingArea: NSTrackingArea?
+
+        private let lineLayer = CALayer()
+        private let topDiamond = CALayer()
+        private let bottomDiamond = CALayer()
+        private let haloLayer = CALayer()
+        private let beadLayer = CALayer()
+
+        override var isFlipped: Bool { true }
+
+        override init(frame frameRect: NSRect) {
+            super.init(frame:frameRect)
+            wantsLayer = true
+            guard let root = layer else { return }
+            root.masksToBounds = false
+            let rot45 = CATransform3DMakeRotation(.pi / 4,0,0,1)
+            topDiamond.transform = rot45
+            bottomDiamond.transform = rot45
+            beadLayer.transform = rot45
+            haloLayer.cornerRadius = 7
+            haloLayer.bounds = CGRect(x:0,y:0,width:14,height:14)
+            root.addSublayer(lineLayer)
+            root.addSublayer(topDiamond)
+            root.addSublayer(bottomDiamond)
+            root.addSublayer(haloLayer)
+            root.addSublayer(beadLayer)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        deinit {
+            if let id = listenerID { state?.removeListener(id) }
+        }
+
+        func configure(state: BookScrollState, accent: NSColor, inset: CGFloat) {
+            if self.state !== state {
+                if let id = listenerID { self.state?.removeListener(id) }
+                self.state = state
+                self.fraction = state.fraction
+                listenerID = state.addListener { [weak self] frac, _ in
+                    self?.setFraction(frac)
+                }
+            }
+            accentColor = accent
+            insetValue = inset
+            layoutLayers(animated:false)
+        }
+
+        private func setFraction(_ next: CGFloat) {
+            fraction = next
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            let pad = min(insetValue,max(6,bounds.height * 0.12))
+            let trackH = max(24,bounds.height - pad * 2)
+            let y = pad + fraction * trackH
+            let cx = bounds.width / 2
+            haloLayer.position = CGPoint(x:cx,y:y)
+            beadLayer.position = CGPoint(x:cx,y:y)
+            CATransaction.commit()
+        }
+
+        override func layout() {
+            super.layout()
+            layoutLayers(animated:false)
+        }
+
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            layoutLayers(animated:false)
+        }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let trackingArea { removeTrackingArea(trackingArea) }
+            let area = NSTrackingArea(rect:bounds,options:[.mouseEnteredAndExited,.activeInKeyWindow,.inVisibleRect],owner:self,userInfo:nil)
+            addTrackingArea(area)
+            trackingArea = area
+        }
+
+        private func layoutLayers(animated: Bool) {
+            guard bounds.height > 1 else { return }
+            let dark = effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua
+            let ink = dark ? NSColor(white:0.93,alpha:1) : NSColor(white:0.12,alpha:1)
+            let lit = hovering || dragging
+            let pad = min(insetValue,max(6,bounds.height * 0.12))
+            let trackH = max(24,bounds.height - pad * 2)
+            let cx = bounds.width / 2
+            let beadY = pad + fraction * trackH
+            let beadSize: CGFloat = lit ? 7 : 5.5
+
+            CATransaction.begin()
+            CATransaction.setDisableActions(!animated)
+            CATransaction.setAnimationDuration(0.14)
+            lineLayer.frame = CGRect(x:cx - 0.4,y:pad + 2,width:0.8,height:max(0,trackH - 4))
+            lineLayer.backgroundColor = ink.withAlphaComponent(lit ? 0.15 : 0.08).cgColor
+            topDiamond.bounds = CGRect(x:0,y:0,width:3,height:3)
+            topDiamond.position = CGPoint(x:cx,y:pad + 1.5)
+            topDiamond.backgroundColor = ink.withAlphaComponent(lit ? 0.24 : 0.13).cgColor
+            bottomDiamond.bounds = CGRect(x:0,y:0,width:3,height:3)
+            bottomDiamond.position = CGPoint(x:cx,y:pad + trackH - 1.5)
+            bottomDiamond.backgroundColor = ink.withAlphaComponent(lit ? 0.24 : 0.13).cgColor
+            haloLayer.position = CGPoint(x:cx,y:beadY)
+            haloLayer.backgroundColor = accentColor.withAlphaComponent(lit ? 0.16 : 0).cgColor
+            beadLayer.bounds = CGRect(x:0,y:0,width:beadSize,height:beadSize)
+            beadLayer.position = CGPoint(x:cx,y:beadY)
+            beadLayer.backgroundColor = accentColor.withAlphaComponent(lit ? 0.95 : 0.65).cgColor
+            CATransaction.commit()
+        }
+
+        override func mouseEntered(with event: NSEvent) {
+            hovering = true
+            layoutLayers(animated:true)
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            hovering = false
+            layoutLayers(animated:true)
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            dragging = true
+            layoutLayers(animated:true)
+            jump(to:event)
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            jump(to:event)
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            dragging = false
+            layoutLayers(animated:true)
+        }
+
+        private func jump(to event: NSEvent) {
+            let pt = convert(event.locationInWindow,from:nil)
+            let pad = min(insetValue,max(6,bounds.height * 0.12))
+            let trackH = max(24,bounds.height - pad * 2)
+            let target = trackH > 0 ? (pt.y - pad) / trackH : 0
+            state?.scrollTo(fraction:min(1,max(0,target)))
+        }
     }
 }
 struct BookScrollView<Content: View>: View {

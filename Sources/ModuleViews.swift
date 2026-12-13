@@ -450,7 +450,7 @@ struct SectionTopKey: PreferenceKey {
 }
 
 struct StickySubtagRailOverlay: View {
-    @ObservedObject var scroll: BookScrollState
+    let scroll: BookScrollState
     let groups: [SubtagGroup]
     let totalCount: Int
     let allLabel: String
@@ -462,21 +462,33 @@ struct StickySubtagRailOverlay: View {
     let viewportHeight: CGFloat
     let leading: CGFloat
 
+    @State private var spyTop: String? = nil
+    @State private var topPad: CGFloat = 58
+    @State private var listenerID: UUID? = nil
+
+    private func computeSpy(fraction: CGFloat, offsetY: CGFloat) -> String? {
+        guard activeTop == nil, offsetY >= 48 else { return nil }
+        let ordered = groups.map(\.name).filter { sectionTops[$0] != nil }
+        if fraction >= 0.985, let last = ordered.last { return last }
+        let lead = 120 + pow(max(0,fraction),1.6) * max(0,viewportHeight - 200)
+        let threshold = offsetY + lead
+        return ordered.last { (sectionTops[$0] ?? .infinity) <= threshold }
+    }
+
+    private func syncFromScroll(fraction: CGFloat, offsetY: CGFloat) {
+        let nextPad = max(28,(58 - offsetY).rounded())
+        let nextSpy = computeSpy(fraction:fraction,offsetY:offsetY)
+        if abs(nextPad - topPad) >= 1 { topPad = nextPad }
+        if nextSpy != spyTop { spyTop = nextSpy }
+    }
+
     var body: some View {
-        let spyTop: String? = {
-            guard activeTop == nil, scroll.offsetY >= 48 else { return nil }
-            let ordered = groups.map(\.name).filter { sectionTops[$0] != nil }
-            if scroll.fraction >= 0.985, let last = ordered.last { return last }
-            let lead = 120 + pow(max(0,scroll.fraction),1.6) * max(0,viewportHeight - 200)
-            let threshold = scroll.offsetY + lead
-            return ordered.last { (sectionTops[$0] ?? .infinity) <= threshold }
-        }()
         ScrollView(.vertical,showsIndicators:false) {
             SubtagRail(groups:groups,totalCount:totalCount,allLabel:allLabel,selectedTop:$selectedTop,selectedSub:$selectedSub,scrollSpyTop:spyTop) {
                 scroll.scrollTo(fraction:0)
             }
             .frame(width:railWidth,alignment:.leading)
-            .padding(.top,max(28,58 - scroll.offsetY))
+            .padding(.top,topPad)
             .padding(.bottom,44)
             .suppressSystemScrollers()
         }
@@ -484,6 +496,22 @@ struct StickySubtagRailOverlay: View {
         .frame(width:railWidth)
         .frame(maxHeight:viewportHeight,alignment:.topLeading)
         .padding(.leading,leading)
+        .onAppear {
+            syncFromScroll(fraction:scroll.fraction,offsetY:scroll.offsetY)
+            if listenerID == nil {
+                listenerID = scroll.addListener { frac, off in
+                    syncFromScroll(fraction:frac,offsetY:off)
+                }
+            }
+        }
+        .onDisappear {
+            if let id = listenerID {
+                scroll.removeListener(id)
+                listenerID = nil
+            }
+        }
+        .onChange(of:sectionTops) { _, _ in syncFromScroll(fraction:scroll.fraction,offsetY:scroll.offsetY) }
+        .onChange(of:activeTop) { _, _ in syncFromScroll(fraction:scroll.fraction,offsetY:scroll.offsetY) }
     }
 }
 

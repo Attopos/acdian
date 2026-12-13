@@ -463,6 +463,7 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
         private var interaction: Interaction?
         private var trackingArea: NSTrackingArea?
         private var menuTargetID: String?
+        private var lastSyncKey: String = ""
 
         override var isFlipped: Bool { true }
 
@@ -530,7 +531,11 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
             self.onUpdate = onUpdate
             self.onDelete = onDelete
             if !editing { hoveredID = nil }
-            syncLayers()
+            let key = "\(items.count)|\(editing)|\(activeID ?? "")|\(Int(canvasSize.width))x\(Int(canvasSize.height))|\(Int(viewportHeight))|\(Int(leftMarginWidth))|\(Int(rightMarginWidth))|\(isDark)|\(items.map { "\($0.id):\($0.relX):\($0.relY):\($0.size):\($0.rotation):\($0.multiply)" }.joined(separator:","))"
+            if key != lastSyncKey {
+                lastSyncKey = key
+                syncLayers()
+            }
         }
 
         private func storedRatio(for sticker: HomepageSticker) -> Double {
