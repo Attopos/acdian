@@ -1556,14 +1556,27 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             state.animFrame = requestAnimationFrame(step);
           }
 
-          function turnPage(delta) {
+          function turnPage(delta, instant) {
             if (state.prefs.layout === 'scroll') {
-              window.scrollBy({ top: Math.round(state.vh * 0.86) * (delta > 0 ? 1 : -1), behavior: 'smooth' });
+              window.scrollBy({ top: Math.round(state.vh * 0.86) * (delta > 0 ? 1 : -1), behavior: instant ? 'auto' : 'smooth' });
               return;
             }
-            if (state.flipping) return;
             var target = state.spreadIndex + (delta > 0 ? 1 : -1);
             if (target < 0 || target >= state.spreadCount) return;
+
+            if (instant || state.flipping) {
+              hideHighlightPopover();
+              clearSelOverlay();
+              window.getSelection()?.removeAllRanges();
+              if (state.flipping) {
+                state.flipping = false;
+                post({ type: 'curlCancel' });
+              }
+              state.spreadIndex = target;
+              syncStaticSpread();
+              reportMetrics();
+              return;
+            }
 
             var anim = state.prefs.animation;
             if (anim === 'none') {
@@ -1966,7 +1979,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             });
           }
 
-          window.acdianEpubTurn = function(delta) { turnPage(delta); };
+          window.acdianEpubTurn = function(delta, instant) { turnPage(delta, !!instant); };
 
           window.acdianEpubSetTitleCenterY = function(centerY) {
             if (!els.topTitle || typeof centerY !== 'number' || centerY <= 0) return;
@@ -2210,10 +2223,11 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             if (e.metaKey || e.ctrlKey || e.altKey) return;
             var sel = window.getSelection && window.getSelection();
             if (sel && !sel.isCollapsed) return;
+            var fast = !!e.repeat || state.flipping;
             if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey)) {
-              if (state.prefs.layout !== 'scroll' || e.key === 'ArrowRight') { e.preventDefault(); turnPage(1); }
+              if (state.prefs.layout !== 'scroll' || e.key === 'ArrowRight') { e.preventDefault(); turnPage(1, fast); }
             } else if (e.key === 'ArrowLeft' || e.key === 'PageUp' || (e.key === ' ' && e.shiftKey)) {
-              if (state.prefs.layout !== 'scroll' || e.key === 'ArrowLeft') { e.preventDefault(); turnPage(-1); }
+              if (state.prefs.layout !== 'scroll' || e.key === 'ArrowLeft') { e.preventDefault(); turnPage(-1, fast); }
             }
           });
 
@@ -2365,6 +2379,8 @@ struct EPUBBookmarkRibbonScrubber: View {
 final class EPUBHostView: NSView {
     let webView: WKWebView
     let curlView: EPUBPageCurlView
+    var onKeyTurn: ((Int, Bool) -> Void)?
+    private var keyMonitor: Any?
 
     init(configuration: WKWebViewConfiguration) {
         self.webView = WKWebView(frame:.zero,configuration:configuration)
@@ -2379,6 +2395,35 @@ final class EPUBHostView: NSView {
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) not supported")
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+            self.keyMonitor = nil
+        }
+        guard window != nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching:.keyDown) { [weak self] event in
+            guard let self, let win = self.window, win.isKeyWindow, win.attachedSheet == nil else { return event }
+            if event.modifierFlags.intersection([.command,.control,.option]).isEmpty == false { return event }
+            if win.firstResponder is NSTextView { return event }
+            let code = event.keyCode
+            let shift = event.modifierFlags.contains(.shift)
+            if code == 124 || code == 121 || (code == 49 && !shift) {
+                self.onKeyTurn?(1,event.isARepeat)
+                return nil
+            }
+            if code == 123 || code == 116 || (code == 49 && shift) {
+                self.onKeyTurn?(-1,event.isARepeat)
+                return nil
+            }
+            return event
+        }
+    }
+
+    deinit {
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
     }
 
     override func layout() {
@@ -2422,6 +2467,9 @@ struct EPUBWebView: NSViewRepresentable {
         config.userContentController.add(context.coordinator,name:"acdianEpub")
         let host = EPUBHostView(configuration:config)
         host.webView.navigationDelegate = context.coordinator
+        host.onKeyTurn = { [weak coord = context.coordinator] delta, isRepeat in
+            coord?.handleKeyTurn(delta:delta,isRepeat:isRepeat)
+        }
         context.coordinator.webView = host.webView
         context.coordinator.curlView = host.curlView
         context.coordinator.loadBookIfNeeded(book:book,initialJump:jumpSignal)
@@ -2549,6 +2597,16 @@ struct EPUBWebView: NSViewRepresentable {
             }
         }
 
+        func handleKeyTurn(delta: Int, isRepeat: Bool) {
+            let curlActive = !(curlView?.isHidden ?? true)
+            let instant = isRepeat || curlActive
+            if instant {
+                curlSessionID += 1
+                curlView?.hideAndRelease()
+            }
+            webView?.evaluateJavaScript("window.acdianEpubTurn && window.acdianEpubTurn(\(delta), \(instant ? "true" : "false"))")
+        }
+
         private func handleCurlTurn(forward: Bool, target: Int, isSpread: Bool, isDark: Bool) {
             guard let webView, let curlView, curlView.isReady else {
                 webView?.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(target), true)")
@@ -2664,6 +2722,9 @@ struct EPUBWebView: NSViewRepresentable {
                 if let show = body["show"] as? Bool {
                     parent.onChromeHover(show)
                 }
+            case "curlCancel":
+                curlSessionID += 1
+                curlView?.hideAndRelease()
             case "curlTurn":
                 let forward = body["forward"] as? Bool ?? true
                 let target = body["targetSpread"] as? Int ?? 0
