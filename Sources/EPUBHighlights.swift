@@ -4,21 +4,11 @@ import SwiftUI
 enum EPUBHighlightColor: String, CaseIterable, Codable, Identifiable {
     case yellow, green, blue, pink
     var id: String { rawValue }
-    var badge: String {
-        switch self {
-        case .yellow: return "🟡"
-        case .green: return "🟢"
-        case .blue: return "🔵"
-        case .pink: return "🩷"
-        }
-    }
+    var badge: String { "🩷" }
     func uiBackground(dark: Bool) -> Color {
-        switch self {
-        case .yellow: return dark ? Color(red:0.89,green:0.72,blue:0.23).opacity(0.36) : Color(red:0.96,green:0.82,blue:0.29).opacity(0.62)
-        case .green: return dark ? Color(red:0.41,green:0.73,blue:0.46).opacity(0.34) : Color(red:0.50,green:0.82,blue:0.53).opacity(0.46)
-        case .blue: return dark ? Color(red:0.38,green:0.65,blue:0.88).opacity(0.34) : Color(red:0.45,green:0.73,blue:0.94).opacity(0.44)
-        case .pink: return dark ? Color(red:0.88,green:0.46,blue:0.62).opacity(0.34) : Color(red:0.94,green:0.55,blue:0.69).opacity(0.44)
-        }
+        dark
+            ? Color(red:0.85,green:0.42,blue:0.55).opacity(0.32)
+            : Color(red:0.88,green:0.45,blue:0.57).opacity(0.32)
     }
 }
 

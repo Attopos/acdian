@@ -994,6 +994,27 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         ::selection {
           background: transparent !important;
         }
+        #ac-hl-layer {
+          position: fixed;
+          inset: 0;
+          pointer-events: none;
+          z-index: 18;
+        }
+        .ac-hl-rect {
+          position: fixed;
+          border-radius: 3.5px;
+          background: rgba(224, 114, 146, 0.30);
+          mix-blend-mode: multiply;
+          pointer-events: none;
+          transition: box-shadow 220ms ease;
+        }
+        html.ac-dark .ac-hl-rect {
+          background: rgba(218, 108, 140, 0.32);
+          mix-blend-mode: normal;
+        }
+        .ac-hl-rect.ac-hl-flash {
+          box-shadow: 0 0 0 2px rgba(217, 107, 138, 0.72);
+        }
         #ac-sel-layer {
           position: fixed;
           inset: 0;
@@ -1002,35 +1023,22 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         }
         .ac-sel-rect {
           position: fixed;
-          border-radius: 3px;
-          background: rgba(235, 194, 72, 0.30);
+          border-radius: 3.5px;
+          background: rgba(224, 114, 146, 0.24);
           mix-blend-mode: multiply;
           pointer-events: none;
         }
         html.ac-dark .ac-sel-rect {
-          background: rgba(226, 184, 58, 0.30);
+          background: rgba(218, 108, 140, 0.26);
           mix-blend-mode: normal;
         }
         .ac-flow mark.ac-hl {
           color: inherit !important;
-          padding: 1px 2px 1.5px 2px !important;
+          background: transparent !important;
+          padding: 0 !important;
           margin: 0 !important;
-          border-radius: 3px !important;
-          -webkit-box-decoration-break: clone;
-          box-decoration-break: clone;
+          border: none !important;
           cursor: pointer;
-          transition: background-color 140ms ease, box-shadow 240ms ease;
-        }
-        .ac-flow mark.ac-hl[data-color="yellow"] { background-color: rgba(246, 206, 68, 0.42) !important; }
-        .ac-flow mark.ac-hl[data-color="green"]  { background-color: rgba(120, 202, 128, 0.36) !important; }
-        .ac-flow mark.ac-hl[data-color="blue"]   { background-color: rgba(108, 180, 236, 0.34) !important; }
-        .ac-flow mark.ac-hl[data-color="pink"]   { background-color: rgba(238, 136, 174, 0.34) !important; }
-        html.ac-dark .ac-flow mark.ac-hl[data-color="yellow"] { background-color: rgba(226, 184, 58, 0.32) !important; }
-        html.ac-dark .ac-flow mark.ac-hl[data-color="green"]  { background-color: rgba(104, 186, 118, 0.30) !important; }
-        html.ac-dark .ac-flow mark.ac-hl[data-color="blue"]   { background-color: rgba(96, 166, 224, 0.30) !important; }
-        html.ac-dark .ac-flow mark.ac-hl[data-color="pink"]   { background-color: rgba(224, 118, 158, 0.30) !important; }
-        .ac-flow mark.ac-hl.ac-hl-flash {
-          box-shadow: 0 0 0 2px color-mix(in srgb, var(--ac-heading) 62%, transparent);
         }
         #ac-hl-pop {
           position: fixed;
@@ -1073,10 +1081,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         }
         .ac-hl-dot:hover { transform: scale(1.12); }
         .ac-hl-dot.active { box-shadow: 0 0 0 2px var(--ac-heading); }
-        .ac-hl-dot[data-c="yellow"] { background: #f2ca50; }
-        .ac-hl-dot[data-c="green"]  { background: #7cc984; }
-        .ac-hl-dot[data-c="blue"]   { background: #72b4e8; }
-        .ac-hl-dot[data-c="pink"]   { background: #ea88ac; }
+        .ac-hl-dot[data-c="pink"]   { background: #d96b8a; }
         .ac-hl-sep {
           width: 1px;
           height: 15px;
@@ -1188,6 +1193,9 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
                 '<div id="ac-leaf-back" class="ac-leaf-face"><div class="ac-face-body"></div><div class="ac-face-shade" id="ac-sh-back"></div></div>' +
               '</div>';
 
+            var hlLayer = document.createElement('div');
+            hlLayer.id = 'ac-hl-layer';
+
             var selLayer = document.createElement('div');
             selLayer.id = 'ac-sel-layer';
 
@@ -1198,6 +1206,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             body.appendChild(topTitle);
             body.appendChild(numLeft);
             body.appendChild(numRight);
+            body.appendChild(hlLayer);
             body.appendChild(selLayer);
             body.appendChild(rig);
             body.appendChild(hlPop);
@@ -1209,6 +1218,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
               topTitle: topTitle,
               numLeft: numLeft,
               numRight: numRight,
+              hlLayer: hlLayer,
               selLayer: selLayer,
               rig: rig,
               hlPop: hlPop,
@@ -1272,6 +1282,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
                 var maxY = Math.max(0, document.documentElement.scrollHeight - vh);
                 window.scrollTo(0, Math.round(maxY * keepFraction));
               }
+              renderHighlightOverlay();
               reportMetrics();
               return;
             }
@@ -1359,6 +1370,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             els.content.style.transition = 'none';
             els.content.style.transform = 'translate3d(' + x + 'px, 0, 0)';
             updatePageNumbers(leftCol);
+            renderHighlightOverlay();
           }
 
           function updatePageNumbers(leftCol) {
@@ -1626,6 +1638,93 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             if (els.selLayer) els.selLayer.replaceChildren();
           }
 
+          function visibleOverlayBounds() {
+            if (state.prefs.layout !== 'scroll' && els.frame) {
+              return els.frame.getBoundingClientRect();
+            }
+            return { left: -10, top: -10, right: state.vw + 10, bottom: state.vh + 10 };
+          }
+
+          function buildUniformRects(rawRects, fontSize, bounds) {
+            var filtered = [];
+            for (var i = 0; i < rawRects.length; i++) {
+              var r = rawRects[i];
+              if (r.width < 1 || r.height < 1) continue;
+              if (r.right <= bounds.left + 1 || r.left >= bounds.right - 1) continue;
+              if (r.bottom <= bounds.top + 1 || r.top >= bounds.bottom - 1) continue;
+              filtered.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+            }
+            var merged = [];
+            for (var j = 0; j < filtered.length; j++) {
+              var cur = filtered[j];
+              var prev = merged.length ? merged[merged.length - 1] : null;
+              if (prev && Math.abs(prev.top - cur.top) < 4 && Math.abs((prev.bottom - prev.top) - (cur.bottom - cur.top)) < 6 && cur.left <= prev.right + 3 && cur.left >= prev.left - 2) {
+                prev.left = Math.min(prev.left, cur.left);
+                prev.right = Math.max(prev.right, cur.right);
+                prev.top = Math.min(prev.top, cur.top);
+                prev.bottom = Math.max(prev.bottom, cur.bottom);
+              } else {
+                merged.push(cur);
+              }
+            }
+            var fs = fontSize || state.prefs.fontSize || 18;
+            var pad = 2.5;
+            var out = [];
+            for (var k = 0; k < merged.length; k++) {
+              var m = merged[k];
+              var mh = m.bottom - m.top;
+              var gh = Math.min(mh, fs * 1.04);
+              var midY = mh > fs * 1.06 ? (m.top + mh * 0.52) : ((m.top + m.bottom) * 0.5);
+              out.push({
+                left: m.left - pad,
+                top: midY - gh * 0.5 - pad,
+                width: (m.right - m.left) + pad * 2,
+                height: gh + pad * 2
+              });
+            }
+            return out;
+          }
+
+          function renderHighlightOverlay() {
+            if (!els.hlLayer || !els.content) return;
+            var marks = els.content.querySelectorAll('mark.ac-hl');
+            if (!marks.length) {
+              els.hlLayer.replaceChildren();
+              return;
+            }
+            var bounds = visibleOverlayBounds();
+            var groups = {};
+            var order = [];
+            for (var i = 0; i < marks.length; i++) {
+              var mk = marks[i];
+              var hid = mk.getAttribute('data-hl-id') || ('_' + i);
+              if (!groups[hid]) {
+                var fs = parseFloat(getComputedStyle(mk).fontSize) || state.prefs.fontSize || 18;
+                groups[hid] = { id: hid, fs: fs, rects: [] };
+                order.push(groups[hid]);
+              }
+              var rects = mk.getClientRects();
+              for (var j = 0; j < rects.length; j++) groups[hid].rects.push(rects[j]);
+            }
+            var frag = document.createDocumentFragment();
+            for (var g = 0; g < order.length; g++) {
+              var grp = order[g];
+              var boxes = buildUniformRects(grp.rects, grp.fs, bounds);
+              var isFlash = state.flashHlId && state.flashHlId === grp.id;
+              for (var b = 0; b < boxes.length; b++) {
+                var bx = boxes[b];
+                var div = document.createElement('div');
+                div.className = isFlash ? 'ac-hl-rect ac-hl-flash' : 'ac-hl-rect';
+                div.style.left = bx.left.toFixed(1) + 'px';
+                div.style.top = bx.top.toFixed(1) + 'px';
+                div.style.width = bx.width.toFixed(1) + 'px';
+                div.style.height = bx.height.toFixed(1) + 'px';
+                frag.appendChild(div);
+              }
+            }
+            els.hlLayer.replaceChildren(frag);
+          }
+
           function renderSelOverlay() {
             if (!els.selLayer) return;
             var sel = window.getSelection && window.getSelection();
@@ -1639,26 +1738,17 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
               els.selLayer.replaceChildren();
               return;
             }
-            var rects = range.getClientRects();
-            var fs = state.prefs.fontSize || 18;
-            var maxH = fs * 1.24;
+            var fs = parseFloat(getComputedStyle(startEl).fontSize) || state.prefs.fontSize || 18;
+            var boxes = buildUniformRects(range.getClientRects(), fs, visibleOverlayBounds());
             var frag = document.createDocumentFragment();
-            for (var i = 0; i < rects.length; i++) {
-              var r = rects[i];
-              if (r.width < 1 || r.height < 1) continue;
-              var h = r.height;
-              var top = r.top;
-              if (h > maxH) {
-                var targetH = fs * 1.18;
-                top = r.bottom - targetH;
-                h = targetH;
-              }
+            for (var i = 0; i < boxes.length; i++) {
+              var bx = boxes[i];
               var box = document.createElement('div');
               box.className = 'ac-sel-rect';
-              box.style.left = (r.left - 1.5).toFixed(1) + 'px';
-              box.style.top = (top - 0.5).toFixed(1) + 'px';
-              box.style.width = (r.width + 3).toFixed(1) + 'px';
-              box.style.height = (h + 1).toFixed(1) + 'px';
+              box.style.left = bx.left.toFixed(1) + 'px';
+              box.style.top = bx.top.toFixed(1) + 'px';
+              box.style.width = bx.width.toFixed(1) + 'px';
+              box.style.height = bx.height.toFixed(1) + 'px';
               frag.appendChild(box);
             }
             els.selLayer.replaceChildren(frag);
@@ -1770,7 +1860,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
               var mark = document.createElement('mark');
               mark.className = 'ac-hl';
               mark.setAttribute('data-hl-id', hlId);
-              mark.setAttribute('data-color', color || 'yellow');
+              mark.setAttribute('data-color', 'pink');
               target.parentNode.insertBefore(mark, target);
               mark.appendChild(target);
             }
@@ -1782,8 +1872,9 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
               var h = state.highlights[i];
               var sec = document.getElementById('ac-ch-' + h.chapterIndex);
               if (!sec) continue;
-              wrapRangeInSection(sec, h.startOffset, h.endOffset, h.id, h.color);
+              wrapRangeInSection(sec, h.startOffset, h.endOffset, h.id, 'pink');
             }
+            renderHighlightOverlay();
           }
 
           window.acdianEpubSetHighlights = function(list) {
@@ -1807,10 +1898,13 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
               syncStaticSpread();
               reportMetrics();
             }
-            var all = els.content.querySelectorAll('mark.ac-hl[data-hl-id="' + hlId + '"]');
-            for (var i = 0; i < all.length; i++) all[i].classList.add('ac-hl-flash');
+            state.flashHlId = hlId;
+            renderHighlightOverlay();
             setTimeout(function(){
-              for (var j = 0; j < all.length; j++) all[j].classList.remove('ac-hl-flash');
+              if (state.flashHlId === hlId) {
+                state.flashHlId = null;
+                renderHighlightOverlay();
+              }
             }, 1500);
           };
 
@@ -1825,9 +1919,6 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             if (!pop) return;
             pop.innerHTML =
               '<div class="ac-hl-row">' +
-                '<button class="ac-hl-dot" data-c="yellow"></button>' +
-                '<button class="ac-hl-dot" data-c="green"></button>' +
-                '<button class="ac-hl-dot" data-c="blue"></button>' +
                 '<button class="ac-hl-dot" data-c="pink"></button>' +
                 '<span class="ac-hl-sep"></span>' +
                 '<button class="ac-hl-btn" data-act="copy">' + uiLabel('copy', 'Copy') + '</button>' +
@@ -1847,6 +1938,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             if (!pop) return;
             pop.innerHTML =
               '<div class="ac-hl-row">' +
+                '<button class="ac-hl-btn" data-act="copy">' + uiLabel('copy', 'Copy') + '</button>' +
+                '<span class="ac-hl-sep"></span>' +
                 '<button class="ac-hl-btn danger" data-act="delete">' + uiLabel('delete', 'Delete') + '</button>' +
               '</div>';
             positionPopover(rect);
@@ -1866,7 +1959,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             if (els.hlPop && els.hlPop.contains(e.target)) {
               var dot = e.target.closest && e.target.closest('.ac-hl-dot');
               if (dot) {
-                var color = dot.getAttribute('data-c') || 'yellow';
+                var color = 'pink';
                 if (state.pendingSel) {
                   var info = state.pendingSel;
                   window.getSelection()?.removeAllRanges();
@@ -1897,30 +1990,12 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
                   post({ type: 'copyText', text: state.pendingSel.text });
                   window.getSelection()?.removeAllRanges();
                   hideHighlightPopover();
-                } else if (act === 'note' && state.pendingSel) {
-                  var info2 = state.pendingSel;
-                  var newId = 'hl_' + Math.random().toString(36).slice(2, 10);
-                  window.getSelection()?.removeAllRanges();
-                  post({
-                    type: 'highlightAdd',
-                    id: newId,
-                    chapterIndex: info2.chapterIndex,
-                    startOffset: info2.startOffset,
-                    endOffset: info2.endOffset,
-                    pageNumber: info2.pageNumber,
-                    text: info2.text,
-                    color: 'yellow',
-                    note: ''
-                  });
-                  setTimeout(function(){
-                    var mk = els.content && els.content.querySelector('mark.ac-hl[data-hl-id="' + newId + '"]');
-                    if (mk) showExistingHighlightPopover(newId, mk.getBoundingClientRect(), true);
-                  }, 60);
-                } else if (act === 'copyLink' && state.activeHlId) {
-                  post({ type: 'highlightCopyLink', id: state.activeHlId });
-                  hideHighlightPopover();
-                } else if (act === 'openNotes') {
-                  post({ type: 'openNotes' });
+                } else if (act === 'copy' && state.activeHlId) {
+                  var foundText = '';
+                  for (var hi = 0; hi < state.highlights.length; hi++) {
+                    if (state.highlights[hi].id === state.activeHlId) { foundText = state.highlights[hi].text || ''; break; }
+                  }
+                  if (foundText) post({ type: 'copyText', text: foundText });
                   hideHighlightPopover();
                 } else if (act === 'delete' && state.activeHlId) {
                   post({ type: 'highlightDelete', id: state.activeHlId });
@@ -2088,6 +2163,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           window.addEventListener('scroll', function(){
             if (state.prefs.layout !== 'scroll') return;
             renderSelOverlay();
+            renderHighlightOverlay();
             if (scrollTimer) clearTimeout(scrollTimer);
             scrollTimer = setTimeout(reportMetrics, 160);
           }, { passive: true });
@@ -2764,13 +2840,13 @@ struct EPUBWebView: NSViewRepresentable {
                 let ctxPrefix = body["contextPrefix"] as? String ?? ""
                 let pageNum = body["pageNumber"] as? Int ?? 1
                 let text = body["text"] as? String ?? ""
-                let colorRaw = body["color"] as? String ?? "yellow"
-                let color = EPUBHighlightColor(rawValue:colorRaw) ?? .yellow
+                let colorRaw = body["color"] as? String ?? "pink"
+                let color = EPUBHighlightColor(rawValue:colorRaw) ?? .pink
                 let note = body["note"] as? String ?? ""
                 parent.onHighlightAdd(customID,chIdx,startOff,endOff,ctxPrefix,pageNum,text,color,note)
             case "highlightUpdate":
                 if let id = body["id"] as? String {
-                    let color = EPUBHighlightColor(rawValue:body["color"] as? String ?? "yellow") ?? .yellow
+                    let color = EPUBHighlightColor(rawValue:body["color"] as? String ?? "pink") ?? .pink
                     let note = body["note"] as? String ?? ""
                     parent.onHighlightUpdate(id,color,note)
                 }

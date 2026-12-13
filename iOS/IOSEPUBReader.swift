@@ -434,7 +434,7 @@ struct IOSEPUBWebView: UIViewRepresentable {
                 let ctxPrefix = body["contextPrefix"] as? String ?? ""
                 let pageNum = body["pageNumber"] as? Int ?? 1
                 let text = body["text"] as? String ?? ""
-                let color = EPUBHighlightColor(rawValue:body["color"] as? String ?? "yellow") ?? .yellow
+                let color = EPUBHighlightColor(rawValue:body["color"] as? String ?? "pink") ?? .pink
                 let note = body["note"] as? String ?? ""
                 parent.onHighlightAdd(customID,chIdx,startOff,endOff,ctxPrefix,pageNum,text,color,note)
             case "highlightDelete":
