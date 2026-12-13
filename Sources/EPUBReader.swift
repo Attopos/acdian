@@ -2805,65 +2805,88 @@ struct EPUBPane: View {
     private var appearancePopover: some View {
         let accent = model.accentColor
         return VStack(alignment:.leading,spacing:14) {
-            HStack(spacing:8) {
-                Text(model.localized("渲染模式")).font(.system(size:11.5,weight:.medium)).foregroundStyle(.secondary)
-                Spacer()
+            VStack(alignment:.leading,spacing:6) {
+                Text(model.localized("渲染模式")).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
                 HStack(spacing:4) {
                     ForEach(EPUBLayoutMode.allCases) { mode in
                         let on = prefs.layout == mode
                         Button { prefs.layout = mode } label: {
-                            HStack(spacing:4) {
-                                Image(systemName:mode.icon).font(.system(size:10.5))
-                                Text(model.localized(mode.label)).font(.system(size:11.5,weight:on ? .semibold : .regular))
+                            HStack(spacing:5) {
+                                Image(systemName:mode.icon).font(.system(size:11))
+                                Text(model.localized(mode.label)).font(.system(size:11.5,weight:on ? .semibold : .regular)).lineLimit(1)
                             }
                             .foregroundStyle(on ? accent : Color.primary)
-                            .padding(.horizontal,9).padding(.vertical,5)
-                            .background(on ? accent.opacity(0.12) : Color.wash,in:RoundedRectangle(cornerRadius:7,style:.continuous))
+                            .frame(maxWidth:.infinity)
+                            .padding(.vertical,6)
+                            .background(on ? accent.opacity(0.14) : Color.clear,in:RoundedRectangle(cornerRadius:6,style:.continuous))
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
                 }
+                .padding(3)
+                .background(Color.wash,in:RoundedRectangle(cornerRadius:8,style:.continuous))
             }
 
             if prefs.layout != .scroll {
-                HStack(spacing:8) {
-                    Text(model.localized("翻页动画")).font(.system(size:11.5,weight:.medium)).foregroundStyle(.secondary)
-                    Spacer()
+                VStack(alignment:.leading,spacing:6) {
+                    Text(model.localized("翻页动画")).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
                     HStack(spacing:4) {
                         ForEach(EPUBPageAnimation.allCases) { anim in
                             let on = prefs.animation == anim
                             Button { prefs.animation = anim } label: {
                                 Text(model.localized(anim.label))
                                     .font(.system(size:11.5,weight:on ? .semibold : .regular))
+                                    .lineLimit(1)
                                     .foregroundStyle(on ? accent : Color.primary)
-                                    .padding(.horizontal,10).padding(.vertical,5)
-                                    .background(on ? accent.opacity(0.12) : Color.wash,in:RoundedRectangle(cornerRadius:7,style:.continuous))
+                                    .frame(maxWidth:.infinity)
+                                    .padding(.vertical,6)
+                                    .background(on ? accent.opacity(0.14) : Color.clear,in:RoundedRectangle(cornerRadius:6,style:.continuous))
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                         }
                     }
+                    .padding(3)
+                    .background(Color.wash,in:RoundedRectangle(cornerRadius:8,style:.continuous))
                 }
             }
 
             Divider()
 
-            VStack(alignment:.leading,spacing:7) {
-                Text(model.localized("纸张主题")).font(.system(size:11.5,weight:.medium)).foregroundStyle(.secondary)
+            VStack(alignment:.leading,spacing:8) {
+                Text(model.localized("纸张主题")).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
                 HStack(spacing:8) {
                     ForEach(EPUBThemeMode.allCases) { mode in
                         let on = prefs.theme == mode
                         Button { prefs.theme = mode } label: {
-                            VStack(spacing:4) {
-                                Circle()
-                                    .fill(mode.swatchColor)
-                                    .frame(width:26,height:26)
-                                    .overlay(Circle().strokeBorder(on ? accent : Color.faint,lineWidth:on ? 2 : 1))
+                            VStack(spacing:5) {
+                                ZStack {
+                                    if mode == .auto {
+                                        Circle()
+                                            .fill(Color.white)
+                                            .overlay(
+                                                GeometryReader { geo in
+                                                    Color(red:0.12,green:0.12,blue:0.115)
+                                                        .frame(width:geo.size.width / 2)
+                                                        .frame(maxWidth:.infinity,alignment:.trailing)
+                                                }
+                                            )
+                                            .clipShape(Circle())
+                                    } else {
+                                        Circle().fill(mode.swatchColor)
+                                    }
+                                    Circle().strokeBorder(on ? accent : Color.primary.opacity(0.16),lineWidth:on ? 2 : 1)
+                                }
+                                .frame(width:28,height:28)
                                 Text(model.localized(mode.label))
-                                    .font(.system(size:10.5,weight:on ? .semibold : .regular))
+                                    .font(.system(size:11,weight:on ? .semibold : .regular))
+                                    .lineLimit(1)
                                     .foregroundStyle(on ? accent : .secondary)
                             }
                             .frame(maxWidth:.infinity)
-                            .padding(.vertical,4)
+                            .padding(.vertical,2)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
@@ -2872,75 +2895,108 @@ struct EPUBPane: View {
 
             Divider()
 
-            VStack(alignment:.leading,spacing:7) {
-                Text(model.localized("字体")).font(.system(size:11.5,weight:.medium)).foregroundStyle(.secondary)
-                HStack(spacing:5) {
+            VStack(alignment:.leading,spacing:6) {
+                Text(model.localized("字体")).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
+                HStack(spacing:3) {
                     ForEach(EPUBFontFamily.allCases) { fam in
                         let on = prefs.font == fam
                         Button { prefs.font = fam } label: {
                             Text(model.localized(fam.label))
-                                .font(.system(size:12,weight:on ? .semibold : .regular))
+                                .font(.system(size:11,weight:on ? .semibold : .regular))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                                 .foregroundStyle(on ? accent : Color.primary)
                                 .frame(maxWidth:.infinity)
                                 .padding(.vertical,6)
-                                .background(on ? accent.opacity(0.12) : Color.wash,in:RoundedRectangle(cornerRadius:7,style:.continuous))
+                                .padding(.horizontal,2)
+                                .background(on ? accent.opacity(0.14) : Color.clear,in:RoundedRectangle(cornerRadius:6,style:.continuous))
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
                 }
+                .padding(3)
+                .background(Color.wash,in:RoundedRectangle(cornerRadius:8,style:.continuous))
             }
 
             HStack(spacing:10) {
-                Text(model.localized("字号")).font(.system(size:11.5,weight:.medium)).foregroundStyle(.secondary).frame(width:44,alignment:.leading)
-                Button { prefs.fontSize = max(13,prefs.fontSize - 1) } label: {
-                    Text("A-").font(.system(size:12,weight:.medium)).frame(width:34,height:26).background(Color.wash,in:RoundedRectangle(cornerRadius:6,style:.continuous))
-                }.buttonStyle(.plain)
-                Text("\(Int(prefs.fontSize))").font(.system(size:12).monospacedDigit()).frame(minWidth:28)
-                Button { prefs.fontSize = min(28,prefs.fontSize + 1) } label: {
-                    Text("A+").font(.system(size:12,weight:.medium)).frame(width:34,height:26).background(Color.wash,in:RoundedRectangle(cornerRadius:6,style:.continuous))
-                }.buttonStyle(.plain)
+                Text(model.localized("字号")).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
                 Spacer()
+                HStack(spacing:2) {
+                    Button { prefs.fontSize = max(13,prefs.fontSize - 1) } label: {
+                        Text("A-")
+                            .font(.system(size:12,weight:.medium))
+                            .frame(width:48,height:26)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    Rectangle().fill(Color.faint).frame(width:1,height:14)
+                    Text("\(Int(prefs.fontSize))")
+                        .font(.system(size:12,weight:.medium).monospacedDigit())
+                        .frame(width:40,height:26)
+                    Rectangle().fill(Color.faint).frame(width:1,height:14)
+                    Button { prefs.fontSize = min(28,prefs.fontSize + 1) } label: {
+                        Text("A+")
+                            .font(.system(size:12,weight:.medium))
+                            .frame(width:48,height:26)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .background(Color.wash,in:RoundedRectangle(cornerRadius:7,style:.continuous))
             }
 
-            VStack(spacing:8) {
+            VStack(spacing:9) {
                 sliderRow(title:"行距",value:$prefs.lineHeight,range:1.45...2.35,step:0.05,display:String(format:"%.2f",prefs.lineHeight))
                 sliderRow(title:"字距",value:$prefs.letterSpacing,range:0.0...0.12,step:0.01,display:String(format:"%.2f",prefs.letterSpacing))
                 sliderRow(title:"段距",value:$prefs.paragraphSpacing,range:0.35...1.6,step:0.05,display:String(format:"%.2f",prefs.paragraphSpacing))
             }
 
-            HStack(spacing:8) {
-                Text(model.localized("页边距")).font(.system(size:11.5,weight:.medium)).foregroundStyle(.secondary)
-                Spacer()
+            VStack(alignment:.leading,spacing:6) {
+                Text(model.localized("页边距")).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
                 HStack(spacing:4) {
                     ForEach(EPUBMarginSize.allCases) { m in
                         let on = prefs.margin == m
                         Button { prefs.margin = m } label: {
                             Text(model.localized(m.label))
                                 .font(.system(size:11.5,weight:on ? .semibold : .regular))
+                                .lineLimit(1)
                                 .foregroundStyle(on ? accent : Color.primary)
-                                .padding(.horizontal,11).padding(.vertical,5)
-                                .background(on ? accent.opacity(0.12) : Color.wash,in:RoundedRectangle(cornerRadius:7,style:.continuous))
+                                .frame(maxWidth:.infinity)
+                                .padding(.vertical,6)
+                                .background(on ? accent.opacity(0.14) : Color.clear,in:RoundedRectangle(cornerRadius:6,style:.continuous))
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
                 }
+                .padding(3)
+                .background(Color.wash,in:RoundedRectangle(cornerRadius:8,style:.continuous))
             }
 
-            HStack(spacing:12) {
-                Toggle(isOn:$prefs.firstLineIndent) { Text(model.localized("首行缩进")).font(.system(size:11.5)) }.toggleStyle(.checkbox)
-                Toggle(isOn:$prefs.justify) { Text(model.localized("两端对齐")).font(.system(size:11.5)) }.toggleStyle(.checkbox)
+            HStack(spacing:16) {
+                Toggle(isOn:$prefs.firstLineIndent) { Text(model.localized("首行缩进")).font(.system(size:11.5)).lineLimit(1) }.toggleStyle(.checkbox)
+                Toggle(isOn:$prefs.justify) { Text(model.localized("两端对齐")).font(.system(size:11.5)).lineLimit(1) }.toggleStyle(.checkbox)
                 Spacer()
             }
+            .padding(.top,2)
         }
-        .padding(16)
-        .frame(width:308)
+        .padding(18)
+        .frame(width:348)
     }
 
     private func sliderRow(title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double, display: String) -> some View {
-        HStack(spacing:8) {
-            Text(model.localized(title)).font(.system(size:11.5,weight:.medium)).foregroundStyle(.secondary).frame(width:36,alignment:.leading)
-            Slider(value:value,in:range,step:step).controlSize(.small)
-            Text(display).font(.system(size:11).monospacedDigit()).foregroundStyle(.secondary).frame(width:32,alignment:.trailing)
+        let snapped = Binding<Double>(
+            get:{ value.wrappedValue },
+            set:{ raw in
+                let q = (raw / step).rounded() * step
+                value.wrappedValue = min(range.upperBound,max(range.lowerBound,q))
+            }
+        )
+        return HStack(spacing:10) {
+            Text(model.localized(title)).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary).frame(width:48,alignment:.leading).lineLimit(1)
+            Slider(value:snapped,in:range).controlSize(.small)
+            Text(display).font(.system(size:11).monospacedDigit()).foregroundStyle(.secondary).frame(width:34,alignment:.trailing)
         }
     }
 
