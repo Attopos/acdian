@@ -1,4 +1,84 @@
 import SwiftUI
+import AppKit
+
+struct PaletteKeyHandler: NSViewRepresentable {
+    let onDown: () -> Void
+    let onUp: () -> Void
+    let onReturn: () -> Void
+    let onEscape: () -> Void
+    var onTab: (() -> Void)? = nil
+
+    func makeNSView(context: Context) -> Probe {
+        let view = Probe()
+        updateHandlers(view)
+        return view
+    }
+
+    func updateNSView(_ nsView: Probe, context: Context) {
+        updateHandlers(nsView)
+    }
+
+    private func updateHandlers(_ view: Probe) {
+        view.onDown = onDown
+        view.onUp = onUp
+        view.onReturn = onReturn
+        view.onEscape = onEscape
+        view.onTab = onTab
+    }
+
+    final class Probe: NSView {
+        var onDown: (() -> Void)?
+        var onUp: (() -> Void)?
+        var onReturn: (() -> Void)?
+        var onEscape: (() -> Void)?
+        var onTab: (() -> Void)?
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil { install() } else { remove() }
+        }
+
+        private func install() {
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching:.keyDown) { [weak self] event in
+                guard let self, self.window?.isKeyWindow == true else { return event }
+                if let tv = self.window?.firstResponder as? NSTextView, tv.hasMarkedText() { return event }
+                let mods = event.modifierFlags.intersection([.command,.control])
+                guard mods.isEmpty else { return event }
+                switch event.keyCode {
+                case 125:
+                    self.onDown?()
+                    return nil
+                case 126:
+                    self.onUp?()
+                    return nil
+                case 36, 76:
+                    self.onReturn?()
+                    return nil
+                case 53:
+                    self.onEscape?()
+                    return nil
+                case 48:
+                    if let onTab = self.onTab {
+                        onTab()
+                        return nil
+                    }
+                    return event
+                default:
+                    return event
+                }
+            }
+        }
+
+        private func remove() {
+            if let m = monitor { NSEvent.removeMonitor(m) }
+            monitor = nil
+        }
+
+        deinit { remove() }
+    }
+}
 
 extension Text {
     static func highlighted(_ text: String, needle: String, opacity: Double = 0.28, foreground: Color? = nil) -> Text {
@@ -72,17 +152,22 @@ struct QuickJumpView: View {
                 .onChange(of:selection) { _,value in proxy.scrollTo(value) }
             }
         }
-        .onAppear { DispatchQueue.main.async { focused = true } }
+        .onAppear {
+            model.refreshSilently(force:true)
+            DispatchQueue.main.async { focused = true }
+        }
         .onChange(of:text) { _,_ in selection = 0 }
         .onChange(of:everywhere) { _,_ in selection = 0 }
-        .onKeyPress(.downArrow) { selection = min(selection + 1,max(all.count - 1,0)); return .handled }
-        .onKeyPress(.upArrow) { selection = max(selection - 1,0); return .handled }
-        .onKeyPress(.tab) { if model.activeModule != nil { everywhere.toggle() }; return .handled }
-        .onKeyPress(.return) {
-            guard all.indices.contains(selection) else { return .handled }
-            open(all[selection],split:NSEvent.modifierFlags.contains(.option))
-            return .handled
-        }
+        .background(PaletteKeyHandler(
+            onDown: { selection = min(selection + 1,max(all.count - 1,0)) },
+            onUp: { selection = max(selection - 1,0) },
+            onReturn: {
+                guard all.indices.contains(selection) else { return }
+                open(all[selection],split:NSEvent.modifierFlags.contains(.option))
+            },
+            onEscape: { close() },
+            onTab: model.activeModule != nil ? { everywhere.toggle() } : nil
+        ).allowsHitTesting(false))
     }
     private var field: some View {
         HStack(spacing:10) {
@@ -167,46 +252,107 @@ private struct JumpRow: View {
 struct VaultSearchView: View {
     @EnvironmentObject var model: AppModel
     @State private var text = ""
+    @State private var settledQuery = ""
+    @State private var hits: [AppModel.SearchHit] = []
     @State private var selection = 0
+    @State private var searchWork: DispatchWorkItem?
     @FocusState private var focused: Bool
+    private var vaultKey: String { "\(model.indexGeneration)|\(model.searchRevision)" }
     var body: some View {
-        let hits = model.searchVault(text)
+        let hasQuery = !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
         PaletteOverlay(onClose:{ model.showingSearch = false }) {
             HStack(spacing:10) {
                 Image(systemName:"magnifyingglass").font(.system(size:16)).foregroundStyle(.secondary)
                 TextField(model.localized("搜索全部页面"),text:$text).textFieldStyle(.plain).font(.system(size:18)).focused($focused)
-                    .onSubmit { if hits.indices.contains(selection) { model.openHit(hits[selection].entry,text:text) } }
+                    .onSubmit { openSelected() }
                     .onExitCommand { model.showingSearch = false }
             }.padding(.horizontal,18).frame(height:58)
-            if !text.trimmingCharacters(in:.whitespaces).isEmpty {
+            if hasQuery {
                 Rectangle().fill(Color.faint).frame(height:1)
-                ScrollViewReader { proxy in
-                    BookScrollView(accent:model.accentColor,inset:12,trailing:4) {
-                        VStack(alignment:.leading,spacing:0) {
-                            ForEach(Array(hits.enumerated()),id:\.element.id) { i,hit in
-                                SearchHitRow(hit:hit,query:text,selected:i == selection,accent:model.accentColor).id(i).onTapGesture { model.openHit(hit.entry,text:text) }
-                            }
-                            if hits.isEmpty { Text(model.localized("没有找到匹配的文件")).font(.system(size:12)).foregroundStyle(.tertiary).padding(18) }
-                        }.padding(.vertical,6)
+                if hits.isEmpty {
+                    Text(model.localized("没有找到匹配的文件")).font(.system(size:12)).foregroundStyle(.tertiary).frame(maxWidth:.infinity,alignment:.leading).padding(18)
+                } else {
+                    ScrollViewReader { proxy in
+                        BookScrollView(accent:model.accentColor,inset:12,trailing:4) {
+                            LazyVStack(alignment:.leading,spacing:0) {
+                                ForEach(Array(hits.enumerated()),id:\.element.id) { i,hit in
+                                    SearchHitRow(hit:hit,query:settledQuery,selected:i == selection,accent:model.accentColor)
+                                        .equatable()
+                                        .id(i)
+                                        .onTapGesture { model.openHit(hit.entry,text:text) }
+                                }
+                            }.padding(.vertical,6)
+                        }
+                        .frame(height:min(CGFloat(hits.count) * 62 + 12,520))
+                        .onChange(of:selection) { _,value in proxy.scrollTo(value) }
                     }
-                    .frame(maxHeight:520).fixedSize(horizontal:false,vertical:true)
-                    .onChange(of:selection) { _,value in proxy.scrollTo(value) }
                 }
             }
         }
-        .onAppear { DispatchQueue.main.async { focused = true } }
-        .onChange(of:text) { _,_ in selection = 0 }
-        .onKeyPress(.downArrow) { selection = min(selection + 1,max(hits.count - 1,0)); return .handled }
-        .onKeyPress(.upArrow) { selection = max(selection - 1,0); return .handled }
-        .onKeyPress(.return) { if hits.indices.contains(selection) { model.openHit(hits[selection].entry,text:text) }; return .handled }
+        .onAppear {
+            model.refreshSilently(force:true)
+            DispatchQueue.main.async { focused = true }
+        }
+        .onDisappear { searchWork?.cancel(); searchWork = nil }
+        .onChange(of:text) { _,_ in
+            selection = 0
+            scheduleSearch(immediate:false)
+        }
+        .onChange(of:vaultKey) { _,_ in
+            scheduleSearch(immediate:true)
+        }
+        .background(PaletteKeyHandler(
+            onDown: { if !hits.isEmpty { selection = min(selection + 1,hits.count - 1) } },
+            onUp: { selection = max(selection - 1,0) },
+            onReturn: { openSelected() },
+            onEscape: { model.showingSearch = false }
+        ).allowsHitTesting(false))
+    }
+    private func openSelected() {
+        let query = text.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !query.isEmpty else { return }
+        if settledQuery == text, hits.indices.contains(selection) {
+            model.openHit(hits[selection].entry,text:text)
+        } else {
+            let syncHits = model.searchVault(text)
+            let idx = syncHits.indices.contains(selection) ? selection : 0
+            if syncHits.indices.contains(idx) { model.openHit(syncHits[idx].entry,text:text) }
+        }
+    }
+    private func scheduleSearch(immediate: Bool) {
+        searchWork?.cancel()
+        searchWork = nil
+        let current = text
+        let trimmed = current.trimmingCharacters(in:.whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            hits = []
+            settledQuery = ""
+            return
+        }
+        let work = DispatchWorkItem {
+            model.searchVaultAsync(current,limit:40) { result in
+                hits = result
+                settledQuery = current
+                if selection >= result.count { selection = max(result.count - 1,0) }
+            }
+        }
+        searchWork = work
+        if immediate {
+            work.perform()
+        } else {
+            DispatchQueue.main.asyncAfter(deadline:.now() + 0.035,execute:work)
+        }
     }
 }
 
-private struct SearchHitRow: View {
+private struct SearchHitRow: View, Equatable {
     let hit: AppModel.SearchHit
     let query: String
     let selected: Bool
     let accent: Color
+    static func == (lhs: SearchHitRow, rhs: SearchHitRow) -> Bool {
+        lhs.hit == rhs.hit && lhs.query == rhs.query && lhs.selected == rhs.selected
+    }
     var body: some View {
         let name = AppModel.editableName(hit.entry), folder = (hit.entry.relativePath as NSString).deletingLastPathComponent
         HStack(alignment:.top,spacing:12) {

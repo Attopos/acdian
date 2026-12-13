@@ -76,6 +76,7 @@ struct CommandPaletteView: View {
             }
         }
         .onAppear {
+            model.refreshSilently(force:true)
             if !model.commandInitialQuery.isEmpty {
                 text = model.commandInitialQuery
                 model.commandInitialQuery = ""
@@ -84,9 +85,12 @@ struct CommandPaletteView: View {
         }
         .onChange(of:text) { _,_ in selection = 0; scope = 0 }
         .onChange(of:scope) { _,_ in selection = 0 }
-        .onKeyPress(.downArrow) { selection = min(selection + 1,max(items.count - 1,0)); return .handled }
-        .onKeyPress(.upArrow) { selection = max(selection - 1,0); return .handled }
-        .onKeyPress(.return) { runSelected(items); return .handled }
+        .background(PaletteKeyHandler(
+            onDown: { selection = min(selection + 1,max(items.count - 1,0)) },
+            onUp: { selection = max(selection - 1,0) },
+            onReturn: { runSelected(items) },
+            onEscape: { close() }
+        ).allowsHitTesting(false))
     }
 
     private func scopeChip(id: Int, title: String, count: Int) -> some View {

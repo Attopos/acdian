@@ -1,17 +1,17 @@
 # 状态
 
-更新：2026-12-11
+更新：2026-12-13
 
 ## 现在
 
 Mac 和 iOS 版 **1.8.0**（Mind Palace 架构升级版，iOS Build 5 已发 TestFlight）。
-- 全局图书花边滚动条（2026-12-11，`Sources/ContentView.swift`、`Sources/ModuleViews.swift`、`Sources/WorkspaceView.swift`、`Resources/reader.css`）：首页与正文阅读/编辑器统一为精装书页边线 + 菱形花饰 + 随模块主题色着色的书签细丝滚动条（支持直接拖拽定位，内容未溢出时自动隐身）。
-- 首页留白贴纸（Ex Libris）与自适应宽表（`Sources/StickerStore.swift`、`Resources/rich-table.js`、`Resources/live-editor.css`）：支持右键/`⌘P` 添加与编辑贴纸（严禁贴入中间正文与 `INDEX`、按留白宽度等比缩放、随页面滚动、异步 `512px` 降采样缓存）；4 列及以上表格居中扩展至 `115%`，超宽自动联动横向滚动。
-- 全局共享唯一底层柔噪棉纸 `PaperSurface`（WebView 透明直透）、`50pt` 无 `NSToolbar` 微暗顶栏、左缘翻倍热区模块轮盘、模块主题色贯通选中/高亮、`⌘,` 玫瑰粉双栏设置弹窗、精简 `⌘P` 与三语覆盖均已落地。
+- 全局搜索性能、静默刷新与回车修复（2026-12-13，`Sources/AppModel.swift`、`Sources/QuickJump.swift`、`Sources/CommandPalette.swift`）：`VaultSearchView` 改为后台异步搜索 + 35ms 防抖 + `LazyVStack` + 偏移窗口快速摘录；切回 App 或打开搜索/跳转/命令面板时后台静默比对磁盘新增文件并自动刷新索引；用 `PaletteKeyHandler`（兼容中文输入法 `hasMarkedText`）接管回车、上下方向键与 Esc，修复回车无响应。
+- 全局图书花边滚动条（2026-12-11，`Sources/ContentView.swift`、`Sources/ModuleViews.swift`、`Sources/WorkspaceView.swift`、`Resources/reader.css`）：首页与正文阅读/编辑器统一为精装书页边线 + 菱形花饰 + 随模块主题色着色的书签细丝滚动条。
+- 首页留白贴纸（Ex Libris）、自适应 115% 宽表、`PaperSurface` 柔噪棉纸、左缘模块轮盘与 `⌘,` 双栏设置弹窗均已落地。
 
 ## 下一步
 
-- 在 ACdian Mac 端核验首页与正文页的图书花边滚动条、贴纸切换稳定性与 115% 宽表体验。
+- 在 ACdian Mac 端核验 `⇧⌘F` 搜索流畅度、外部新写入文件的即时检出与回车直达。
 
 ## 注意
 
