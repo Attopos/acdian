@@ -1,83 +1,137 @@
 import SwiftUI
+import UIKit
 
 extension Color {
-    static let acPink = Color(.sRGB,red:217.0/255,green:59.0/255,blue:134.0/255,opacity:1)
-    static func adaptive(dark: UIColor, light: UIColor) -> Color { Color(uiColor:UIColor { $0.userInterfaceStyle == .light ? light : dark }) }
-    static let canvas = adaptive(dark:UIColor(red:0.065,green:0.065,blue:0.078,alpha:1),light:UIColor(red:0.973,green:0.961,blue:0.933,alpha:1))
-    static let faint = adaptive(dark:UIColor.white.withAlphaComponent(0.07),light:UIColor.black.withAlphaComponent(0.08))
-    static let ink = adaptive(dark:UIColor(red:0.96,green:0.95,blue:0.97,alpha:1),light:UIColor(red:0.09,green:0.086,blue:0.106,alpha:1))
-    static let wash = adaptive(dark:UIColor.white.withAlphaComponent(0.045),light:UIColor.black.withAlphaComponent(0.04))
+    static func adaptive(dark: UIColor, light: UIColor) -> Color {
+        Color(uiColor:UIColor { $0.userInterfaceStyle == .light ? light : dark })
+    }
+    static let acPink = adaptive(
+        dark:UIColor(red:0.875,green:0.435,blue:0.620,alpha:1),
+        light:UIColor(red:217.0/255,green:59.0/255,blue:134.0/255,alpha:1)
+    )
+    static let canvas = adaptive(
+        dark:UIColor(red:0.090,green:0.082,blue:0.075,alpha:1),
+        light:UIColor(red:0.973,green:0.961,blue:0.933,alpha:1)
+    )
+    static let rail = adaptive(
+        dark:UIColor(red:0.125,green:0.114,blue:0.102,alpha:1),
+        light:UIColor(red:0.945,green:0.933,blue:0.906,alpha:1)
+    )
+    static let faint = adaptive(
+        dark:UIColor(red:0.96,green:0.92,blue:0.86,alpha:0.085),
+        light:UIColor.black.withAlphaComponent(0.08)
+    )
+    static let ink = adaptive(
+        dark:UIColor(red:0.902,green:0.875,blue:0.827,alpha:1),
+        light:UIColor(red:0.09,green:0.086,blue:0.106,alpha:1)
+    )
+    static let wash = adaptive(
+        dark:UIColor(red:0.96,green:0.92,blue:0.86,alpha:0.05),
+        light:UIColor.black.withAlphaComponent(0.04)
+    )
+}
+
+private struct IOSEditorialFontKey: Hashable {
+    let size: Int
+    let weight: Int
+}
+
+extension Font {
+    private static var editorialCache: [IOSEditorialFontKey:Font] = [:]
+    static func editorial(_ size: CGFloat, weight: UIFont.Weight = .regular) -> Font {
+        let key = IOSEditorialFontKey(size:Int((size * 10).rounded()),weight:Int((weight.rawValue * 1000).rounded()))
+        if let cached = editorialCache[key] { return cached }
+        let base = UIFont.systemFont(ofSize:size,weight:weight)
+        let serifDesc = base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor
+        let cjkName: String
+        switch weight {
+        case .bold, .heavy, .black: cjkName = "NotoSerifSC-Bold"
+        case .semibold: cjkName = "NotoSerifSC-SemiBold"
+        case .medium: cjkName = "NotoSerifSC-Medium"
+        default: cjkName = "NotoSerifSC-Regular"
+        }
+        let desc = serifDesc.addingAttributes([
+            UIFontDescriptor.AttributeName.cascadeList: [
+                UIFontDescriptor(name:cjkName,size:size),
+                UIFontDescriptor(name:"Songti SC",size:size)
+            ]
+        ])
+        let font = Font(UIFont(descriptor:desc,size:size))
+        editorialCache[key] = font
+        return font
+    }
+}
+
+enum ACMotion {
+    static let silk = Animation.timingCurve(0.22,1,0.36,1,duration:0.32)
+    static let gentle = Animation.timingCurve(0.25,0.1,0.25,1,duration:0.26)
+}
+
+struct PaperSurface: View {
+    @Environment(\.colorScheme) private var colorScheme
+    private static func makeTile(r: Int, g: Int, b: Int, scale: Int) -> UIImage {
+        let size = 160
+        var bytes = [UInt8](repeating:0,count:size * size * 4)
+        var seed: UInt32 = 0x51A7F3C9
+        for i in 0..<(size * size) {
+            seed = seed &* 1664525 &+ 1013904223
+            let a1 = Int((seed >> 24) & 0xFF)
+            seed = seed &* 1664525 &+ 1013904223
+            let a2 = Int((seed >> 24) & 0xFF)
+            let alpha = ((a1 + a2) / 2) * scale / 255
+            let o = i * 4
+            bytes[o] = UInt8(r * alpha / 255)
+            bytes[o + 1] = UInt8(g * alpha / 255)
+            bytes[o + 2] = UInt8(b * alpha / 255)
+            bytes[o + 3] = UInt8(alpha)
+        }
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(data:&bytes,width:size,height:size,bitsPerComponent:8,bytesPerRow:size * 4,space:colorSpace,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue),
+              let cg = ctx.makeImage() else { return UIImage() }
+        return UIImage(cgImage:cg)
+    }
+    private static let lightTile = makeTile(r:94,g:82,b:66,scale:165)
+    private static let darkTile = makeTile(r:238,g:226,b:208,scale:130)
+    var body: some View {
+        ZStack {
+            Color.canvas
+            if colorScheme == .dark {
+                RadialGradient(
+                    colors:[Color(.sRGB,red:1.0,green:0.89,blue:0.74,opacity:0.042),.clear],
+                    center:UnitPoint(x:0.5,y:0.08),
+                    startRadius:20,
+                    endRadius:680
+                )
+            }
+            Image(uiImage:colorScheme == .dark ? Self.darkTile : Self.lightTile)
+                .resizable(resizingMode:.tile)
+                .opacity(colorScheme == .dark ? 0.032 : 0.09)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
 }
 
 @main struct ReaderApp: App {
     var body: some Scene { WindowGroup { EditorRoot() } }
 }
 
-struct RootView: View {
-    @StateObject private var store = ReaderStore()
-    @StateObject private var router = ReaderRouter()
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    @Environment(\.scenePhase) private var scenePhase
-    var body: some View {
-        Group {
-            if sizeClass == .compact {
-                NavigationStack(path:$router.compactPath) { LauncherScreen().withRoutes() }
-            } else {
-                NavigationSplitView {
-                    NavigationStack(path:$router.sidebar) { LauncherScreen().withRoutes() }
-                } detail: {
-                    NavigationStack(path:$router.detail) {
-                        ReaderEmptyState(icon:"doc.text",message:store.localized("页面")).withRoutes()
-                    }
-                }
-            }
-        }
-        .environmentObject(store).environmentObject(router).tint(.acPink)
-        .task { PerfLog.mark("root view appears"); store.start(); ReaderWebView.WebViewPool.shared.warm(); if PerfLog.enabled { await perfRun() } }
-        .onChange(of:scenePhase) { _,phase in if phase == .active { Task { await store.reload() } } }
-    }
-}
-
-extension RootView {
-    @MainActor private func perfRun() async {
-        while store.index == nil { try? await Task.sleep(nanoseconds:20_000_000) }
-        PerfLog.mark("launcher ready (\(store.presentModules.count) modules)")
-        for wait in [0,30,60,90] {
-            try? await Task.sleep(nanoseconds:UInt64(wait == 0 ? 1 : 30) * 1_000_000_000)
-            let listed = store.index?.files.filter { $0.relativePath.hasPrefix("CS/AI & CPU") }.count ?? 0
-            let cards = store.components.keys.filter { $0.contains("AI & CPU") }.count
-            let found = store.search("CUDA Graphs",inModule:nil).map(\.relativePath)
-            PerfLog.mark("deleted dictionary: \(listed) listed, \(cards) card index, search \(found.prefix(3)), \(store.db?.count ?? 0) cached pages")
-        }
-    }
-}
-
 extension View {
-    func withRoutes() -> some View { navigationDestination(for:Route.self) { RouteScreen(route:$0) } }
     func readerBackground() -> some View { scrollContentBackground(.hidden).background(Color.canvas) }
-}
-
-struct RouteScreen: View {
-    @EnvironmentObject private var store: ReaderStore
-    let route: Route
-    var body: some View {
-        switch route {
-        case .folder(let path):
-            if let folder = store.folder(path) { FolderScreen(folder:folder) } else { missing }
-        case .file(let path,let fragment):
-            if let file = store.file(path) { FileScreen(file:file,fragment:fragment).id(route) } else { missing }
-        }
-    }
-    private var missing: some View { ReaderEmptyState(icon:"questionmark.folder",message:store.localized("没有找到匹配的文件")) }
 }
 
 struct ReaderEmptyState: View {
     let icon: String
     let message: String
     var body: some View {
-        VStack(spacing:12) {
-            Image(systemName:icon).font(.system(size:40,weight:.ultraLight)).foregroundStyle(Color.acPink)
-            Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center)
-        }.padding(32).frame(maxWidth:.infinity,maxHeight:.infinity).background(Color.canvas)
+        ZStack {
+            PaperSurface()
+            VStack(spacing:12) {
+                Image(systemName:icon).font(.system(size:38,weight:.ultraLight)).foregroundStyle(Color.acPink.opacity(0.75))
+                Text(message).font(.editorial(14)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            }
+            .padding(32)
+        }
+        .frame(maxWidth:.infinity,maxHeight:.infinity)
     }
 }

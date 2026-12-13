@@ -10,6 +10,12 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         switch self { case .english: return "English"; case .spanish: return "Español"; case .simplifiedChinese: return "简体中文" }
     }
     var locale: Locale { Locale(identifier:rawValue) }
+    static var forDevice: AppLanguage {
+        let code = Locale.preferredLanguages.first?.lowercased() ?? ""
+        if code.hasPrefix("zh") { return .simplifiedChinese }
+        if code.hasPrefix("es") { return .spanish }
+        return .english
+    }
     static func stored(in preferences: UserDefaults = .standard) -> AppLanguage {
         preferences.string(forKey:"appLanguage").flatMap(AppLanguage.init(rawValue:)) ?? .english
     }

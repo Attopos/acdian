@@ -42,32 +42,6 @@ struct ModuleSheet: View {
     }
 }
 
-struct CardIndexSheet: View {
-    @ObservedObject var model: AppModel
-    let folder: VaultEntry
-    @Environment(\.dismiss) private var dismiss
-    @State private var name = ""
-    @State private var hideSource = true
-    var body: some View {
-        NavigationStack {
-            Form {
-                TextField(model.localized("名称"),text:$name)
-                LabeledContent(model.localized("显示的文件夹"),value:folder.relativePath)
-                Toggle(model.localized("在侧栏中隐藏这个文件夹"),isOn:$hideSource)
-            }
-            .navigationTitle(model.localized("添加 %@",model.localized("卡片索引"))).navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement:.cancellationAction) { Button(model.localized("取消")) { dismiss() } }
-                ToolbarItem(placement:.confirmationAction) {
-                    Button(model.localized("添加")) {
-                        if model.createComponent(.cardIndex,name:name,in:(folder.relativePath as NSString).deletingLastPathComponent,source:folder.relativePath,hideSource:hideSource) { dismiss() }
-                    }.disabled(name.trimmingCharacters(in:.whitespaces).isEmpty).accessibilityIdentifier("cardIndexDone")
-                }
-            }
-        }.onAppear { name = folder.name }
-    }
-}
-
 struct EditableCardIndex: View {
     @ObservedObject var model: AppModel
     let file: VaultEntry
@@ -141,30 +115,77 @@ struct EditableCardIndex: View {
 }
 
 struct AttachmentsGrid: View {
+    private enum Filter: String, CaseIterable, Identifiable {
+        case all, images, videos, unused
+        var id: String { rawValue }
+    }
     @ObservedObject var model: AppModel
     let module: PageModule
     @State private var usage: [String:[String]] = [:]
-    @State private var unusedOnly = false
+    @State private var filter: Filter = .all
     var body: some View {
         let media = (model.index?.files ?? []).filter { $0.relativePath.hasPrefix(module.folder + "/") && MediaKinds.isMedia($0.ext) }
-        let shown = unusedOnly ? media.filter { model.allPagesSearched && usage[$0.relativePath] == nil } : media
-        VStack(alignment:.leading,spacing:10) {
-            Picker("",selection:$unusedOnly) { Text(model.localized("全部")).tag(false); Text(model.localized("未使用")).tag(true) }.pickerStyle(.segmented).frame(maxWidth:280).padding(.horizontal,16).padding(.top,10)
-            ScrollView {
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:150,maximum:200),spacing:14)],spacing:14) {
-                    ForEach(shown) { file in
-                        Button { model.open(file) } label: {
-                            VStack(alignment:.leading,spacing:6) {
-                                Thumbnail(file:file).frame(height:120).frame(maxWidth:.infinity).clipped().background(Color.wash).clipShape(RoundedRectangle(cornerRadius:10,style:.continuous))
-                                Text(file.name).font(.caption).lineLimit(1).foregroundStyle(Color.ink)
-                                Text(model.allPagesSearched && usage[file.relativePath] == nil ? model.localized("未被引用") : " ").font(.caption2).foregroundStyle(Color.acPink)
+        let totalBytes = media.reduce(0) { $0 + $1.size }
+        let sizeText = ByteCountFormatter.string(fromByteCount:Int64(totalBytes),countStyle:.file)
+        let shown: [VaultEntry] = {
+            switch filter {
+            case .all: return media
+            case .images: return media.filter { MediaKinds.images.contains($0.ext) }
+            case .videos: return media.filter { MediaKinds.videos.contains($0.ext) }
+            case .unused: return media.filter { model.allPagesSearched && usage[$0.relativePath] == nil }
+            }
+        }()
+        return ZStack {
+            PaperSurface()
+            VStack(alignment:.leading,spacing:14) {
+                HStack(alignment:.firstTextBaseline,spacing:10) {
+                    Text(module.name)
+                        .font(.editorial(28,weight:.bold))
+                        .foregroundStyle(Color.ink)
+                    Text(sizeText)
+                        .font(.editorial(13))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+                .padding(.horizontal,20)
+                .padding(.top,16)
+
+                Picker("",selection:$filter) {
+                    Text(model.localized("全部")).tag(Filter.all)
+                    Text(model.localized("图片")).tag(Filter.images)
+                    Text(model.localized("视频")).tag(Filter.videos)
+                    Text(model.localized("未使用")).tag(Filter.unused)
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth:360)
+                .padding(.horizontal,20)
+
+                ScrollView {
+                    LazyVGrid(columns:[GridItem(.adaptive(minimum:145,maximum:200),spacing:14)],spacing:14) {
+                        ForEach(shown) { file in
+                            Button { model.open(file) } label: {
+                                VStack(alignment:.leading,spacing:6) {
+                                    Thumbnail(file:file)
+                                        .frame(height:118)
+                                        .frame(maxWidth:.infinity)
+                                        .clipped()
+                                        .background(Color.wash)
+                                        .clipShape(RoundedRectangle(cornerRadius:10,style:.continuous))
+                                    Text(file.name)
+                                        .font(.caption)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                        .foregroundStyle(Color.ink.opacity(0.86))
+                                }
                             }
-                        }.buttonStyle(.plain)
+                            .buttonStyle(.plain)
+                        }
                     }
-                }.padding(16)
+                    .padding(.horizontal,20)
+                    .padding(.bottom,28)
+                }
             }
         }
-        .background(Color.canvas).navigationTitle(module.name)
         .task(id:"\(module.folder)-\(model.searchedPageCount)") {
             guard let index = model.index else { return }
             let pages = model.searchedPages, folder = module.folder

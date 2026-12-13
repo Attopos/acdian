@@ -1,19 +1,18 @@
 # 状态
 
-更新：2026-12-13
+更新：2026-12-14
 
 ## 现在
 
-Mac 和 iOS 版 **1.9.0**（Apple Books 级书库与 EPUB 阅读器全端落地，iOS 1.9.0 Build 1 已发 TestFlight）。
-- **独立书架页与 Apple Books 级 `.epub` 阅读器（Mac + iPhone + iPad）**：
-  - 书籍、高亮（`.acdian-highlights.json` + `<书名> · 书摘.md`）、自定义书名（`.acdian-book-titles.json`）与阅读进度（`.acdian-reading-progress.json`）全量存于 `Attachments/books/` 随 iCloud 同步；纯 Swift `Compression` 解压（`EPUBZipArchive.swift`）零外部依赖。
-  - 整书统一流连续页码、默认暖羊皮纸与石板蓝标题/微加粗字重、无常驻顶栏全屏铺纸、悬停浮现左右胶囊与隐藏红绿灯、燕尾书签丝带进度条、两层 `Themes & Settings → Customize Theme` 面板、Apple Books 悬浮 `Highlights & Notes` 上下文列表，以及 **Metal 120Hz 圆柱纸张卷曲着色器**。
-  - 书架 5 列均匀分布、满行自动换行、支持双击原地改书名；手机端去掉木质横板条并支持原生 120Hz 拇指跟手揭页与惯性翻页。
-- **全 App 会话状态持久化**（`AppModel.swift`、`AcdianApp.swift`、`EditorRoot.swift`）：持久化当前场景（书库/垃圾桶/模块主页/打开页）、全部标签页与光标滚动位置、分屏状态、反向链接开关与 Mac 窗口尺寸位置；已彻底移除 `⌘P` 命令面板。
+Mac 和 iOS / iPadOS 版 **1.9.1**（跨端视觉与核心能力对齐、冗余代码清理、iPad Teaching 手写批注落地）。
+- **三端统一体验与核心差异分工**：
+  - 统一暖羊皮纸黑/浅色板、纸张噪点纹理（`PaperSurface`）与衬线书刊排版（`Font.editorial`），目录与模块首页支持 YAML `author` 行尾淡色署名（`· 作者`）。
+  - iPad / iPhone 补齐书刊化模块主页（`IOSModuleHomeView`，iPad 宽屏同步展示 `.acdian-stickers.json` 贴纸）、`全部 / 文件名 / 正文提到` 分组搜索、反向链接抽屉（`IOSBacklinksDrawer`）与 4 段过滤附件库；彻底删除已废弃的旧只读栈（`ReaderStore`、`PageDB`、`MarkdownScreen`）、侧栏添加卡片索引入口、单标签重复顶栏及只读模块越权菜单。
+  - **端侧差异保留**：Mac 无侧栏极简桌面与双页卷页；iPhone EPUB 强制单页与底部单手悬浮 HUD + 亮度调节；iPad `Teaching/` 专属 `PencilKit` 极低延迟手写批注层（`.<文件名>.drawing` sidecar 持久化）。
 
 ## 下一步
 
-- 按需推送包含最新书架/两层主题面板/书签丝带/进度同步与状态持久化的 iOS **1.9.0 Build 2** 到 TestFlight。
+- 真机验证 iPhone 与 iPad **1.9.1 Build 2** 的模块主页、搜索分组、EPUB 单页排版及 Teaching Apple Pencil 批注手感。
 
 ## 注意
 

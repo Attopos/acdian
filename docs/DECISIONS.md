@@ -352,3 +352,8 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - 背景：模块名下方的介绍副标题像软件说明书，增加视觉冗余。
 - 决定：Mac `WorkspaceView` 与 iOS `WorkspaceScreen` 页头一律只渲染 `doc.title`，不再渲染 `doc.subtitle`，并将此规范写入 `AGENTS.md`。
+
+## 2026-12-14 三端视觉功能对齐、旧只读栈清理与端侧核心差异收敛
+
+- 背景：iOS/iPad 仍残留冷灰蓝底色、旧版只读栈死代码、侧栏添加组件与单标签重复条等冗余，同时缺失 Mac 书刊化模块首页、分组搜索与反向链接。
+- 决定：统一三端暖纸配色、`PaperSurface`、`Font.editorial` 与 YAML `author` 淡色署名；iOS/iPad 补齐书刊模块主页（iPad 展示同步贴纸）、分组搜索与反向链接并删掉旧 `ReaderStore` 栈；保留 Mac 双页无侧栏、iPhone 单页底部 HUD、iPad `Teaching/` PencilKit sidecar 手写层三大端侧差异。

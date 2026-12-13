@@ -26,6 +26,18 @@ import UniformTypeIdentifiers
     private var pendingInsertion: UUID?
     private var tasks = Set<ObjectIdentifier>()
 
+    private static let touchBasics: String = {
+        let css = Bundle.main.url(forResource:"reader-touch",withExtension:"css").flatMap { try? String(contentsOf:$0,encoding:.utf8) } ?? ""
+        let literal = (try? JSONSerialization.data(withJSONObject:[css])).flatMap { String(data:$0,encoding:.utf8) } ?? "[\"\"]"
+        return """
+        (function(){
+          var meta=document.querySelector('meta[name=viewport]');
+          if(meta)meta.setAttribute('content','width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no');
+          var style=document.createElement('style');style.textContent=\(literal)[0];document.head.appendChild(style);
+        })();
+        """
+    }()
+
     private init(role: Role) {
         self.role = role
         let config = WKWebViewConfiguration()
@@ -35,7 +47,7 @@ import UniformTypeIdentifiers
         config.setURLSchemeHandler(schemes,forURLScheme:"acdian-resource")
         let collapsed = UserDefaults.standard.bool(forKey:"commentsCollapsed") ? "1" : "0"
         config.userContentController.addUserScript(WKUserScript(source:"window.acdianTouch=true;try{localStorage.setItem('acdian.commentsCollapsed','\(collapsed)')}catch(e){}",injectionTime:.atDocumentStart,forMainFrameOnly:true))
-        config.userContentController.addUserScript(WKUserScript(source:ReaderWebView.touchBasics,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
+        config.userContentController.addUserScript(WKUserScript(source:Self.touchBasics,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
         if UIDevice.current.userInterfaceIdiom == .pad {
             let scrollScript = """
             (function(){

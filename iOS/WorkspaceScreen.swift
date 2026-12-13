@@ -10,61 +10,24 @@ struct EditableWorkspace: View {
     }
 
     var body: some View {
-        IOSWorkspaceContent(
-            document: document,
-            fileID: file.id,
-            localized: { model.localized($0) },
-            openPath: { raw in
-                guard let files = model.index?.files else { return }
-                if let exact = files.first(where: { $0.relativePath == raw }) {
-                    model.open(exact)
-                    return
-                }
-                let stem = (raw as NSString).lastPathComponent
-                if let match = files.first(where: { $0.name == stem || ($0.name as NSString).deletingPathExtension == stem }) {
-                    model.open(match)
-                }
-            }
-        )
-    }
-}
-
-struct WorkspaceScreen: View {
-    @EnvironmentObject private var store: ReaderStore
-    @EnvironmentObject private var router: ReaderRouter
-    let file: VaultEntry
-    let data: Data
-
-    private var document: WorkspaceDocument? {
-        try? JSONDecoder().decode(WorkspaceDocument.self, from: data)
-    }
-
-    var body: some View {
-        IOSWorkspaceContent(
-            document: document,
-            fileID: file.id,
-            localized: { store.localized($0) },
-            openPath: { raw in
-                guard let files = store.index?.files else { return }
-                if let exact = files.first(where: { $0.relativePath == raw }) {
-                    router.push(exact.relativePath, fragment: "")
-                    return
-                }
-                let stem = (raw as NSString).lastPathComponent
-                if let match = files.first(where: { $0.name == stem || ($0.name as NSString).deletingPathExtension == stem }) {
-                    router.push(match.relativePath, fragment: "")
-                }
-            }
-        )
-        .toolbar {
-            if let source = document?.source, !source.isEmpty, store.folder(source) != nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink(value: Route.folder(source)) {
-                        Image(systemName: "list.bullet")
+        ZStack {
+            PaperSurface()
+            IOSWorkspaceContent(
+                document: document,
+                fileID: file.id,
+                localized: { model.localized($0) },
+                openPath: { raw in
+                    guard let files = model.index?.files else { return }
+                    if let exact = files.first(where: { $0.relativePath == raw }) {
+                        model.open(exact)
+                        return
                     }
-                    .accessibilityLabel(store.localized("页面"))
+                    let stem = (raw as NSString).lastPathComponent
+                    if let match = files.first(where: { $0.name == stem || ($0.name as NSString).deletingPathExtension == stem }) {
+                        model.open(match)
+                    }
                 }
-            }
+            )
         }
     }
 }
