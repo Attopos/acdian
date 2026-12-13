@@ -1725,11 +1725,14 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             els.hlLayer.replaceChildren(frag);
           }
 
+          var touchSelTimer = null;
           function renderSelOverlay() {
             if (!els.selLayer) return;
             var sel = window.getSelection && window.getSelection();
             if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
               els.selLayer.replaceChildren();
+              if (touchSelTimer) { clearTimeout(touchSelTimer); touchSelTimer = null; }
+              if (state.pendingSel) hideHighlightPopover();
               return;
             }
             var range = sel.getRangeAt(0);
@@ -1752,6 +1755,15 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
               frag.appendChild(box);
             }
             els.selLayer.replaceChildren(frag);
+            if ('ontouchstart' in window) {
+              if (touchSelTimer) clearTimeout(touchSelTimer);
+              touchSelTimer = setTimeout(function(){
+                var s = window.getSelection && window.getSelection();
+                if (!s || s.isCollapsed || s.rangeCount === 0) return;
+                var info = chapterOffsetsForRange(s.getRangeAt(0));
+                if (info && info.text.trim().length > 0) showSelectionPopover(info);
+              }, 240);
+            }
           }
 
           document.addEventListener('selectionchange', renderSelOverlay);
@@ -1945,7 +1957,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             positionPopover(rect);
           }
 
-          document.addEventListener('mousedown', function(e){
+          function dismissPopoverOutside(e) {
             if (els.hlPop && els.hlPop.contains(e.target)) {
               e.stopPropagation();
               return;
@@ -1953,7 +1965,9 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             if (els.hlPop && els.hlPop.style.display !== 'none') {
               hideHighlightPopover();
             }
-          }, true);
+          }
+          document.addEventListener('mousedown', dismissPopoverOutside, true);
+          document.addEventListener('touchstart', dismissPopoverOutside, { capture: true, passive: true });
 
           document.addEventListener('click', function(e){
             if (els.hlPop && els.hlPop.contains(e.target)) {
@@ -2068,9 +2082,13 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             layoutContent(currentFraction());
           };
 
-          window.acdianEpubHandleTap = function(xRatio) {
+          window.acdianEpubHandleTap = function(xRatio, yRatio) {
             var sel = window.getSelection && window.getSelection();
             if (sel && !sel.isCollapsed) return;
+            if (typeof yRatio === 'number') {
+              var hit = document.elementFromPoint(xRatio * state.vw, yRatio * state.vh);
+              if (hit && hit.closest && hit.closest('#ac-hl-pop, mark.ac-hl, a[href]')) return;
+            }
             if (els.hlPop && els.hlPop.style.display !== 'none') {
               hideHighlightPopover();
               return;
@@ -2091,6 +2109,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
 
           window.acdianEpubBeginPan = function(forward) {
             if (state.prefs.layout === 'scroll' || state.flipping) return null;
+            var sel = window.getSelection && window.getSelection();
+            if (sel && !sel.isCollapsed) return null;
             var target = state.spreadIndex + (forward ? 1 : -1);
             if (target < 0 || target >= state.spreadCount) return null;
             hideHighlightPopover();

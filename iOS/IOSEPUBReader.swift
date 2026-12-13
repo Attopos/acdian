@@ -233,8 +233,10 @@ struct IOSEPUBWebView: UIViewRepresentable {
             guard gr.state == .ended, let hostView, let webView, activePan == nil else { return }
             let loc = gr.location(in:hostView)
             let w = max(1,hostView.bounds.width)
-            let ratio = Double(loc.x / w)
-            webView.evaluateJavaScript("window.acdianEpubHandleTap && window.acdianEpubHandleTap(\(ratio))")
+            let h = max(1,hostView.bounds.height)
+            let xRatio = Double(loc.x / w)
+            let yRatio = Double(loc.y / h)
+            webView.evaluateJavaScript("window.acdianEpubHandleTap && window.acdianEpubHandleTap(\(xRatio), \(yRatio))")
         }
 
         @objc func handlePan(_ gr: UIPanGestureRecognizer) {
@@ -479,6 +481,16 @@ struct IOSEPUBReaderScreen: View {
     @State private var tocFilter = ""
     @State private var prefs = EPUBPreferences.load()
 
+    private var isPhone: Bool {
+        UIDevice.current.userInterfaceIdiom == .phone
+    }
+
+    private var effectivePrefs: EPUBPreferences {
+        var p = prefs
+        if isPhone { p.layout = .single }
+        return p
+    }
+
     private var readerBackground: Color {
         switch prefs.theme {
         case .paper: return Color(red:0.937,green:0.890,blue:0.808)
@@ -506,7 +518,7 @@ struct IOSEPUBReaderScreen: View {
                         "copy": model.localized("复制"),
                         "delete": model.localized("删除")
                     ],
-                    prefs:prefs,
+                    prefs:effectivePrefs,
                     systemDark:scheme == .dark,
                     accentHex:accentHex,
                     onMetrics:{ pIdx, pCnt, chIdx, frac in
@@ -586,10 +598,18 @@ struct IOSEPUBReaderScreen: View {
             }
         }
         .sheet(isPresented:$showTOC) {
-            if let book { tocSheet(book:book) }
+            if let book {
+                tocSheet(book:book)
+                    .presentationDetents([.medium,.large])
+                    .presentationDragIndicator(.visible)
+            }
         }
         .sheet(isPresented:$showHighlights) {
-            if let book { highlightsSheet(book:book) }
+            if let book {
+                highlightsSheet(book:book)
+                    .presentationDetents([.medium,.large])
+                    .presentationDragIndicator(.visible)
+            }
         }
         .sheet(isPresented:$showAppearance) {
             appearanceSheet
@@ -629,103 +649,141 @@ struct IOSEPUBReaderScreen: View {
 
     private func topOverlay(book: EPUBBook) -> some View {
         let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
-        let fg: Color = isDarkTheme ? Color(white:0.88) : Color(red:0.22,green:0.18,blue:0.15)
-        return HStack(spacing:12) {
-            Button {
-                model.openBookLibrary()
-            } label: {
-                Image(systemName:"chevron.left")
-                    .font(.system(size:16,weight:.semibold))
-                    .foregroundStyle(fg)
-                    .frame(width:36,height:36)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
+        let fg: Color = isDarkTheme ? Color(white:0.90) : Color(red:0.20,green:0.17,blue:0.14)
+        let stroke: Color = isDarkTheme ? Color.white.opacity(0.14) : Color.black.opacity(0.08)
+        return ZStack {
             Text(book.title)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(fg)
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(fg.opacity(0.76))
                 .lineLimit(1)
+                .padding(.horizontal,62)
 
-            Spacer()
-
-            Button { showTOC = true } label: {
-                Image(systemName:"list.bullet")
-                    .font(.system(size:16,weight:.medium))
-                    .foregroundStyle(fg)
-                    .frame(width:36,height:36)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                showHighlights = true
-            } label: {
-                HStack(spacing:3) {
-                    Image(systemName:"highlighter").font(.system(size:15,weight:.medium))
-                    if !highlights.isEmpty {
-                        Text("\(highlights.count)").font(.caption.monospacedDigit())
-                    }
+            HStack {
+                Button {
+                    model.openBookLibrary()
+                } label: {
+                    Image(systemName:"chevron.left")
+                        .font(.system(size:15,weight:.semibold))
+                        .foregroundStyle(fg)
+                        .frame(width:38,height:38)
+                        .background(.ultraThinMaterial,in:Circle())
+                        .overlay(Circle().strokeBorder(stroke,lineWidth:0.6))
+                        .shadow(color:.black.opacity(isDarkTheme ? 0.28 : 0.08),radius:8,y:2)
                 }
-                .foregroundStyle(fg)
-                .padding(.horizontal,6)
-                .frame(height:36)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+                .buttonStyle(.plain)
 
-            Button { showAppearance = true } label: {
-                Text("Aa")
-                    .font(.system(size:16,weight:.semibold,design:.serif))
-                    .foregroundStyle(fg)
-                    .frame(width:38,height:36)
-                    .contentShape(Rectangle())
+                Spacer()
             }
-            .buttonStyle(.plain)
         }
-        .padding(.horizontal,14)
-        .padding(.vertical,8)
-        .background(.ultraThinMaterial)
+        .padding(.horizontal,16)
+        .padding(.top,6)
     }
 
     private func bottomOverlay(book: EPUBBook) -> some View {
+        let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
+        let fg: Color = isDarkTheme ? Color(white:0.90) : Color(red:0.20,green:0.17,blue:0.14)
+        let stroke: Color = isDarkTheme ? Color.white.opacity(0.14) : Color.black.opacity(0.08)
         let currentTitle = (chapterIndex >= 0 && chapterIndex < book.chapters.count) ? book.chapters[chapterIndex].title : ""
-        return VStack(spacing:8) {
-            HStack {
-                Text(currentTitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Spacer()
-                Text("\(pageIndex + 1) / \(pageCount) · \(Int((overallFraction * 100).rounded()))%")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-            if pageCount > 1 {
-                GeometryReader { geo in
-                    EPUBBookmarkRibbonScrubber(
-                        value:Binding(
-                            get:{ overallFraction },
-                            set:{ next in
-                                overallFraction = next
-                                jumpSignal = (jumpSignal.id + 1, nil, next, nil)
-                            }
-                        ),
-                        pageNumber:pageIndex + 1,
-                        pageCount:pageCount,
-                        accent:model.accentColor,
-                        inkColor:.secondary,
-                        isDark:prefs.theme.palette(systemDark:scheme == .dark).dark,
-                        trackWidth:max(120,geo.size.width),
-                        showPercentage:false
-                    )
+        return VStack(spacing:12) {
+            VStack(spacing:6) {
+                HStack(spacing:8) {
+                    Text(currentTitle)
+                        .font(.caption)
+                        .foregroundStyle(fg.opacity(0.66))
+                        .lineLimit(1)
+                    Spacer()
+                    Text("\(pageIndex + 1) / \(pageCount) · \(Int((overallFraction * 100).rounded()))%")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(fg.opacity(0.62))
                 }
-                .frame(height:26)
+                if pageCount > 1 {
+                    GeometryReader { geo in
+                        EPUBBookmarkRibbonScrubber(
+                            value:Binding(
+                                get:{ overallFraction },
+                                set:{ next in
+                                    overallFraction = next
+                                    jumpSignal = (jumpSignal.id + 1, nil, next, nil)
+                                }
+                            ),
+                            pageNumber:pageIndex + 1,
+                            pageCount:pageCount,
+                            accent:model.accentColor,
+                            inkColor:fg.opacity(0.55),
+                            isDark:isDarkTheme,
+                            trackWidth:max(120,geo.size.width),
+                            showPercentage:false
+                        )
+                    }
+                    .frame(height:24)
+                }
+            }
+
+            Rectangle()
+                .fill(fg.opacity(0.08))
+                .frame(height:0.6)
+
+            HStack(spacing:0) {
+                Button { showTOC = true } label: {
+                    VStack(spacing:3) {
+                        Image(systemName:"list.bullet")
+                            .font(.system(size:17,weight:.medium))
+                        Text(model.localized("目录"))
+                            .font(.system(size:10.5,weight:.medium))
+                            .foregroundStyle(fg.opacity(0.68))
+                    }
+                    .foregroundStyle(fg)
+                    .frame(maxWidth:.infinity)
+                    .frame(height:42)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Button { showHighlights = true } label: {
+                    VStack(spacing:3) {
+                        HStack(spacing:3) {
+                            Image(systemName:"highlighter")
+                                .font(.system(size:16,weight:.medium))
+                            if !highlights.isEmpty {
+                                Text("\(highlights.count)")
+                                    .font(.system(size:11,weight:.semibold).monospacedDigit())
+                            }
+                        }
+                        Text(model.localized("笔记"))
+                            .font(.system(size:10.5,weight:.medium))
+                            .foregroundStyle(fg.opacity(0.68))
+                    }
+                    .foregroundStyle(fg)
+                    .frame(maxWidth:.infinity)
+                    .frame(height:42)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Button { showAppearance = true } label: {
+                    VStack(spacing:3) {
+                        Text("Aa")
+                            .font(.system(size:17,weight:.semibold,design:.serif))
+                        Text(model.localized("主题与设置"))
+                            .font(.system(size:10.5,weight:.medium))
+                            .foregroundStyle(fg.opacity(0.68))
+                    }
+                    .foregroundStyle(fg)
+                    .frame(maxWidth:.infinity)
+                    .frame(height:42)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal,20)
-        .padding(.vertical,12)
-        .background(.ultraThinMaterial)
+        .padding(.horizontal,18)
+        .padding(.top,14)
+        .padding(.bottom,10)
+        .background(.ultraThinMaterial,in:RoundedRectangle(cornerRadius:22,style:.continuous))
+        .overlay(RoundedRectangle(cornerRadius:22,style:.continuous).strokeBorder(stroke,lineWidth:0.6))
+        .shadow(color:.black.opacity(isDarkTheme ? 0.36 : 0.12),radius:18,y:6)
+        .padding(.horizontal,16)
+        .padding(.bottom,8)
     }
 
     private func tocSheet(book: EPUBBook) -> some View {
@@ -827,11 +885,19 @@ struct IOSEPUBReaderScreen: View {
         }
     }
 
+    private var pageTurnIcon: String {
+        switch prefs.animation {
+        case .curl: return "book.pages"
+        case .slide: return "rectangle.on.rectangle"
+        case .none: return "bolt"
+        }
+    }
+
     private var appearanceSheet: some View {
         let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
         let pillBg: Color = isDarkTheme ? Color.white.opacity(0.08) : Color.black.opacity(0.055)
         let cardBorder: Color = isDarkTheme ? Color.white.opacity(0.14) : Color.black.opacity(0.12)
-        let layouts: [EPUBLayoutMode] = sizeClass == .compact ? [.single,.scroll] : EPUBLayoutMode.allCases
+        let anims = EPUBPageAnimation.allCases
 
         return VStack(spacing:16) {
             Text(model.localized("主题与设置"))
@@ -862,13 +928,13 @@ struct IOSEPUBReaderScreen: View {
                 .background(pillBg,in:Capsule())
 
                 Button {
-                    if let idx = layouts.firstIndex(of:prefs.layout) {
-                        prefs.layout = layouts[(idx + 1) % layouts.count]
+                    if let idx = anims.firstIndex(of:prefs.animation) {
+                        prefs.animation = anims[(idx + 1) % anims.count]
                     } else {
-                        prefs.layout = layouts[0]
+                        prefs.animation = .curl
                     }
                 } label: {
-                    Image(systemName:prefs.layout.icon)
+                    Image(systemName:pageTurnIcon)
                         .font(.system(size:16,weight:.medium))
                         .frame(width:54,height:40)
                         .background(pillBg,in:Capsule())
@@ -1002,12 +1068,14 @@ struct IOSEPUBReaderScreen: View {
                 }
 
                 Section {
-                    Picker(model.localized("渲染模式"),selection:$prefs.layout) {
-                        ForEach(layouts) { mode in
-                            Text(model.localized(mode.label)).tag(mode)
+                    if !isPhone {
+                        Picker(model.localized("渲染模式"),selection:$prefs.layout) {
+                            ForEach(layouts) { mode in
+                                Text(model.localized(mode.label)).tag(mode)
+                            }
                         }
                     }
-                    if prefs.layout != .scroll {
+                    if effectivePrefs.layout != .scroll {
                         Picker(model.localized("翻页动画"),selection:Binding(get:{ prefs.animation },set:{ prefs.animation = $0 })) {
                             ForEach(EPUBPageAnimation.allCases) { anim in
                                 Text(model.localized(anim.label)).tag(anim)
