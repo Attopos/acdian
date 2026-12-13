@@ -360,7 +360,10 @@ struct ModuleHomeView: View {
         let pages: [VaultEntry]
     }
     private func modulePageRow(_ page: VaultEntry, accent: Color) -> some View {
-        EditorialIndexRow(title:AppModel.editableName(page),accent:accent,onOpen:{ model.open(page) })
+        let author: String? = model.memo("author:" + page.relativePath) {
+            page.ext == "md" ? MarkdownKnowledge.frontmatterAuthor(at: page.url) : nil
+        }
+        return EditorialIndexRow(title:AppModel.editableName(page),accent:accent,byline:author,onOpen:{ model.open(page) })
             .contextMenu {
                 Button { model.openInSplit(page) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
                 Button { model.services.reveal(page.url) } label: { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
@@ -705,6 +708,7 @@ struct EditorialSectionHeader: View {
 struct EditorialIndexRow: View {
     let title: String
     let accent: Color
+    var byline: String? = nil
     var enabled: Bool = true
     let onOpen: () -> Void
     @State private var hovered = false
@@ -721,6 +725,13 @@ struct EditorialIndexRow: View {
                     .foregroundStyle(hovered ? Color.ink : Color.ink.opacity(0.84))
                     .lineLimit(1)
                     .truncationMode(.tail)
+                if let byline, !byline.isEmpty {
+                    Text("· \(byline)")
+                        .font(.editorial(12,weight:.regular))
+                        .foregroundStyle(Color.secondary.opacity(hovered ? 0.72 : 0.48))
+                        .lineLimit(1)
+                        .fixedSize()
+                }
                 Image(systemName:"arrow.up.right")
                     .font(.system(size:9,weight:.medium))
                     .foregroundStyle(accent.opacity(0.72))

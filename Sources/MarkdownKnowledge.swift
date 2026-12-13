@@ -45,6 +45,30 @@ enum MarkdownKnowledge {
         return false
     }
 
+    static func frontmatterAuthor(at url: URL) -> String? {
+        guard let fh = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? fh.close() }
+        guard let data = try? fh.read(upToCount: 512), !data.isEmpty,
+              let head = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { return nil }
+        let start = head.hasPrefix("\u{FEFF}") ? head.index(after: head.startIndex) : head.startIndex
+        guard head[start...].hasPrefix("---") else { return nil }
+        let lines = head[start...].components(separatedBy: .newlines)
+        guard lines.count > 1, lines[0].trimmingCharacters(in: .whitespaces) == "---" else { return nil }
+        for line in lines.dropFirst() {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed == "---" || trimmed == "..." { break }
+            guard let colon = trimmed.firstIndex(of: ":") else { continue }
+            let key = trimmed[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+            guard key == "author" || key == "by" else { continue }
+            var val = trimmed[trimmed.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            if (val.hasPrefix("\"") && val.hasSuffix("\"")) || (val.hasPrefix("'") && val.hasSuffix("'")), val.count >= 2 {
+                val = String(val.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
+            }
+            return val.isEmpty ? nil : val
+        }
+        return nil
+    }
+
     static func stripFrontmatter(_ text: String) -> String {
         let start = text.hasPrefix("\u{FEFF}") ? text.index(after: text.startIndex) : text.startIndex
         guard text[start...].hasPrefix("---") else { return text }
