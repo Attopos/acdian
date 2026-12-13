@@ -532,7 +532,19 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
             self.onStartEdit = onStartEdit
             self.onUpdate = onUpdate
             self.onDelete = onDelete
-            if !editing { hoveredID = nil }
+            if !editing {
+                hoveredID = nil
+                interaction = nil
+            } else if let active = interaction {
+                let interactingID: String
+                switch active {
+                case .move(let id, _, _, _, _, _), .rotate(let id, _, _, _, _), .scale(let id, _, _, _, _):
+                    interactingID = id
+                }
+                if !items.contains(where: { $0.id == interactingID }) {
+                    interaction = nil
+                }
+            }
             let key = "\(items.count)|\(editing)|\(activeID ?? "")|\(Int(canvasSize.width))x\(Int(canvasSize.height))|\(Int(viewportHeight))|\(Int(leftMarginWidth))|\(Int(rightMarginWidth))|\(isDark)|\(items.map { "\($0.id):\($0.file):\($0.side.rawValue):\($0.relX):\($0.relY):\($0.size):\($0.rotation):\($0.multiply)" }.joined(separator:","))"
             if key != lastSyncKey {
                 lastSyncKey = key
@@ -800,6 +812,8 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
         override func hitTest(_ point: NSPoint) -> NSView? {
             let local = convert(point,from:superview)
             guard bounds.contains(local) else { return nil }
+            let isRightClick = NSApp.currentEvent?.type == .rightMouseDown
+            if !editing && isRightClick { return nil }
             if hitHandle(at:local) != nil || hitNode(at:local) != nil { return self }
             if editing && activeID != nil, NSApp.currentEvent?.type == .leftMouseDown { return self }
             return nil
@@ -852,8 +866,8 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
                     return
                 }
                 if activeID != node.sticker.id {
+                    activeID = node.sticker.id
                     onSelect(node.sticker.id)
-                    return
                 }
                 interaction = .move(id:node.sticker.id,startMouse:pt,startCenter:node.root.position,baseSize:node.baseSize,currentPoint:node.root.position,moved:false)
                 syncLayers()
