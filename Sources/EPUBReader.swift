@@ -1226,7 +1226,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             var vh = Math.max(260, window.innerHeight);
             state.vw = vw;
             state.vh = vh;
-            var spread = paged && p.layout === 'spread' && vw >= 780;
+            var spread = paged && p.layout === 'spread' && vw >= 980;
             state.isSpread = spread;
             document.documentElement.classList.toggle('ac-mode-paged', paged);
             document.documentElement.classList.toggle('ac-mode-scroll', !paged);

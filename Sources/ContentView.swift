@@ -588,7 +588,7 @@ struct ContentView: View {
         }
         .background(PaperSurface()).tint(model.accentColor)
         .environment(\.locale,model.language.locale)
-        .frame(minWidth:920,minHeight:620)
+        .frame(minWidth:max(560,floor((NSScreen.main?.visibleFrame.width ?? 1440) / 2)),minHeight:540)
         .alert("ACdian",isPresented:Binding(get:{model.error != nil},set:{if !$0 { model.error = nil }})) { Button(model.localized("好"),role:.cancel) { model.error = nil } } message: { Text(model.error ?? "") }
     }
     private var pdfControls: some View {
