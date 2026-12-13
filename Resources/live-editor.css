@@ -437,6 +437,7 @@ body.cm-block-dragging,body.cm-block-dragging * { cursor:grabbing !important; us
 .cm-editor .cm-code-first { border-radius:0; padding-top:4px; }
 .cm-editor .cm-code-last { border-radius:0 0 8px 8px; border-bottom:1px solid var(--code-edge); }
 .cm-editor .cm-code-first.cm-code-last { border-radius:0 0 8px 8px; }
+.cm-editor .cm-code-line.cm-code-overflow { overflow-x:auto; }
 .cm-editor .cm-code-line.cm-code-last.cm-code-overflow { overflow-x:auto; scrollbar-width:thin; scrollbar-color:color-mix(in srgb,var(--text) 24%,transparent) transparent; }
 .cm-editor .cm-code-line.cm-code-last.cm-code-overflow::-webkit-scrollbar { display:block; height:8px; }
 .cm-editor .cm-code-line.cm-code-last.cm-code-overflow::-webkit-scrollbar-track { background:transparent; }

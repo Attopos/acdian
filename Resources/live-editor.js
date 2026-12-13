@@ -1593,6 +1593,7 @@ function extensions() {return [
   keymap.of([...tableKeymap,{key:'ArrowLeft',run:view=>beforeBlockPrefix(view)||stepCaret(view,false,false),shift:view=>stepCaret(view,false,true)},{key:'ArrowRight',run:view=>stepCaret(view,true,false),shift:view=>stepCaret(view,true,true)},{key:'ArrowUp',run:view=>intoTitle(view)||verticalStep(view,false,false),shift:view=>verticalStep(view,false,true)},{key:'ArrowDown',run:view=>verticalStep(view,true,false),shift:view=>verticalStep(view,true,true)},{key:'Enter',run:view=>simpleListEnter(view)||separatorEnter(view)},{key:'Backspace',run:simpleListBackspace},...markdownKeymap,...defaultKeymap.filter(binding=>binding.key!=='Mod-['&&binding.key!=='Mod-]'),...historyKeymap,indentWithTab]),
   EditorView.updateListener.of(update=>{
     if(update.docChanged||update.viewportChanged||update.geometryChanged||update.transactions.some(tr=>tr.effects.some(e=>e.is(codePrefEffect))))scheduleCodeWidths();
+    if(!applyingExternal&&(update.selectionSet||update.docChanged))requestAnimationFrame(keepCodeCaretVisible);
     if(applyingExternal)return;
     if(update.docChanged){for(const tr of update.transactions)if(tr.docChanged){applyRawChanges(tr);revision++;}lastSource=rawSource;const selection=update.state.selection.main;post({type:'change',text:rawSource,currentPath:metadata.currentPath,revision,selectionAnchor:selection.anchor,selectionHead:selection.head});}
   }),
@@ -1659,6 +1660,26 @@ function scheduleCodeWidths(){
   if(codeWidthFrame)return;
   codeWidthFrame=requestAnimationFrame(()=>{codeWidthFrame=0;syncCodeWidths();});
 }
+function keepCodeCaretVisible(){
+  if(!view.hasFocus)return;
+  const head=view.state.selection.main.head;
+  const dom=view.domAtPos(head).node;
+  const line=(dom.nodeType===1?dom:dom.parentElement)?.closest?.('.cm-code-line');
+  if(!line||line.classList.contains('cm-code-wrap'))return;
+  if(!line.classList.contains('cm-code-overflow')&&line.scrollWidth>line.clientWidth+1)syncCodeWidths();
+  if(!line.classList.contains('cm-code-overflow'))return;
+  const coords=view.coordsAtPos(head);
+  if(!coords)return;
+  const rect=line.getBoundingClientRect();
+  if(rect.width<=68)return;
+  const leftEdge=rect.left+52,rightEdge=rect.right-20;
+  let delta=0;
+  if(coords.left<leftEdge)delta=coords.left-leftEdge;
+  else if(coords.right>rightEdge)delta=coords.right-rightEdge;
+  if(!delta)return;
+  const max=Math.max(0,line.scrollWidth-line.clientWidth),next=Math.max(0,Math.min(max,line.scrollLeft+delta));
+  for(const el of codeGroupOf(line)){if(el.scrollLeft!==next){el.scrollLeft=next;el.cmSyncLeft=el.scrollLeft;}}
+}
 function codeGroupOf(line){
   const group=[line];
   for(let el=line.previousElementSibling;el?.classList.contains('cm-code-line');el=el.previousElementSibling)group.push(el);
@@ -1683,10 +1704,12 @@ view.contentDOM.addEventListener('wheel',event=>{
     }
   }
   const line=event.target?.closest?.('.cm-code-line');
-  if(!line||!line.classList.contains('cm-code-overflow'))return;
+  if(!line||line.classList.contains('cm-code-wrap'))return;
+  if(!line.classList.contains('cm-code-overflow')&&line.scrollWidth>line.clientWidth+1)syncCodeWidths();
+  if(!line.classList.contains('cm-code-overflow'))return;
   const scale=event.deltaMode===1?16:1;
   const dx=(event.deltaX||(event.shiftKey?event.deltaY:0))*scale;
-  if(!dx||(!event.shiftKey&&Math.abs(dx)<Math.abs(event.deltaY*scale)))return;
+  if(!dx||(!event.shiftKey&&Math.abs(dx)<Math.abs(event.deltaY*scale)*0.55))return;
   event.preventDefault();
   const max=Math.max(0,line.scrollWidth-line.clientWidth),next=Math.max(0,Math.min(max,line.scrollLeft+dx));
   for(const el of codeGroupOf(line)){if(el.scrollLeft!==next){el.scrollLeft=next;el.cmSyncLeft=el.scrollLeft;}}
@@ -1708,6 +1731,7 @@ view.contentDOM.addEventListener('scroll',event=>{
   for(const el of codeGroupOf(line)){if(el!==line&&el.scrollLeft!==left){el.scrollLeft=left;el.cmSyncLeft=el.scrollLeft;}}
 },true);
 new ResizeObserver(scheduleCodeWidths).observe(view.contentDOM);
+document.fonts?.ready?.then(scheduleCodeWidths);
 view.scrollDOM.insertBefore(titleBlock,view.contentDOM);
 view.scrollDOM.insertBefore(dateStamp,view.contentDOM);
 configureRichText({post,uiText,currentPath:()=>metadata.currentPath,headings:headingStarts});
@@ -1780,6 +1804,8 @@ function installDocument(text,remembered,savedComments) {
   applyingExternal=false;
   lastSource=rawSource;revision=0;
   reportedHeading=null;requestAnimationFrame(followHeading);
+  scheduleCodeWidths();
+  setTimeout(scheduleCodeWidths,60);
 }
 function refreshFromDisk(text) {
   const next=canonical(text),current=view.state.doc.toString();
@@ -1787,6 +1813,7 @@ function refreshFromDisk(text) {
   if(next!==current)view.dispatch({changes:lineChanges(current,next),annotations:Transaction.addToHistory.of(false)});
   applyingExternal=false;
   rawSource=text;lineBreak=rawSource.includes('\r\n')?'\r\n':rawSource.includes('\r')?'\r':'\n';rawSnapshots=new Map([[canonical(rawSource),rawSource]]);lastSource=rawSource;
+  scheduleCodeWidths();
 }
 function lineChanges(a,b) {
   const A=a.split('\n'),B=b.split('\n');
@@ -1841,6 +1868,7 @@ window.acdianSetDocument=payload=>{
   else view.dispatch({effects:[editability.reconfigure([EditorView.editable.of(metadata.editable),EditorState.readOnly.of(!metadata.editable)]),localization.reconfigure(localeExtensions()),...(filesUpdated?[vaultFilesEffect.of(null)]:[])]});
   paintDateStamp(hasText?payload.text:rawSource);
   if(!switched&&typeof payload.commentsReload==='string')view.dispatch({effects:reloadComments(view.state,payload.commentsReload),annotations:Transaction.addToHistory.of(false)});
+  scheduleCodeWidths();
 };
 window.acdianGetDocument=()=>{const place=scrollPlace();return{text:rawSource,currentPath:metadata.currentPath,documentID:metadata.documentID,revision,selectionAnchor:view.state.selection.main.anchor,selectionHead:view.state.selection.main.head,scrollPosition:place.pos,scrollOffset:place.offset};};
 window.acdianInsertText=(text,insertionID,block)=>{if(insertionID&&insertions.has(insertionID))return true;if(!metadata.editable)return false;const insert=canonical(String(text));

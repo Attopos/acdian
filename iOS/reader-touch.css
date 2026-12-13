@@ -1,7 +1,8 @@
 html,body { width:100%; max-width:100%; overflow-x:hidden!important; -webkit-text-size-adjust:100%; touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
 .cm-editor, .cm-editor .cm-scroller { width:100%!important; max-width:100%!important; overflow-x:hidden!important; }
 .cm-editor .cm-content { width:100%!important; max-width:100%!important; box-sizing:border-box!important; overflow-wrap:break-word; word-wrap:break-word; }
-.cm-editor .cm-line { max-width:100%!important; overflow-wrap:break-word; word-wrap:break-word; }
+.cm-editor .cm-line:not(.cm-code-line,.cm-table-row) { max-width:100%!important; overflow-wrap:break-word; word-wrap:break-word; }
+.cm-editor .cm-code-line:not(.cm-code-wrap) { max-width:100%!important; overflow-x:auto!important; -webkit-overflow-scrolling:touch; touch-action:pan-x pan-y; white-space:pre!important; word-break:normal!important; overflow-wrap:normal!important; }
 
 @media (hover:none) {
   .cm-editor img { -webkit-touch-callout:none; -webkit-user-select:none; max-width:100%; height:auto; }
