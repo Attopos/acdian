@@ -130,25 +130,6 @@ private struct IOSShelfRow: View {
             }
             .padding(.horizontal,8)
 
-            ZStack(alignment:.top) {
-                RoundedRectangle(cornerRadius:3,style:.continuous)
-                    .fill(
-                        LinearGradient(
-                            colors:isDark
-                                ? [Color(white:0.20),Color(white:0.14),Color(white:0.10)]
-                                : [Color(red:0.93,green:0.90,blue:0.84),Color(red:0.86,green:0.82,blue:0.75),Color(red:0.80,green:0.75,blue:0.68)],
-                            startPoint:.top,
-                            endPoint:.bottom
-                        )
-                    )
-                    .frame(height:10)
-                    .shadow(color:.black.opacity(isDark ? 0.36 : 0.12),radius:4,y:3)
-                Rectangle()
-                    .fill(Color.white.opacity(isDark ? 0.08 : 0.55))
-                    .frame(height:0.8)
-            }
-            .padding(.top,2)
-
             HStack(alignment:.top,spacing:14) {
                 ForEach(books) { book in
                     let prog = BookStore.progress(for:book.relativePath)
