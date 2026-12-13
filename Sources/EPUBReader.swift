@@ -2601,6 +2601,7 @@ struct EPUBPane: View {
     @State private var showAppearance = false
     @State private var topBarHovered = false
     @State private var webNearTop = false
+    @State private var hideChromeTask: DispatchWorkItem?
     @State private var tocFilter = ""
     @State private var prefs = EPUBPreferences.load()
 
@@ -2652,8 +2653,17 @@ struct EPUBPane: View {
                             persistProgress(book:book,fraction:frac)
                         },
                         onChromeHover:{ near in
-                            if webNearTop != near {
-                                withAnimation(.easeOut(duration:0.18)) { webNearTop = near }
+                            hideChromeTask?.cancel()
+                            if near {
+                                if !webNearTop {
+                                    withAnimation(.easeOut(duration:0.20)) { webNearTop = true }
+                                }
+                            } else {
+                                let work = DispatchWorkItem {
+                                    withAnimation(.easeOut(duration:0.24)) { webNearTop = false }
+                                }
+                                hideChromeTask = work
+                                DispatchQueue.main.asyncAfter(deadline:.now() + 0.42,execute:work)
                             }
                         },
                         onHighlightAdd:{ customID, chIdx, startOff, endOff, ctxPrefix, pageNum, text, color, note in
@@ -2733,6 +2743,14 @@ struct EPUBPane: View {
             }
         }
         .background(readerBackground)
+        .onAppear { setWindowTrafficLights(visible:showTopControls,animated:false) }
+        .onDisappear {
+            hideChromeTask?.cancel()
+            setWindowTrafficLights(visible:true,animated:false)
+        }
+        .onChange(of:showTopControls) { _, visible in
+            setWindowTrafficLights(visible:visible,animated:true)
+        }
         .onChange(of:prefs) { _, updated in updated.save() }
         .onChange(of:model.anchor) { _, next in
             if next.hasPrefix("hl=") {
@@ -2774,11 +2792,28 @@ struct EPUBPane: View {
         }
     }
 
+    private func setWindowTrafficLights(visible: Bool, animated: Bool) {
+        guard let window = NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first(where: { $0.isVisible }) else { return }
+        let alpha: CGFloat = visible ? 1 : 0
+        let types: [NSWindow.ButtonType] = [.closeButton,.miniaturizeButton,.zoomButton]
+        if animated {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.22
+                for t in types { window.standardWindowButton(t)?.animator().alphaValue = alpha }
+            }
+        } else {
+            for t in types { window.standardWindowButton(t)?.alphaValue = alpha }
+        }
+    }
+
     private func topAutoHideBar(book: EPUBBook) -> some View {
         let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
-        let fg: Color = isDarkTheme ? Color(white:0.86) : Color(red:0.24,green:0.20,blue:0.17)
-        let subFg: Color = isDarkTheme ? Color(white:0.60) : Color(red:0.48,green:0.42,blue:0.35)
-        let currentTitle = (chapterIndex >= 0 && chapterIndex < book.chapters.count) ? book.chapters[chapterIndex].title : ""
+        let fg: Color = isDarkTheme ? Color(white:0.88) : Color(red:0.22,green:0.18,blue:0.15)
+        let subFg: Color = isDarkTheme ? Color(white:0.62) : Color(red:0.46,green:0.40,blue:0.34)
+        let pillBg: Color = isDarkTheme
+            ? Color(red:0.18,green:0.18,blue:0.17).opacity(0.88)
+            : Color(red:0.975,green:0.945,blue:0.895).opacity(0.90)
+        let pillBorder: Color = isDarkTheme ? Color.white.opacity(0.12) : Color.black.opacity(0.10)
 
         return HStack(spacing:10) {
             HStack(spacing:2) {
@@ -2803,7 +2838,7 @@ struct EPUBPane: View {
                         .font(.system(size:13,weight:.medium))
                         .foregroundStyle(activePanel == .toc ? model.accentColor : fg)
                         .frame(width:32,height:28)
-                        .background(activePanel == .toc ? Color.primary.opacity(0.08) : Color.clear,in:Capsule())
+                        .background(activePanel == .toc ? Color.primary.opacity(0.09) : Color.clear,in:Capsule())
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -2818,27 +2853,21 @@ struct EPUBPane: View {
                         .font(.system(size:13,weight:.medium))
                         .foregroundStyle(activePanel == .highlights ? model.accentColor : fg)
                         .frame(width:32,height:28)
-                        .background(activePanel == .highlights ? Color.primary.opacity(0.08) : Color.clear,in:Capsule())
+                        .background(activePanel == .highlights ? Color.primary.opacity(0.09) : Color.clear,in:Capsule())
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(model.localized("高亮与笔记"))
             }
             .padding(2)
-            .background(Color.primary.opacity(0.04),in:Capsule())
-
-            if !currentTitle.isEmpty {
-                Text(currentTitle)
-                    .font(.system(size:11.5))
-                    .foregroundStyle(subFg)
-                    .lineLimit(1)
-                    .frame(maxWidth:220,alignment:.leading)
-            }
+            .background(pillBg,in:Capsule())
+            .overlay(Capsule().strokeBorder(pillBorder,lineWidth:0.6))
+            .shadow(color:.black.opacity(isDarkTheme ? 0.32 : 0.08),radius:8,y:2)
 
             Spacer()
 
-            if pageCount > 1 {
-                HStack(spacing:8) {
+            HStack(spacing:8) {
+                if pageCount > 1 {
                     Slider(
                         value:Binding(
                             get:{ overallFraction },
@@ -2850,53 +2879,44 @@ struct EPUBPane: View {
                         in:0...1
                     )
                     .controlSize(.mini)
-                    .frame(width:110)
+                    .frame(width:92)
+                    .padding(.leading,8)
 
                     Text("\(Int((overallFraction * 100).rounded()))%")
                         .font(.system(size:11).monospacedDigit())
                         .foregroundStyle(subFg)
-                        .frame(minWidth:30,alignment:.trailing)
-                }
-            }
+                        .frame(minWidth:28,alignment:.trailing)
 
-            Button {
-                withAnimation(.easeOut(duration:0.18)) {
-                    activePanel = activePanel == .highlights ? nil : .highlights
+                    Rectangle().fill(pillBorder).frame(width:0.6,height:14)
                 }
-            } label: {
-                HStack(spacing:4) {
-                    Image(systemName:"highlighter").font(.system(size:12,weight:.medium))
-                    if !highlights.isEmpty {
-                        Text("\(highlights.count)").font(.system(size:11).monospacedDigit())
-                    }
-                }
-                .foregroundStyle(activePanel == .highlights ? model.accentColor : fg)
-                .padding(.horizontal,8)
-                .frame(height:28)
-                .background(Color.primary.opacity(activePanel == .highlights ? 0.08 : 0.04),in:RoundedRectangle(cornerRadius:7,style:.continuous))
-            }
-            .buttonStyle(.plain)
-            .help(model.localized("高亮与笔记"))
 
-            Button { showAppearance.toggle() } label: {
-                Text("Aa")
-                    .font(.editorial(13,weight:.semibold))
-                    .foregroundStyle(showAppearance ? model.accentColor : fg)
-                    .frame(width:34,height:28)
-                    .background(Color.primary.opacity(showAppearance ? 0.08 : 0.04),in:RoundedRectangle(cornerRadius:7,style:.continuous))
+                Button { showAppearance.toggle() } label: {
+                    Text("Aa")
+                        .font(.editorial(13,weight:.semibold))
+                        .foregroundStyle(showAppearance ? model.accentColor : fg)
+                        .frame(width:34,height:28)
+                        .background(showAppearance ? Color.primary.opacity(0.09) : Color.clear,in:Capsule())
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(model.localized("字体与排版"))
+                .popover(isPresented:$showAppearance,arrowEdge:.bottom) {
+                    appearancePopover
+                }
             }
-            .buttonStyle(.plain)
-            .help(model.localized("字体与排版"))
-            .popover(isPresented:$showAppearance,arrowEdge:.bottom) {
-                appearancePopover
-            }
+            .padding(2)
+            .background(pillBg,in:Capsule())
+            .overlay(Capsule().strokeBorder(pillBorder,lineWidth:0.6))
+            .shadow(color:.black.opacity(isDarkTheme ? 0.32 : 0.08),radius:8,y:2)
         }
-        .padding(.leading,model.fullScreen ? 18 : 78)
-        .padding(.trailing,18)
+        .padding(.leading,model.fullScreen ? 16 : 78)
+        .padding(.trailing,16)
         .padding(.top,8)
         .padding(.bottom,6)
-        .background(readerBackground.opacity(0.92))
-        .onHover { topBarHovered = $0 }
+        .onHover { inside in
+            hideChromeTask?.cancel()
+            topBarHovered = inside
+        }
     }
 
     private var appearancePopover: some View {
