@@ -420,6 +420,9 @@ body.cm-block-dragging,body.cm-block-dragging * { cursor:grabbing !important; us
 .cm-comments-header { background:var(--background); }
 .cm-comments-panel { bottom:0; z-index:1; }
 .cm-comments-header { height:52px; z-index:5; align-items:center; justify-content:space-between; padding:0 16px 0 22px; border-bottom:1px solid var(--divider-line); font-size:15px; font-weight:600; color:var(--menu-text); }
+.cm-comments-heading { border:0; background:none; padding:4px 8px; margin-left:-8px; border-radius:6px; font:inherit; color:inherit; cursor:pointer; transition:background .12s,color .12s; }
+.cm-comments-heading:hover { background:var(--hover-strong); color:var(--text-strong); }
+.cm-comments-heading:active { opacity:.75; }
 .cm-comments-header-actions { display:flex; align-items:center; gap:2px; }
 .cm-ai-prompt-box { position:fixed; z-index:30; box-sizing:border-box; padding:10px 12px; border:1px solid var(--menu-border); border-radius:10px; background:var(--popover-bg,var(--comment-card)); color:var(--menu-text); box-shadow:0 12px 32px var(--popover-shadow,rgba(0,0,0,.35)); }
 .cm-ai-prompt-box[hidden] { display:none; }

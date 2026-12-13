@@ -348,13 +348,14 @@ function renderCommentMarkdown(raw) {
 
 function commentsPanel(config) {return ViewPlugin.fromClass(class {
   constructor(view) {
-    this.view=view;this.cards=new Map();this.badges=new Map();this.editing=null;this.drafts=new Map();this.pendingAI=new Set();this.aiThreads=new Set();this.showSolved=false;this.mode=null;
+    this.view=view;this.cards=new Map();this.badges=new Map();this.editing=null;this.drafts=new Map();this.pendingAI=new Set();this.aiThreads=new Set();this.showSolved=false;this.mode=null;this.lastJumpID=null;this.lastJumpScroll=null;
     this.dom=document.createElement('div');this.dom.className='cm-comments';
     this.footer=document.createElement('button');this.footer.type='button';this.footer.className='cm-comments-solved';
     this.footer.addEventListener('click',()=>{this.showSolved=!this.showSolved;this.render(true);});
     this.panel=document.createElement('div');this.panel.className='cm-comments-panel';
     this.header=document.createElement('div');this.header.className='cm-comments-header';
-    this.heading=document.createElement('span');
+    this.heading=document.createElement('button');this.heading.type='button';this.heading.className='cm-comments-heading';
+    this.heading.addEventListener('click',()=>this.jumpToComment());
     this.headerActions=document.createElement('div');this.headerActions.className='cm-comments-header-actions';
     this.promptBtn=document.createElement('button');this.promptBtn.type='button';this.promptBtn.className='cm-comment-tool cm-comments-prompt-btn';this.promptBtn.innerHTML=icons.prompt;this.promptBtn.title='AI Prompt';
     this.promptBtn.addEventListener('click',()=>this.togglePromptPanel());
@@ -442,6 +443,7 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     }
     const open=threads.filter(thread=>!thread.solved&&thread.replies.length).length;
     this.heading.textContent=strings.title.replace('%d',open);
+    this.heading.title=language.startsWith('zh')?'跳转到最近评论（再次点击切换下一条）':'Jump to nearest comment (click again for next)';
     this.collapse.title=strings.collapse;this.collapse.setAttribute('aria-label',strings.collapse);
     this.opener.innerHTML=commentIcon;this.opener.append(String(open||''));this.opener.title=strings.expand;this.opener.setAttribute('aria-label',strings.expand);
     this.footer.hidden=!solved;
@@ -728,6 +730,48 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     if(this.editing?.reply===replyID)this.editing=null;
     const replies=thread.replies.filter(reply=>reply.id!==replyID);
     this.dispatch(replies.length?updateThread.of({id:threadID,replies}):removeThread.of(threadID));
+  }
+  jumpToComment() {
+    const view=this.view,scroller=view.scrollDOM;
+    const box=scroller.getBoundingClientRect(),scrollTop=scroller.scrollTop;
+    const content=view.contentDOM.getBoundingClientRect();
+    const title=scroller.querySelector('.cm-page-title:not([hidden])');
+    const pageTop=(title?title.getBoundingClientRect().top:content.top)-box.top+scrollTop+(title?parseFloat(getComputedStyle(title).paddingTop)||0:0);
+    const items=[];
+    for(const [id,card] of this.cards) {
+      const thread=card.thread;if(!thread)continue;
+      let top;
+      if(floating(thread))top=pageTop;
+      else {
+        const pos=Math.min(thread.from,view.state.doc.length),coords=view.coordsAtPos(pos,1);
+        top=coords?coords.top-box.top+scrollTop:view.documentTop-box.top+scrollTop+view.lineBlockAt(pos).top;
+      }
+      items.push({id,top,whole:floating(thread)});
+    }
+    if(!items.length)return;
+    items.sort((a,b)=>(b.whole-a.whole)||(a.top-b.top));
+    const offset=Math.min(160,scroller.clientHeight*0.22);
+    const anchorY=scrollTop+offset;
+    const active=view.state.field(commentsField).active;
+    let pick=0;
+    const lastIdx=this.lastJumpID?items.findIndex(item=>item.id===this.lastJumpID):-1;
+    if(lastIdx>=0&&this.lastJumpScroll!==null&&Math.abs(scrollTop-this.lastJumpScroll)<140) {
+      pick=(lastIdx+1)%items.length;
+    } else {
+      let best=Infinity;
+      for(let i=0;i<items.length;i++) {
+        const d=Math.abs(items[i].top-anchorY);
+        if(d<best){best=d;pick=i;}
+      }
+      if(items.length>1&&items[pick].id===active&&best<40)pick=(pick+1)%items.length;
+    }
+    const target=items[pick];
+    this.dispatch(setActive.of(target.id));
+    const maxScroll=Math.max(0,scroller.scrollHeight-scroller.clientHeight);
+    const dest=Math.min(maxScroll,Math.max(0,Math.round(target.top-offset)));
+    this.lastJumpID=target.id;
+    this.lastJumpScroll=dest;
+    scroller.scrollTo({top:dest,behavior:'smooth'});
   }
   schedule() {this.view.requestMeasure({key:this,read:view=>this.measure(view),write:measured=>this.place(measured)});}
   measure(view) {
