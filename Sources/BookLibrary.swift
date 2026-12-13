@@ -41,6 +41,7 @@ enum BookStore {
     static let bookExtensions: Set<String> = ["epub","pdf"]
     private static let progressPrefix = "acdian.bookProgress."
     private static let progressFileName = ".acdian-reading-progress.json"
+    private static let titlesFileName = ".acdian-book-titles.json"
     private static let metaLock = NSLock()
     private static var metaCache: [String:(stamp: String, item: BookItem)] = [:]
     private static var progressRoot: URL?
@@ -108,8 +109,44 @@ enum BookStore {
         DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now() + 0.8,execute:work)
     }
 
+    private static func titlesFileURL(root: URL) -> URL {
+        root.appendingPathComponent(folderPath,isDirectory:true).appendingPathComponent(titlesFileName)
+    }
+
+    static func customTitles(root: URL) -> [String:String] {
+        guard let data = try? Data(contentsOf:titlesFileURL(root:root)),
+              let decoded = try? JSONDecoder().decode([String:String].self,from:data) else { return [:] }
+        return decoded
+    }
+
+    static func customTitle(for relativePath: String, root: URL) -> String? {
+        let t = customTitles(root:root)[relativePath]?.trimmingCharacters(in:.whitespacesAndNewlines)
+        return (t?.isEmpty == false) ? t : nil
+    }
+
+    static func setCustomTitle(_ title: String, for relativePath: String, root: URL) {
+        let trimmed = title.trimmingCharacters(in:.whitespacesAndNewlines)
+        var map = customTitles(root:root)
+        if trimmed.isEmpty {
+            map.removeValue(forKey:relativePath)
+        } else {
+            map[relativePath] = trimmed
+        }
+        let dir = root.appendingPathComponent(folderPath,isDirectory:true)
+        try? FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted,.sortedKeys]
+        if let data = try? enc.encode(map) {
+            try? data.write(to:titlesFileURL(root:root),options:.atomic)
+        }
+        metaLock.lock()
+        metaCache.removeValue(forKey:relativePath)
+        metaLock.unlock()
+    }
+
     static func libraryBooks(root: URL) -> [BookItem] {
         syncProgressFromVault(root:root)
+        let customTitleMap = customTitles(root:root)
         let dir = root.appendingPathComponent(folderPath,isDirectory:true)
         guard let entries = try? FileManager.default.contentsOfDirectory(
             at:dir,
@@ -133,13 +170,15 @@ enum BookStore {
             metaLock.unlock()
 
             let fallbackTitle = cleanFilenameTitle(url.deletingPathExtension().lastPathComponent)
+            let overrideTitle = customTitleMap[rel]?.trimmingCharacters(in:.whitespacesAndNewlines)
             let item: BookItem
             if ext == "epub", let meta = EPUBParser.quickMetadata(at:url) {
+                let rawTitle = meta.title.isEmpty ? fallbackTitle : meta.title
                 item = BookItem(
                     relativePath:rel,
                     url:url,
                     ext:ext,
-                    title:meta.title.isEmpty ? fallbackTitle : meta.title,
+                    title:(overrideTitle?.isEmpty == false) ? overrideTitle! : rawTitle,
                     author:meta.author,
                     publisher:meta.publisher,
                     descriptionText:meta.descriptionText,
@@ -152,7 +191,7 @@ enum BookStore {
                     relativePath:rel,
                     url:url,
                     ext:ext,
-                    title:fallbackTitle,
+                    title:(overrideTitle?.isEmpty == false) ? overrideTitle! : fallbackTitle,
                     author:"",
                     publisher:"",
                     descriptionText:"",
@@ -306,8 +345,8 @@ struct BookLibraryPage: View {
         let accent = model.accentColor
         GeometryReader { geo in
             let horizontalPad: CGFloat = max(36,min(84,geo.size.width * 0.06))
-            let contentWidth = min(1080,max(420,geo.size.width - horizontalPad * 2))
-            let perRow = max(2,min(6,Int((contentWidth + 24) / 172)))
+            let contentWidth = min(920,max(420,geo.size.width - horizontalPad * 2))
+            let perRow = max(2,min(5,Int((contentWidth + 24) / 172)))
 
             BookScrollView(accent:accent,inset:20,trailing:6) {
                 VStack(alignment:.leading,spacing:0) {
@@ -339,7 +378,11 @@ struct BookLibraryPage: View {
                                         onOpen:{ model.openBook($0.relativePath) },
                                         onAdd:{ model.pickBooksForLibrary() },
                                         onReveal:{ model.services.reveal(root.appendingPathComponent($0.relativePath)) },
-                                        onDelete:{ model.deleteBookFromLibrary($0.relativePath) }
+                                        onDelete:{ model.deleteBookFromLibrary($0.relativePath) },
+                                        onRename:{ book, newTitle in
+                                            BookStore.setCustomTitle(newTitle,for:book.relativePath,root:root)
+                                            model.bookLibraryRevision += 1
+                                        }
                                     )
                                 }
                             }
@@ -462,6 +505,7 @@ private struct BookshelfRow: View {
     let onAdd: () -> Void
     let onReveal: (BookItem) -> Void
     let onDelete: (BookItem) -> Void
+    let onRename: (BookItem, String) -> Void
 
     var body: some View {
         VStack(spacing:0) {
@@ -491,27 +535,12 @@ private struct BookshelfRow: View {
             if !books.isEmpty {
                 HStack(alignment:.top,spacing:28) {
                     ForEach(books) { book in
-                        let prog = BookStore.progress(for:book.relativePath)
-                        VStack(alignment:.leading,spacing:2.5) {
-                            Text(book.title)
-                                .font(.editorial(13,weight:.semibold))
-                                .foregroundStyle(Color.ink)
-                                .lineLimit(2)
-                            HStack(spacing:6) {
-                                if !book.author.isEmpty {
-                                    Text(book.author)
-                                        .font(.system(size:11))
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                                if let prog, prog.overallFraction > 0.005 {
-                                    Text("\(Int((prog.overallFraction * 100).rounded()))%")
-                                        .font(.system(size:10.5).monospacedDigit())
-                                        .foregroundStyle(accent.opacity(0.9))
-                                }
-                            }
-                        }
-                        .frame(width:136,alignment:.leading)
+                        BookShelfCaption(
+                            book:book,
+                            progress:BookStore.progress(for:book.relativePath),
+                            accent:accent,
+                            onRename:{ newTitle in onRename(book,newTitle) }
+                        )
                     }
                     Spacer(minLength:0)
                 }
@@ -600,6 +629,81 @@ private struct AddBookSlot: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+    }
+}
+
+private struct BookShelfCaption: View {
+    let book: BookItem
+    let progress: BookReadingProgress?
+    let accent: Color
+    let onRename: (String) -> Void
+    @State private var editing = false
+    @State private var draft = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let pct: Int = {
+            guard let progress else { return 0 }
+            let frac = progress.chapterCount == 1000 ? progress.scrollFraction : progress.overallFraction
+            return Int((frac * 100).rounded())
+        }()
+        return VStack(alignment:.leading,spacing:2.5) {
+            if editing {
+                TextField("",text:$draft)
+                    .textFieldStyle(.plain)
+                    .font(.editorial(13,weight:.semibold))
+                    .foregroundStyle(Color.ink)
+                    .padding(.horizontal,5)
+                    .padding(.vertical,2)
+                    .background(Color.wash,in:RoundedRectangle(cornerRadius:5,style:.continuous))
+                    .overlay(RoundedRectangle(cornerRadius:5,style:.continuous).strokeBorder(accent.opacity(0.55),lineWidth:1))
+                    .focused($focused)
+                    .onSubmit { commit() }
+                    .onExitCommand { cancel() }
+                    .onChange(of:focused) { _, isFocused in
+                        if !isFocused && editing { commit() }
+                    }
+            } else {
+                Text(book.title)
+                    .font(.editorial(13,weight:.semibold))
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(2)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture(count:2) {
+                        draft = book.title
+                        editing = true
+                        DispatchQueue.main.async { focused = true }
+                    }
+            }
+            HStack(spacing:6) {
+                if !book.author.isEmpty {
+                    Text(book.author)
+                        .font(.system(size:11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                if pct > 0 {
+                    Text("\(pct)%")
+                        .font(.system(size:10.5).monospacedDigit())
+                        .foregroundStyle(accent.opacity(0.9))
+                }
+            }
+        }
+        .frame(width:136,alignment:.leading)
+    }
+
+    private func commit() {
+        editing = false
+        let trimmed = draft.trimmingCharacters(in:.whitespacesAndNewlines)
+        if !trimmed.isEmpty && trimmed != book.title {
+            onRename(trimmed)
+        }
+    }
+
+    private func cancel() {
+        editing = false
+        draft = book.title
     }
 }
 
