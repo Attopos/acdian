@@ -243,6 +243,30 @@ function renderMathHTML(tex,display) {
   }
   return `<${tag} class="${cls}" data-tex="${escapeHTML(clean)}">${escapeHTML(display?'$$'+clean+'$$':'$'+clean+'$')}</${tag}>`;
 }
+function stickerURL(filename,pagePath) {
+  return 'acdian-resource://vault/'+encodeURIComponent('Attachments/stickers/'+filename)+'?from='+encodeURIComponent(pagePath||'');
+}
+function makeStickerBadge(kind,author,pagePath,extraClass) {
+  const wrap=document.createElement('span');
+  wrap.className='cm-comment-sticker '+(kind==='ai'?'is-ai':'is-user')+(extraClass?' '+extraClass:'');
+  const img=document.createElement('img');
+  img.decoding='async';
+  img.alt=author||'AC';
+  const stem=kind==='ai'?(author?author.replace(/^@/,'').toLowerCase():'deepseek'):'avatar';
+  const fallbacks=[stem+'.png',stem+'.webp',stem+'.jpg',stem+'.jpeg'];
+  let idx=0;
+  img.src=stickerURL(fallbacks[0],pagePath);
+  img.addEventListener('error',()=>{
+    idx++;
+    if(idx<fallbacks.length){img.src=stickerURL(fallbacks[idx],pagePath);return;}
+    img.remove();
+    wrap.classList.add('is-fallback');
+    if(kind==='ai')wrap.innerHTML=deepseekIcon;
+    else wrap.textContent='AC';
+  });
+  wrap.append(img);
+  return wrap;
+}
 function previewSummary(raw) {
   return raw
     .replace(/```[\s\S]*?```/g,' [code] ')
@@ -632,7 +656,16 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
       const foldBtn=this.tool(()=>this.toggleReplyFold(thread.id,reply.id));
       foldBtn.classList.add('cm-comment-reply-fold');foldBtn.innerHTML=icons.chevron;
       meta.append(foldBtn);
-      if(parsed.author){const badge=document.createElement('span');badge.className='cm-comment-author';if(parsed.author.toLowerCase().includes('deepseek'))badge.innerHTML=deepseekIcon+'<span>'+parsed.author+'</span>';else badge.textContent=parsed.author;meta.append(badge);}
+      if(parsed.author){
+        if(isCollapsed){
+          meta.append(makeStickerBadge('ai',parsed.author,config.path(),'is-mini'));
+        } else {
+          const label=document.createElement('span');label.className='cm-comment-author';label.textContent=parsed.author;
+          meta.append(label);
+        }
+      } else {
+        meta.append(makeStickerBadge('user',null,config.path(),isCollapsed?'is-mini':''));
+      }
       if(isCollapsed) {
         const preview=document.createElement('span');preview.className='cm-comment-preview';
         preview.textContent=previewSummary(body);
@@ -653,6 +686,9 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
       remove.innerHTML=icons.remove;remove.title=strings.deleteReply;remove.setAttribute('aria-label',strings.deleteReply);
       tools.append(edit,remove);meta.append(tools);
       item.append(meta);
+      if(parsed.author&&!isCollapsed&&!isEditing){
+        item.append(makeStickerBadge('ai',parsed.author,config.path(),'is-stamp'));
+      }
       if(isEditing) {
         const input=document.createElement('textarea');input.className='cm-comment-input cm-comment-editor';input.rows=1;input.spellcheck=false;input.value=reply.text;
         input.setAttribute('aria-label',strings.edit);
