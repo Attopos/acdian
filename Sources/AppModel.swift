@@ -301,6 +301,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         if let root = index?.root { StickerStore.save(stickers,root:root) }
     }
     func deleteSticker(_ id: String) {
+        if activeStickerID == id { activeStickerID = nil }
         stickers.removeAll { $0.id == id }
         if let root = index?.root { StickerStore.save(stickers,root:root) }
     }
@@ -318,6 +319,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         StickerStore.save(stickers,root:root)
         showingStickerLibrary = false
         editingStickers = true
+        activeStickerID = sticker.id
     }
     func importStickersToLibrary(urls: [URL]) {
         guard let root = index?.root else { return }
@@ -430,7 +432,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     @Published var stickerLibraryRevision = 0
     @Published var stickers: [HomepageSticker] = []
-    @Published var editingStickers = false
+    @Published var editingStickers = false {
+        didSet { if !editingStickers { activeStickerID = nil } }
+    }
+    @Published var activeStickerID: String?
     @Published var commandInitialQuery = ""
     func zoomIn() { fontSize = min(28, fontSize + 1) }
     func zoomOut() { fontSize = max(12, fontSize - 1) }

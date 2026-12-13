@@ -30,12 +30,17 @@ enum StickerStore {
         return list
     }
 
+    private static let saveQueue = DispatchQueue(label:"com.acdian.stickers.save",qos:.utility)
+
     static func save(_ stickers: [HomepageSticker], root: URL) {
         let url = root.appendingPathComponent(configName)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted,.sortedKeys]
-        if let data = try? encoder.encode(stickers) {
-            try? data.write(to:url,options:.atomic)
+        let snapshot = stickers
+        saveQueue.async {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted,.sortedKeys]
+            if let data = try? encoder.encode(snapshot) {
+                try? data.write(to:url,options:.atomic)
+            }
         }
     }
 
@@ -98,7 +103,7 @@ enum StickerImages {
     private static let cache: NSCache<NSString,NSImage> = {
         let c = NSCache<NSString,NSImage>()
         c.countLimit = 32
-        c.totalCostLimit = 16 * 1024 * 1024
+        c.totalCostLimit = 32 * 1024 * 1024
         return c
     }()
 
@@ -111,7 +116,7 @@ enum StickerImages {
         let key = url.path as NSString
         if let hit = cache.object(forKey:key) { return hit }
         return await Task.detached(priority:.userInitiated) {
-            let image = decodeDownsampled(url:url,maxPixels:384)
+            let image = decodeDownsampled(url:url,maxPixels:768)
             if let image {
                 let cost = Int(image.size.width * image.size.height * 4)
                 cache.setObject(image,forKey:key,cost:max(1,cost))
@@ -155,6 +160,11 @@ struct HomepageStickerCanvas: View {
                 let showRight = rightMarginW >= 72
                 let showLeft = leftMarginW >= 64
                 ZStack {
+                    if editing && model.activeStickerID != nil {
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture { model.activeStickerID = nil }
+                    }
                     if editing && (showLeft || showRight) {
                         HStack(spacing:0) {
                             if showLeft {
@@ -181,6 +191,7 @@ struct HomepageStickerCanvas: View {
                     if showRight, let root = model.index?.root {
                         ForEach(items) { sticker in
                             if sticker.side == .right || showLeft {
+                                let isActive = editing && model.activeStickerID == sticker.id
                                 StickerCanvasItem(
                                     sticker:sticker,
                                     root:root,
@@ -190,11 +201,17 @@ struct HomepageStickerCanvas: View {
                                     leftMarginWidth:leftMarginW,
                                     rightMarginWidth:rightMarginW,
                                     editing:editing,
+                                    isActive:isActive,
                                     localized:{ model.localized($0) },
-                                    onStartEdit:{ withAnimation(ACMotion.gentle) { model.editingStickers = true } },
+                                    onSelect:{ model.activeStickerID = sticker.id },
+                                    onStartEdit:{
+                                        model.activeStickerID = sticker.id
+                                        withAnimation(ACMotion.gentle) { model.editingStickers = true }
+                                    },
                                     onUpdate:{ updated in model.updateSticker(updated) },
                                     onDelete:{ model.deleteSticker(sticker.id) }
                                 )
+                                .zIndex(isActive ? 10 : 0)
                             }
                         }
                     }
@@ -252,7 +269,45 @@ private struct StickerEditKeyCatcher: NSViewRepresentable {
     }
 }
 
+private struct StickerImageLayer: View, Equatable {
+    let image: NSImage
+    let size: CGFloat
+    let multiply: Bool
+    let isDark: Bool
+
+    static func == (lhs: StickerImageLayer, rhs: StickerImageLayer) -> Bool {
+        lhs.image === rhs.image && lhs.size == rhs.size && lhs.multiply == rhs.multiply && lhs.isDark == rhs.isDark
+    }
+
+    var body: some View {
+        Group {
+            if multiply && isDark {
+                Image(nsImage:image)
+                    .resizable()
+                    .scaledToFit()
+                    .colorInvert()
+                    .opacity(0.78)
+                    .blendMode(.screen)
+            } else {
+                Image(nsImage:image)
+                    .resizable()
+                    .scaledToFit()
+                    .saturation(isDark && !multiply ? 0.9 : 1)
+                    .brightness(isDark && !multiply ? -0.09 : 0)
+                    .opacity(isDark && !multiply ? 0.92 : 1)
+                    .blendMode(multiply ? .multiply : .normal)
+            }
+        }
+        .frame(width:size,height:size)
+        .shadow(color:multiply ? .clear : .black.opacity(isDark ? 0.32 : 0.09),radius:4,y:1.5)
+    }
+}
+
 private struct StickerCanvasItem: View {
+    private static let minRatio: Double = 0.16
+    private static let maxRatio: Double = 1.80
+    private static let maxMarginScale: CGFloat = 1.65
+
     @Environment(\.colorScheme) private var colorScheme
     let sticker: HomepageSticker
     let root: URL
@@ -262,125 +317,142 @@ private struct StickerCanvasItem: View {
     let leftMarginWidth: CGFloat
     let rightMarginWidth: CGFloat
     let editing: Bool
+    let isActive: Bool
     let localized: (String) -> String
+    let onSelect: () -> Void
     let onStartEdit: () -> Void
     let onUpdate: (HomepageSticker) -> Void
     let onDelete: () -> Void
 
     @State private var loadedImage: NSImage?
+    @State private var hovering = false
     @State private var dragStart: CGPoint?
     @State private var rotateStartAngle: Double?
     @State private var rotateBaseDegrees: Double?
-    @State private var livePos: CGPoint?
+    @State private var liveOffset: CGSize = .zero
     @State private var liveRatio: Double?
     @State private var liveRotation: Double?
 
     private var storedRatio: Double {
-        sticker.size > 2.0 ? min(0.92,max(0.2,sticker.size / 240.0)) : min(0.92,max(0.2,sticker.size))
+        let raw = sticker.size > 2.0 ? sticker.size / 240.0 : sticker.size
+        return min(Self.maxRatio,max(Self.minRatio,raw))
     }
 
     private var activeMarginWidth: CGFloat {
         sticker.side == .left ? leftMarginWidth : rightMarginWidth
     }
 
-    var body: some View {
-        let ratio = liveRatio ?? storedRatio
+    private func resolvedSize(for ratio: Double) -> CGFloat {
         let baseMargin = max(64,activeMarginWidth)
-        let currentSize = min(max(44,baseMargin - 16),max(44,rightMarginWidth * CGFloat(ratio)))
+        let cap = max(44,baseMargin * Self.maxMarginScale)
+        return min(cap,max(44,rightMarginWidth * CGFloat(ratio)))
+    }
+
+    var body: some View {
+        let baseSize = resolvedSize(for:storedRatio)
+        let targetSize = liveRatio.map { resolvedSize(for:$0) } ?? baseSize
+        let liveScale = baseSize > 0 ? targetSize / baseSize : 1
         let currentRot = liveRotation ?? sticker.rotation
-        let pos = livePos ?? resolvedPosition(size:currentSize)
+        let basePos = resolvedPosition(size:baseSize)
+        let isDragging = dragStart != nil
+        let isRotating = liveRotation != nil
+        let isScaling = liveRatio != nil
+        let showAllHandles = isActive && !isDragging && !isRotating && !isScaling
         ZStack {
             if let image = loadedImage ?? StickerImages.cached(for:sticker.file,root:root) {
                 ZStack {
-                    Group {
-                        if sticker.multiply && colorScheme == .dark {
-                            Image(nsImage:image)
-                                .resizable()
-                                .scaledToFit()
-                                .colorInvert()
-                                .opacity(0.78)
-                                .blendMode(.screen)
-                        } else {
-                            Image(nsImage:image)
-                                .resizable()
-                                .scaledToFit()
-                                .saturation(colorScheme == .dark && !sticker.multiply ? 0.9 : 1)
-                                .brightness(colorScheme == .dark && !sticker.multiply ? -0.09 : 0)
-                                .opacity(colorScheme == .dark && !sticker.multiply ? 0.92 : 1)
-                                .blendMode(sticker.multiply ? .multiply : .normal)
-                        }
+                    StickerImageLayer(image:image,size:baseSize,multiply:sticker.multiply,isDark:colorScheme == .dark)
+                        .equatable()
+                        .scaleEffect(liveScale)
+                        .rotationEffect(.degrees(currentRot))
+                    if editing && !isActive && hovering {
+                        RoundedRectangle(cornerRadius:8,style:.continuous)
+                            .strokeBorder(accent.opacity(0.35),style:StrokeStyle(lineWidth:1,dash:[4,3]))
+                            .frame(width:baseSize + 10,height:baseSize + 10)
+                            .rotationEffect(.degrees(currentRot))
+                            .allowsHitTesting(false)
                     }
-                    .frame(width:currentSize,height:currentSize)
-                    .shadow(color:sticker.multiply ? .clear : .black.opacity(colorScheme == .dark ? 0.32 : 0.09),radius:4,y:1.5)
-                    .rotationEffect(.degrees(currentRot))
-                    .compositingGroup()
-                    if editing {
+                    if isActive {
                         RoundedRectangle(cornerRadius:8,style:.continuous)
                             .strokeBorder(accent.opacity(0.65),style:StrokeStyle(lineWidth:1,dash:[4,3]))
-                            .frame(width:currentSize + 14,height:currentSize + 14)
+                            .frame(width:targetSize + 14,height:targetSize + 14)
                             .rotationEffect(.degrees(currentRot))
                             .overlay(alignment:.topLeading) {
-                                handleButton(icon:"xmark",tint:accent) { onDelete() }
-                                    .offset(x:-10,y:-10)
+                                if showAllHandles {
+                                    handleButton(icon:"xmark",tint:accent) { onDelete() }
+                                        .offset(x:-10,y:-10)
+                                }
                             }
                             .overlay(alignment:.bottomLeading) {
-                                handleButton(icon:sticker.multiply ? "seal.fill" : "seal",tint:sticker.multiply ? accent : .secondary) {
-                                    var next = sticker; next.multiply.toggle(); onUpdate(next)
+                                if showAllHandles {
+                                    handleButton(icon:sticker.multiply ? "seal.fill" : "seal",tint:sticker.multiply ? accent : .secondary) {
+                                        var next = sticker; next.multiply.toggle(); onUpdate(next)
+                                    }
+                                    .offset(x:-10,y:10)
                                 }
-                                .offset(x:-10,y:10)
                             }
                             .overlay(alignment:.topTrailing) {
-                                handleGlyph(icon:"arrow.clockwise",tint:accent)
-                                    .offset(x:10,y:-10)
-                                    .gesture(DragGesture(coordinateSpace:.named("stickerCanvas")).onChanged { value in
-                                        let angle = atan2(Double(value.location.y - pos.y),Double(value.location.x - pos.x)) * 180 / .pi
-                                        if rotateStartAngle == nil {
-                                            rotateStartAngle = angle
-                                            rotateBaseDegrees = sticker.rotation
-                                        }
-                                        liveRotation = (rotateBaseDegrees ?? sticker.rotation) + (angle - (rotateStartAngle ?? angle))
-                                    }.onEnded { _ in
-                                        if let r = liveRotation {
-                                            var next = sticker; next.rotation = r; onUpdate(next)
-                                        }
-                                        rotateStartAngle = nil; rotateBaseDegrees = nil; liveRotation = nil
-                                    })
+                                if showAllHandles || isRotating {
+                                    handleGlyph(icon:"arrow.clockwise",tint:accent)
+                                        .offset(x:10,y:-10)
+                                        .gesture(DragGesture(coordinateSpace:.named("stickerCanvas")).onChanged { value in
+                                            let angle = atan2(Double(value.location.y - basePos.y),Double(value.location.x - basePos.x)) * 180 / .pi
+                                            if rotateStartAngle == nil {
+                                                rotateStartAngle = angle
+                                                rotateBaseDegrees = sticker.rotation
+                                            }
+                                            liveRotation = (rotateBaseDegrees ?? sticker.rotation) + (angle - (rotateStartAngle ?? angle))
+                                        }.onEnded { _ in
+                                            if let r = liveRotation {
+                                                var next = sticker; next.rotation = r; onUpdate(next)
+                                            }
+                                            rotateStartAngle = nil; rotateBaseDegrees = nil; liveRotation = nil
+                                        })
+                                }
                             }
                             .overlay(alignment:.bottomTrailing) {
-                                handleGlyph(icon:"arrow.up.left.and.arrow.down.right",tint:accent)
-                                    .offset(x:10,y:10)
-                                    .gesture(DragGesture(coordinateSpace:.named("stickerCanvas")).onChanged { value in
-                                        let dist = hypot(Double(value.location.x - pos.x),Double(value.location.y - pos.y)) * 1.42
-                                        let nextRatio = dist / max(1,Double(rightMarginWidth))
-                                        liveRatio = min(0.92,max(0.22,nextRatio))
-                                    }.onEnded { _ in
-                                        if let r = liveRatio {
-                                            var next = sticker; next.size = r; onUpdate(next)
-                                        }
-                                        liveRatio = nil
-                                    })
+                                if showAllHandles || isScaling {
+                                    handleGlyph(icon:"arrow.up.left.and.arrow.down.right",tint:accent)
+                                        .offset(x:10,y:10)
+                                        .gesture(DragGesture(coordinateSpace:.named("stickerCanvas")).onChanged { value in
+                                            let dist = hypot(Double(value.location.x - basePos.x),Double(value.location.y - basePos.y)) * 1.42
+                                            let nextRatio = dist / max(1,Double(rightMarginWidth))
+                                            liveRatio = min(Self.maxRatio,max(Self.minRatio,nextRatio))
+                                        }.onEnded { _ in
+                                            if let r = liveRatio {
+                                                var next = sticker; next.size = r; onUpdate(next)
+                                            }
+                                            liveRatio = nil
+                                        })
+                                }
                             }
                     }
                 }
-                .onTapGesture(count:2) {
-                    if !editing { onStartEdit() }
+                .contentShape(Rectangle())
+                .onHover { hovering = editing && !isActive && $0 }
+                .onTapGesture(count:editing ? 1 : 2) {
+                    if !editing {
+                        onStartEdit()
+                    } else if !isActive {
+                        onSelect()
+                    }
                 }
-                .position(pos)
-                .gesture(editing ? DragGesture(coordinateSpace:.named("stickerCanvas")).onChanged { value in
-                    if dragStart == nil { dragStart = pos }
-                    let raw = CGPoint(x:(dragStart?.x ?? pos.x) + value.translation.width,y:(dragStart?.y ?? pos.y) + value.translation.height)
-                    livePos = clampedPosition(raw,size:currentSize).point
+                .gesture(isActive ? DragGesture(coordinateSpace:.named("stickerCanvas")).onChanged { value in
+                    if dragStart == nil { dragStart = basePos }
+                    let raw = CGPoint(x:(dragStart?.x ?? basePos.x) + value.translation.width,y:(dragStart?.y ?? basePos.y) + value.translation.height)
+                    let clamped = clampedPosition(raw,size:baseSize).point
+                    liveOffset = CGSize(width:clamped.x - basePos.x,height:clamped.y - basePos.y)
                 }.onEnded { value in
-                    let start = dragStart ?? pos
+                    let start = dragStart ?? basePos
                     let raw = CGPoint(x:start.x + value.translation.width,y:start.y + value.translation.height)
-                    let clamped = clampedPosition(raw,size:currentSize)
+                    let clamped = clampedPosition(raw,size:baseSize)
                     var next = sticker
                     next.side = clamped.side
                     next.relX = clamped.relX
                     next.relY = clamped.relY
                     next.size = storedRatio
                     onUpdate(next)
-                    dragStart = nil; livePos = nil
+                    dragStart = nil; liveOffset = .zero
                 } : nil)
                 .contextMenu {
                     if editing {
@@ -396,7 +468,23 @@ private struct StickerCanvasItem: View {
                         }
                     }
                 }
+                .offset(liveOffset)
+                .position(basePos)
             }
+        }
+        .onChange(of:isActive) { _, active in
+            if !active {
+                hovering = false
+                dragStart = nil
+                rotateStartAngle = nil
+                rotateBaseDegrees = nil
+                liveOffset = .zero
+                liveRatio = nil
+                liveRotation = nil
+            }
+        }
+        .onChange(of:editing) { _, isEditing in
+            if !isEditing { hovering = false }
         }
         .task(id:sticker.file) {
             if loadedImage == nil {
@@ -419,46 +507,41 @@ private struct StickerCanvasItem: View {
             .shadow(color:.black.opacity(0.12),radius:3,y:1)
     }
 
-    private func resolvedPosition(size: CGFloat) -> CGPoint {
+    private func horizontalBounds(side: HomepageSticker.Side, size: CGFloat) -> (minX: CGFloat, maxX: CGFloat) {
         let half = size / 2
         let pad: CGFloat = 14
+        if side == .left {
+            let maxX = leftMarginWidth - half - 10
+            let minX = min(maxX,half + pad)
+            return (minX,maxX)
+        } else {
+            let minX = canvasSize.width - rightMarginWidth + half + 10
+            let maxX = max(minX,canvasSize.width - half - pad)
+            return (minX,maxX)
+        }
+    }
+
+    private func resolvedPosition(size: CGFloat) -> CGPoint {
+        let half = size / 2
         let minY = half + 16
         let maxY = max(minY,canvasSize.height - half - 16)
         let y = min(maxY,max(minY,CGFloat(max(0,sticker.relY)) * viewportHeight))
-        if sticker.side == .left {
-            let minX = half + pad
-            let maxX = max(minX,leftMarginWidth - half - 10)
-            let x = minX + CGFloat(min(1,max(0,sticker.relX))) * (maxX - minX)
-            return CGPoint(x:x,y:y)
-        } else {
-            let minX = min(canvasSize.width - half - pad,canvasSize.width - rightMarginWidth + half + 10)
-            let maxX = max(minX,canvasSize.width - half - pad)
-            let x = minX + CGFloat(min(1,max(0,sticker.relX))) * (maxX - minX)
-            return CGPoint(x:x,y:y)
-        }
+        let bounds = horizontalBounds(side:sticker.side,size:size)
+        let x = bounds.minX + CGFloat(min(1,max(0,sticker.relX))) * (bounds.maxX - bounds.minX)
+        return CGPoint(x:x,y:y)
     }
 
     private func clampedPosition(_ raw: CGPoint, size: CGFloat) -> (point: CGPoint, side: HomepageSticker.Side, relX: Double, relY: Double) {
         let half = size / 2
-        let pad: CGFloat = 14
         let minY = half + 16
         let maxY = max(minY,canvasSize.height - half - 16)
         let cy = min(maxY,max(minY,raw.y))
         let relY = Double(cy / viewportHeight)
         let side: HomepageSticker.Side = (raw.x < canvasSize.width / 2 && leftMarginWidth >= 64) ? .left : .right
-        if side == .left {
-            let minX = half + pad
-            let maxX = max(minX,leftMarginWidth - half - 10)
-            let cx = min(maxX,max(minX,raw.x))
-            let relX = maxX > minX ? Double((cx - minX) / (maxX - minX)) : 0.5
-            return (CGPoint(x:cx,y:cy),.left,relX,relY)
-        } else {
-            let minX = min(canvasSize.width - half - pad,canvasSize.width - rightMarginWidth + half + 10)
-            let maxX = max(minX,canvasSize.width - half - pad)
-            let cx = min(maxX,max(minX,raw.x))
-            let relX = maxX > minX ? Double((cx - minX) / (maxX - minX)) : 0.5
-            return (CGPoint(x:cx,y:cy),.right,relX,relY)
-        }
+        let bounds = horizontalBounds(side:side,size:size)
+        let cx = min(bounds.maxX,max(bounds.minX,raw.x))
+        let relX = bounds.maxX > bounds.minX ? Double((cx - bounds.minX) / (bounds.maxX - bounds.minX)) : 0.5
+        return (CGPoint(x:cx,y:cy),side,relX,relY)
     }
 }
 
