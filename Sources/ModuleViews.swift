@@ -771,11 +771,6 @@ struct AttachmentsView: View {
                     Text(module.name).font(.editorial(32,weight:.bold)).tracking(-0.3)
                     Text(ByteCountFormatter.string(fromByteCount:totalBytes,countStyle:.file)).font(.editorial(13)).foregroundStyle(.secondary)
                     Spacer()
-                    if model.modules.contains(where: { $0.id == module.id }) {
-                        Button { model.setModuleHidden(module.id,!module.hidden) } label: {
-                            Label(module.hidden ? model.localized("取消隐藏") : model.localized("隐藏此模块"),systemImage:module.hidden ? "eye" : "eye.slash").font(.system(size:11))
-                        }.buttonStyle(.bordered).help(model.localized("隐藏后不在模块和侧栏中显示，附件照常使用。"))
-                    }
                 }
                 Text(model.localized("在页面中删掉图片或视频后，没有其他页面引用的附件会自动移到垃圾桶，15 天内可恢复。")).font(.system(size:11.5)).foregroundStyle(.secondary)
                 SettingsSegments(options:Filter.allCases,selection:filter,title:{ title($0) },choose:{ filter = $0 },accent:accent).frame(maxWidth:360)
