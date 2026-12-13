@@ -39,7 +39,10 @@ struct ComponentPage: View {
     let file: VaultEntry
     var body: some View {
         let title = (file.name as NSString).deletingPathExtension
-        if let instance = ComponentStore.read(file.url) {
+        let instance: ComponentInstance? = model.memo("compInst:\(model.componentRevision):\(file.relativePath):\(file.modified?.timeIntervalSince1970 ?? 0)") {
+            ComponentStore.read(file.url)
+        }
+        if let instance {
             switch instance.component {
             case .cardIndex: CardIndexView(title:title,folder:instance.source,initialColumns:instance.columns,initialSaved:instance.saved) { columns,saved in
                 var updated = instance; updated.columns = columns; updated.saved = saved; model.updateComponent(file,updated)
@@ -68,7 +71,7 @@ struct CardIndexView: View {
     @State private var group: String?
     @State private var query = ""
     @State private var notes: [String:String] = [:]
-    private struct Card: Identifiable { let page: VaultEntry; let name: String; let key: String; let group: String; var id: String { page.relativePath } }
+    private struct Card: Identifiable { let page: VaultEntry; let name: String; let foldedName: String; let key: String; let group: String; var id: String { page.relativePath } }
     private var perRow: Int { columnCount ?? initialColumns }
     private var saved: [String] { savedList ?? initialSaved }
     static let all = "\u{2217}all", starred = "\u{2217}saved"
@@ -77,7 +80,7 @@ struct CardIndexView: View {
         let cards: [Card] = model.memo("cards:" + folder) {
             (model.index?.files ?? []).filter { $0.relativePath.hasPrefix(prefix) && $0.ext == "md" }.map { page in
                 let name = String(page.name.dropLast(3)), first = name.prefix(1).uppercased()
-                return Card(page:page,name:name,key:String(page.relativePath.dropFirst(prefix.count).dropLast(3)),group:first.range(of:"^[A-Z]$",options:.regularExpression) != nil ? first : "#")
+                return Card(page:page,name:name,foldedName:AppModel.searchFold(name),key:String(page.relativePath.dropFirst(prefix.count).dropLast(3)),group:first.range(of:"^[A-Z]$",options:.regularExpression) != nil ? first : "#")
             }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         }
         let groups = [Self.all,Self.starred] + Array(Set(cards.map(\.group))).sorted()
@@ -86,8 +89,8 @@ struct CardIndexView: View {
         let savedKeys = Set(saved)
         let byKey: [String:Card] = current == Self.starred ? Dictionary(cards.map { ($0.key,$0) },uniquingKeysWith: { first,_ in first }) : [:]
         let starredCards: [Card] = saved.compactMap { byKey[$0] }
-        let shown: [Card] = needle.isEmpty ? (current == Self.all ? cards : current == Self.starred ? starredCards : cards.filter { $0.group == current }) : Array(cards.filter { AppModel.searchFold($0.name).contains(needle) || AppModel.searchFold(notes[$0.id] ?? "").contains(needle) }
-            .sorted { AppModel.searchFold($0.name).hasPrefix(needle) && !AppModel.searchFold($1.name).hasPrefix(needle) }.prefix(500))
+        let shown: [Card] = needle.isEmpty ? (current == Self.all ? cards : current == Self.starred ? starredCards : cards.filter { $0.group == current }) : Array(cards.filter { $0.foldedName.contains(needle) || AppModel.searchFold(notes[$0.id] ?? "").contains(needle) }
+            .sorted { $0.foldedName.hasPrefix(needle) && !$1.foldedName.hasPrefix(needle) }.prefix(500))
         HStack(alignment:.top,spacing:18*zoom) {
             if !cards.isEmpty {
                 IndexRail(groups:groups,selection:Binding(get:{ needle.isEmpty ? current : nil },set:{ group = $0; model.frontTabCardGroup = $0; query = "" }),labels:[Self.all:model.localized("全部"),Self.starred:"★"]).padding(.top,92*zoom)

@@ -1,4 +1,4 @@
-import { EditorState } from '@codemirror/state';
+import { EditorState, StateEffect } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { undo, redo } from '@codemirror/commands';
 import { syntaxTree } from '@codemirror/language';
@@ -29,7 +29,14 @@ const smartPunctuation=EditorState.transactionFilter.of(tr=>{
   });
   return fixes.length?[tr,{changes:fixes,sequential:true}]:tr;
 });
-export const composing=tr=>isTouch()&&tr.isUserEvent('input.type.compose');
+export const compositionDone=StateEffect.define();
+export const composing=tr=>tr.isUserEvent('input.type.compose');
+export const compositionEndWatcher=EditorView.domEventHandlers({
+  compositionend(_event,view){
+    setTimeout(()=>{if(!view.composing)view.dispatch({effects:compositionDone.of(null)});},0);
+    return false;
+  }
+});
 
 export function compositionFix(text,head,typed,chosen) {
   if(!typed||typed===chosen)return null;

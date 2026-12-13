@@ -68,6 +68,10 @@ final class PageTrash {
         lock.lock(); defer { lock.unlock() }
         _ = try checkedComponents(relativePath)
         let source = root.appendingPathComponent(relativePath)
+        if !FileManager.default.fileExists(atPath: source.path), CloudFiles.isNotDownloaded(source) {
+            CloudFiles.requestDownload(source)
+            throw CloudFiles.ReadError.timedOut
+        }
         return try FileCoordination.writing([(source, .forMoving), (PageComments.sidecar(of: source), .forMoving), (storageURL, .forMerging)]) { _ in
             try coordinatedMoveToTrash(relativePath: relativePath)
         }

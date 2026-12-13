@@ -7,7 +7,7 @@ struct WorkspaceView: View {
     @State private var showFindBar = false
     @State private var selectedDomain: String?
     @State private var selectedSub: String?
-    @State private var scroll = BookScrollState()
+    @StateObject private var scroll = BookScrollState()
     @State private var sectionTops: [String:CGFloat] = [:]
     @FocusState private var findFocused: Bool
 
@@ -22,6 +22,7 @@ struct WorkspaceView: View {
         let page: String?
         let date: String
         let order: Int
+        let haystack: String
     }
 
     var body: some View {
@@ -145,7 +146,9 @@ struct WorkspaceView: View {
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for:Notification.Name("acdianFindInPage"))) { note in
-                if (note.userInfo?["split"] as? Bool) == true { return }
+                let isSplitFind = (note.userInfo?["split"] as? Bool) == true
+                let thisIsSplit = model.splitEntry?.relativePath == file.relativePath && model.selected != nil
+                guard isSplitFind == thisIsSplit else { return }
                 withAnimation(ACMotion.silk) { showFindBar = true }
                 DispatchQueue.main.async { findFocused = true }
             }
@@ -270,40 +273,32 @@ struct WorkspaceView: View {
     }
 
     private func unifiedItems(_ doc: WorkspaceDocument, needle: String) -> [EntryItem] {
-        var list: [EntryItem] = []
-        var order = 0
-        for group in doc.groups {
-            for card in group.items {
-                order += 1
-                let match = needle.isEmpty
-                    || AppModel.searchFold(card.title).contains(needle)
-                    || AppModel.searchFold(group.title).contains(needle)
-                    || AppModel.searchFold(card.role ?? "").contains(needle)
-                    || AppModel.searchFold(card.summary ?? "").contains(needle)
-                    || (card.tags ?? []).contains { AppModel.searchFold($0).contains(needle) }
-                    || (card.links ?? []).contains { AppModel.searchFold($0.title).contains(needle) }
-                if match {
-                    list.append(EntryItem(id:"g:\(group.id):\(card.id)",title:card.title,domain:group.title,page:card.page,date:card.date ?? "",order:order))
+        let base: [EntryItem] = model.memo("wsItems:\(file.relativePath):\(file.modified?.timeIntervalSince1970 ?? 0)") {
+            var list: [EntryItem] = []
+            var order = 0
+            for group in doc.groups {
+                for card in group.items {
+                    order += 1
+                    let parts = [card.title, group.title, card.role ?? "", card.summary ?? ""] + (card.tags ?? []) + (card.links ?? []).map(\.title)
+                    let hay = AppModel.searchFold(parts.joined(separator:"\n"))
+                    list.append(EntryItem(id:"g:\(group.id):\(card.id)",title:card.title,domain:group.title,page:card.page,date:card.date ?? "",order:order,haystack:hay))
                 }
             }
-        }
-        for section in doc.sections {
-            for asset in section.items {
-                order += 1
-                let match = needle.isEmpty
-                    || AppModel.searchFold(asset.title).contains(needle)
-                    || AppModel.searchFold(section.title).contains(needle)
-                    || AppModel.searchFold(asset.subtitle ?? "").contains(needle)
-                    || AppModel.searchFold(asset.badge ?? "").contains(needle)
-                if match {
-                    list.append(EntryItem(id:"s:\(section.id):\(asset.id)",title:asset.title,domain:section.title,page:asset.page,date:"",order:order))
+            for section in doc.sections {
+                for asset in section.items {
+                    order += 1
+                    let parts = [asset.title, section.title, asset.subtitle ?? "", asset.badge ?? ""]
+                    let hay = AppModel.searchFold(parts.joined(separator:"\n"))
+                    list.append(EntryItem(id:"s:\(section.id):\(asset.id)",title:asset.title,domain:section.title,page:asset.page,date:"",order:order,haystack:hay))
                 }
             }
+            return list.sorted { a, b in
+                if a.date != b.date { return a.date > b.date }
+                return a.order < b.order
+            }
         }
-        return list.sorted { a, b in
-            if a.date != b.date { return a.date > b.date }
-            return a.order < b.order
-        }
+        guard !needle.isEmpty else { return base }
+        return base.filter { $0.haystack.contains(needle) }
     }
 
     private func buildDomainGroups(_ items: [EntryItem]) -> [SubtagGroup] {

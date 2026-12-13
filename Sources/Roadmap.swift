@@ -267,15 +267,22 @@ enum RoadmapSummary {
         if let end = head.lastIndex(where: { "；;，,：:".contains($0) }), head.distance(from:head.startIndex,to:end) >= limit / 2 { return String(head[..<end]) + "…" }
         return String(text.prefix(limit - 1)) + "…"
     }
+    private static let figureRegexes: [NSRegularExpression] = [
+        try! NSRegularExpression(pattern:"!\\[\\[([^\\]|#]+)[^\\]]*\\]\\]"),
+        try! NSRegularExpression(pattern:"!\\[[^\\]]*\\]\\(<?([^)>\\s]+)>?[^)]*\\)")
+    ]
+    private static let linkRegexes: [NSRegularExpression] = [
+        try! NSRegularExpression(pattern:"(?<!!)\\[\\[([^\\]|#]+)[^\\]]*\\]\\]"),
+        try! NSRegularExpression(pattern:"(?<!!)\\[[^\\]]*\\]\\(<?([^)>#\\s]+\\.md)>?[^)]*\\)")
+    ]
     static func figures(_ text: String) -> [String] {
-        var found: [String] = [], fenced = false
+        var found: [String] = [], fence = MarkdownKnowledge.FenceState()
         for raw in text.components(separatedBy:.newlines) {
+            if fence.step(raw) { continue }
             let line = raw.trimmingCharacters(in:.whitespaces)
-            if line.hasPrefix("```") || line.hasPrefix("~~~") { fenced.toggle(); continue }
-            if fenced || !line.contains("![") { continue }
-            for pattern in ["!\\[\\[([^\\]|#]+)[^\\]]*\\]\\]","!\\[[^\\]]*\\]\\(<?([^)>\\s]+)>?[^)]*\\)"] {
-                guard let regex = try? NSRegularExpression(pattern:pattern) else { continue }
-                let whole = NSRange(line.startIndex...,in:line)
+            if fence.isInside || !line.contains("![") { continue }
+            let whole = NSRange(line.startIndex...,in:line)
+            for regex in figureRegexes {
                 for match in regex.matches(in:line,range:whole) { if let range = Range(match.range(at:1),in:line) { found.append(String(line[range]).trimmingCharacters(in:.whitespaces)) } }
             }
         }
@@ -285,9 +292,9 @@ enum RoadmapSummary {
     }
     static func links(_ text: String) -> [String] {
         var found: [String] = []
-        for pattern in ["(?<!!)\\[\\[([^\\]|#]+)[^\\]]*\\]\\]","(?<!!)\\[[^\\]]*\\]\\(<?([^)>#\\s]+\\.md)>?[^)]*\\)"] {
-            guard let regex = try? NSRegularExpression(pattern:pattern) else { continue }
-            for match in regex.matches(in:text,range:NSRange(text.startIndex...,in:text)) { if let range = Range(match.range(at:1),in:text) { found.append(String(text[range])) } }
+        let whole = NSRange(text.startIndex...,in:text)
+        for regex in linkRegexes {
+            for match in regex.matches(in:text,range:whole) { if let range = Range(match.range(at:1),in:text) { found.append(String(text[range])) } }
         }
         return found
     }
@@ -295,15 +302,25 @@ enum RoadmapSummary {
 
 enum RoadmapPages {
     struct Info { var summary = ""; var figures: [String] = []; var links: [String] = [] }
+    private static let lock = NSLock()
     private static var cache: [String: (modified: Date?, size: Int, info: Info)] = [:]
     static func info(_ page: VaultEntry) -> Info {
-        if let kept = cache[page.url.path], kept.modified == page.modified, kept.size == page.size { return kept.info }
+        let key = page.url.path
+        lock.lock()
+        if let kept = cache[key], kept.modified == page.modified, kept.size == page.size {
+            lock.unlock()
+            return kept.info
+        }
+        lock.unlock()
         var info = Info()
         if !CloudFiles.isNotDownloaded(page.url), page.size < 2_000_000, let data = try? Data(contentsOf:page.url) {
             let text = String(decoding:data,as:UTF8.self)
             info = Info(summary:RoadmapSummary.extract(text),figures:RoadmapSummary.figures(text),links:RoadmapSummary.links(text))
         }
-        cache[page.url.path] = (page.modified,page.size,info)
+        lock.lock()
+        if cache.count > 2000 { cache.removeAll(keepingCapacity:true) }
+        cache[key] = (page.modified,page.size,info)
+        lock.unlock()
         return info
     }
     static func resource(_ target: String, from page: String) -> String? {
@@ -343,11 +360,27 @@ enum RoadmapPayload {
         let path = (source.isEmpty ? "" : source + "/") + key + ".md"
         return index.files.first { $0.relativePath == path }
     }
+    private static let docLock = NSLock()
     private static var documents: [String: (modified: Date?, size: Int, document: RoadmapDocument?)] = [:]
+    static func invalidate(_ url: URL? = nil) {
+        docLock.lock()
+        if let url { documents.removeValue(forKey:url.path) }
+        else { documents.removeAll() }
+        docLock.unlock()
+    }
     private static func cached(_ file: VaultEntry) -> RoadmapDocument? {
-        if let kept = documents[file.relativePath], kept.modified == file.modified, kept.size == file.size { return kept.document }
+        let key = file.url.path
+        docLock.lock()
+        if let kept = documents[key], kept.modified == file.modified, kept.size == file.size {
+            docLock.unlock()
+            return kept.document
+        }
+        docLock.unlock()
         let document = CloudFiles.isNotDownloaded(file.url) ? nil : RoadmapDocument.read(file.url)
-        documents[file.relativePath] = (file.modified,file.size,document)
+        docLock.lock()
+        if documents.count > 200 { documents.removeAll(keepingCapacity:true) }
+        documents[key] = (file.modified,file.size,document)
+        docLock.unlock()
         return document
     }
     static func place(of page: VaultEntry, index: VaultIndex) -> (roadmap: VaultEntry, node: String)? {

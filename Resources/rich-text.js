@@ -103,17 +103,17 @@ function openLanguageMenu(view,button,dom) {
   setTimeout(()=>{window.addEventListener('mousedown',outside,true);window.addEventListener('keydown',key,true);search.focus();});
 }
 class CodeHeadWidget extends WidgetType {
-  constructor(name,pos,wrap,folded) { super(); this.name=name; this.pos=pos; this.wrap=wrap; this.folded=folded; }
-  eq(other) { return this.name===other.name&&this.pos===other.pos&&this.wrap===other.wrap&&this.folded===other.folded; }
+  constructor(name,wrap,folded) { super(); this.name=name; this.wrap=wrap; this.folded=folded; }
+  eq(other) { return this.name===other.name&&this.wrap===other.wrap&&this.folded===other.folded; }
   toDOM(view) {
     const state=view.state,head=document.createElement('div');head.className='cm-code-head'+(this.folded?' cm-code-head-folded':'');head.contentEditable='false';
     const button=(cls,html,text)=>{const b=document.createElement('button');b.type='button';b.className=cls;b.innerHTML=html;if(text!==undefined){const t=document.createElement('span');t.textContent=text;b.append(t);}b.addEventListener('mousedown',event=>event.preventDefault());return b;};
     const fold=button('cm-code-fold',codeIcons.chevron,host.uiText(state,'codeBlock'));
-    fold.addEventListener('click',()=>view.dispatch({effects:codePrefEffect.of({pos:this.pos,pref:{folded:!this.folded}})}));
+    fold.addEventListener('click',()=>{const node=fenceAt(view,head);if(node)view.dispatch({effects:codePrefEffect.of({pos:view.state.doc.lineAt(node.from).from,pref:{folded:!this.folded}})});});
     const lang=button('cm-code-lang','',languageLabel(this.name,state));lang.insertAdjacentHTML('beforeend',codeIcons.caret);
     lang.addEventListener('click',()=>{if(view.state.facet(EditorView.editable))openLanguageMenu(view,lang,head);});
     const wrap=button('cm-code-wrapper',codeIcons.wrap,host.uiText(state,this.wrap?'codeUnwrap':'codeWrap'));
-    wrap.addEventListener('click',()=>view.dispatch({effects:codePrefEffect.of({pos:this.pos,pref:{wrap:!this.wrap}})}));
+    wrap.addEventListener('click',()=>{const node=fenceAt(view,head);if(node)view.dispatch({effects:codePrefEffect.of({pos:view.state.doc.lineAt(node.from).from,pref:{wrap:!this.wrap}})});});
     const copy=button('cm-code-copy',codeIcons.copy,host.uiText(state,'copy'));
     copy.addEventListener('click',()=>{
       const node=fenceAt(view,head);if(!node)return;
@@ -131,7 +131,7 @@ class CodeFoldWidget extends WidgetType {
   toDOM() { const d=document.createElement('div');d.className='cm-code-folded-body';return d; }
   ignoreEvent() { return true; }
 }
-export const codeHead=(name,pos,wrap,folded)=>Decoration.widget({widget:new CodeHeadWidget(name,pos,wrap,folded),block:true,side:1});
+export const codeHead=(name,_pos,wrap,folded)=>Decoration.widget({widget:new CodeHeadWidget(name,wrap,folded),block:true,side:1});
 export const codeFolded=()=>Decoration.replace({widget:new CodeFoldWidget(),block:true});
 
 const safeValue=value=>/^[#\w\s.,%()/-]+$/.test(value)&&!/url|expression|javascript/i.test(value);
@@ -155,25 +155,28 @@ class BreakWidget extends WidgetType {
   eq() { return true; }
   toDOM() { return document.createElement('br'); }
 }
-export function inlineHTML(text,base,touched,skipped,list) {
+const inlineHTMLTag=/<(\/?)(span|font|u|ins|mark|sub|sup|kbd|b|strong|i|em|s|del|small)\b([^<>]*)>|<br\s*\/?>/gi;
+export function scanInlineHTML(text,base,skipped,onBreak,onPair) {
   if(!text.includes('<'))return;
   const open=[];
-  for(const match of text.matchAll(/<(\/?)(span|font|u|ins|mark|sub|sup|kbd|b|strong|i|em|s|del|small)\b([^<>]*)>|<br\s*\/?>/gi)) {
+  for(const match of text.matchAll(inlineHTMLTag)) {
     const from=base+match.index,to=from+match[0].length;
     if(skipped(from,to))continue;
-    if(!match[2]) { if(!touched(from,to))list.push(Decoration.replace({widget:new BreakWidget()}).range(from,to)); continue; }
+    if(!match[2]) { onBreak?.(from,to); continue; }
     const name=match[2].toLowerCase();
     if(!match[1]) { if(!match[3].endsWith('/'))open.push({name,from,to,attrs:match[3]}); continue; }
     let at=open.length-1; while(at>=0&&open[at].name!==name)at--;
     if(at<0)continue;
     const start=open[at];open.length=at;
     if(start.to===from)continue;
-    list.push(Decoration.mark({class:'cm-html-'+name,attributes:inlineAttributes(name,start.attrs)}).range(start.from,to));
-    if(!touched(start.from,start.to)&&!touched(from,to)) {
-      const hide=(a,b)=>list.push(Decoration.mark({class:'cm-format-delimiter'+(a>base&&b<base+text.length?' cm-hidden-syntax':'')}).range(a,b));
-      hide(start.from,start.to);hide(from,to);
-    }
+    onPair(name,start,from,to);
   }
+}
+export function inlineHTML(text,base,touched,skipped,list) {
+  scanInlineHTML(text,base,skipped,
+    (from,to)=>{if(!touched(from,to))list.push(Decoration.replace({widget:new BreakWidget()}).range(from,to));},
+    (name,start,_closeFrom,closeTo)=>{list.push(Decoration.mark({class:'cm-html-'+name,attributes:inlineAttributes(name,start.attrs)}).range(start.from,closeTo));}
+  );
 }
 
 let mermaidLibrary,mermaidSerial=0;
@@ -214,7 +217,7 @@ export class MermaidWidget extends WidgetType {
     const wrap=document.createElement('div'); wrap.className='cm-live-block-wrap';
     const holder=document.createElement('div'); holder.className='cm-live-block cm-mermaid'; holder.dataset.code=this.code;
     holder.title=host.uiText(view.state,'doubleClickEdit');
-    holder.addEventListener('dblclick',event=>{ event.preventDefault(); const pos=view.posAtDOM(wrap); view.dispatch({selection:{anchor:view.state.doc.lineAt(pos).to+1}}); view.focus(); });
+    holder.addEventListener('dblclick',event=>{ if(!view.state.facet(EditorView.editable))return; event.preventDefault(); const pos=view.posAtDOM(wrap); view.dispatch({selection:{anchor:Math.min(view.state.doc.lineAt(pos).to+1,view.state.doc.length)}}); view.focus(); });
     wrap.append(holder); drawMermaid(holder); return wrap;
   }
   ignoreEvent() { return true; }
@@ -519,7 +522,7 @@ export const calloutHeader=/^[ \t]*>\s*\[!([\w-]+)(?:\|([^\]\n]*))?\][+-]?[ \t]*
 
 export class TocWidget extends WidgetType {
   constructor(entries) { super(); this.entries=entries; }
-  eq(other) { return JSON.stringify(this.entries)===JSON.stringify(other.entries); }
+  eq(other) { return this.entries.length===other.entries.length&&this.entries.every((e,i)=>e.level===other.entries[i].level&&e.text===other.entries[i].text); }
   toDOM(view) {
     const wrap=document.createElement('div');wrap.className='cm-live-block-wrap';
     const block=document.createElement('nav');block.className='cm-live-block cm-toc';block.title=host.uiText(view.state,'doubleClickEdit');
@@ -535,7 +538,7 @@ export class TocWidget extends WidgetType {
       });
       block.append(link);
     });
-    block.addEventListener('dblclick',event=>{event.preventDefault();view.dispatch({selection:{anchor:view.posAtDOM(wrap)+1}});view.focus();});
+    block.addEventListener('dblclick',event=>{if(!view.state.facet(EditorView.editable))return;event.preventDefault();view.dispatch({selection:{anchor:Math.min(view.posAtDOM(wrap)+1,view.state.doc.length)}});view.focus();});
     wrap.append(block);return wrap;
   }
   ignoreEvent() { return true; }

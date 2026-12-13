@@ -69,9 +69,15 @@ struct LiveMarkdownEditor: NSViewRepresentable {
                 self.view.evaluateJavaScript("window.acdianStartComment&&window.acdianStartComment()",completionHandler:nil)
             }
         }
+        NotificationCenter.default.addObserver(forName:Notification.Name("acdianStartComment"),object:nil,queue:.main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.isCurrent, !(self.model?.splitFocused == true && self.model?.splitEntry?.ext == "md") else { return }
+                self.view.evaluateJavaScript("window.acdianStartComment&&window.acdianStartComment()",completionHandler:nil)
+            }
+        }
         NotificationCenter.default.addObserver(forName:Notification.Name("acdianAskAI"),object:nil,queue:.main) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.isCurrent else { return }
+                guard let self, self.isCurrent, !(self.model?.splitFocused == true && self.model?.splitEntry?.ext == "md") else { return }
                 self.view.evaluateJavaScript("window.acdianAskAI&&window.acdianAskAI()",completionHandler:nil)
             }
         }
@@ -154,31 +160,42 @@ struct LiveMarkdownEditor: NSViewRepresentable {
         else if let path = model.selected?.relativePath, path != documentPath { renamedFrom = documentPath; documentPath = path }
         guard !syncBlocked, let documentID else { return }
         let accentHex = model.accentHex(dark:appearance == "dark")
-        var payload: [String:Any] = ["currentPath":documentPath,"documentID":documentID.uuidString,"tabID":model.activeTabID?.uuidString ?? "","openTabs":model.tabs.map(\.id.uuidString),
-                                     "title":model.isDraft ? model.draftTitle : model.selected?.name ?? "","draft":true,"fontSize":model.fontSize,"widePage":model.widePage,"editable":!model.loading && !model.selectedIsReadOnly,"language":model.language.rawValue,"appearance":appearance,"accentHex":accentHex,"pageTitle":model.isDraft ? "" : (model.selected?.url.deletingPathExtension().lastPathComponent ?? "")]
+        let tabIDStr = model.activeTabID?.uuidString ?? ""
+        let openTabIDs = model.tabs.map(\.id.uuidString)
+        let titleStr = model.isDraft ? model.draftTitle : model.selected?.name ?? ""
+        let editableFlag = !model.loading && !model.selectedIsReadOnly
+        let pageTitleStr = model.isDraft ? "" : (model.selected?.url.deletingPathExtension().lastPathComponent ?? "")
+        let configKey = "\(documentPath)|\(documentID.uuidString)|\(tabIDStr)|\(openTabIDs.joined(separator:","))|\(titleStr)|\(model.fontSize)|\(model.widePage)|\(editableFlag)|\(model.language.rawValue)|\(appearance)|\(accentHex)|\(pageTitleStr)"
         let sendText = !documentInstalled || lastJSText.map { !model.text.sameBytes($0) } ?? true
         let sendFiles = sentFilesGeneration != model.indexGeneration
         let sendComments = documentInstalled && sentCommentsGeneration != model.commentsRefreshGeneration
+        guard sendText || sendFiles || sendComments || configKey != lastConfig else {
+            scroll(); insertPendingAttachment(); focusEditorIfReady()
+            return
+        }
+        var payload: [String:Any] = ["currentPath":documentPath,"documentID":documentID.uuidString,"tabID":tabIDStr,"openTabs":openTabIDs,
+                                     "title":titleStr,"draft":true,"fontSize":model.fontSize,"widePage":model.widePage,"editable":editableFlag,"language":model.language.rawValue,"appearance":appearance,"accentHex":accentHex,"pageTitle":pageTitleStr]
         if sendFiles { payload["files"] = model.index?.files.map(\.relativePath) ?? [] }
         if model.refreshPending { model.refreshPending = false; if sendText && documentInstalled { payload["refresh"] = ["base":lastJSText ?? ""] } }
+        let commentPath = (model.isDraft ? model.currentPagePath : nil) ?? documentPath
         if sendText {
             payload["text"] = model.text
             if payload["refresh"] == nil, let root = model.index?.root {
-                payload["comments"] = PageComments.read(page:documentPath,root:root) ?? ""
-                model.recordCommentsStamp(for:documentPath)
+                payload["comments"] = PageComments.read(page:commentPath,root:root) ?? ""
+                model.recordCommentsStamp(for:commentPath)
             }
             if let place = model.frontTabView { payload["view"] = ["anchor":place.anchor,"head":place.head,"scroll":["pos":place.scrollPosition,"offset":place.scrollOffset]] }
         } else if sendComments, let root = model.index?.root {
-            payload["commentsReload"] = PageComments.read(page:documentPath,root:root) ?? ""
+            payload["commentsReload"] = PageComments.read(page:commentPath,root:root) ?? ""
         }
-        if let data = try? JSONSerialization.data(withJSONObject:payload,options:[.sortedKeys]), let json = String(data:data,encoding:.utf8), sendText || sendFiles || sendComments || json != lastConfig {
+        if let data = try? JSONSerialization.data(withJSONObject:payload,options:[.sortedKeys]), let json = String(data:data,encoding:.utf8) {
             let textSent = payload["text"] as? String
             let genSent = model.indexGeneration
             let commentsGenSent = model.commentsRefreshGeneration
             if let textSent { lastJSText = textSent }
             if sendFiles { sentFilesGeneration = genSent }
             if sendText || sendComments { sentCommentsGeneration = commentsGenSent }
-            documentInstalled = true; lastConfig = json
+            documentInstalled = true; lastConfig = configKey
             view.evaluateJavaScript("document.documentElement.style.setProperty('--pink','\(accentHex)');window.acdianSetDocument(\(json));") { [weak self] _,error in
                 guard let self, self.isCurrent, self.documentID == documentID else { return }
                 if let error {
@@ -371,7 +388,7 @@ struct PDFPane: NSViewRepresentable {
     func makeNSView(context: Context) -> PDFView {
         let view = MenuFreePDFView(); view.autoScales = true; view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical; view.backgroundColor = NSColor(calibratedWhite:0.09,alpha:1)
-        context.coordinator.view = view; context.coordinator.model = model
+        context.coordinator.view = view; context.coordinator.model = model; context.coordinator.lastZoom = model.pdfZoomAction
         NotificationCenter.default.addObserver(context.coordinator,selector:#selector(Coordinator.pageChanged),name: .PDFViewPageChanged,object:view)
         return view
     }
@@ -399,16 +416,30 @@ struct ImagePane: View {
     @EnvironmentObject var model: AppModel
     let url: URL
     @State private var zoom: CGFloat = 1
+    @State private var image: NSImage?
+    @State private var loadDone = false
     var body: some View {
         VStack(spacing:0) {
             HStack { Spacer(); Button { zoom = max(0.2,zoom-0.25) } label: { Image(systemName:"minus.magnifyingglass") }; Text("\(Int(zoom*100))%").font(.caption.monospacedDigit()).frame(width:48); Button { zoom = min(4,zoom+0.25) } label:{ Image(systemName:"plus.magnifyingglass") }; Button(model.localized("适应窗口")) { zoom = 1 }; Spacer() }.buttonStyle(.borderless).padding(12)
-            if let image = NSImage(contentsOf:url) {
+            if let image {
                 GeometryReader { geometry in
                     ScrollView([.horizontal,.vertical]) {
                         Image(nsImage:image).resizable().scaledToFit().frame(width:max(200,geometry.size.width-80)*zoom,height:max(180,geometry.size.height-60)*zoom).padding(30).frame(minWidth:geometry.size.width,minHeight:geometry.size.height)
                     }
                 }
-            } else { ContentUnavailableView(model.localized("无法预览图片"),systemImage:"photo",description:Text(model.localized("文件格式可能不受当前 macOS 支持。"))) }
-        }.background(Color.canvas)
+            } else if loadDone {
+                ContentUnavailableView(model.localized("无法预览图片"),systemImage:"photo",description:Text(model.localized("文件格式可能不受当前 macOS 支持。")))
+            } else {
+                Spacer()
+            }
+        }
+        .background(Color.canvas)
+        .task(id:url) {
+            loadDone = false
+            let target = url
+            let loaded = await Task.detached(priority:.userInitiated) { NSImage(contentsOf:target) }.value
+            image = loaded
+            loadDone = true
+        }
     }
 }

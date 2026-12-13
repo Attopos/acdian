@@ -48,7 +48,7 @@ class FindPanel {
     for(const field of [this.search,this.replace]) {
       field.addEventListener('input',()=>this.commit());
       field.addEventListener('keydown',event=>{
-        if(event.isComposing)return;
+        if(event.isComposing||event.keyCode===229)return;
         if(event.key==='Escape'){event.preventDefault();closeSearchPanel(view);view.focus();}
         else if(event.key==='Enter'&&field===this.search){event.preventDefault();(event.shiftKey?findPrevious:findNext)(view);}
         else if(event.key==='Enter'&&field===this.replace){event.preventDefault();this.commit();(event.metaKey?replaceAll:replaceNext)(view);}
@@ -57,6 +57,7 @@ class FindPanel {
     const query=getSearchQuery(view.state);
     this.search.value=query.search;this.replace.value=query.replace;
     this.caseButton.classList.toggle('cm-find-on',query.caseSensitive);this.regexButton.classList.toggle('cm-find-on',query.regexp);
+    this.cache=null;
     panels.set(view,this);
   }
   get top() {return true;}
@@ -71,10 +72,16 @@ class FindPanel {
     if(update.docChanged||update.selectionSet||update.transactions.some(tr=>tr.effects.some(effect=>effect.is(setSearchQuery))))this.refresh();
   }
   refresh() {
-    const query=getSearchQuery(this.view.state),t=words[languageKey(this.view.state)];
-    if(!query.search||!query.valid){this.count.textContent='';this.dom.classList.remove('cm-find-empty');return;}
-    const cursor=query.getCursor(this.view.state),main=this.view.state.selection.main;let total=0,current=0;
-    for(let next=cursor.next();!next.done&&total<999;next=cursor.next()){total++;if(next.value.from===main.from&&next.value.to===main.to)current=total;}
+    const state=this.view.state,query=getSearchQuery(state),t=words[languageKey(state)];
+    if(!query.search||!query.valid){this.cache=null;this.count.textContent='';this.dom.classList.remove('cm-find-empty');return;}
+    let matches=this.cache&&this.cache.doc===state.doc&&this.cache.search===query.search&&this.cache.caseSensitive===query.caseSensitive&&this.cache.regexp===query.regexp?this.cache.matches:null;
+    if(!matches){
+      matches=[];const cursor=query.getCursor(state);
+      for(let next=cursor.next();!next.done&&matches.length<999;next=cursor.next())matches.push([next.value.from,next.value.to]);
+      this.cache={doc:state.doc,search:query.search,caseSensitive:query.caseSensitive,regexp:query.regexp,matches};
+    }
+    const total=matches.length,main=state.selection.main;let current=0;
+    for(let i=0;i<total;i++)if(matches[i][0]===main.from&&matches[i][1]===main.to){current=i+1;break;}
     this.count.textContent=total?`${current||'–'}/${total}${total>=999?'+':''}`:t.none;
     this.dom.classList.toggle('cm-find-empty',!total);
   }
@@ -168,7 +175,7 @@ const pastedLinks=StateField.define({
 const urlOnly=/^https?:\/\/[^\s<>"]+$/i;
 const escapeTitle=title=>title.replace(/[\[\]|\\]/g,match=>'\\'+match);
 function inCodeAt(state,pos) {
-  for(let node=syntaxTree(state).resolveInner(pos,-1);node;node=node.parent)if(['FencedCode','CodeBlock','InlineCode','Link','URL','Autolink'].includes(node.name))return true;
+  for(let node=syntaxTree(state).resolveInner(pos,-1);node;node=node.parent)if(['FencedCode','CodeBlock','InlineCode','HTMLBlock','Link','Image','LinkDestination','URL','Autolink'].includes(node.name))return true;
   return false;
 }
 function pasteLink(post) {
@@ -208,12 +215,12 @@ function wordCompletions(post) {
     const lineBefore=context.state.sliceDoc(context.state.doc.lineAt(before.from).from,before.from);
     if(lineBefore.lastIndexOf('[[')>lineBefore.lastIndexOf(']]'))return null;
     if(/[A-Za-z]/.test(context.state.sliceDoc(context.pos,context.pos+1)))return null;
-    if(inCodeOrLink(context.state,context.pos))return null;
+    if(inCodeAt(context.state,context.pos))return null;
     const prefix=before.text,lower=prefix.toLowerCase();
     const docWords=[];
     const seen=new Set([lower]);
     const re=/\b[A-Za-z][A-Za-z'-]{3,}\b/g;
-    const docText=context.state.doc.toString();
+    const docText=context.state.sliceDoc(Math.max(0,context.pos-24000),Math.min(context.state.doc.length,context.pos+24000));
     for(let m;(m=re.exec(docText))&&docWords.length<6;) {
       const w=m[0],wl=w.toLowerCase();
       if(wl.startsWith(lower)&&!seen.has(wl)){seen.add(wl);docWords.push(w);}

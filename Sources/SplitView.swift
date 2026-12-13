@@ -51,10 +51,17 @@ struct SplitDivider: View {
     let width: CGFloat
     let leftWidth: CGFloat
     @State private var start: CGFloat?
+    @State private var cursorPushed = false
     var body: some View {
         Rectangle().fill(Color.faint).frame(width:1).frame(maxHeight:.infinity)
             .frame(width:9).contentShape(Rectangle())
-            .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+            .onHover { inside in
+                if inside && !cursorPushed { NSCursor.resizeLeftRight.push(); cursorPushed = true }
+                else if !inside && cursorPushed { NSCursor.pop(); cursorPushed = false }
+            }
+            .onDisappear {
+                if cursorPushed { NSCursor.pop(); cursorPushed = false }
+            }
             .gesture(DragGesture(minimumDistance:1,coordinateSpace:.global)
                 .onChanged { drag in
                     let origin = start ?? leftWidth; start = origin
@@ -108,7 +115,7 @@ struct SplitMarkdownEditor: NSViewRepresentable {
     func updateNSView(_ container: NSView, context: Context) {
         let host = SplitEditorHost.shared
         host.model = model; host.appearance = colorScheme == .light ? "light" : "dark"
-        if container.window != nil, host.view.superview?.window == nil { host.attach(to:container) }
+        host.attach(to:container)
         host.render()
     }
     static func dismantleNSView(_ container: NSView, coordinator: ()) { SplitEditorHost.shared.detach(from:container) }
@@ -122,6 +129,7 @@ struct SplitMarkdownEditor: NSViewRepresentable {
     private var ready = false
     private var installed: UUID?
     private var lastConfig = ""
+    private var lastJSText: String?
     private var sentFilesGeneration = -1
     private var latestRevision = -1
     private var pendingAnchor: String?
@@ -140,6 +148,20 @@ struct SplitMarkdownEditor: NSViewRepresentable {
                 self.view.evaluateJavaScript("window.acdianFind&&window.acdianFind(\((note.userInfo?["replace"] as? Bool) == true))",completionHandler:nil)
             }
         }
+        NotificationCenter.default.addObserver(forName:Notification.Name("acdianStartComment"),object:nil,queue:.main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.model?.splitFocused == true, self.model?.splitEntry?.ext == "md", self.installed == self.model?.splitDocumentID else { return }
+                self.view.window?.makeFirstResponder(self.view)
+                self.view.evaluateJavaScript("window.acdianStartComment&&window.acdianStartComment()",completionHandler:nil)
+            }
+        }
+        NotificationCenter.default.addObserver(forName:Notification.Name("acdianAskAI"),object:nil,queue:.main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.model?.splitFocused == true, self.model?.splitEntry?.ext == "md", self.installed == self.model?.splitDocumentID else { return }
+                self.view.window?.makeFirstResponder(self.view)
+                self.view.evaluateJavaScript("window.acdianAskAI&&window.acdianAskAI()",completionHandler:nil)
+            }
+        }
         view.setValue(false,forKey:"drawsBackground")
         view.navigationDelegate = self
         view.isInspectable = false
@@ -147,8 +169,13 @@ struct SplitMarkdownEditor: NSViewRepresentable {
         load()
     }
     private func load() {
-        ready = false; installed = nil; lastConfig = ""; sentFilesGeneration = -1
+        ready = false; installed = nil; lastConfig = ""; lastJSText = nil; sentFilesGeneration = -1
         if let url = Bundle.main.url(forResource:"live-editor",withExtension:"html") { view.loadFileURL(url,allowingReadAccessTo:url.deletingLastPathComponent()) }
+    }
+    func focusEditor() {
+        guard ready, installed == model?.splitDocumentID else { return }
+        view.window?.makeFirstResponder(view)
+        view.evaluateJavaScript("window.acdianEditor&&window.acdianEditor.focus();",completionHandler:nil)
     }
     func attach(to container: NSView) {
         guard view.superview !== container else { return }
@@ -159,22 +186,33 @@ struct SplitMarkdownEditor: NSViewRepresentable {
         guard ready, let model, let entry = model.splitEntry, entry.ext == "md", !model.splitLoading else { return }
         let id = model.splitDocumentID
         let accentHex = ModuleStyle.accentHex(model.moduleColor(for:entry),dark:appearance == "dark")
-        var payload: [String:Any] = ["currentPath":entry.relativePath,"documentID":id.uuidString,"tabID":"split","openTabs":["split"],"title":entry.name,"draft":true,"fontSize":model.fontSize,"widePage":model.widePage,
-                                     "editable":!model.isReadOnly(entry.relativePath),"language":model.language.rawValue,"appearance":appearance,"accentHex":accentHex,"pageTitle":entry.url.deletingPathExtension().lastPathComponent]
+        let editableFlag = !model.isReadOnly(entry.relativePath)
+        let pageTitleStr = entry.url.deletingPathExtension().lastPathComponent
+        let configKey = "\(entry.relativePath)|\(id.uuidString)|\(entry.name)|\(model.fontSize)|\(model.widePage)|\(editableFlag)|\(model.language.rawValue)|\(appearance)|\(accentHex)|\(pageTitleStr)"
         let newDocument = installed != id
+        let refreshPending = model.splitRefreshPending
+        let sendText = newDocument || (refreshPending && (lastJSText.map { !model.splitText.sameBytes($0) } ?? true))
         let sendFiles = sentFilesGeneration != model.indexGeneration
+        guard sendText || sendFiles || configKey != lastConfig else { return }
+        var payload: [String:Any] = ["currentPath":entry.relativePath,"documentID":id.uuidString,"tabID":"split","openTabs":["split"],"title":entry.name,"draft":true,"fontSize":model.fontSize,"widePage":model.widePage,
+                                     "editable":editableFlag,"language":model.language.rawValue,"appearance":appearance,"accentHex":accentHex,"pageTitle":pageTitleStr]
         if sendFiles { payload["files"] = model.index?.files.map(\.relativePath) ?? [] }
-        if newDocument {
-            payload["text"] = model.splitText
-            if let root = model.index?.root { payload["comments"] = PageComments.read(page:entry.relativePath,root:root) ?? "" }
+        if refreshPending {
+            model.splitRefreshPending = false
+            if sendText && !newDocument { payload["refresh"] = ["base":lastJSText ?? ""] }
         }
-        guard let json = ComponentBridge.json(payload,sorted:true), newDocument || sendFiles || json != lastConfig else { return }
+        if sendText {
+            payload["text"] = model.splitText
+            if payload["refresh"] == nil, let root = model.index?.root { payload["comments"] = PageComments.read(page:entry.relativePath,root:root) ?? "" }
+        }
+        guard let json = ComponentBridge.json(payload,sorted:true) else { return }
         if newDocument { latestRevision = -1 }
+        if sendText { lastJSText = model.splitText }
         if sendFiles { sentFilesGeneration = model.indexGeneration }
-        installed = id; lastConfig = json
+        installed = id; lastConfig = configKey
         view.evaluateJavaScript("document.documentElement.style.setProperty('--pink','\(accentHex)');window.acdianSetDocument(\(json));") { [weak self] _,error in
             guard let self else { return }
-            if error != nil { if self.installed == id { self.installed = nil; self.lastConfig = ""; self.sentFilesGeneration = -1 }; return }
+            if error != nil { if self.installed == id { self.installed = nil; self.lastConfig = ""; self.lastJSText = nil; self.sentFilesGeneration = -1 }; return }
             if let anchor = self.pendingAnchor { self.pendingAnchor = nil; self.scroll(to:anchor) }
         }
     }
@@ -193,8 +231,18 @@ struct SplitMarkdownEditor: NSViewRepresentable {
             guard revision >= latestRevision else { return }
             latestRevision = revision
             text.makeContiguousUTF8()
+            lastJSText = text
             model.splitEdited(text,documentID:id)
         }
+        if type == "save", var text = value["text"] as? String {
+            text.makeContiguousUTF8()
+            lastJSText = text
+            model.splitEdited(text,documentID:id)
+            _ = model.saveSplit()
+        }
+        if type == "paste" { pasteIntoSplit() }
+        if type == "pickImage" { pickImageForSplit() }
+        if type == "applyTemplate", let tplPath = value["path"] as? String { applyTemplateToSplit(path:tplPath) }
         if type == "external", let target = value["target"] as? String { model.external(target) }
         if type == "copyImage", let target = value["target"] as? String { model.copyImage(target,from:model.splitPath ?? "") }
         if type == "revealImage", let target = value["target"] as? String { model.revealImage(target,from:model.splitPath ?? "") }
@@ -213,6 +261,47 @@ struct SplitMarkdownEditor: NSViewRepresentable {
             if entry.relativePath == model.splitPath { if let anchor = pendingAnchor { pendingAnchor = nil; scroll(to:anchor) } }
             else { model.openInSplit(entry) }
         }
+    }
+    private func insertIntoSplit(_ text: String, block: Bool) {
+        guard let json = ComponentBridge.json([text,UUID().uuidString,block]) else { return }
+        view.evaluateJavaScript("window.acdianInsertText(\(json)[0],\(json)[1],\(json)[2]);",completionHandler:nil)
+    }
+    private func pasteIntoSplit() {
+        guard let model, let entry = model.splitEntry, !model.isReadOnly(entry.relativePath), !model.isReadOnly(model.attachmentsFolder) else { return }
+        let pb = NSPasteboard.general
+        let files = AttachmentPasteboard.fileURLs(pb)
+        if !files.isEmpty {
+            do {
+                let links = try files.map { src in try model.storeAttachment(named:src.lastPathComponent) { try FileManager.default.copyItem(at:src,to:$0) } }
+                insertIntoSplit(links.joined(separator:"\n"),block:true)
+            } catch { model.error = model.localizedError(error) }
+        } else if let img = AttachmentPasteboard.image(pb) {
+            let fmt = DateFormatter(); fmt.locale = Locale(identifier:"en_US_POSIX"); fmt.dateFormat = "yyyyMMddHHmmss"
+            do {
+                let link = try model.storeAttachment(named:"Pasted image \(fmt.string(from:Date())).\(img.ext)") { try img.data.write(to:$0,options:.withoutOverwriting) }
+                insertIntoSplit(link,block:true)
+            } catch { model.error = model.localizedError(error) }
+        } else if let text = pb.string(forType:.string) {
+            insertIntoSplit(text,block:false)
+        }
+    }
+    private func pickImageForSplit() {
+        guard let model, let entry = model.splitEntry, !model.isReadOnly(entry.relativePath), !model.isReadOnly(model.attachmentsFolder) else { return }
+        model.services.pickFiles(message:model.localized("附件会复制到页面的 Attachments 文件夹，并插入链接。"),imagesOnly:true) { [weak self, weak model] urls in
+            guard let self, let model, !urls.isEmpty else { return }
+            do {
+                let links = try urls.map { src in try model.storeAttachment(named:src.lastPathComponent) { try FileManager.default.copyItem(at:src,to:$0) } }
+                self.insertIntoSplit(links.joined(separator:"\n"),block:true)
+            } catch { model.error = model.localizedError(error) }
+        }
+    }
+    private func applyTemplateToSplit(path: String) {
+        guard let model, let root = model.index?.root, let entry = model.splitEntry, !model.isReadOnly(entry.relativePath),
+              let tpl = model.index?.files.first(where: { $0.relativePath == path }) else { return }
+        let raw = (try? VaultFileIO.readMarkdown(at:tpl.url,allowedRoot:root)) ?? ""
+        let modName = model.module(containing:entry.relativePath)?.name ?? ""
+        let rendered = MarkdownKnowledge.substituteTemplate(raw,title:AppModel.editableName(entry),moduleName:modName)
+        insertIntoSplit(rendered,block:!model.splitText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
     }
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         decisionHandler(ComponentBridge.allows(navigationAction) ? .allow : .cancel)

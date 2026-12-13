@@ -82,9 +82,18 @@ struct LauncherView: View {
                         ModuleTile(module:module) { editing = .edit(module) }
                             .opacity(module.hidden ? 0.45 : 1)
                             .onDrag { dragging = module.id; return NSItemProvider(object:("acdian-module:" + module.id) as NSString) }
-                            .onDrop(of:[.text],isTargeted:nil) { _ in
-                                if let dragging { model.moveModule(dragging,before:module.id) }
-                                dragging = nil; return true
+                            .onDrop(of:[.text],isTargeted:nil) { providers in
+                                guard let provider = providers.first else { return false }
+                                let targetID = module.id
+                                _ = provider.loadObject(ofClass:NSString.self) { item, _ in
+                                    guard let str = item as? String, str.hasPrefix("acdian-module:") else { return }
+                                    let sourceID = String(str.dropFirst("acdian-module:".count))
+                                    DispatchQueue.main.async {
+                                        model.moveModule(sourceID,before:targetID)
+                                        dragging = nil
+                                    }
+                                }
+                                return true
                             }
                     }
                     Button { editing = .new } label: {
@@ -128,9 +137,9 @@ struct ModuleTile: View {
             Button(action:edit) { Label(model.localized("编辑模块…"),systemImage:"slider.horizontal.3") }
             Button { model.setModuleHidden(module.id,!module.hidden) } label: { Label(module.hidden ? model.localized("取消隐藏") : model.localized("隐藏"),systemImage:module.hidden ? "eye" : "eye.slash") }
             Divider()
-            Button { NSWorkspace.shared.activateFileViewerSelecting([model.index!.root.appendingPathComponent(module.folder)]) } label: { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
+            Button { if let root = model.index?.root { NSWorkspace.shared.activateFileViewerSelecting([root.appendingPathComponent(module.folder)]) } } label: { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
             Button(role:.destructive) { model.removeModule(module.id) } label: { Label(model.localized("从模块中移除（保留文件夹）"),systemImage:"minus.circle") }
-            if module.kind == .pages {
+            if module.kind == .pages && !module.readOnly {
                 Button(role:.destructive) { model.confirmDeleteModule(module.id) } label: { Label(model.localized("删除模块…"),systemImage:"trash") }
             }
         }
@@ -212,7 +221,7 @@ struct ModuleHomeView: View {
     let module: PageModule
     @State private var selectedTop: String?
     @State private var selectedSub: String?
-    @State private var scroll = BookScrollState()
+    @StateObject private var scroll = BookScrollState()
     @State private var sectionTops: [String:CGFloat] = [:]
     var body: some View {
         let prefix = module.folder + "/"
@@ -741,7 +750,12 @@ struct AttachmentsView: View {
     private let columns = [GridItem(.adaptive(minimum:150,maximum:190),spacing:16,alignment:.top)]
     var body: some View {
         let prefix = module.folder + "/"
-        let media = (model.index?.files ?? []).filter { $0.relativePath.hasPrefix(prefix) && MediaKinds.isMedia($0.ext) }
+        let media: [VaultEntry] = model.memo("media:" + module.folder) {
+            (model.index?.files ?? []).filter { $0.relativePath.hasPrefix(prefix) && MediaKinds.isMedia($0.ext) }
+        }
+        let totalBytes: Int64 = model.memo("mediaBytes:" + module.folder) {
+            Int64(media.reduce(0) { $0 + $1.size })
+        }
         let shown = media.filter { file in
             switch filter {
             case .all: return true
@@ -755,7 +769,7 @@ struct AttachmentsView: View {
             VStack(alignment:.leading,spacing:18) {
                 HStack(alignment:.firstTextBaseline,spacing:12) {
                     Text(module.name).font(.editorial(32,weight:.bold)).tracking(-0.3)
-                    Text(ByteCountFormatter.string(fromByteCount:Int64(media.reduce(0) { $0 + $1.size }),countStyle:.file)).font(.editorial(13)).foregroundStyle(.secondary)
+                    Text(ByteCountFormatter.string(fromByteCount:totalBytes,countStyle:.file)).font(.editorial(13)).foregroundStyle(.secondary)
                     Spacer()
                     if model.modules.contains(where: { $0.id == module.id }) {
                         Button { model.setModuleHidden(module.id,!module.hidden) } label: {
@@ -902,7 +916,14 @@ struct ModuleWheelOverlay: View {
                                 .animation(ACMotion.gentle,value:open)
                         }
                         .onHover { inside in
+                            guard model.activeOverlay == nil else { return }
                             if inside { openWheel() } else { scheduleClose() }
+                        }
+                        .onChange(of:model.activeOverlay != nil) { _, hasOverlay in
+                            if hasOverlay && open {
+                                closeTask?.cancel()
+                                withAnimation(ACMotion.gentle) { open = false; hoveredID = nil }
+                            }
                         }
                     if open {
                         LinearGradient(

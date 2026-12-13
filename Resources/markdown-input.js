@@ -3,9 +3,9 @@ import { EditorView, keymap } from '@codemirror/view';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 
 const listItem=/^([ \t]*)([-+*]|(\d+)([.)]))([ \t]+)(\[[ xX]\][ \t]+)?/;
-const treeOf=state=>ensureSyntaxTree(state,state.doc.length,40)||syntaxTree(state);
+const treeAt=(state,pos,reach=512)=>ensureSyntaxTree(state,Math.min(state.doc.length,state.doc.lineAt(Math.min(pos,state.doc.length)).to+reach),30)||syntaxTree(state);
 function inCode(state,pos) {
-  for(let node=treeOf(state).resolveInner(pos,-1);node;node=node.parent)if(['FencedCode','CodeBlock','InlineCode','HTMLBlock'].includes(node.name))return true;
+  for(let node=treeAt(state,pos).resolveInner(pos,-1);node;node=node.parent)if(['FencedCode','CodeBlock','InlineCode','HTMLBlock'].includes(node.name))return true;
   return false;
 }
 const spaceRules=[
@@ -50,7 +50,7 @@ function closeFence(view) {
   return true;
 }
 function fenceAt(state,pos) {
-  for(let node=treeOf(state).resolveInner(pos,1);node;node=node.parent)if(node.name==='FencedCode')return node;
+  for(let node=treeAt(state,pos,16384).resolveInner(pos,1);node;node=node.parent)if(node.name==='FencedCode')return node;
   return null;
 }
 function fenceClosed(state,fence) {

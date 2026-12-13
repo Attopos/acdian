@@ -17,20 +17,20 @@ const inlineNodes={StrongEmphasis:'bold',Strikethrough:'strike',Emphasis:'italic
 const blockPrefix=/^[ \t]*(?:#{1,6}(?:[ \t]+|$)|>[ \t]?(?:\[![\w-]+(?:\|[^\]\n]*)?\][+-]?[ \t]*)?|(?:[-+*]|\d+[.)])(?:[ \t]+|$)(?:\[[ xX]\](?:[ \t]+|$))?)/;
 const calloutHeader=/^[ \t]*>[ \t]?\[![\w-]+(?:\|[^\]\n]*)?\][+-]?[ \t]*/;
 const markdownLinks=/(!?)\[\[([^\]\n]+)\]\]|(!?)\[([^\]\n]+)\]\(([^)\n]+)\)/g;
-const treeOf=state=>ensureSyntaxTree(state,state.doc.length,40)||syntaxTree(state);
+const treeAt=(state,toPos)=>ensureSyntaxTree(state,Math.min(state.doc.length,toPos+512),35)||syntaxTree(state);
 
 function nodeAround(state,pos,names) {
-  for(let node=treeOf(state).resolveInner(pos,1);node;node=node.parent)if(names.includes(node.name))return node;
+  for(let node=treeAt(state,pos).resolveInner(pos,1);node;node=node.parent)if(names.includes(node.name))return node;
   return null;
 }
 const lineInCode=(state,line)=>!!nodeAround(state,line.from+Math.min(line.length,1),['FencedCode','CodeBlock']);
 const lineInTable=(state,line)=>!!nodeAround(state,line.from+Math.min(line.length,1),['Table']);
-function mathLines(state) {
-  const lines=new Set();
-  for(let n=1;n<=state.doc.lines;n++) {
+function mathLines(state,firstLine=1,lastLine=state.doc.lines) {
+  const lines=new Set(),start=Math.max(1,firstLine-500),limit=Math.min(state.doc.lines,lastLine+500);
+  for(let n=start;n<=limit;n++) {
     if(!/^\s*\$\$\s*$/.test(state.doc.line(n).text))continue;
-    let end=n+1;while(end<=state.doc.lines&&!/^\s*\$\$\s*$/.test(state.doc.line(end).text))end++;
-    if(end>state.doc.lines)break;
+    let end=n+1;while(end<=limit&&!/^\s*\$\$\s*$/.test(state.doc.line(end).text))end++;
+    if(end>limit)break;
     for(let row=n;row<=end;row++)lines.add(row);n=end;
   }
   return lines;
@@ -39,13 +39,13 @@ function literalLine(state,line,math) {
   if(math.has(line.number)||lineInCode(state,line))return true;
   if(/^\s*(?:!\[\[[^\]]+\]\]|!\[[^\]]*\]\([^)]+\))\s*$/.test(line.text))return true;
   let rule=false;
-  treeOf(state).iterate({from:line.from,to:line.to,enter(node){if(node.name==='HorizontalRule'||node.name==='ThematicBreak')rule=true;}});
+  treeAt(state,line.to).iterate({from:line.from,to:line.to,enter(node){if(node.name==='HorizontalRule'||node.name==='ThematicBreak')rule=true;}});
   return rule;
 }
 
 function lineSpans(state,line) {
   const spans=[],code=[];
-  treeOf(state).iterate({from:line.from,to:line.to,enter(node){
+  treeAt(state,line.to).iterate({from:line.from,to:line.to,enter(node){
     const kind=inlineNodes[node.name];
     if(!kind||node.from<line.from||node.to>line.to)return;
     const first=node.node.firstChild,last=node.node.lastChild;
@@ -82,8 +82,8 @@ function cellRanges(line) {
   ranges.push([start,line.to]);return ranges;
 }
 function segments(state,from,to) {
-  const result=[],math=mathLines(state);
   const first=state.doc.lineAt(from).number,last=state.doc.lineAt(to).number;
+  const result=[],math=mathLines(state,first,last);
   for(let n=first;n<=last;n++) {
     const line=state.doc.line(n);
     if(n>first&&to===line.from)continue;
@@ -193,7 +193,10 @@ function coloredRun(line,from,to) {
     const start=line.from+match.index,end=start+match[0].length;
     if(!match[1]){open.push({openFrom:start,openTo:end,attrs:match[2]});continue;}
     const run=open.pop();
-    if(run&&from<=run.openTo&&to>=start&&from>=run.openFrom&&to<=end)found={...run,closeFrom:start,closeTo:end};
+    if(!run||from<run.openFrom||to>end)continue;
+    const leadOk=from<=run.openTo||!line.text.slice(run.openTo-line.from,from-line.from).trim();
+    const trailOk=to>=start||!line.text.slice(to-line.from,start-line.from).trim();
+    if(leadOk&&trailOk)found={...run,closeFrom:start,closeTo:end};
   }
   return found;
 }
@@ -292,7 +295,7 @@ function blockLines(state) {
   return {first,last};
 }
 function blockAllowed(state) {
-  const {first,last}=blockLines(state),math=mathLines(state);
+  const {first,last}=blockLines(state),math=mathLines(state,first.number,last.number);
   for(let n=first.number;n<=last.number;n++) {
     const line=state.doc.line(n);
     if(lineInTable(state,line)||!lineInCode(state,line)&&literalLine(state,line,math))return false;
@@ -313,7 +316,7 @@ export function setBlock(id,toggle=false) {
       const fence=nodeAround(state,pos+Math.min(state.doc.lineAt(pos).length,1),['FencedCode']);
       if(fence){first=state.doc.lineAt(Math.min(first.from,fence.from));last=state.doc.lineAt(Math.max(last.from,fence.to));}
     }
-    treeOf(state).iterate({from:first.from,to:last.to,enter(node){
+    treeAt(state,last.to).iterate({from:first.from,to:last.to,enter(node){
       if(node.name!=='FencedCode')return;
       const open=state.doc.lineAt(node.from).number,close=state.doc.lineAt(node.to).number;
       fences.add(open);
@@ -456,7 +459,7 @@ function createToolbar(view) {
   const input=document.createElement('input');input.type='text';input.spellcheck=false;input.autocomplete='off';
   linkPanel.append(input);
   input.addEventListener('keydown',event=>{
-    if(event.isComposing)return;
+    if(event.isComposing||event.keyCode===229)return;
     if(event.key==='Enter'){event.preventDefault();applyLink(view,input.value);view.dispatch({effects:setMode.of(null)});view.focus();}
     else if(event.key==='Escape'){event.preventDefault();view.dispatch({effects:setMode.of(null)});view.focus();}
   });

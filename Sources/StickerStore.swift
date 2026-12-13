@@ -173,9 +173,19 @@ enum StickerImages {
         return NSImage(cgImage:cg,size:NSSize(width:cg.width,height:cg.height))
     }
 
-    static func cgImage(from image: NSImage, inverted: Bool = false) -> CGImage? {
+    private static let invertedCache: NSCache<NSString,CGImage> = {
+        let c = NSCache<NSString,CGImage>()
+        c.countLimit = 32
+        return c
+    }()
+
+    static func cgImage(from image: NSImage, inverted: Bool = false, cacheKey: String? = nil) -> CGImage? {
+        if inverted, let cacheKey, let hit = invertedCache.object(forKey:cacheKey as NSString) { return hit }
         var rect = CGRect(origin:.zero,size:image.size)
-        guard let base = image.cgImage(forProposedRect:&rect,context:nil,hints:nil) else {
+        let base: CGImage
+        if let direct = image.cgImage(forProposedRect:&rect,context:nil,hints:nil) {
+            base = direct
+        } else {
             let w = max(1,Int(ceil(image.size.width * 2))), h = max(1,Int(ceil(image.size.height * 2)))
             guard let ctx = CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:0,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
             NSGraphicsContext.saveGraphicsState()
@@ -183,9 +193,12 @@ enum StickerImages {
             image.draw(in:CGRect(x:0,y:0,width:w,height:h))
             NSGraphicsContext.restoreGraphicsState()
             guard let rendered = ctx.makeImage() else { return nil }
-            return inverted ? invertRGB(rendered) : rendered
+            base = rendered
         }
-        return inverted ? invertRGB(base) : base
+        guard inverted else { return base }
+        let inv = invertRGB(base)
+        if let cacheKey { invertedCache.setObject(inv,forKey:cacheKey as NSString) }
+        return inv
     }
 
     private static let ciContext = CIContext(options:nil)
@@ -316,6 +329,9 @@ private struct StickerEditKeyCatcher: NSViewRepresentable {
         nsView.onExit = onExit
         if nsView.window != nil { nsView.ensureInstalled() }
     }
+    static func dismantleNSView(_ nsView: KeyView, coordinator: ()) {
+        nsView.remove()
+    }
     final class KeyView: NSView {
         var onExit: (() -> Void)?
         private var monitor: Any?
@@ -335,7 +351,7 @@ private struct StickerEditKeyCatcher: NSViewRepresentable {
                 return event
             }
         }
-        private func remove() {
+        func remove() {
             if let m = monitor { NSEvent.removeMonitor(m) }
             monitor = nil
         }
@@ -669,7 +685,7 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
                 node.renderedMultiply = sticker.multiply
                 node.renderedDark = dark
                 if let cached = StickerImages.cached(for:sticker.file,root:rootURL) {
-                    node.imageLayer.contents = StickerImages.cgImage(from:cached,inverted:sticker.multiply && dark)
+                    node.imageLayer.contents = StickerImages.cgImage(from:cached,inverted:sticker.multiply && dark,cacheKey:sticker.file)
                 } else {
                     node.loadingTask?.cancel()
                     let file = sticker.file
@@ -680,7 +696,7 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
                         if let img {
                             CATransaction.begin()
                             CATransaction.setDisableActions(true)
-                            node.imageLayer.contents = StickerImages.cgImage(from:img,inverted:invert)
+                            node.imageLayer.contents = StickerImages.cgImage(from:img,inverted:invert,cacheKey:file)
                             CATransaction.commit()
                             self.needsDisplay = true
                         }
@@ -769,11 +785,19 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
             }
         }
 
+        private var symbolCache: [String: CGImage] = [:]
+
         private func symbolCGImage(name: String, tint: NSColor) -> CGImage? {
+            let rgba = tint.usingColorSpace(.sRGB) ?? tint
+            let key = "\(name)|\(Int(rgba.redComponent * 255))|\(Int(rgba.greenComponent * 255))|\(Int(rgba.blueComponent * 255))|\(Int(rgba.alphaComponent * 255))"
+            if let hit = symbolCache[key] { return hit }
             let config = NSImage.SymbolConfiguration(pointSize:10,weight:.semibold).applying(NSImage.SymbolConfiguration(paletteColors:[tint]))
             guard let img = NSImage(systemSymbolName:name,accessibilityDescription:nil)?.withSymbolConfiguration(config) else { return nil }
             var rect = CGRect(origin:.zero,size:img.size)
-            return img.cgImage(forProposedRect:&rect,context:nil,hints:nil)
+            guard let cg = img.cgImage(forProposedRect:&rect,context:nil,hints:nil) else { return nil }
+            if symbolCache.count > 32 { symbolCache.removeAll() }
+            symbolCache[key] = cg
+            return cg
         }
 
         private func localPoint(in node: Node, from canvasPoint: CGPoint) -> CGPoint {
@@ -1112,8 +1136,15 @@ struct StickerLibraryOverlay: View {
         guard model.showingStickerLibrary else { return }
         NSApp.keyWindow?.makeFirstResponder(nil)
         if let mod = model.activeModule {
-            if model.selected != nil { model.showModuleHome(mod.id) }
-            model.placeStickerFromLibrary(relativePath,for:mod.folder)
+            let folder = mod.folder
+            if model.selected != nil {
+                close()
+                model.showModuleHome(mod.id) { [weak model] in
+                    model?.placeStickerFromLibrary(relativePath,for:folder)
+                }
+            } else {
+                model.placeStickerFromLibrary(relativePath,for:folder)
+            }
         } else {
             close()
         }
@@ -1171,12 +1202,12 @@ private struct StickerTrayItem: View {
                         .frame(maxWidth:106,maxHeight:106)
                         .saturation(colorScheme == .dark ? 0.92 : 1)
                         .brightness(colorScheme == .dark ? -0.05 : 0)
+                        .drawingGroup(opaque:false)
                         .shadow(
                             color:.black.opacity(hovering ? (colorScheme == .dark ? 0.52 : 0.22) : (colorScheme == .dark ? 0.36 : 0.13)),
                             radius:hovering ? 12 : 5,
                             y:hovering ? 6 : 2.5
                         )
-                        .drawingGroup(opaque:false)
                         .rotationEffect(.degrees(hovering ? 0 : baseAngle))
                         .scaleEffect(hovering ? 1.09 : 1)
                         .offset(y:hovering ? -3 : 0)

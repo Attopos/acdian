@@ -38,7 +38,7 @@ function context(state) {
   let inline=false;
   if(!match){const mid=/\S[ \u3000]\/([^\s/]*)$/.exec(before);if(mid){match=[mid[0],'',mid[1]];inline=true;}}
   if(!match || /^\s/.test(match[2])) return null;
-  const tree = ensureSyntaxTree(state,selection.head,30) || syntaxTree(state);
+  const tree = ensureSyntaxTree(state,Math.min(state.doc.length,line.to+256),30) || syntaxTree(state);
   for(let node=tree.resolveInner(selection.head,-1);node;node=node.parent) {
     if(['FencedCode','CodeBlock','InlineCode','HTMLBlock','Link','Image','LinkDestination'].includes(node.name)) return null;
   }

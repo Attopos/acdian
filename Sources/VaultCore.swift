@@ -316,7 +316,7 @@ struct VaultIndex {
             return accept(file)
         }
         guard !target.hasPrefix("//"),
-              target.range(of: "^[A-Za-z][A-Za-z0-9+.-]*:", options: .regularExpression) == nil else { return nil }
+              !MarkdownKnowledge.hasURIScheme(target) else { return nil }
 
         guard let current = Self.normalizedPath(currentPath, base: []) else { return nil }
         let currentDirectory = current.split(separator: "/").dropLast().map(String.init)
@@ -360,7 +360,7 @@ struct VaultIndex {
         target = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !target.isEmpty, !target.contains("\0"), !target.hasPrefix("//"),
               !target.lowercased().hasPrefix("file:"),
-              target.range(of: "^[A-Za-z][A-Za-z0-9+.-]*:", options: .regularExpression) == nil else { return nil }
+              !MarkdownKnowledge.hasURIScheme(target) else { return nil }
         if !target.contains("/") {
             for name in [target, target + ".md", target + ".markdown"] {
                 if (byBasename[Self.foldedKey(name)]?.count ?? 0) > 1 { return nil }
@@ -719,7 +719,10 @@ enum CloudFiles {
     }
 
     private final class Outcome<T>: @unchecked Sendable { var value: Result<T, Error>? }
-    enum ReadError: LocalizedError { case timedOut }
+    enum ReadError: LocalizedError {
+        case timedOut
+        var errorDescription: String? { "iCloud 文件尚未下载完成，请稍后重试。" }
+    }
 
     static func coordinatedRead<T>(_ url: URL, timeout: TimeInterval, _ body: @escaping (URL) throws -> T) throws -> T {
         if isNotDownloaded(url) { requestDownload(url) }
@@ -922,7 +925,10 @@ struct PageOrganizer {
         let source = root.appendingPathComponent(path)
         let destination = folderComponents.isEmpty ? root : root.appendingPathComponent(target.folder, isDirectory: true)
         var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: source.path, isDirectory: &isDirectory) else { throw VaultCoreError.unsafeLocation(source) }
+        if !FileManager.default.fileExists(atPath: source.path, isDirectory: &isDirectory) {
+            if CloudFiles.isNotDownloaded(source) { CloudFiles.requestDownload(source); throw CloudFiles.ReadError.timedOut }
+            throw VaultCoreError.unsafeLocation(source)
+        }
         var destinationIsDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: destination.path, isDirectory: &destinationIsDirectory), destinationIsDirectory.boolValue,
               inside(destination), inside(source.deletingLastPathComponent()) else {
@@ -993,7 +999,11 @@ struct PageOrganizer {
         let folder = components.dropLast().joined(separator: "/")
         let source = root.appendingPathComponent(path)
         guard !name.isEmpty, !name.contains("/"), name != ".", name != "..",
-              FileManager.default.fileExists(atPath: source.path), inside(source.deletingLastPathComponent()) else {
+              inside(source.deletingLastPathComponent()) else {
+            throw VaultCoreError.unsafeLocation(source)
+        }
+        if !FileManager.default.fileExists(atPath: source.path) {
+            if CloudFiles.isNotDownloaded(source) { CloudFiles.requestDownload(source); throw CloudFiles.ReadError.timedOut }
             throw VaultCoreError.unsafeLocation(source)
         }
         let newPath = folder.isEmpty ? name : folder + "/" + name
@@ -1063,12 +1073,24 @@ enum PageComments {
         let parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
         guard !parts.isEmpty, !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." || $0.hasPrefix(".") }),
               parts.last!.lowercased().hasSuffix(".md") else { return nil }
-        let url = root.appendingPathComponent(path)
-        guard VaultIndex.contains(url.standardizedFileURL, in: root.standardizedFileURL) else { return nil }
+        let canonicalRoot = root.standardizedFileURL.resolvingSymlinksInPath()
+        let url = canonicalRoot.appendingPathComponent(path)
+        guard VaultIndex.contains(url.standardizedFileURL, in: canonicalRoot) else { return nil }
+        let parent = url.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath()
+        guard parent.pathComponents == canonicalRoot.pathComponents || VaultIndex.contains(parent, in: canonicalRoot) else { return nil }
         return url
     }
-    nonisolated(unsafe) static var baseStore: PageBases?
-    nonisolated(unsafe) static var history: CommentHistory?
+    private static let storeLock = NSLock()
+    private static var _baseStore: PageBases?
+    private static var _history: CommentHistory?
+    static var baseStore: PageBases? {
+        get { storeLock.lock(); defer { storeLock.unlock() }; return _baseStore }
+        set { storeLock.lock(); _baseStore = newValue; storeLock.unlock() }
+    }
+    static var history: CommentHistory? {
+        get { storeLock.lock(); defer { storeLock.unlock() }; return _history }
+        set { storeLock.lock(); _history = newValue; storeLock.unlock() }
+    }
 
     static func isValid(_ json: String?) -> Bool {
         guard let json, let data = json.data(using: .utf8),

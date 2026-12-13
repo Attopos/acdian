@@ -140,7 +140,6 @@ enum ModuleStore {
 
 enum AttachmentReferences {
     private static let wiki = try! NSRegularExpression(pattern:#"!?\[\[([^\]\n]+)\]\]"#)
-    private static let markdown = try! NSRegularExpression(pattern:#"!?\[[^\]\n]*\]\(([^)\n]+)\)"#)
     private static let htmlImage = try! NSRegularExpression(pattern:#"<img\b[^>]*\bsrc\s*=\s*["']([^"'\n]+)["']"#,options:.caseInsensitive)
 
     static func targets(in text: String) -> Set<String> {
@@ -151,12 +150,45 @@ enum AttachmentReferences {
             for match in wiki.matches(in:text,range:range) {
                 if let r = Range(match.range(at:1),in:text) { result.insert(String(text[r])) }
             }
-            for match in markdown.matches(in:text,range:range) {
-                guard let r = Range(match.range(at:1),in:text) else { continue }
-                var target = text[r].trimmingCharacters(in:.whitespaces)
-                if target.hasPrefix("<"), let end = target.firstIndex(of:">") { target = String(target[target.index(after:target.startIndex)..<end]) }
-                else if let space = target.firstIndex(where: { $0.isWhitespace }) { target = String(target[..<space]) }
-                if !target.isEmpty { result.insert(target) }
+            let ns = text as NSString
+            let len = ns.length
+            var idx = 0
+            while idx < len {
+                let ch = ns.character(at:idx)
+                if ch == 10 || ch == 13 { idx += 1; continue }
+                let bang = ch == 33
+                if (bang && idx + 1 < len && ns.character(at:idx + 1) == 91) || (!bang && ch == 91) {
+                    let labelStart = bang ? idx + 2 : idx + 1
+                    var j = labelStart
+                    while j < len {
+                        let cj = ns.character(at:j)
+                        if cj == 93 || cj == 10 || cj == 13 { break }
+                        j += 1
+                    }
+                    if j + 1 < len && ns.character(at:j) == 93 && ns.character(at:j + 1) == 40 {
+                        var k = j + 2
+                        var depth = 1
+                        while k < len && depth > 0 {
+                            let ck = ns.character(at:k)
+                            if ck == 10 || ck == 13 { break }
+                            if ck == 40 { depth += 1 }
+                            else if ck == 41 { depth -= 1 }
+                            k += 1
+                        }
+                        if depth == 0 {
+                            var target = ns.substring(with:NSRange(location:j + 2,length:(k - 1) - (j + 2))).trimmingCharacters(in:.whitespaces)
+                            if target.hasPrefix("<"), let end = target.firstIndex(of:">") {
+                                target = String(target[target.index(after:target.startIndex)..<end])
+                            } else if let space = target.firstIndex(where: \.isWhitespace) {
+                                target = String(target[..<space])
+                            }
+                            if !target.isEmpty { result.insert(target) }
+                            idx = k
+                            continue
+                        }
+                    }
+                }
+                idx += 1
             }
         }
         if text.contains("<") {

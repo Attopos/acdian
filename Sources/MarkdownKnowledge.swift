@@ -34,38 +34,101 @@ enum MarkdownKnowledge {
         return frag.removingPercentEncoding ?? frag
     }
 
+    static func hasURIScheme(_ text: String) -> Bool {
+        var it = text.utf8.makeIterator()
+        guard let first = it.next(), (first >= 65 && first <= 90) || (first >= 97 && first <= 122) else { return false }
+        while let b = it.next() {
+            if b == 58 { return true }
+            let ok = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 43 || b == 45 || b == 46
+            if !ok { return false }
+        }
+        return false
+    }
+
     static func stripFrontmatter(_ text: String) -> String {
-        let lines = text.components(separatedBy: "\n")
-        guard let first = lines.first?.trimmingCharacters(in: CharacterSet(charactersIn: "\r")), first == "---" else { return text }
-        for i in 1..<lines.count {
-            let trimmed = lines[i].trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
+        let start = text.hasPrefix("\u{FEFF}") ? text.index(after: text.startIndex) : text.startIndex
+        guard text[start...].hasPrefix("---") else { return text }
+        var idx = text.index(start, offsetBy: 3)
+        while idx < text.endIndex, text[idx] == " " || text[idx] == "\t" { idx = text.index(after: idx) }
+        if idx < text.endIndex, text[idx] == "\r" { idx = text.index(after: idx) }
+        guard idx < text.endIndex, text[idx] == "\n" else { return text }
+        idx = text.index(after: idx)
+        while idx < text.endIndex {
+            let lineStart = idx
+            while idx < text.endIndex, text[idx] != "\n" { idx = text.index(after: idx) }
+            var lineEnd = idx
+            if lineEnd > lineStart, text[text.index(before: lineEnd)] == "\r" { lineEnd = text.index(before: lineEnd) }
+            let trimmed = text[lineStart..<lineEnd].trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
+            if idx < text.endIndex { idx = text.index(after: idx) }
             if trimmed == "---" || trimmed == "..." {
-                var rest = Array(lines[(i + 1)...])
-                while let head = rest.first, head.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { rest.removeFirst() }
-                return rest.joined(separator: "\n")
+                var rest = idx
+                while rest < text.endIndex {
+                    var scan = rest
+                    while scan < text.endIndex, text[scan] == " " || text[scan] == "\t" || text[scan] == "\r" { scan = text.index(after: scan) }
+                    if scan < text.endIndex, text[scan] == "\n" {
+                        rest = text.index(after: scan)
+                    } else if scan == text.endIndex {
+                        return ""
+                    } else {
+                        break
+                    }
+                }
+                return String(text[rest...])
             }
         }
         return text
     }
 
-    private static func fenceMarker(_ line: String) -> Character? {
-        let trimmed = line.drop(while: { $0 == " " || $0 == "\t" })
-        if trimmed.hasPrefix("```") { return "`" }
-        if trimmed.hasPrefix("~~~") { return "~" }
-        return nil
+    struct FenceToken {
+        let char: Character
+        let count: Int
+        let infoHasBacktick: Bool
+        let trailingIsBlank: Bool
+    }
+
+    static func parseFenceLine(_ line: String) -> FenceToken? {
+        var spaces = 0
+        var i = line.startIndex
+        while i < line.endIndex, line[i] == " ", spaces < 4 { spaces += 1; i = line.index(after: i) }
+        guard spaces < 4, i < line.endIndex else { return nil }
+        let ch = line[i]
+        guard ch == "`" || ch == "~" else { return nil }
+        var count = 0
+        while i < line.endIndex, line[i] == ch { count += 1; i = line.index(after: i) }
+        guard count >= 3 else { return nil }
+        let rest = line[i...]
+        let hasTick = ch == "`" && rest.contains("`")
+        let blank = rest.allSatisfy { $0 == " " || $0 == "\t" }
+        return FenceToken(char: ch, count: count, infoHasBacktick: hasTick, trailingIsBlank: blank)
+    }
+
+    struct FenceState {
+        private(set) var open: (char: Character, count: Int)? = nil
+        var isInside: Bool { open != nil }
+        mutating func step(_ line: String) -> Bool {
+            guard let tok = parseFenceLine(line) else { return false }
+            if let current = open {
+                if tok.char == current.char, tok.count >= current.count, tok.trailingIsBlank {
+                    open = nil
+                    return true
+                }
+                return false
+            } else {
+                guard !tok.infoHasBacktick else { return false }
+                open = (tok.char, tok.count)
+                return true
+            }
+        }
     }
 
     static func headings(in text: String) -> [(level: Int, title: String)] {
         let body = stripFrontmatter(text)
-        var fence: Character? = nil
+        var fence = FenceState()
         var result: [(level: Int, title: String)] = []
         for rawLine in body.components(separatedBy: "\n") {
             let line = rawLine.trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
-            if let marker = fenceMarker(line) {
-                if fence == nil { fence = marker } else if fence == marker { fence = nil }
-                continue
-            }
-            guard fence == nil else { continue }
+            if fence.step(line) { continue }
+            guard !fence.isInside else { continue }
             let trimmed = line.drop(while: { $0 == " " })
             let level = trimmed.prefix(while: { $0 == "#" }).count
             guard (1...6).contains(level), trimmed.count > level else { continue }
@@ -115,19 +178,17 @@ enum MarkdownKnowledge {
             let id = String(clean.dropFirst()).trimmingCharacters(in: .whitespaces)
             guard !id.isEmpty else { return "" }
             let suffix = "^" + id
-            var fence: Character? = nil
+            var fence = FenceState()
             for i in lines.indices {
                 let line = lines[i]
-                if let marker = fenceMarker(line) {
-                    if fence == nil { fence = marker } else if fence == marker { fence = nil }
-                }
+                _ = fence.step(line)
                 let trimmed = line.trimmingCharacters(in: .whitespaces)
                 if trimmed == suffix, i > 0 {
-                    if let closeFence = fenceMarker(lines[i - 1]) {
+                    if let closeTok = parseFenceLine(lines[i - 1]), closeTok.trailingIsBlank {
                         var start = i - 1
                         while start > 0 {
                             start -= 1
-                            if fenceMarker(lines[start]) == closeFence { break }
+                            if let openTok = parseFenceLine(lines[start]), !openTok.infoHasBacktick, openTok.char == closeTok.char, closeTok.count >= openTok.count { break }
                         }
                         return lines[start..<i].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
                     }
@@ -135,11 +196,11 @@ enum MarkdownKnowledge {
                     while start > 0 && !lines[start - 1].trimmingCharacters(in: .whitespaces).isEmpty { start -= 1 }
                     return lines[start..<i].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
                 }
-                if fence == nil, (trimmed.hasSuffix(" " + suffix) || trimmed.hasSuffix("\t" + suffix)) {
+                if !fence.isInside, (trimmed.hasSuffix(" " + suffix) || trimmed.hasSuffix("\t" + suffix)) {
                     var start = i
                     while start > 0 {
                         let prev = lines[start - 1].trimmingCharacters(in: .whitespaces)
-                        if prev.isEmpty || prev.hasPrefix("#") || fenceMarker(prev) != nil { break }
+                        if prev.isEmpty || prev.hasPrefix("#") || (parseFenceLine(prev).map { !$0.infoHasBacktick } ?? false) { break }
                         if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") || trimmed.hasPrefix("+ ") { break }
                         start -= 1
                     }
@@ -152,16 +213,15 @@ enum MarkdownKnowledge {
             }
             return ""
         }
-        var fence: Character? = nil
+        var fence = FenceState()
         var captureLevel: Int? = nil
         var captured: [String] = []
         for line in lines {
-            if let marker = fenceMarker(line) {
-                if fence == nil { fence = marker } else if fence == marker { fence = nil }
+            if fence.step(line) {
                 if captureLevel != nil { captured.append(line) }
                 continue
             }
-            if fence == nil {
+            if !fence.isInside {
                 let trimmed = line.drop(while: { $0 == " " })
                 let level = trimmed.prefix(while: { $0 == "#" }).count
                 if (1...6).contains(level), trimmed.count > level {
@@ -260,14 +320,11 @@ enum MarkdownKnowledge {
                 }
             }
         }
-        var fence: Character? = nil
+        var fence = FenceState()
         for i in bodyStart..<lines.count {
             let line = lines[i].trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
-            if let marker = fenceMarker(line) {
-                if fence == nil { fence = marker } else if fence == marker { fence = nil }
-                continue
-            }
-            guard fence == nil, line.contains("#") else { continue }
+            if fence.step(line) { continue }
+            guard !fence.isInside, line.contains("#") else { continue }
             let scrubbed = scrubCodeAndLinks(in: line, scrubWikiLinks: true, scrubMarkdownLinks: true)
             let range = NSRange(scrubbed.startIndex..., in: scrubbed)
             for match in inlineTagRegex.matches(in: scrubbed, range: range) {
@@ -363,15 +420,12 @@ enum MarkdownKnowledge {
     static func links(in text: String) -> [LinkOccurrence] {
         guard text.contains("[") else { return [] }
         let body = stripFrontmatter(text)
-        var fence: Character? = nil
+        var fence = FenceState()
         var result: [LinkOccurrence] = []
         for rawLine in body.components(separatedBy: "\n") {
             let line = rawLine.trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
-            if let marker = fenceMarker(line) {
-                if fence == nil { fence = marker } else if fence == marker { fence = nil }
-                continue
-            }
-            guard fence == nil, line.contains("[") else { continue }
+            if fence.step(line) { continue }
+            guard !fence.isInside, line.contains("[") else { continue }
             let codeFree = scrubCodeAndLinks(in: line, scrubWikiLinks: false, scrubMarkdownLinks: false)
             let ns = codeFree as NSString
             let len = ns.length
@@ -453,7 +507,7 @@ enum MarkdownKnowledge {
     static func rewriteLinks(in text: String, oldSourcePath: String, newSourcePath: String, before: VaultIndex, after: VaultIndex, moved: [String: String]) -> String {
         guard (!moved.isEmpty || oldSourcePath != newSourcePath), text.contains("[") else { return text }
         let lines = text.components(separatedBy: "\n")
-        var fence: Character? = nil
+        var fence = FenceState()
         var changed = false
         var outLines: [String] = []
         outLines.reserveCapacity(lines.count)
@@ -461,12 +515,11 @@ enum MarkdownKnowledge {
         for rawLine in lines {
             let hasCR = rawLine.hasSuffix("\r")
             let line = hasCR ? String(rawLine.dropLast()) : rawLine
-            if let marker = fenceMarker(line) {
-                if fence == nil { fence = marker } else if fence == marker { fence = nil }
+            if fence.step(line) {
                 outLines.append(rawLine)
                 continue
             }
-            guard fence == nil, line.contains("[") else {
+            guard !fence.isInside, line.contains("[") else {
                 outLines.append(rawLine)
                 continue
             }
@@ -555,7 +608,7 @@ enum MarkdownKnowledge {
                             titleSuffix = String(trimmedDest[sp...])
                         }
                         if !urlPart.hasPrefix("#"), !urlPart.isEmpty,
-                           urlPart.range(of: "^[A-Za-z][A-Za-z0-9+.-]*:", options: .regularExpression) == nil {
+                           !hasURIScheme(urlPart) {
                             let parts = urlPart.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
                             let pathPart = String(parts[0])
                             let fragSuffix = parts.count > 1 ? "#" + String(parts[1]) : ""
@@ -607,7 +660,7 @@ enum MarkdownKnowledge {
                 if t == "---" || t == "..." { bodyStartLine = i + 1; break }
             }
         }
-        var fence: Character? = nil
+        var fence = FenceState()
         var offset = 0
         var results: [(match: String, snippet: String, location: Int, length: Int)] = []
 
@@ -617,11 +670,8 @@ enum MarkdownKnowledge {
             defer { offset += lineLen + 1 }
             guard i >= bodyStartLine else { continue }
             let cleanLine = rawLine.trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
-            if let marker = fenceMarker(cleanLine) {
-                if fence == nil { fence = marker } else if fence == marker { fence = nil }
-                continue
-            }
-            guard fence == nil else { continue }
+            if fence.step(cleanLine) { continue }
+            guard !fence.isInside else { continue }
             if i == bodyStartLine && (cleanLine.hasPrefix("# ") || cleanLine.hasPrefix("#\t")) { continue }
             let scrubbed = scrubCodeAndLinks(in: rawLine, scrubWikiLinks: true, scrubMarkdownLinks: true)
             let nsLine = scrubbed as NSString

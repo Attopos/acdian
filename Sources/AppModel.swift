@@ -447,12 +447,15 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     func openCommandPalette(prefill: String = "") { commandInitialQuery = prefill; showingCommands = true }
     private var searchCache: [String:String] = [:] { didSet { searchRevision &+= 1 } }
     private var searchFolded: [String:NSString] = [:]
+    private var rawLinksByFile: [String:[String]] = [:]
     private(set) var searchRevision = 0
+    private(set) var externalSearchRevision = 0
     private var silentRefreshRunning = false
     private var lastSilentRefresh = Date.distantPast
     private var vaultSearchToken = UUID()
     private var matchMemo: (scope: String, query: String, result: [VaultEntry])?
     private var foldedPaths: (generation: Int, paths: [String:String]) = (-1,[:])
+    private var foldedTitles: (generation: Int, titles: [String:String]) = (-1,[:])
     private var searchStamps: [String:FileStamp] = [:]
     private var searchSaves: [String:String] = [:]
     var editorSnapshot: ((@escaping (Result<EditorSnapshot, Error>) -> Void) -> Void)?
@@ -460,7 +463,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     var editorSelection: (anchor: Int, head: Int)?
     var pendingEditorSelection: (anchor: Int, head: Int)?
     var dirty: Bool {
-        guard selected?.ext == "md" else { return false }
+        guard let selected, selected.ext == "md", isDraft || !isReadOnly(selected.relativePath) else { return false }
         if isDraft {
             if let savedDraftContent { return !draftContent.sameBytes(savedDraftContent) }
             return !draftTitle.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !text.isEmpty
@@ -566,6 +569,9 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         } catch { self.error = localizedError(error); return false }
     }
     func loadPages(_ url: URL) {
+        _ = closeSplit()
+        for scope in accessURLs where scope.standardizedFileURL.path != url.standardizedFileURL.path { scope.stopAccessingSecurityScopedResource() }
+        accessURLs.removeAll { $0.standardizedFileURL.path != url.standardizedFileURL.path }
         pageStorageRoot = url
         let request = UUID(); loadID = request; openID = UUID(); loading = true; statusValue = .readingPages
         DispatchQueue.global(qos:.userInitiated).async {
@@ -622,7 +628,12 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
         try? MetadataMerge.resolveConflicts(at:root.appendingPathComponent(ModuleStore.fileName)) { current,other in ModuleStore.mergedData(current,other) ?? current }
     }
-    deinit { trashTimer?.invalidate(); cleanupTimer?.invalidate(); diskTimer?.invalidate(); idleTabTimer?.invalidate(); autosaveTask?.cancel() }
+    deinit {
+        trashTimer?.invalidate(); cleanupTimer?.invalidate(); diskTimer?.invalidate(); idleTabTimer?.invalidate()
+        autosaveTask?.cancel(); splitSaveTask?.cancel(); aiSummaryTask?.cancel()
+        if let activationObserver { NotificationCenter.default.removeObserver(activationObserver) }
+        for scope in accessURLs { scope.stopAccessingSecurityScopedResource() }
+    }
 
     var refreshPending = false
     @Published var commentsRefreshGeneration = 0
@@ -644,10 +655,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     func checkOpenPageOnDisk() {
         guard !diskCheckRunning, !isDraft, !loading, let entry = selected, entry.ext == "md", let tab = activeTabID,
               tabs.contains(where: { $0.id == tab && $0.path == entry.relativePath }) else { return }
-        let known = tabMemory[tab]?.stamp, knownComments = tabMemory[tab]?.commentsStamp, root = index?.root, documentID = editorDocumentID
+        let known = tabMemory[tab]?.stamp, knownComments = tabMemory[tab]?.commentsStamp, root = index?.root, documentID = editorDocumentID, readOnly = isReadOnly(entry.relativePath)
         diskCheckRunning = true
         DispatchQueue.global(qos:.utility).async {
-            if let root, entry.ext == "md",
+            if let root, entry.ext == "md", !readOnly,
                let conflicts = NSFileVersion.unresolvedConflictVersionsOfItem(at:entry.url), !conflicts.isEmpty {
                 _ = try? PageMerge.resolveConflicts(at:entry.url,base:PageBases.standard.read(root:root,path:entry.relativePath),allowedRoot:root)
             }
@@ -679,12 +690,12 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     private func scheduleAutosave() {
         cancelAutosave()
-        guard selected?.ext == "md", !loading else { return }
+        guard selected?.ext == "md", !loading, !selectedIsReadOnly else { return }
         guard dirty else {
             statusValue = isDraft && draftFile == nil ? .ready : .saved(Date())
             return
         }
-        statusValue = .saving
+        if case .saving = statusValue {} else { statusValue = .saving }
         let documentID = editorDocumentID, path = selected?.relativePath, root = index?.root
         let delay = UInt64(autosaveDelay * 1_000_000_000)
         autosaveTask = Task { @MainActor [weak self] in
@@ -729,14 +740,15 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         guard ensurePageStorage() else { return }
         openID = UUID()
         withEditorSnapshot {
-            guard self.leavePage() else { return }
+            guard self.leavePage(), self.closeSplit() else { return }
             self.clearOpenDocument(); self.showingTrash = true
             self.refreshTrash(); self.statusValue = .ready
         }
     }
     private func clearOpenDocument() {
         openID = UUID(); selected = nil; text = ""; originalText = ""; clearDraftState()
-        insertion = nil; anchor = ""; loading = false; pdfPage = 1; pdfPageCount = 0; editorDocumentID = UUID()
+        insertion = nil; anchor = ""; loading = false; pdfPage = 1; pdfPageCount = 0; pdfZoomAction = 0
+        imageViewerOpen = false; activeHeading = -1; commentTextLeft = nil; editorDocumentID = UUID()
     }
     func delete(_ entry: VaultEntry, completion: ((Bool) -> Void)? = nil) {
         guard let root = index?.root, !isReadOnly(entry.relativePath) else { completion?(false); return }
@@ -752,6 +764,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 self.tabs.removeAll { tab in (affectsSelection && tab.id == self.activeTabID) || tab.path.map { $0 == entry.relativePath || $0.hasPrefix(entry.relativePath + "/") } == true }
                 if !self.tabs.contains(where: { $0.id == self.activeTabID }) { self.activeTabID = nil }
                 if affectsSelection { self.clearOpenDocument() }
+                self.searchRemoved(entry.relativePath)
                 self.index = self.index?.removing(entry.relativePath)
                 self.rescanInBackground(root)
                 if affectsSelection, let activeIndex { self.selectTab(near:activeIndex) }
@@ -825,20 +838,29 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             return path
         } catch { self.error = localizedError(error); return nil }
     }
-    func startRenaming(_ entry: VaultEntry) { renamingPath = entry.relativePath }
+    private static func isValidSingleName(_ name: String, ending: String = "", maxUTF8: Int = 245) -> Bool {
+        guard !name.isEmpty, !name.hasPrefix("."), name != "..",
+              !name.contains(where: { "/:\\\0".contains($0) || $0.isNewline }) else { return false }
+        for scalar in name.unicodeScalars where CharacterSet.controlCharacters.contains(scalar) { return false }
+        return (name + ending).precomposedStringWithCanonicalMapping.utf8.count <= maxUTF8
+    }
+    func startRenaming(_ entry: VaultEntry) {
+        guard !isReadOnly(entry.relativePath) else { return }
+        renamingPath = entry.relativePath
+    }
     nonisolated static func editableName(_ entry: VaultEntry) -> String {
         !entry.isDirectory && ["md",ComponentStore.fileExtension].contains(entry.ext) ? (entry.name as NSString).deletingPathExtension : entry.name
     }
     func finishRenaming(_ path: String, to typed: String?) {
         guard renamingPath == path else { return }
         renamingPath = nil
-        guard let typed, let root = index?.root, let entry = index.flatMap({ Self.entry(path,in:$0.entries) }) else { return }
+        guard !isReadOnly(path), let typed, let root = index?.root, let entry = index.flatMap({ Self.entry(path,in:$0.entries) }) else { return }
         var name = typed.trimmingCharacters(in:.whitespacesAndNewlines)
         guard name != Self.editableName(entry) else { return }
         let ending = !entry.isDirectory && ["md",ComponentStore.fileExtension].contains(entry.ext) ? "." + entry.ext : ""
         let page = !ending.isEmpty
         if page, name.lowercased().hasSuffix(ending) { name = String(name.dropLast(ending.count)).trimmingCharacters(in:.whitespaces) }
-        guard !name.isEmpty, !name.contains("/"), !name.contains(":"), !name.hasPrefix("."), name.utf8.count <= 250 else {
+        guard Self.isValidSingleName(name,ending:ending) else {
             error = localized("请输入有效的名称，不包含 / 或 :。"); return
         }
         if page { name += ending }
@@ -854,6 +876,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 self.remapTabs(from:path,to:newPath)
                 guard let beforeIndex = self.index else { return }
                 let newIndex = beforeIndex.renaming(path,to:newPath)
+                self.searchMoved(from:path,to:newPath)
                 self.rewriteVaultLinks(from:path,to:newPath,before:beforeIndex,after:newIndex)
                 self.index = newIndex; self.rebuildSearch(); self.rescanInBackground(root)
                 if affectsSelection, let openPath, openPath == path || openPath.hasPrefix(path + "/"),
@@ -936,36 +959,57 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     func trashDaysRemaining(_ entry: PageTrash.Entry) -> Int {
         max(0,Int(ceil(entry.expiresAt.timeIntervalSince(trashNow()) / 86400)))
     }
+    nonisolated private static func extractLinkTargets(_ text: String) -> [String] {
+        guard text.contains("[") else { return [] }
+        return MarkdownKnowledge.links(in:text).compactMap { $0.target.isEmpty ? nil : $0.target }
+    }
     func rebuildSearch() {
         let request = UUID(); searchID = request; searchSaves = [:]
-        guard let index else { searchCache = [:]; searchFolded = [:]; searchStamps = [:]; return }
-        let previous = searchCache, previousStamps = searchStamps
+        guard let index else { searchCache = [:]; searchFolded = [:]; rawLinksByFile = [:]; searchStamps = [:]; externalSearchRevision &+= 1; return }
+        let previous = searchCache, previousStamps = searchStamps, previousLinks = rawLinksByFile
         nonisolated(unsafe) let previousFolded = searchFolded
         DispatchQueue.global(qos:.utility).async {
-            var cache: [String:String] = [:], folded: [String:NSString] = [:], stamps: [String:FileStamp] = [:]
-            var batch: [String:String] = [:], foldedBatch: [String:NSString] = [:]
-            func publish(_ texts: [String:String], _ foldedTexts: [String:NSString]) {
+            var cache: [String:String] = [:], folded: [String:NSString] = [:], links: [String:[String]] = [:], stamps: [String:FileStamp] = [:]
+            var batch: [String:String] = [:], foldedBatch: [String:NSString] = [:], linksBatch: [String:[String]] = [:]
+            func publish(_ texts: [String:String], _ foldedTexts: [String:NSString], _ linkBatch: [String:[String]]) {
                 DispatchQueue.main.async {
                     guard self.searchID == request else { return }
-                    self.searchFolded.merge(foldedTexts) { _,new in new }
-                    self.searchCache.merge(texts) { _,new in new }; self.objectWillChange.send()
+                    for (k,v) in foldedTexts where self.searchSaves[k] == nil { self.searchFolded[k] = v }
+                    for (k,v) in linkBatch where self.searchSaves[k] == nil { self.rawLinksByFile[k] = v }
+                    for (k,v) in texts where self.searchSaves[k] == nil { self.searchCache[k] = v }
+                    self.externalSearchRevision &+= 1
+                    self.objectWillChange.send()
                 }
             }
             for file in index.files where file.ext == "md" && file.size < 2_000_000 {
                 let stamp = FileStamp(file)
                 if let text = previous[file.id], previousStamps[file.id] == stamp {
-                    cache[file.id] = text; folded[file.id] = previousFolded[file.id] ?? Self.searchFold(text) as NSString; stamps[file.id] = stamp; continue
+                    cache[file.id] = text
+                    folded[file.id] = previousFolded[file.id] ?? Self.searchFold(text) as NSString
+                    links[file.id] = previousLinks[file.id] ?? Self.extractLinkTargets(text)
+                    stamps[file.id] = stamp
+                    continue
                 }
                 guard !CloudFiles.isNotDownloaded(file.url), let value = try? VaultFileIO.readMarkdown(at:file.url,allowedRoot:index.root) else { continue }
                 let foldedValue = Self.searchFold(value) as NSString
-                cache[file.id] = value; folded[file.id] = foldedValue; stamps[file.id] = stamp; batch[file.id] = value; foldedBatch[file.id] = foldedValue
-                if batch.count >= 1000 { publish(batch,foldedBatch); batch = [:]; foldedBatch = [:] }
+                let linkTargets = Self.extractLinkTargets(value)
+                cache[file.id] = value; folded[file.id] = foldedValue; links[file.id] = linkTargets; stamps[file.id] = stamp
+                batch[file.id] = value; foldedBatch[file.id] = foldedValue; linksBatch[file.id] = linkTargets
+                if batch.count >= 1000 { publish(batch,foldedBatch,linksBatch); batch = [:]; foldedBatch = [:]; linksBatch = [:] }
             }
             DispatchQueue.main.async {
                 guard self.searchID == request else { return }
-                for (id,text) in self.searchSaves { cache[id] = text; folded[id] = Self.searchFold(text) as NSString; stamps[id] = nil }
+                for (id,text) in self.searchSaves {
+                    cache[id] = text
+                    folded[id] = Self.searchFold(text) as NSString
+                    links[id] = Self.extractLinkTargets(text)
+                    stamps[id] = nil
+                }
                 self.searchFolded = folded
-                self.searchCache = cache; self.searchStamps = stamps; self.searchSaves = [:]; self.objectWillChange.send()
+                self.rawLinksByFile = links
+                self.searchCache = cache; self.searchStamps = stamps; self.searchSaves = [:]
+                self.externalSearchRevision &+= 1
+                self.objectWillChange.send()
             }
         }
     }
@@ -975,16 +1019,35 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             if key.utf8.elementsEqual(old.utf8) { return (key,new) }
             return key.utf8.starts(with:inside.utf8) ? (key,new + key.dropFirst(old.count)) : nil
         }
-        guard !keys.isEmpty, keys.count <= 300 else { return }
-        var cache = searchCache, folded = searchFolded, stamps = searchStamps
+        guard !keys.isEmpty else { return }
+        var cache = searchCache, folded = searchFolded, links = rawLinksByFile, stamps = searchStamps
         for (key,path) in keys {
-            cache[path] = cache.removeValue(forKey:key); folded[path] = folded.removeValue(forKey:key); stamps[path] = stamps.removeValue(forKey:key)
+            cache[path] = cache.removeValue(forKey:key)
+            folded[path] = folded.removeValue(forKey:key)
+            links[path] = links.removeValue(forKey:key)
+            stamps[path] = stamps.removeValue(forKey:key)
         }
-        searchFolded = folded; searchStamps = stamps; searchCache = cache
+        searchFolded = folded; rawLinksByFile = links; searchStamps = stamps; searchCache = cache
+        externalSearchRevision &+= 1
+    }
+    private func searchRemoved(_ prefix: String) {
+        let inside = prefix + "/"
+        let doomed = searchCache.keys.filter { $0 == prefix || $0.hasPrefix(inside) }
+        guard !doomed.isEmpty else { return }
+        for key in doomed {
+            searchFolded.removeValue(forKey:key)
+            rawLinksByFile.removeValue(forKey:key)
+            searchStamps.removeValue(forKey:key)
+            searchSaves.removeValue(forKey:key)
+            searchCache.removeValue(forKey:key)
+        }
+        externalSearchRevision &+= 1
     }
     private func searchSaved(_ id: String, _ text: String) {
         searchFolded[id] = Self.searchFold(text) as NSString
+        rawLinksByFile[id] = Self.extractLinkTargets(text)
         searchCache[id] = text; searchStamps[id] = nil; searchSaves[id] = text
+        if id != currentPagePath { externalSearchRevision &+= 1 }
     }
     func refreshSilently(force: Bool = false) {
         guard !loading, !silentRefreshRunning, let current = index else { return }
@@ -1026,6 +1089,12 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     func withEditorSnapshot(_ action: @escaping () -> Void, onFailure: (() -> Void)? = nil) {
         guard selected?.ext == "md", let requestSnapshot = editorSnapshot else { action(); return }
+        let hadAutosave = autosaveTask != nil
+        cancelAutosave()
+        let fail = {
+            if hadAutosave || self.dirty { self.scheduleAutosave() }
+            onFailure?()
+        }
         let expectedPath = selected?.relativePath
         let expectedRoot = index?.root
         let expectedDocumentID = editorDocumentID
@@ -1036,11 +1105,11 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             guard !finished else { return }; finished = true
             guard self.selected?.relativePath == expectedPath, self.index?.root == expectedRoot,
                   self.editorDocumentID == expectedDocumentID,
-                  self.openID == expectedOpenID, self.loadID == expectedLoadID else { onFailure?(); return }
+                  self.openID == expectedOpenID, self.loadID == expectedLoadID else { fail(); return }
             switch result {
             case .success(let snapshot):
                 guard snapshot.currentPath == expectedPath else {
-                    self.error = self.localized("编辑器仍在切换笔记，请稍后重试。"); onFailure?(); return
+                    self.error = self.localized("编辑器仍在切换笔记，请稍后重试。"); fail(); return
                 }
                 if !self.text.sameBytes(snapshot.text) { self.text = snapshot.text }
                 if let anchor = snapshot.selectionAnchor, let head = snapshot.selectionHead {
@@ -1054,10 +1123,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             case .failure(let error):
                 let nativeError = error as NSError
                 if nativeError.domain == NSURLErrorDomain && nativeError.code == URLError.cancelled.rawValue {
-                    onFailure?(); return
+                    fail(); return
                 }
                 self.error = self.localized("无法读取编辑器中的最新内容，已取消操作。\n%@",self.localizedError(error))
-                onFailure?()
+                fail()
             }
         }
         requestSnapshot { result in
@@ -1069,7 +1138,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             finish(.failure(NSError(domain:"acdian.editor",code:1,userInfo:[NSLocalizedDescriptionKey:"编辑器响应超时，请稍后重试。"])))
         }
     }
-    func saveFromEditor() { withEditorSnapshot { self.save() } }
+    func saveFromEditor() {
+        _ = saveSplit()
+        withEditorSnapshot { _ = self.save() }
+    }
     func open(_ entry: VaultEntry, fragment: String = "", skipConfirmation: Bool = false, fromDisk: Bool = false, inPlace: Bool = true) {
         if let module = modules.first(where: { $0.home == entry.relativePath && moduleHomes.contains(entry.relativePath) }) {
             if fragment.hasPrefix("node:") { RoadmapFocus.pending[entry.relativePath] = String(fragment.dropFirst(5)); roadmapRevision &+= 1 }
@@ -1087,7 +1159,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let tab = tabs.first(where: { $0.path == entry.relativePath })?.id ?? (isDraft && draftFile == nil || inPlace ? activeTabID ?? tabs.first?.id : nil)
         let needsText = entry.ext == "md" || Self.textExtensions.contains(entry.ext)
         let request = UUID(); openID = request
-        let root = index?.root
+        let root = index?.root, readOnly = isReadOnly(entry.relativePath)
         if CloudFiles.isNotDownloaded(entry.url) { fetchThenOpen(entry,fragment:fragment,inPlace:inPlace,request:request); return }
         if !needsText { install(entry,content:"",fragment:fragment,tab:tab); return }
         guard entry.size < 20_000_000 else { error = localized("文件较大，无法作为文本打开。"); return }
@@ -1105,7 +1177,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         loading = true; statusValue = .opening(entry.name)
         DispatchQueue.global(qos:.userInitiated).async {
             do {
-                if let root { try? PageMerge.resolveConflicts(at:entry.url,base:PageBases.standard.read(root:root,path:entry.relativePath),allowedRoot:root) }
+                if let root, !readOnly { _ = try? PageMerge.resolveConflicts(at:entry.url,base:PageBases.standard.read(root:root,path:entry.relativePath),allowedRoot:root) }
                 let stamp = FileStamp(of:entry.url)
                 let content = try VaultFileIO.readMarkdownSynced(at:entry.url,allowedRoot:root)
                 DispatchQueue.main.async {
@@ -1135,7 +1207,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         selected = entry; text = Self.body(content,entry); originalText = content; typedTitle = nil; clearDraftState(); anchor = fragment
         if entry.ext == "md" { rememberBase(content,of:entry) }
         pdfPage = fragment.hasPrefix("page=") ? (Int(fragment.dropFirst(5)) ?? 1) : (activeTabID.flatMap { tabMemory[$0]?.pdfPage } ?? 1)
-        pdfPageCount = 0; insertion = nil; loading = false; status = entry.relativePath; editorDocumentID = UUID()
+        pdfPageCount = 0; pdfZoomAction = 0; imageViewerOpen = false; activeHeading = -1; commentTextLeft = nil
+        insertion = nil; loading = false; status = entry.relativePath; editorDocumentID = UUID()
         if dirty { scheduleAutosave() }
     }
     private func rememberBase(_ text: String, of entry: VaultEntry) {
@@ -1158,7 +1231,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 self.tabMemory[tab]?.text = disk; self.tabMemory[tab]?.stamp = current
                 guard !disk.sameBytes(kept), self.editorDocumentID == documentID, self.activeTabID == tab,
                       self.selected?.relativePath == entry.relativePath, !self.dirty else { return }
-                self.originalText = disk; self.text = Self.body(disk,entry); self.status = entry.relativePath; self.editorDocumentID = UUID()
+                self.originalText = disk; self.text = Self.body(disk,entry); self.status = entry.relativePath; self.refreshPending = true
                 if self.dirty { self.scheduleAutosave() }
             }
         }
@@ -1170,7 +1243,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     func goHome() {
         openID = UUID()
         withEditorSnapshot {
-            guard self.leavePage() else { return }
+            guard self.leavePage(), self.closeSplit() else { return }
             self.clearOpenDocument(); self.showingTrash = false; self.showingMarket = false; self.statusValue = .ready
             self.activeModuleID = nil; self.query = ""
         }
@@ -1213,7 +1286,19 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     private func remapTabs(from old: String, to new: String) {
         let move = { (path: String) in path == old || path.hasPrefix(old + "/") ? new + path.dropFirst(old.count) : path }
-        if old != new { backHistory = backHistory.map(move); forwardHistory = forwardHistory.map(move); lastVisited = lastVisited.map(move) }
+        if old != new {
+            backHistory = backHistory.map(move); forwardHistory = forwardHistory.map(move); lastVisited = lastVisited.map(move)
+            var updatedLast = lastPageByModule
+            var changedLast = false
+            for (mod, path) in updatedLast {
+                let next = move(path)
+                if next != path { updatedLast[mod] = next; changedLast = true }
+            }
+            if changedLast {
+                lastPageByModule = updatedLast
+                UserDefaults.standard.set(updatedLast,forKey:"lastPageByModule")
+            }
+        }
         if let path = splitPath, path == old || path.hasPrefix(old + "/") { splitPath = new + path.dropFirst(old.count) }
         guard old != new, tabs.contains(where: { $0.path == old || $0.path?.hasPrefix(old + "/") == true }) else { return }
         tabs = tabs.map { tab in
@@ -1249,7 +1334,13 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             guard self.leavePage(), let i = self.tabs.firstIndex(where: { $0.id == id }) else { return }
             self.tabs.remove(at:i); self.activeTabID = nil
             self.clearOpenDocument(); self.statusValue = .ready
-            self.selectTab(near:i)
+            if self.tabs.isEmpty, let promoted = self.splitEntry {
+                guard self.closeSplit() else { return }
+                self.open(promoted,skipConfirmation:true)
+            } else {
+                if self.tabs.isEmpty { _ = self.closeSplit() }
+                self.selectTab(near:i)
+            }
         }
     }
     func closeIdleTabs(now: Date = Date()) {
@@ -1497,7 +1588,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             self.editorSelection = nil; self.pendingEditorSelection = nil
             self.isDraft = true; self.draftTitle = ""; self.text = ""; self.originalText = ""
             self.showingTrash = false; self.showingMarket = false
-            self.anchor = ""; self.insertion = nil; self.pdfPage = 1; self.pdfPageCount = 0; self.loading = false
+            self.anchor = ""; self.insertion = nil; self.pdfPage = 1; self.pdfPageCount = 0; self.pdfZoomAction = 0
+            self.imageViewerOpen = false; self.activeHeading = -1; self.commentTextLeft = nil; self.loading = false
             self.editorDocumentID = UUID(); self.statusValue = .ready
             self.showInTab(tab,path:nil)
             completion?()
@@ -1522,6 +1614,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         base = base.trimmingCharacters(in:CharacterSet(charactersIn:". "))
         if base.lowercased().hasSuffix(".md") { base = String(base.dropLast(3)).trimmingCharacters(in:CharacterSet(charactersIn:". ")) }
         while base.utf8.count > 220 { base.removeLast() }
+        base = base.trimmingCharacters(in:CharacterSet(charactersIn:". "))
         return base.isEmpty ? "New Page" : base
     }
     private var draftContent: String {
@@ -1556,18 +1649,24 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                     break
                 }
             }
+            let wasUnmaterialized = (draftFile == nil)
             attachmentsChanged(from:savedDraftContent ?? "",to:content,page:file.relativePath)
             draftFile = file; savedDraftContent = content; originalText = text
             if let i = tabs.firstIndex(where: { $0.id == activeTabID }), tabs[i].path != file.relativePath { tabs[i].path = file.relativePath }
+            if wasUnmaterialized, let draftPath = selected?.relativePath {
+                remapTabs(from:draftPath,to:file.relativePath)
+                recordModuleLastPage(file)
+            }
             searchSaved(file.id,content); keepFrontText(content,stamp:nil); statusValue = .saved(Date()); lastAutosaveError = nil
             return true
         } catch { reportSaveFailure(error,automatically:automatically); return false }
     }
     @discardableResult func newNote(_ name: String) -> Bool {
         guard let root = index?.root, saveBeforeLeaving() else { return false }
-        let clean = name.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !clean.isEmpty, !clean.contains("/"), !clean.contains(":"), !clean.hasPrefix(".") else { error = localized("请输入有效的页面名称，不包含 / 或 :。"); return false }
-        let filename = clean.lowercased().hasSuffix(".md") ? clean : clean + ".md"
+        var clean = name.trimmingCharacters(in:.whitespacesAndNewlines)
+        if clean.lowercased().hasSuffix(".md") { clean = String(clean.dropLast(3)).trimmingCharacters(in:.whitespaces) }
+        guard Self.isValidSingleName(clean,ending:".md") else { error = localized("请输入有效的页面名称，不包含 / 或 :。"); return false }
+        let filename = clean + ".md"
         let url = root.appendingPathComponent(filename)
         do {
             let content = "# \(String(filename.dropLast(3)))\n\n"
@@ -1585,7 +1684,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         guard index != nil, selected?.ext == "md", !selectedIsReadOnly else { return }
         services.pickFiles(message:localized("附件会复制到页面的 Attachments 文件夹，并插入链接。"),imagesOnly:imagesOnly) { self.insertAttachments($0) }
     }
-    var acceptsAttachments: Bool { index != nil && selected?.ext == "md" && !loading }
+    var acceptsAttachments: Bool { index != nil && selected?.ext == "md" && !loading && !selectedIsReadOnly && !isReadOnly(attachmentsFolder) }
     @discardableResult func insertAttachments(_ urls: [URL]) -> Bool {
         guard acceptsAttachments, !urls.isEmpty else { return false }
         do { insertLinks(try urls.map { source in Self.link(try storeAttachment(named:source.lastPathComponent) { try FileManager.default.copyItem(at:source,to:$0) },showingAt:CGImageSourceCreateWithURL(source as CFURL,nil).flatMap(Self.screenWidth)) }); return true }
@@ -1655,7 +1754,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     var selectedIsReadOnly: Bool { !isDraft && selected.map { isReadOnly($0.relativePath) } == true }
     var presentModules: [PageModule] {
         guard let index else { return [] }
-        return modules.filter { module in Self.entry(module.folder,in:index.entries)?.isDirectory == true }
+        let key = "presentModules:\(modules.map { "\($0.folder):\($0.hidden):\($0.readOnly)" }.joined(separator:"|"))"
+        return memo(key) {
+            modules.filter { module in Self.entry(module.folder,in:index.entries)?.isDirectory == true }
+        }
     }
     var attachmentsFolder: String { modules.first { $0.kind == .attachments }?.folder ?? "Attachments" }
     private var hiddenFolders: [String] { modules.filter(\.hidden).map(\.folder) }
@@ -1693,12 +1795,13 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         if activeModuleID == id, showingHome || modules.first(where: { $0.id == id })?.home.map(moduleHomes.contains) != true { enterModule(nil) }
         else { enterModule(id) }
     }
-    func showModuleHome(_ id: String) {
+    func showModuleHome(_ id: String, completion: (() -> Void)? = nil) {
         openID = UUID()
         withEditorSnapshot {
-            guard self.leavePage() else { return }
+            guard self.leavePage(), self.closeSplit() else { return }
             self.clearOpenDocument(); self.showingTrash = false; self.showingMarket = false; self.statusValue = .ready
             self.activeModuleID = id; self.query = ""
+            completion?()
         }
     }
     private func followModule(to path: String) {
@@ -1708,7 +1811,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @discardableResult func createModule(name typed: String, icon: String, color: String) -> Bool {
         guard ensurePageStorage(), let root = index?.root else { return false }
         let name = typed.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !name.isEmpty, !name.contains("/"), !name.contains(":"), !name.hasPrefix("."), name.utf8.count <= 200 else {
+        guard Self.isValidSingleName(name,maxUTF8:200) else {
             error = localized("请输入有效的名称，不包含 / 或 :。"); return false
         }
         var folder = name
@@ -1746,7 +1849,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         saveModules()
     }
     func confirmDeleteModule(_ id: String) {
-        guard let module = modules.first(where: { $0.id == id }), module.kind == .pages, let index else { return }
+        guard let module = modules.first(where: { $0.id == id }), module.kind == .pages, !module.readOnly, !isReadOnly(module.folder), let index else { return }
         let count = index.files.filter { $0.relativePath.hasPrefix(module.folder + "/") }.count
         services.confirm(title:localized("删除模块“%@”？",module.name),detail:localized("文件夹和其中的 %@ 个文件会移到垃圾桶，15 天内可恢复；恢复后模块会回来。",language.number(count)),action:localized("删除"),cancel:localized("取消")) { [weak self] yes in
             if yes { self?.deleteModule(id) }
@@ -1772,14 +1875,38 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         saveModules()
     }
     private func moduleFolderMoved(from old: String, to new: String) {
-        guard old != new, modules.contains(where: { $0.folder == old || $0.folder.hasPrefix(old + "/") }) else { return }
+        guard old != new else { return }
+        var changedModules = false
         let wasActive = activeModuleID
-        for i in modules.indices where modules[i].folder == old || modules[i].folder.hasPrefix(old + "/") {
-            if modules[i].folder == old && modules[i].name == (old as NSString).lastPathComponent { modules[i].name = (new as NSString).lastPathComponent }
-            modules[i].folder = new + modules[i].folder.dropFirst(old.count)
+        for i in modules.indices {
+            if modules[i].folder == old || modules[i].folder.hasPrefix(old + "/") {
+                if modules[i].folder == old && modules[i].name == (old as NSString).lastPathComponent { modules[i].name = (new as NSString).lastPathComponent }
+                modules[i].folder = new + modules[i].folder.dropFirst(old.count)
+                changedModules = true
+            }
+            if let home = modules[i].home, home == old || home.hasPrefix(old + "/") {
+                modules[i].home = new + home.dropFirst(old.count)
+                changedModules = true
+            }
         }
         if let wasActive, wasActive == old || wasActive.hasPrefix(old + "/") { activeModuleID = new + wasActive.dropFirst(old.count) }
-        saveModules()
+        if changedModules { saveModules() }
+        var changedStickers = false
+        var nextStickers = stickers
+        for i in nextStickers.indices {
+            if nextStickers[i].module == old || nextStickers[i].module.hasPrefix(old + "/") {
+                nextStickers[i].module = new + nextStickers[i].module.dropFirst(old.count)
+                changedStickers = true
+            }
+            if nextStickers[i].file == old || nextStickers[i].file.hasPrefix(old + "/") {
+                nextStickers[i].file = new + nextStickers[i].file.dropFirst(old.count)
+                changedStickers = true
+            }
+        }
+        if changedStickers {
+            stickers = nextStickers
+            if let root = index?.root { StickerStore.save(nextStickers,root:root) }
+        }
     }
     @discardableResult func newFolder(in folder: String) -> String? {
         guard let root = index?.root, !isReadOnly(folder) else { return nil }
@@ -1895,9 +2022,11 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         if let linkMemo, linkMemo.key == key { return linkMemo.facts }
         guard let index else { return [:] }
         var incoming: [String:[String:Int]] = [:], outgoing: [String:[String:Int]] = [:]
-        for (path,text) in searchCache where text.contains("[") {
-            for link in MarkdownKnowledge.links(in:text) where !link.target.isEmpty {
-                guard let entry = index.resolvedEntry(link.target,from:path), entry.ext == "md", entry.relativePath != path else { continue }
+        for (path,text) in searchCache {
+            let targets = rawLinksByFile[path] ?? Self.extractLinkTargets(text)
+            guard !targets.isEmpty else { continue }
+            for target in targets {
+                guard let entry = index.resolvedEntry(target,from:path), entry.ext == "md", entry.relativePath != path else { continue }
                 incoming[entry.relativePath,default:[:]][path,default:0] += 1
                 outgoing[path,default:[:]][entry.relativePath,default:0] += 1
             }
@@ -1927,7 +2056,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     private var backlinkMemo: (key: String, linked: [BacklinkItem], unlinked: [BacklinkItem])?
     func backlinks(for targetPath: String) -> (linked: [BacklinkItem], unlinked: [BacklinkItem]) {
         guard let index, !targetPath.isEmpty, !(targetPath as NSString).lastPathComponent.hasPrefix(".") else { return ([],[]) }
-        let key = "\(targetPath)|\(indexGeneration)|\(searchRevision)"
+        let key = "\(targetPath)|\(indexGeneration)|\(externalSearchRevision)"
         if let backlinkMemo, backlinkMemo.key == key { return (backlinkMemo.linked,backlinkMemo.unlinked) }
         guard let targetEntry = index.files.first(where: { $0.relativePath == targetPath }) else { return ([],[]) }
         let fullStem = Self.editableName(targetEntry)
@@ -2024,7 +2153,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             if item.entry.relativePath == currentPagePath, !isDraft {
                 originalText = finalText; text = Self.body(finalText,item.entry); refreshPending = true
             } else if item.entry.relativePath == splitPath {
-                splitOriginal = finalText; splitText = Self.body(finalText,item.entry); splitDocumentID = UUID()
+                splitOriginal = finalText; splitText = Self.body(finalText,item.entry); splitRefreshPending = true
             }
             for tab in tabs where tab.path == item.entry.relativePath {
                 tabMemory[tab.id]?.text = finalText; tabMemory[tab.id]?.stamp = FileStamp(of:item.entry.url)
@@ -2074,12 +2203,12 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             currentTitle = selected.map(Self.editableName) ?? localized("新建页面")
         }
         let rendered = MarkdownKnowledge.substituteTemplate(raw,title:currentTitle,moduleName:modName)
-        if text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+        if text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty, editorSnapshot == nil {
             text = rendered
             editorDocumentID = UUID()
             scheduleAutosave()
         } else {
-            insertion = EditorInsertion(text:rendered,block:true)
+            insertion = EditorInsertion(text:rendered,block:!text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
         }
     }
     func applyTemplate(path: String) {
@@ -2123,28 +2252,36 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         guard let body = searchCache[path] as NSString? else { return "" }
         return Self.fastSnippet(body:body,raw:raw,hintLocation:hintLocation,before:before,after:after)
     }
+    private var currentFoldedTitles: [String:String] {
+        guard let index else { return [:] }
+        if foldedTitles.generation != indexGeneration {
+            foldedTitles = (indexGeneration,Dictionary(index.files.map { ($0.id,Self.searchFold(Self.editableName($0))) },uniquingKeysWith:{ first,_ in first }))
+        }
+        return foldedTitles.titles
+    }
     func sidebarSearchResults() -> (names: [VaultEntry], content: [SearchHit]) {
         let raw = query.trimmingCharacters(in:.whitespacesAndNewlines), needle = Self.searchFold(raw)
         guard !needle.isEmpty else { return ([],[]) }
         let files = filteredFiles
-        var names: [VaultEntry] = [], content: [SearchHit] = []
+        let titlesMap = currentFoldedTitles
+        var names: [(entry: VaultEntry, folded: String)] = [], content: [SearchHit] = []
         for file in files {
-            let title = Self.searchFold(Self.editableName(file))
+            let title = titlesMap[file.id] ?? Self.searchFold(Self.editableName(file))
             if title.contains(needle) || Self.searchFold(file.name).contains(needle) {
-                names.append(file)
-            } else {
-                content.append(SearchHit(entry:file,snippet:searchSnippet(for:file.relativePath,raw:raw,before:20,after:70)))
+                names.append((file,title))
+            } else if content.count < 200 {
+                let loc = searchFolded[file.relativePath]?.range(of:needle,options:.literal).location
+                content.append(SearchHit(entry:file,snippet:searchSnippet(for:file.relativePath,raw:raw,before:20,after:70,hintLocation:loc == NSNotFound ? nil : loc)))
             }
         }
         names.sort { a,b in
-            let fa = Self.searchFold(Self.editableName(a)), fb = Self.searchFold(Self.editableName(b))
-            let ea = fa == needle, eb = fb == needle
+            let ea = a.folded == needle, eb = b.folded == needle
             if ea != eb { return ea }
-            let pa = fa.hasPrefix(needle), pb = fb.hasPrefix(needle)
+            let pa = a.folded.hasPrefix(needle), pb = b.folded.hasPrefix(needle)
             if pa != pb { return pa }
-            return (a.modified ?? .distantPast) > (b.modified ?? .distantPast)
+            return (a.entry.modified ?? .distantPast) > (b.entry.modified ?? .distantPast)
         }
-        return (Array(names.prefix(200)),Array(content.prefix(200)))
+        return (names.prefix(200).map(\.entry),content)
     }
     func paletteSearch(_ text: String) -> (names: [VaultEntry], content: [SearchHit]) {
         guard let index else { return ([],[]) }
@@ -2152,14 +2289,15 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         guard !needle.isEmpty else { return ([],[]) }
         let hidden = hiddenFolders, covered = componentHiddenFolders, homes = moduleHomes
         let activePrefix = activeModule.map { $0.folder + "/" }
+        let titlesMap = currentFoldedTitles
         var named: [(entry: VaultEntry, folded: String)] = []
         var bodyHits: [(entry: VaultEntry, loc: Int)] = []
         for file in index.files {
             if hidden.contains(where: { file.relativePath.hasPrefix($0 + "/") }) { continue }
             if homes.contains(file.relativePath) { continue }
             if covered.contains(where: { file.relativePath.hasPrefix($0 + "/") }) { continue }
-            let title = Self.searchFold(Self.editableName(file))
-            if title.contains(needle) || Self.searchFold(file.name).contains(needle) {
+            let title = titlesMap[file.id] ?? Self.searchFold(Self.editableName(file))
+            if title.contains(needle) || (file.ext != "md" && Self.searchFold(file.name).contains(needle)) {
                 named.append((file,title))
             } else if file.ext == "md", let folded = searchFolded[file.relativePath] {
                 let r = folded.range(of:needle,options:.literal)
@@ -2211,11 +2349,11 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             return (a.modified ?? .distantPast) > (b.modified ?? .distantPast)
         }.prefix(60))
     }
-    nonisolated private static func computeVaultHits(files: [VaultEntry], foldedBodies: [String:NSString], rawBodies: [String:String], incoming: [String:Int], raw: String, needle: String, limit: Int) -> [SearchHit] {
+    nonisolated private static func computeVaultHits(files: [VaultEntry], prefoldedTitles: [String:String], foldedBodies: [String:NSString], rawBodies: [String:String], incoming: [String:Int], raw: String, needle: String, limit: Int) -> [SearchHit] {
         var named: [(entry: VaultEntry, foldedTitle: String)] = []
         var inText: [(entry: VaultEntry, loc: Int)] = []
         for file in files {
-            let foldedTitle = Self.searchFold(Self.editableName(file))
+            let foldedTitle = prefoldedTitles[file.id] ?? Self.searchFold(Self.editableName(file))
             if foldedTitle.contains(needle) {
                 named.append((file,foldedTitle))
             } else if let folded = foldedBodies[file.relativePath] {
@@ -2263,7 +2401,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         guard !needle.isEmpty else { return [] }
         let incoming = linkFacts.mapValues(\.incoming)
         let files = index.files.filter { $0.ext == "md" }
-        return Self.computeVaultHits(files:files,foldedBodies:searchFolded,rawBodies:searchCache,incoming:incoming,raw:raw,needle:needle,limit:60)
+        return Self.computeVaultHits(files:files,prefoldedTitles:currentFoldedTitles,foldedBodies:searchFolded,rawBodies:searchCache,incoming:incoming,raw:raw,needle:needle,limit:60)
     }
     func searchVaultAsync(_ text: String, limit: Int = 40, completion: @escaping ([SearchHit]) -> Void) {
         let token = UUID()
@@ -2271,11 +2409,12 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let raw = text.trimmingCharacters(in:.whitespacesAndNewlines), needle = Self.searchFold(raw)
         guard !needle.isEmpty, let index else { completion([]); return }
         let files = index.files.filter { $0.ext == "md" }
+        let titlesMap = currentFoldedTitles
         nonisolated(unsafe) let foldedBodies = searchFolded
         let rawBodies = searchCache
         let incoming = (linkMemo?.facts ?? [:]).mapValues(\.incoming)
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
-            let hits = Self.computeVaultHits(files:files,foldedBodies:foldedBodies,rawBodies:rawBodies,incoming:incoming,raw:raw,needle:needle,limit:limit)
+            let hits = Self.computeVaultHits(files:files,prefoldedTitles:titlesMap,foldedBodies:foldedBodies,rawBodies:rawBodies,incoming:incoming,raw:raw,needle:needle,limit:limit)
             DispatchQueue.main.async {
                 guard self?.vaultSearchToken == token else { return }
                 completion(hits)
@@ -2284,12 +2423,18 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     func openHit(_ entry: VaultEntry, text: String) {
         showingSearch = false
+        splitFocused = false
         open(entry)
         let query = text.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !query.isEmpty else { return }
-        for delay in [0.5,1.2] {
-            DispatchQueue.main.asyncAfter(deadline:.now() + delay) { [weak self] in
-                guard self?.currentPagePath == entry.relativePath else { return }
+        DispatchQueue.main.asyncAfter(deadline:.now() + 0.35) { [weak self] in
+            guard let self, self.currentPagePath == entry.relativePath else { return }
+            if self.loading {
+                DispatchQueue.main.asyncAfter(deadline:.now() + 0.65) { [weak self] in
+                    guard self?.currentPagePath == entry.relativePath else { return }
+                    NotificationCenter.default.post(name:Notification.Name("acdianFindText"),object:nil,userInfo:["text":query])
+                }
+            } else {
                 NotificationCenter.default.post(name:Notification.Name("acdianFindText"),object:nil,userInfo:["text":query])
             }
         }
@@ -2301,6 +2446,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let scope = everywhere ? nil : activeModule.map { $0.folder + "/" }
         let hidden = hiddenFolders
         let homes = moduleHomes
+        let titlesMap = currentFoldedTitles
         let files = index.files.filter { file in
             guard Self.kind(of:file) != nil, !homes.contains(file.relativePath) else { return false }
             if let scope { return file.relativePath.hasPrefix(scope) }
@@ -2313,7 +2459,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         if needle.isEmpty {
             return (Array(files.filter { $0.ext == "md" }.sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }.prefix(8)),[])
         }
-        let titles = files.filter { Self.searchFold(Self.editableName($0)).contains(needle) }.sorted(by:rank)
+        let titles = files.filter { (titlesMap[$0.id] ?? Self.searchFold(Self.editableName($0))).contains(needle) }.sorted(by:rank)
         let named = Set(titles.map(\.relativePath))
         let body = files.filter { !named.contains($0.relativePath) && (searchFolded[$0.relativePath].map { $0.range(of:needle,options:.literal).location != NSNotFound } ?? false) }.sorted(by:rank)
         return (Array(titles.prefix(8)),Array(body.prefix(6)))
@@ -2348,7 +2494,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         for path in due { pendingCleanup[path] = nil }
         let root = index.root
         var editing: [(path: String, text: String)] = []
-        if selected?.ext == "md" { editing.append((currentPagePath ?? selected!.relativePath,isDraft ? draftContent : text)) }
+        if selected?.ext == "md" {
+            let fallbackDraftPath = !draftFolder.isEmpty ? draftFolder + "/Draft.md" : selected!.relativePath
+            editing.append((currentPagePath ?? fallbackDraftPath,isDraft ? draftContent : text))
+        }
         if let splitEntry, splitEntry.ext == "md" { editing.append((splitEntry.relativePath,splitText)) }
         DispatchQueue.global(qos:.utility).async {
             let readable = AttachmentReferences.pagesOnDisk(index)
@@ -2368,9 +2517,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 do {
                     let trash = try PageTrash(root:root,nowDate:self.trashNow)
                     var moved = false
-                    for path in unused where self.pendingCleanup[path] == nil && !self.isReadOnly(path) {
+                    for path in unused where self.pendingCleanup[path] == nil && !self.isReadOnly(path) && self.selected?.relativePath != path {
                         try trash.moveToTrash(relativePath:path)
                         moved = true
+                        self.searchRemoved(path)
                         self.index = self.index?.removing(path)
                         if self.splitPath == path { self.closeSplit() }
                         if let i = self.tabs.firstIndex(where: { $0.path == path }), self.tabs[i].id != self.activeTabID { self.tabs.remove(at:i) }
@@ -2408,6 +2558,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             self.clearOpenDocument(); self.showingMarket = true; self.statusValue = .ready
         }
     }
+    private(set) var componentRevision = 0
     private var componentMemo: (generation: Int, list: [(file: VaultEntry, instance: ComponentInstance)]) = (-1,[])
     var componentInstances: [(file: VaultEntry, instance: ComponentInstance)] {
         guard let index else { return [] }
@@ -2418,9 +2569,9 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     var componentHiddenFolders: Set<String> { Set(componentInstances.filter { $0.instance.hideSource }.map(\.instance.source)) }
     @discardableResult func createComponent(_ kind: ComponentKind, name typed: String, in folder: String, source: String, hideSource: Bool) -> Bool {
-        guard ensurePageStorage(), let root = index?.root else { return false }
+        guard ensurePageStorage(), let root = index?.root, !isReadOnly(folder) else { return false }
         let name = typed.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !name.isEmpty, !name.contains("/"), !name.contains(":"), !name.hasPrefix("."), name.utf8.count <= 200 else {
+        guard Self.isValidSingleName(name,ending:"." + ComponentStore.fileExtension,maxUTF8:245) else {
             error = localized("请输入有效的名称，不包含 / 或 :。"); return false
         }
         do {
@@ -2447,7 +2598,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         } catch { self.error = localizedError(error); return false }
     }
     func updateComponent(_ file: VaultEntry, _ instance: ComponentInstance) {
-        guard instance.component == .cardIndex, let root = index?.root, let data = try? ComponentStore.encode(instance) else { return }
+        guard instance.component == .cardIndex, let root = index?.root, !isReadOnly(file.relativePath), let data = try? ComponentStore.encode(instance) else { return }
         do {
             if CloudFiles.isSynced(root) {
                 var merged = instance
@@ -2460,6 +2611,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 }
             } else { try VaultFileIO.checkedWrite(data,to:file.url,allowedRoot:root) }
             componentMemo = (-1,[])
+            componentRevision &+= 1
         }
         catch { self.error = localizedError(error) }
     }
@@ -2470,24 +2622,40 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             updated.source = new + instance.source.dropFirst(old.count)
             let path = file.relativePath == old || file.relativePath.hasPrefix(old + "/") ? new + file.relativePath.dropFirst(old.count) : file.relativePath
             guard let root = index?.root else { continue }
-            if instance.component == .roadmap {
-                let url = root.appendingPathComponent(path)
+            let url = root.appendingPathComponent(path)
+            switch instance.component {
+            case .roadmap:
                 try? FileCoordination.writing(url,options:.forReplacing) {
                     guard var document = RoadmapDocument.read(url) else { return }
                     document.source = updated.source
                     try document.encoded().write(to:url,options:.atomic)
                 }
-                continue
+                RoadmapPayload.invalidate(url)
+            case .workspace:
+                try? FileCoordination.writing(url,options:.forReplacing) {
+                    guard var document = WorkspaceDocument.read(url) else { return }
+                    document.source = updated.source
+                    try document.encoded().write(to:url,options:.atomic)
+                }
+            case .cardIndex:
+                guard let data = try? ComponentStore.encode(updated) else { continue }
+                try? FileCoordination.write(data,to:url)
             }
-            guard let data = try? ComponentStore.encode(updated) else { continue }
-            try? FileCoordination.write(data,to:root.appendingPathComponent(path))
         }
         componentMemo = (-1,[])
+        componentRevision &+= 1
     }
 
     @Published var roadmapRevision = 0
     @discardableResult func saveRoadmap(_ file: VaultEntry, nodes: [RoadmapNode] = [], edges: [RoadmapEdge] = [], removed: [String: Double] = [:]) -> RoadmapDocument? {
         guard let root = index?.root, !isReadOnly(file.relativePath) else { return nil }
+        let canonicalRoot = root.standardizedFileURL.resolvingSymlinksInPath()
+        let targetParent = file.url.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath()
+        guard targetParent.pathComponents == canonicalRoot.pathComponents || VaultIndex.contains(targetParent,in:canonicalRoot),
+              (try? file.url.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink) != true else {
+            self.error = localizedError(VaultCoreError.unsafeLocation(file.url))
+            return nil
+        }
         do {
             let saved: RoadmapDocument? = try FileCoordination.writing(file.url,options:.forReplacing) {
                 guard let disk = RoadmapDocument.read(file.url) else { return nil }
@@ -2495,9 +2663,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 change.nodes = nodes; change.edges = edges; change.removed = removed
                 let merged = MetadataMerge.roadmap(local:change,disk:disk,now:Date().timeIntervalSince1970)
                 guard merged != disk else { return disk }
-                try VaultFileIO.checkedWrite(try merged.encoded(),to:file.url,allowedRoot:root)
+                try merged.encoded().write(to:file.url,options:.atomic)
                 return merged
             }
+            RoadmapPayload.invalidate(file.url)
             roadmapRevision &+= 1
             return saved
         } catch { self.error = localizedError(error); return nil }
@@ -2525,10 +2694,15 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     private func roadmapPagesMoved(from old: String, to new: String) {
         guard old != new, let root = index?.root else { return }
-        if modules.contains(where: { $0.home == old }) {
-            for i in modules.indices where modules[i].home == old { modules[i].home = new }
+        if modules.contains(where: { $0.home == old || $0.home?.hasPrefix(old + "/") == true }) {
+            for i in modules.indices {
+                if let home = modules[i].home, home == old || home.hasPrefix(old + "/") {
+                    modules[i].home = new + home.dropFirst(old.count)
+                }
+            }
             saveModules()
         }
+        RoadmapPayload.invalidate()
         func key(_ path: String, in source: String) -> String? {
             let prefix = source.isEmpty ? "" : source + "/"
             guard path.hasPrefix(prefix) else { return nil }
@@ -2597,12 +2771,16 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @Published var splitOnLeft = false
     @Published var splitFraction: CGFloat = 0.5
     @Published var splitFocused = false
+    var splitRefreshPending = false
     private(set) var splitText = ""
-    private var splitOriginal = ""
+    private(set) var splitOriginal = ""
     private var splitTypedTitle: String?
     private var splitSaveTask: Task<Void,Never>?
     static let textExtensions: Set<String> = ["txt","json","csv","css","js","yaml","yml","canvas","xml","html","log"]
-    var splitDirty: Bool { splitEntry?.ext == "md" && !splitLoading && !splitText.sameBytes(splitOriginal) }
+    var splitDirty: Bool {
+        guard let splitEntry, splitEntry.ext == "md", !splitLoading, !isReadOnly(splitEntry.relativePath) else { return false }
+        return !splitText.sameBytes(splitOriginal)
+    }
     func openInSplit(_ entry: VaultEntry) {
         guard !entry.isDirectory, entry.relativePath != splitPath else { return }
         guard selected != nil, !showingTrash, !showingMarket else { open(entry); return }
@@ -2629,13 +2807,15 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
     }
     @discardableResult func closeSplit() -> Bool {
-        guard saveSplit() else { return false }
-        splitTitleEditEnded()
+        guard saveSplit(), splitTitleEditEnded() else { return false }
+        splitSaveTask?.cancel(); splitSaveTask = nil; splitTypedTitle = nil; splitRefreshPending = false
         splitPath = nil; splitEntry = nil; splitText = ""; splitOriginal = ""; splitLoading = false; splitDocumentID = UUID(); splitFocused = false
+        imageViewerOpen = false
         return true
     }
     func swapSplitSides() { splitOnLeft.toggle(); splitFraction = 1 - splitFraction }
     func openInFocusedColumn(_ entry: VaultEntry) {
+        guard selected != nil, !showingTrash, !showingMarket else { open(entry); return }
         if entry.relativePath == splitPath { splitFocused = true; return }
         if entry.relativePath == currentPagePath { splitFocused = false; return }
         if splitFocused, splitEntry != nil, !entry.isDirectory { openInSplit(entry) } else { open(entry) }
@@ -2659,7 +2839,11 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         splitSaveTask?.cancel(); splitSaveTask = nil
         guard splitDirty, let entry = splitEntry, !isReadOnly(entry.relativePath) else { return true }
         do {
-            if case .merged(let merged) = try VaultFileIO.saveMerging(splitText,at:entry.url,base:splitOriginal,allowedRoot:index?.root) { splitText = Self.body(merged,entry) }
+            if case .merged(let merged) = try VaultFileIO.saveMerging(splitText,at:entry.url,base:splitOriginal,allowedRoot:index?.root) {
+                splitText = Self.body(merged,entry)
+                splitRefreshPending = true
+                objectWillChange.send()
+            }
             attachmentsChanged(from:splitOriginal,to:splitText,page:entry.relativePath)
             splitOriginal = splitText; searchSaved(entry.id,splitText); lastAutosaveError = nil
             return true
@@ -2688,10 +2872,17 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
     }
     func storeComments(_ json: String?, page path: String?) {
-        guard let path, !path.isEmpty, let root = index?.root else { return }
+        guard let rawPath = path, !rawPath.isEmpty, let root = index?.root else { return }
+        var resolved = rawPath
+        if isDraft, rawPath == selected?.relativePath {
+            if draftFile == nil { _ = saveDraft(automatically:true) }
+            guard let persisted = currentPagePath else { return }
+            resolved = persisted
+        }
+        guard !isReadOnly(resolved) else { return }
         do {
-            try PageComments.write(json,page:path,root:root)
-            recordCommentsStamp(for:path)
+            try PageComments.write(json,page:resolved,root:root)
+            recordCommentsStamp(for:resolved)
         }
         catch { self.error = localized("评论保存失败：%@",localizedError(error)) }
     }
@@ -2753,8 +2944,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     @discardableResult func leavePage() -> Bool {
         guard saveBeforeLeaving() else { return false }
-        titleEditEnded()
-        return true
+        return titleEditEnded()
     }
     private func renamePage(_ entry: VaultEntry, title: String, reporting: Bool = false) -> VaultEntry? {
         guard entry.ext == "md", let root = index?.root, !isReadOnly(entry.relativePath), !title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return nil }
@@ -2767,6 +2957,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         remapTabs(from:entry.relativePath,to:newPath)
         guard let beforeIndex = index else { return nil }
         let newIndex = beforeIndex.renaming(entry.relativePath,to:newPath)
+        searchMoved(from:entry.relativePath,to:newPath)
         rewriteVaultLinks(from:entry.relativePath,to:newPath,before:beforeIndex,after:newIndex)
         index = newIndex; rebuildSearch()
         return newIndex.files.first { $0.relativePath == newPath }
@@ -2779,7 +2970,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             moved[file.relativePath] = newPrefix + file.relativePath.dropFirst(oldPrefix.count)
         }
         guard !moved.isEmpty else { return }
-        if selected?.ext == "md", !isDraft, dirty { _ = save() }
+        if selected?.ext == "md", dirty { _ = save(automatically:isDraft) }
         if splitDirty { _ = saveSplit() }
         for file in after.files where file.ext == "md" && !isReadOnly(file.relativePath) && file.size < 2_000_000 && !CloudFiles.isNotDownloaded(file.url) {
             let oldSourcePath: String
@@ -2788,7 +2979,13 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             } else {
                 oldSourcePath = file.relativePath
             }
+            if let cached = searchCache[file.id], searchStamps[file.id] == FileStamp(file) {
+                if !cached.contains("[") { continue }
+                let preview = MarkdownKnowledge.rewriteLinks(in:cached,oldSourcePath:oldSourcePath,newSourcePath:file.relativePath,before:before,after:after,moved:moved)
+                if preview == cached { continue }
+            }
             guard let disk = try? VaultFileIO.readMarkdown(at:file.url,allowedRoot:root) else { continue }
+            guard disk.contains("[") else { continue }
             let updated = MarkdownKnowledge.rewriteLinks(in:disk,oldSourcePath:oldSourcePath,newSourcePath:file.relativePath,before:before,after:after,moved:moved)
             guard updated != disk else { continue }
             try? VaultFileIO.saveMarkdown(updated,at:file.url,expectedContent:disk,allowedRoot:root)
@@ -2797,7 +2994,13 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 tabMemory[tab.id]?.text = updated
                 tabMemory[tab.id]?.stamp = FileStamp(of:file.url)
             }
-            if selected?.relativePath == file.relativePath, !isDraft {
+            if isDraft, draftFile?.relativePath == file.relativePath {
+                savedDraftContent = updated
+                let stripped = Self.body(updated,file)
+                text = Self.withoutNameHeading(stripped,name:draftTitle.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? "New Page" : draftTitle.trimmingCharacters(in:.whitespacesAndNewlines))
+                originalText = text
+                refreshPending = true
+            } else if selected?.relativePath == file.relativePath, !isDraft {
                 originalText = updated
                 text = Self.body(updated,file)
                 refreshPending = true
@@ -2805,7 +3008,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             if splitEntry?.relativePath == file.relativePath {
                 splitOriginal = updated
                 splitText = Self.body(updated,file)
-                splitDocumentID = UUID()
+                splitRefreshPending = true
             }
         }
         linkMemo = nil
@@ -2814,13 +3017,17 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     private func followSplitEntry() {
         guard let path = splitPath else { return }
         if let entry = index?.files.first(where: { $0.relativePath == path }) { splitEntry = entry }
-        else { splitPath = nil; splitEntry = nil; splitText = ""; splitOriginal = ""; splitLoading = false; splitDocumentID = UUID(); splitFocused = false }
+        else {
+            splitSaveTask?.cancel(); splitSaveTask = nil; splitTypedTitle = nil; splitRefreshPending = false
+            splitPath = nil; splitEntry = nil; splitText = ""; splitOriginal = ""; splitLoading = false; splitDocumentID = UUID(); splitFocused = false
+        }
     }
 
     private var memoStore: (generation: Int, values: [String:Any]) = (-1,[:])
     func memo<T>(_ key: String, _ make: () -> T) -> T {
         if memoStore.generation != indexGeneration { memoStore = (indexGeneration,[:]) }
         if let raw = memoStore.values[key], let value = raw as? T { return value }
+        if memoStore.values.count > 256 { memoStore.values.removeAll(keepingCapacity:true) }
         let value = make(); memoStore.values[key] = value
         return value
     }

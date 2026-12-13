@@ -86,8 +86,13 @@ struct CommandPaletteView: View {
         }
         .onChange(of:text) { _,_ in selection = 0; scope = 0; built = buildResults() }
         .onChange(of:scope) { _,_ in selection = 0; built = buildResults() }
-        .onChange(of:vaultKey) { _,_ in built = buildResults() }
+        .onChange(of:vaultKey) { _,_ in
+            let next = buildResults()
+            built = next
+            if selection >= next.items.count { selection = max(next.items.count - 1,0) }
+        }
         .background(PaletteKeyHandler(
+            isActive: model.showingCommands,
             onDown: { selection = min(selection + 1,max(items.count - 1,0)) },
             onUp: { selection = max(selection - 1,0) },
             onReturn: { runSelected(items) },
@@ -118,11 +123,13 @@ struct CommandPaletteView: View {
 
     private var isCommandOnly: Bool { trimmedText.hasPrefix(">") }
 
+    private var isTagOnly: Bool { trimmedText.hasPrefix("#") }
+
     private var cleanNeedle: String {
         if isTemplateOnly, let colon = trimmedText.firstIndex(where: { $0 == ":" || $0 == "：" }) {
             return trimmedText[trimmedText.index(after:colon)...].trimmingCharacters(in:.whitespaces)
         }
-        if isCommandOnly { return String(trimmedText.dropFirst()).trimmingCharacters(in:.whitespaces) }
+        if isCommandOnly || isTagOnly { return String(trimmedText.dropFirst()).trimmingCharacters(in:.whitespaces) }
         return trimmedText
     }
 
@@ -192,8 +199,18 @@ struct CommandPaletteView: View {
 
     private func buildResults() -> BuiltResults {
         if isTemplateOnly {
-            let cmds = filterCommands(allCommands().filter { $0.id.hasPrefix("tpl:") },needle:cleanNeedle)
-            return BuiltResults(items:cmds,showScopes:false,pageCount:0,bodyCount:0,cmdCount:cmds.count)
+            let tplItems = model.templateFiles.map { tpl -> Item in
+                let folder = (tpl.relativePath as NSString).deletingLastPathComponent
+                return Item(id:"tpl:\(tpl.relativePath)",title:AppModel.editableName(tpl),subtitle:folder == "." ? "" : folder,icon:"doc.badge.plus",shortcut:"",keywords:tpl.relativePath) {
+                    model.applyTemplate(tpl)
+                }
+            }
+            let cmds = filterCommands(tplItems,needle:cleanNeedle)
+            return BuiltResults(items:cmds,showScopes:false,pageCount:cmds.count,bodyCount:0,cmdCount:0)
+        }
+        if isTagOnly {
+            let tagged = model.pagesWithTag(cleanNeedle).map { pageItem($0) }
+            return BuiltResults(items:tagged,showScopes:false,pageCount:tagged.count,bodyCount:0,cmdCount:0)
         }
         if isCommandOnly {
             let cmds = filterCommands(allCommands(),needle:cleanNeedle)

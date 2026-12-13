@@ -86,7 +86,8 @@ struct PaperSurface: View {
     }
 }
 final class BookScrollState: ObservableObject {
-    @Published var visibleRatio: CGFloat = 1
+    @Published private(set) var isScrollable = false
+    private(set) var visibleRatio: CGFloat = 1
     private(set) var fraction: CGFloat = 0
     private(set) var offsetY: CGFloat = 0
     weak var scrollView: NSScrollView?
@@ -103,15 +104,16 @@ final class BookScrollState: ObservableObject {
     }
 
     func update(fraction nextFrac: CGFloat, offsetY nextOff: CGFloat, visibleRatio nextRatio: CGFloat) {
-        let ratioChanged = abs(visibleRatio - nextRatio) > 0.002
-        let scrollChanged = abs(fraction - nextFrac) > 0.0005 || abs(offsetY - nextOff) > 0.25
-        if ratioChanged {
+        visibleRatio = nextRatio
+        let nextScrollable = nextRatio < 0.995
+        if nextScrollable != isScrollable {
             DispatchQueue.main.async { [weak self] in
-                guard let self, abs(self.visibleRatio - nextRatio) > 0.002 else { return }
-                self.visibleRatio = nextRatio
+                guard let self, self.isScrollable != nextScrollable else { return }
+                self.isScrollable = nextScrollable
             }
         }
-        if scrollChanged || ratioChanged {
+        let scrollChanged = abs(fraction - nextFrac) > 0.0005 || abs(offsetY - nextOff) > 0.25
+        if scrollChanged {
             fraction = nextFrac
             offsetY = nextOff
             for listener in listeners.values {
@@ -139,6 +141,9 @@ private struct BookScrollAttach: NSViewRepresentable {
         nsView.state = state
         nsView.attachIfNeeded()
     }
+    static func dismantleNSView(_ nsView: ObserverView, coordinator: ()) {
+        nsView.detach()
+    }
     final class ObserverView: NSView {
         weak var state: BookScrollState?
         private weak var observedScroll: NSScrollView?
@@ -147,7 +152,7 @@ private struct BookScrollAttach: NSViewRepresentable {
         private var scrollFrameToken: NSObjectProtocol?
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            attachIfNeeded()
+            if window != nil { attachIfNeeded() } else { detach() }
         }
         override func layout() {
             super.layout()
@@ -202,7 +207,7 @@ private struct BookScrollAttach: NSViewRepresentable {
             let frac: CGFloat = maxOff > 1 ? min(1,max(0,off / maxOff)) : 0
             state?.update(fraction:frac,offsetY:off,visibleRatio:ratio)
         }
-        private func detach() {
+        func detach() {
             if let t = boundsToken { NotificationCenter.default.removeObserver(t) }
             if let t = frameToken { NotificationCenter.default.removeObserver(t) }
             if let t = scrollFrameToken { NotificationCenter.default.removeObserver(t) }
@@ -218,7 +223,7 @@ struct BookOrnamentScrollbar: View {
     var trailing: CGFloat = 6
 
     var body: some View {
-        if state.visibleRatio < 0.995 {
+        if state.isScrollable {
             BookScrollbarTrackView(state:state,accent:NSColor(accent),inset:inset)
                 .frame(width:16)
                 .padding(.trailing,trailing)
@@ -561,7 +566,24 @@ struct ContentView: View {
             }
             .animation(ACMotion.overlay,value:overlayKey)
         }
-        .onChange(of:model.selected?.id) { _, _ in if model.editingStickers { model.editingStickers = false } }
+        .onChange(of:model.selected?.id) { _, newID in
+            if newID != nil, model.editingStickers { model.editingStickers = false }
+            if showRefDrawer {
+                let hasRefs = model.selected.map { $0.ext == "md" && !refEntries(for:$0).isEmpty } ?? false
+                if !hasRefs { showRefDrawer = false }
+            }
+        }
+        .onChange(of:model.activeOverlay) { oldValue, newValue in
+            if oldValue != nil, newValue == nil, stageKey == "page" {
+                DispatchQueue.main.async {
+                    if model.splitFocused, model.splitEntry?.ext == "md" {
+                        SplitEditorHost.shared.focusEditor()
+                    } else if !model.splitFocused, model.selected?.ext == "md", !model.isDraft {
+                        model.editorFocus?()
+                    }
+                }
+            }
+        }
         .background(PaperSurface()).tint(model.accentColor)
         .environment(\.locale,model.language.locale)
         .frame(minWidth:920,minHeight:620)
@@ -709,7 +731,9 @@ struct ContentView: View {
         }
     }
     private func refEntries(for file: VaultEntry) -> [RefDocItem] {
-        RefDocItem.discover(for:file,in:model.index?.files ?? [])
+        model.memo("refs:" + file.relativePath) {
+            RefDocItem.discover(for:file,in:model.index?.files ?? [])
+        }
     }
     struct OutlineLayout { var reserve: CGFloat = 0; var shift: CGFloat; var outline: CGFloat?; var edge: CGFloat = 0 }
     static func outlineLayout(_ width: CGFloat, shift: CGFloat, showOutline: Bool, push: Bool = true) -> OutlineLayout {
@@ -1041,7 +1065,7 @@ struct SettingsPanel: View {
     let onClose: () -> Void
     @State private var section: Section = .general
     @State private var confirmingMove = false
-    @State private var apiKey = AIKeychain.load()
+    @State private var apiKey = ""
     @State private var testingAI = false
     @State private var aiTestNote: String?
     @State private var aiTestOK = false
@@ -1132,6 +1156,7 @@ struct SettingsPanel: View {
             .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
         }
         .tint(.acPink)
+        .onAppear { apiKey = AIKeychain.load() }
         .alert(model.localized("移动页面到 iCloud？"),isPresented:$confirmingMove) {
             Button(model.localized("移动")) { model.movePagesToICloud() }
             Button(model.localized("取消"),role:.cancel) {}
@@ -1301,22 +1326,12 @@ struct FloatingOutline: View {
     var body: some View {
         let railHeight = CGFloat(min(rows,48)) * 10.5 + 18
         let panelHeight = min(max(120,height - 96),CGFloat(rows) * 32 + 14)
-        OutlineHost(model:model,title:title,onLeft:onLeft,maxHeight:panelHeight,open:$open)
+        OutlineFloat(model:model,title:title,onLeft:onLeft,maxHeight:panelHeight,open:$open)
             .frame(width:open ? 256 : 36,height:open ? panelHeight : railHeight)
             .padding(onLeft ? .leading : .trailing,onLeft ? leading : 12).padding(.top,58)
             .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:onLeft ? .topLeading : .topTrailing)
             .allowsHitTesting(true)
     }
-}
-struct OutlineHost: NSViewRepresentable {
-    @ObservedObject var model: AppModel
-    let title: String
-    let onLeft: Bool
-    let maxHeight: CGFloat
-    @Binding var open: Bool
-    private var content: OutlineFloat { OutlineFloat(model:model,title:title,onLeft:onLeft,maxHeight:maxHeight,open:$open) }
-    func makeNSView(context: Context) -> NSHostingView<OutlineFloat> { NSHostingView(rootView:content) }
-    func updateNSView(_ view: NSHostingView<OutlineFloat>, context: Context) { view.rootView = content }
 }
 struct OutlineFloat: View {
     @ObservedObject var model: AppModel
@@ -1348,7 +1363,7 @@ struct OutlineFloat: View {
             VStack(alignment:.leading,spacing:2) {
                 ForEach(rows,id:\.index) { row in
                     let active = row.index == model.activeHeading
-                    Button { model.anchor = row.index < 0 ? "#" : row.title; model.activeHeading = row.index } label: {
+                    Button { model.anchor = row.index < 0 ? "#" : "#heading-index:\(row.index)"; model.activeHeading = row.index } label: {
                         HStack(spacing:10) {
                             Capsule().fill(active ? model.accentColor : Color.secondary.opacity(0.45)).frame(width:active ? 12 : 8,height:1.8)
                             Text(row.title).font(.editorial(13,weight:active ? .semibold : .regular)).foregroundStyle(active ? model.accentColor : Color.ink.opacity(0.78)).lineLimit(1).truncationMode(.tail)
@@ -1414,7 +1429,7 @@ struct OutlineRail: View {
             VStack(alignment:.leading,spacing:2) {
                 ForEach(rows,id:\.index) { row in
                     let active = row.index == model.activeHeading
-                    Button { model.anchor = row.index < 0 ? "#" : row.title; model.activeHeading = row.index } label: {
+                    Button { model.anchor = row.index < 0 ? "#" : "#heading-index:\(row.index)"; model.activeHeading = row.index } label: {
                         HStack(spacing:12) {
                             Capsule().fill(active ? model.accentColor : Color.secondary.opacity(0.6)).frame(width:14,height:2.5)
                             Text(row.title).font(.system(size:14,weight:active ? .semibold : .regular)).foregroundStyle(active ? Color.primary : Color.primary.opacity(0.85)).lineLimit(1).truncationMode(.tail)

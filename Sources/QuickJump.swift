@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 
 struct PaletteKeyHandler: NSViewRepresentable {
+    var isActive: Bool = true
     let onDown: () -> Void
     let onUp: () -> Void
     let onReturn: () -> Void
@@ -18,12 +19,17 @@ struct PaletteKeyHandler: NSViewRepresentable {
         updateHandlers(nsView)
     }
 
+    static func dismantleNSView(_ nsView: Probe, coordinator: ()) {
+        nsView.remove()
+    }
+
     private func updateHandlers(_ view: Probe) {
         view.onDown = onDown
         view.onUp = onUp
         view.onReturn = onReturn
         view.onEscape = onEscape
         view.onTab = onTab
+        view.setActive(isActive)
     }
 
     final class Probe: NSView {
@@ -32,17 +38,24 @@ struct PaletteKeyHandler: NSViewRepresentable {
         var onReturn: (() -> Void)?
         var onEscape: (() -> Void)?
         var onTab: (() -> Void)?
+        private var active = true
         private var monitor: Any?
+
+        func setActive(_ value: Bool) {
+            active = value
+            if active && window != nil { install() }
+            else if !active { remove() }
+        }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if window != nil { install() } else { remove() }
+            if window != nil && active { install() } else { remove() }
         }
 
         private func install() {
-            guard monitor == nil else { return }
+            guard monitor == nil, active else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching:.keyDown) { [weak self] event in
-                guard let self, self.window?.isKeyWindow == true else { return event }
+                guard let self, self.active, self.window?.isKeyWindow == true else { return event }
                 if let tv = self.window?.firstResponder as? NSTextView, tv.hasMarkedText() { return event }
                 let mods = event.modifierFlags.intersection([.command,.control])
                 guard mods.isEmpty else { return event }
@@ -71,7 +84,7 @@ struct PaletteKeyHandler: NSViewRepresentable {
             }
         }
 
-        private func remove() {
+        func remove() {
             if let m = monitor { NSEvent.removeMonitor(m) }
             monitor = nil
         }
@@ -167,9 +180,13 @@ struct QuickJumpView: View {
             results = model.jumpResults(text,everywhere:everywhere || model.activeModule == nil)
         }
         .onChange(of:vaultKey) { _,_ in
-            results = model.jumpResults(text,everywhere:everywhere || model.activeModule == nil)
+            let next = model.jumpResults(text,everywhere:everywhere || model.activeModule == nil)
+            results = next
+            let count = next.titles.count + next.body.count
+            if selection >= count { selection = max(count - 1,0) }
         }
         .background(PaletteKeyHandler(
+            isActive: model.showingJump,
             onDown: { selection = min(selection + 1,max(all.count - 1,0)) },
             onUp: { selection = max(selection - 1,0) },
             onReturn: {
@@ -332,6 +349,7 @@ struct VaultSearchView: View {
             scheduleSearch(immediate:true)
         }
         .background(PaletteKeyHandler(
+            isActive: model.showingSearch,
             onDown: { if !hits.isEmpty { selection = min(selection + 1,hits.count - 1) } },
             onUp: { selection = max(selection - 1,0) },
             onReturn: { openSelected() },

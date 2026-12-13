@@ -252,6 +252,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         "附件会复制到页面的 Attachments 文件夹，并插入链接。": ("Attachments will be copied to the page’s Attachments folder and inserted as links.", "Los archivos adjuntos se copiarán en la carpeta Attachments de la página y se insertarán como enlaces."),
         "附件目录指向页面存储范围以外，无法导入。": ("The attachments folder points outside page storage. Import was cancelled.", "La carpeta de archivos adjuntos apunta fuera de la ubicación de las páginas. Se canceló la importación."),
         "无法打开页面文件夹：%@": ("Could not open the pages folder: %@", "No se pudo abrir la carpeta de páginas: %@"),
+        "iCloud 文件尚未下载完成，请稍后重试。": ("The iCloud file has not finished downloading yet. Please try again shortly.", "El archivo de iCloud aún no ha terminado de descargarse. Inténtalo de nuevo en un momento."),
         "“%@”不是 UTF-8 文本，无法安全编辑。": ("“%@” is not UTF-8 text and cannot be edited safely.", "«%@» no es texto UTF-8 y no se puede editar de forma segura."),
         "“%@”已被其他应用修改。请重新载入后再保存，避免覆盖外部修改。": ("“%@” was changed by another application. Reload before saving to preserve those changes.", "Otra aplicación modificó «%@». Vuelve a cargarlo antes de guardar para conservar esos cambios."),
         "“%@”指向页面存储位置以外，已停止读取或保存。": ("“%@” points outside page storage. Reading or saving was stopped.", "«%@» apunta fuera de la ubicación de las páginas. Se detuvo la lectura o el guardado."),

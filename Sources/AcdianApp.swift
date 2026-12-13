@@ -13,8 +13,12 @@ import AppKit
                 Button(model.localized("跳转到页面…")) { model.showingSearch = false; model.showingCommands = false; model.showingJump = true }.keyboardShortcut("o")
                 Button(model.localized("命令面板…")) { model.showingJump = false; model.showingSearch = false; model.openCommandPalette() }.keyboardShortcut("p")
             }
-            CommandGroup(replacing:.saveItem) { Button(model.localized("关闭标签页")) { model.closeCurrentTab() }.keyboardShortcut("w"); Button(model.localized("保存页面")) { model.saveFromEditor() }.keyboardShortcut("s").disabled(model.selected?.ext != "md"); Button(model.localized("重新载入文件")) { model.reload() }.disabled(model.persistedPage == nil) }
-            CommandGroup(after:.textEditing) { Button(model.localized("在页面中查找")) { model.findInPage(replace:false) }.keyboardShortcut("f").disabled(model.selected?.ext != "md" && model.selected?.ext != ComponentStore.fileExtension); Button(model.localized("查找并替换")) { model.findInPage(replace:true) }.keyboardShortcut("f",modifiers:[.command,.option]).disabled(model.selected?.ext != "md"); Button(model.localized("搜索全部页面")) { model.showingJump = false; model.showingSearch = true }.keyboardShortcut("f",modifiers:[.command,.shift]); Button(model.localized("添加批注")) { NotificationCenter.default.post(name:Notification.Name("acdianStartComment"),object:nil) }.keyboardShortcut("l").disabled(model.selected?.ext != "md"); Button(model.localized("问 DeepSeek")) { NotificationCenter.default.post(name:Notification.Name("acdianAskAI"),object:nil) }.keyboardShortcut("e").disabled(model.selected?.ext != "md"); Button(model.localized("插入附件…")) { model.importAttachment() }.keyboardShortcut("i",modifiers:[.command,.shift]).disabled(model.selected?.ext != "md") }
+            let focusedEntry = (model.splitFocused && model.splitEntry != nil && model.selected != nil) ? model.splitEntry : model.selected
+            let hasAnyMarkdown = model.selected?.ext == "md" || model.splitEntry?.ext == "md"
+            let onModuleHomeWithComponent = model.selected == nil && !model.showingTrash && !model.showingMarket && model.activeModule?.home != nil
+            let canFindInPage = focusedEntry?.ext == "md" || focusedEntry?.ext == ComponentStore.fileExtension || onModuleHomeWithComponent
+            CommandGroup(replacing:.saveItem) { Button(model.localized("关闭标签页")) { model.closeCurrentTab() }.keyboardShortcut("w"); Button(model.localized("保存页面")) { model.saveFromEditor() }.keyboardShortcut("s").disabled(!hasAnyMarkdown); Button(model.localized("重新载入文件")) { model.reload() }.disabled(model.persistedPage == nil) }
+            CommandGroup(after:.textEditing) { Button(model.localized("在页面中查找")) { model.findInPage(replace:false) }.keyboardShortcut("f").disabled(!canFindInPage); Button(model.localized("查找并替换")) { model.findInPage(replace:true) }.keyboardShortcut("f",modifiers:[.command,.option]).disabled(focusedEntry?.ext != "md"); Button(model.localized("搜索全部页面")) { model.showingJump = false; model.showingSearch = true }.keyboardShortcut("f",modifiers:[.command,.shift]); Button(model.localized("添加批注")) { NotificationCenter.default.post(name:Notification.Name("acdianStartComment"),object:nil) }.keyboardShortcut("l").disabled(focusedEntry?.ext != "md"); Button(model.localized("问 DeepSeek")) { NotificationCenter.default.post(name:Notification.Name("acdianAskAI"),object:nil) }.keyboardShortcut("e").disabled(focusedEntry?.ext != "md"); Button(model.localized("插入附件…")) { model.importAttachment() }.keyboardShortcut("i",modifiers:[.command,.shift]).disabled(model.selected?.ext != "md" || model.selectedIsReadOnly) }
             CommandMenu(model.localized("视图")) {
                 Button(model.localized(model.focusMode ? "退出沉浸模式" : "沉浸阅读模式")) { model.toggleFocusMode() }.keyboardShortcut("\\",modifiers:[.command,.shift])
                 Picker(model.localized("外观"),selection:$model.appearance) { ForEach(AppAppearance.allCases) { Text(model.localized($0.title)).tag($0) } }
@@ -98,6 +102,7 @@ import AppKit
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if closeApproved { return true }
+        guard sender.attachedSheet == nil else { return false }
         guard let model else { return true }
         guard !closePending, !terminationPending else { return false }
         closePending = true
@@ -105,10 +110,13 @@ import AppKit
             guard let self else { return }
             model.withEditorSnapshot({
                 self.closePending = false
-                guard let sender, model.leavePage(), model.saveSplit() else { return }
-                model.splitTitleEditEnded()
-                self.lastWindowCloseApproved = NSApp.windows.filter { $0.isVisible && $0.canBecomeMain }.count <= 1
-                self.closeApproved = true; sender.performClose(nil); self.closeApproved = false
+                guard let sender, sender.attachedSheet == nil, model.leavePage(), model.saveSplit(), model.splitTitleEditEnded() else { return }
+                let isLastMain = NSApp.windows.filter { $0.isVisible && $0.canBecomeMain }.count <= 1
+                self.lastWindowCloseApproved = isLastMain
+                self.closeApproved = true; sender.close(); self.closeApproved = false
+                if isLastMain {
+                    DispatchQueue.main.async { self.lastWindowCloseApproved = false }
+                }
             },onFailure:{ self.closePending = false })
         }
         return false
@@ -122,8 +130,7 @@ import AppKit
             guard let self else { NSApp.reply(toApplicationShouldTerminate:false); return }
             model.withEditorSnapshot({
                 self.terminationPending = false
-                let saved = model.leavePage() && model.saveSplit()
-                if saved { model.splitTitleEditEnded() }
+                let saved = model.leavePage() && model.saveSplit() && model.splitTitleEditEnded()
                 NSApp.reply(toApplicationShouldTerminate:saved)
             },onFailure:{
                 self.terminationPending = false

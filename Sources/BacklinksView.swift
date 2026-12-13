@@ -27,8 +27,8 @@ struct BacklinksDrawer: View {
             Rectangle().fill(Color.faint).frame(height:1)
 
             BookScrollView(accent:model.accentColor,inset:12,trailing:3) {
-                VStack(alignment:.leading,spacing:16) {
-                    VStack(alignment:.leading,spacing:8) {
+                LazyVStack(alignment:.leading,spacing:16) {
+                    LazyVStack(alignment:.leading,spacing:8) {
                         HStack(spacing:6) {
                             Text(model.localized("已链接提及")).font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary)
                             Text("\(result.linked.count)").font(.system(size:10.5,weight:.medium).monospacedDigit()).foregroundStyle(.tertiary)

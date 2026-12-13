@@ -31,13 +31,17 @@ struct RefDocItem: Identifiable {
 }
 
 struct JDReferenceDrawer: View {
+    @EnvironmentObject var model: AppModel
     let items: [RefDocItem]
     @Binding var selectedKey: String
     let close: () -> Void
     let openInEditor: (VaultEntry) -> Void
     @State private var isEditing = false
     @State private var draftText = ""
-    @State private var loadedPath = ""
+    @State private var diskText = ""
+    @State private var loadedItem: RefDocItem?
+    @State private var loadingItem = false
+    @State private var saveWork: DispatchWorkItem?
 
     private var activeItem: RefDocItem? {
         items.first(where: { $0.key == selectedKey }) ?? items.first
@@ -47,19 +51,39 @@ struct JDReferenceDrawer: View {
         draftText.components(separatedBy:.newlines)
     }
 
-    private func loadActive() {
-        guard let item = activeItem else {
-            draftText = ""
-            loadedPath = ""
-            return
+    private func flushPendingSave() {
+        saveWork?.cancel()
+        saveWork = nil
+        guard let item = loadedItem, draftText != diskText, !model.isReadOnly(item.file.relativePath) else { return }
+        let textToSave = draftText
+        if (try? VaultFileIO.saveMarkdown(textToSave,at:item.file.url,expectedContent:nil,allowedRoot:model.index?.root)) != nil {
+            diskText = textToSave
+            model.refreshSilently(force:true)
         }
-        loadedPath = item.file.relativePath
-        draftText = (try? String(contentsOf:item.file.url,encoding:.utf8)) ?? ""
     }
 
-    private func saveActive(_ text: String) {
-        guard let item = activeItem, loadedPath == item.file.relativePath else { return }
-        try? text.write(to:item.file.url,atomically:true,encoding:.utf8)
+    private func scheduleSave(_ text: String) {
+        guard !loadingItem, let item = loadedItem, item.id == activeItem?.id, text != diskText else { return }
+        saveWork?.cancel()
+        let work = DispatchWorkItem { flushPendingSave() }
+        saveWork = work
+        DispatchQueue.main.asyncAfter(deadline:.now() + 0.3,execute:work)
+    }
+
+    private func loadActive() {
+        flushPendingSave()
+        loadingItem = true
+        defer { loadingItem = false }
+        guard let item = activeItem else {
+            loadedItem = nil
+            draftText = ""
+            diskText = ""
+            return
+        }
+        loadedItem = item
+        let content = (try? VaultFileIO.readMarkdown(at:item.file.url,allowedRoot:model.index?.root)) ?? ""
+        diskText = content
+        draftText = content
     }
 
     var body: some View {
@@ -123,7 +147,7 @@ struct JDReferenceDrawer: View {
                     .padding(12)
                     .background(Color.canvas)
                     .onChange(of:draftText) { _, newValue in
-                        saveActive(newValue)
+                        scheduleSave(newValue)
                     }
             } else {
                 #if os(macOS)
@@ -153,6 +177,8 @@ struct JDReferenceDrawer: View {
         }
         .background(Color.canvas)
         .onAppear { loadActive() }
+        .onDisappear { flushPendingSave() }
+        .onChange(of:isEditing) { _, editing in if !editing { flushPendingSave() } }
         .onChange(of:activeItem?.id) { _, _ in loadActive() }
     }
 

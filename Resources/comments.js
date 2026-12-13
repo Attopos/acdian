@@ -40,7 +40,17 @@ export const commentsField=StateField.define({
         if(from===thread.from&&to===thread.to){next.push(thread);continue;}
         changed=true;
         if(to>from)next.push({...thread,from,to});
-        else next.push(detach(thread,tr.startState.doc));
+        else {
+          const lost=detach(thread,tr.startState.doc);
+          if(lost.quote&&!tr.isUserEvent('delete')){
+            const lo=Math.max(0,Math.min(from,to)-1200),hi=Math.min(tr.newDoc.length,Math.max(from,to)+1200);
+            const local=anchorComment(tr.newDoc.sliceString(lo,hi),{...lost,from:Math.max(0,from-lo)});
+            let found=local&&{from:lo+local.from,to:lo+local.to};
+            if(!found&&!tr.isUserEvent('input')&&(lo>0||hi<tr.newDoc.length))found=anchorComment(tr.newDoc.toString(),{...lost,from});
+            if(found&&found.to>found.from){next.push(attach(lost,found.from,found.to));continue;}
+          }
+          next.push(lost);
+        }
       }
       if(changed)threads=next;
     }
@@ -294,7 +304,7 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
       const moved=before.threads.length===after.threads.length&&!update.transactions.some(tr=>tr.effects.some(effect=>effect.is(addThread)||effect.is(updateThread)||effect.is(removeThread)||effect.is(restoreThread)));
       this.queueSave(moved?1000:0);
     }
-    else if(path!==this.path)this.queueSave(0);
+    else if(path!==this.path){this.path=path;if(this.saveTimer)this.pendingPath=path;}
     if(update.geometryChanged||update.docChanged||update.viewportChanged||before!==after)this.schedule();
   }
   queueSave(delay) {

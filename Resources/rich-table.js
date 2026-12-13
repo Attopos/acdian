@@ -79,21 +79,25 @@ function models(state) {
   const result=tableNodes(tree).map(node=>modelFor(state,node)).filter(Boolean);
   cache.set(state,{tree,models:result});return result;
 }
-function locate(state,pos,preferredColumn=0) {
-  for(const table of models(state)) {
-    const line=state.doc.lineAt(pos);
-    let row=table.rows.find(candidate=>candidate.line.number===line.number);
-    if(!row&&line.number===table.separator.line.number)row=table.rows[1]||table.rows[0];
-    if(!row)continue;
-    if(line.number===table.separator.line.number)return {table,row,cell:row.cells[Math.min(preferredColumn,row.cells.length-1)]};
-    let cell=row.cells[0],distance=Infinity;
-    for(const candidate of row.cells) {
-      const next=Math.abs(pos-clamp(pos,candidate.contentFrom,candidate.contentTo));
-      if(next<distance){distance=next;cell=candidate;}
-    }
-    return {table,row,cell};
-  }
+function tableAt(state,pos) {
+  const clamped=clamp(pos,0,state.doc.length),line=state.doc.lineAt(clamped);
+  const tree=ensureSyntaxTree(state,Math.min(state.doc.length,line.to+256),30)||syntaxTree(state);
+  for(const side of [1,-1])for(let node=tree.resolveInner(clamped,side);node;node=node.parent)if(node.name==='Table')return modelFor(state,node.node);
   return null;
+}
+function locate(state,pos,preferredColumn=0) {
+  const table=tableAt(state,pos);if(!table)return null;
+  const line=state.doc.lineAt(clamp(pos,0,state.doc.length));
+  let row=table.rows.find(candidate=>candidate.line.number===line.number);
+  if(!row&&line.number===table.separator.line.number)row=table.rows[1]||table.rows[0];
+  if(!row)return null;
+  if(line.number===table.separator.line.number)return {table,row,cell:row.cells[Math.min(preferredColumn,row.cells.length-1)]};
+  let cell=row.cells[0],distance=Infinity;
+  for(const candidate of row.cells) {
+    const next=Math.abs(pos-clamp(pos,candidate.contentFrom,candidate.contentTo));
+    if(next<distance){distance=next;cell=candidate;}
+  }
+  return {table,row,cell};
 }
 
 export function tableDecorations(state,tree) {
@@ -184,6 +188,11 @@ function arrow(view,direction) {
   if(next)return select(view,direction>0?next.contentFrom:next.contentTo);
   const line=direction>0?view.state.doc.lineAt(table.to):row.line;
   if(direction>0&&line.number<view.state.doc.lines)return select(view,view.state.doc.line(line.number+1).from);
+  if(direction>0&&line.number===view.state.doc.lines&&!view.state.readOnly){
+    const end=view.state.doc.length;
+    view.dispatch({changes:{from:end,insert:'\n'},selection:EditorSelection.cursor(end+1),scrollIntoView:true,userEvent:'input'});
+    return true;
+  }
   if(direction<0&&line.number>1)return select(view,view.state.doc.line(line.number-1).to);
   return true;
 }
@@ -261,7 +270,7 @@ export const tableColumnResize=EditorView.domEventHandlers({
     const up=()=>{
       window.removeEventListener('mousemove',move);window.removeEventListener('mouseup',up);
       resizing=false;resizeCursor(false);
-      const current=models(view.state).find(candidate=>candidate.from===table.from);
+      const current=tableAt(view.state,table.from);
       if(!current||widths===base||current.columns!==widths.length){view.dispatch({effects:previewWidths.of(null)});return;}
       const insert=separatorText(view.state,current,widths);
       view.dispatch({changes:{from:current.separator.from,to:current.separator.to,insert},effects:previewWidths.of(null),userEvent:'input.table-width'});
@@ -333,7 +342,7 @@ function insertColumnAt(view,table,index,right) {
   sepCells.splice(at,0,newSepCell);
   changes.push({from:separator.from,to:separator.to,insert:'|'+sepCells.join('|')+'|'});
   view.dispatch({changes,scrollIntoView:true,userEvent:'input.table-column'});
-  const now=models(view.state).find(candidate=>candidate.from===table.from);
+  const now=tableAt(view.state,table.from);
   const cell=now?.rows[0]?.cells[at];if(cell)view.dispatch({selection:EditorSelection.cursor(cell.contentFrom)});
   view.focus();return true;
 }
@@ -401,8 +410,8 @@ function moveColumn(view,table,from,to) {
   }
   const set=state.changes(changes),target=to>from?to-1:to;
   view.dispatch({changes:set,scrollIntoView:true,userEvent:'move.table-column'});
-  const now=models(view.state).find(candidate=>candidate.from===table.from);
-  const cell=now?.rows[0].cells[target];if(cell)view.dispatch({selection:EditorSelection.cursor(cell.contentFrom)});
+  const now=tableAt(view.state,table.from);
+  const cell=now?.rows[0]?.cells[target];if(cell)view.dispatch({selection:EditorSelection.cursor(cell.contentFrom)});
   view.focus();return true;
 }
 
@@ -446,7 +455,7 @@ export const tableAddControls=ViewPlugin.fromClass(class {
     view.contentDOM.addEventListener('mouseleave',this.leave);
     view.scrollDOM.addEventListener('scroll',this.scroll,{passive:true});
   }
-  current() {return this.table===null?null:models(this.view.state).find(table=>table.from===this.table)||null;}
+  current() {return this.table===null?null:tableAt(this.view.state,this.table);}
   rowLines() {
     const line=[...this.view.contentDOM.querySelectorAll('.cm-table-row.cm-table-first')].find(element=>{try{return locate(this.view.state,this.view.posAtDOM(element))?.table.from===this.table;}catch{return false;}});
     const lines=[];for(let element=line;element&&element.classList.contains('cm-table-row');element=element.nextElementSibling){if(!element.classList.contains('cm-table-separator'))lines.push(element);if(element.classList.contains('cm-table-last'))break;}
@@ -572,7 +581,8 @@ export const tableAddControls=ViewPlugin.fromClass(class {
     this.view.scrollDOM.removeEventListener('scroll',this.scroll);
   }
 });
-const cleanTableCell=value=>String(value??'').replace(/\r?\n+/g,' ').replace(/\s+/g,' ').trim().replace(/(?<!\\)\|/g,'\\|');
+const escapePipes=text=>text.replace(/(\\*)\|/g,(_,bs)=>bs+(bs.length%2?'|':'\\|'));
+const cleanTableCell=value=>escapePipes(String(value??'').replace(/\r?\n+/g,' ').replace(/\s+/g,' ').trim());
 function buildMarkdownTable(matrix,alignments=[]) {
   if(!matrix.length)return null;
   const cols=Math.max(...matrix.map(r=>r.length));
@@ -635,17 +645,26 @@ export const tablePaste=EditorView.domEventHandlers({
     if(data.files?.length||[...(data.types||[])].includes('Files'))return false;
     const range=view.state.selection.main;
     if(view.state.selection.ranges.length!==1)return false;
-    for(let node=syntaxTree(view.state).resolveInner(range.from,-1);node;node=node.parent) {
-      if(['FencedCode','CodeBlock','InlineCode','Table'].includes(node.name))return false;
-    }
     const html=data.getData('text/html')||'',plain=data.getData('text/plain')||'';
+    for(let node=syntaxTree(view.state).resolveInner(range.from,-1);node;node=node.parent) {
+      if(['FencedCode','CodeBlock','InlineCode'].includes(node.name))return false;
+      if(node.name==='Table') {
+        if(!plain||!/[\r\n|]/.test(plain))return false;
+        const start=locate(view.state,range.from),end=range.empty?start:locate(view.state,range.to);
+        if(!start||!end||start.table.from!==end.table.from||start.cell.contentFrom!==end.cell.contentFrom||range.from<start.cell.contentFrom||range.to>start.cell.contentTo)return false;
+        event.preventDefault();
+        const insert=escapePipes(plain.replace(/\r?\n/g,'<br>'));
+        view.dispatch({changes:{from:range.from,to:range.to,insert},selection:EditorSelection.cursor(range.from+insert.length),scrollIntoView:true,userEvent:'input.paste'});
+        return true;
+      }
+    }
     if(!html.includes('<table')&&!html.includes('<TABLE')&&!plain.includes('\t'))return false;
     const md=parseClipboardTable(html,plain,view.dom.ownerDocument.defaultView||globalThis);
     if(!md)return false;
     event.preventDefault();
     const doc=view.state.doc,startLine=doc.lineAt(range.from),endLine=doc.lineAt(range.to);
     const before=range.from>startLine.from||startLine.number>1&&doc.line(startLine.number-1).text.trim()?'\n\n':'';
-    const after=range.to<endLine.to||endLine.number<doc.lines&&doc.line(endLine.number+1).text.trim()?'\n\n':'';
+    const after=range.to<endLine.to||endLine.number<doc.lines&&doc.line(endLine.number+1).text.trim()?'\n\n':(endLine.number===doc.lines&&range.to===doc.length?'\n':'');
     const insert=before+md+after;
     view.dispatch({changes:{from:range.from,to:range.to,insert},selection:EditorSelection.cursor(range.from+before.length+2),scrollIntoView:true,userEvent:'input.paste'});
     return true;

@@ -88,16 +88,25 @@ struct RoadmapView: NSViewRepresentable {
         observer = NotificationCenter.default.addObserver(forName:Notification.Name("acdianFindInPage"),object:nil,queue:.main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.view.window != nil, !self.view.isHiddenOrHasHiddenAncestor else { return }
+                if let appModel = LiveEditorHost.shared.model, appModel.selected != nil {
+                    let focusedEntry = (appModel.splitFocused && appModel.splitEntry != nil) ? appModel.splitEntry : appModel.selected
+                    guard focusedEntry?.relativePath == self.bridge.page else { return }
+                }
                 self.view.window?.makeFirstResponder(self.view)
                 self.bridge.send(["type":"find"])
             }
         }
+    }
+    deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
     }
     func start() { bridge.load() }
     func close() {
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = nil
         bridge.send(["type":"flush"])
+        view.configuration.userContentController.removeScriptMessageHandler(forName:"acdian")
+        view.navigationDelegate = nil
     }
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         decisionHandler(ComponentBridge.allows(navigationAction) ? .allow : .cancel)
