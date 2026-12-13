@@ -19,6 +19,39 @@ struct HomepageSticker: Codable, Identifiable, Equatable {
     var multiply: Bool
 }
 
+@MainActor final class StickerEditorState: ObservableObject {
+    var stickers: [HomepageSticker] = [] { willSet { objectWillChange.send() } }
+    private(set) var editing = false
+    private(set) var activeID: String?
+
+    func setEditing(_ value: Bool) {
+        guard editing != value || (!value && activeID != nil) else { return }
+        objectWillChange.send()
+        editing = value
+        if !value { activeID = nil }
+    }
+
+    func select(_ id: String?) {
+        guard activeID != id else { return }
+        objectWillChange.send()
+        activeID = id
+    }
+
+    func enterEdit(selecting id: String? = nil) {
+        guard !editing || activeID != id else { return }
+        objectWillChange.send()
+        editing = true
+        activeID = id
+    }
+
+    func exitEdit() {
+        guard editing || activeID != nil else { return }
+        objectWillChange.send()
+        editing = false
+        activeID = nil
+    }
+}
+
 enum StickerStore {
     static let configName = ".acdian-stickers.json"
     static let folderPath = "Attachments/stickers"
@@ -148,8 +181,38 @@ struct HomepageStickerCanvas: View {
     let viewportHeight: CGFloat
 
     var body: some View {
-        let items = model.stickers.filter { $0.module == moduleFolder }
-        let editing = model.editingStickers
+        StickerCanvasStage(
+            state:model.stickerState,
+            moduleFolder:moduleFolder,
+            root:model.index?.root,
+            accent:model.accentColor,
+            contentLeft:contentLeft,
+            contentWidth:contentWidth,
+            leftReserve:leftReserve,
+            viewportHeight:viewportHeight,
+            localized:{ model.localized($0) },
+            onUpdate:{ model.updateSticker($0) },
+            onDelete:{ model.deleteSticker($0) }
+        )
+    }
+}
+
+private struct StickerCanvasStage: View {
+    @ObservedObject var state: StickerEditorState
+    let moduleFolder: String
+    let root: URL?
+    let accent: Color
+    let contentLeft: CGFloat?
+    let contentWidth: CGFloat
+    let leftReserve: CGFloat
+    let viewportHeight: CGFloat
+    let localized: (String) -> String
+    let onUpdate: (HomepageSticker) -> Void
+    let onDelete: (String) -> Void
+
+    var body: some View {
+        let items = state.stickers.filter { $0.module == moduleFolder }
+        let editing = state.editing
         if !items.isEmpty || editing {
             GeometryReader { geo in
                 let vw = geo.size.width
@@ -160,10 +223,10 @@ struct HomepageStickerCanvas: View {
                 let showRight = rightMarginW >= 72
                 let showLeft = leftMarginW >= 64
                 ZStack {
-                    if editing && model.activeStickerID != nil {
+                    if editing && state.activeID != nil {
                         Color.clear
                             .contentShape(Rectangle())
-                            .onTapGesture { model.activeStickerID = nil }
+                            .onTapGesture { state.select(nil) }
                     }
                     if editing && (showLeft || showRight) {
                         HStack(spacing:0) {
@@ -179,37 +242,33 @@ struct HomepageStickerCanvas: View {
                         }
                         .padding(.vertical,14)
                         .allowsHitTesting(false)
-                        .transition(.opacity)
                     }
                     if editing {
                         StickerEditKeyCatcher {
-                            withAnimation(ACMotion.gentle) { model.editingStickers = false }
+                            state.exitEdit()
                         }
                         .frame(width:0,height:0)
                         .allowsHitTesting(false)
                     }
-                    if showRight, let root = model.index?.root {
+                    if showRight, let root {
                         ForEach(items) { sticker in
                             if sticker.side == .right || showLeft {
-                                let isActive = editing && model.activeStickerID == sticker.id
+                                let isActive = editing && state.activeID == sticker.id
                                 StickerCanvasItem(
                                     sticker:sticker,
                                     root:root,
-                                    accent:model.accentColor,
+                                    accent:accent,
                                     canvasSize:geo.size,
                                     viewportHeight:max(1,viewportHeight),
                                     leftMarginWidth:leftMarginW,
                                     rightMarginWidth:rightMarginW,
                                     editing:editing,
                                     isActive:isActive,
-                                    localized:{ model.localized($0) },
-                                    onSelect:{ model.activeStickerID = sticker.id },
-                                    onStartEdit:{
-                                        model.activeStickerID = sticker.id
-                                        withAnimation(ACMotion.gentle) { model.editingStickers = true }
-                                    },
-                                    onUpdate:{ updated in model.updateSticker(updated) },
-                                    onDelete:{ model.deleteSticker(sticker.id) }
+                                    localized:localized,
+                                    onSelect:{ state.select(sticker.id) },
+                                    onStartEdit:{ state.enterEdit(selecting:sticker.id) },
+                                    onUpdate:onUpdate,
+                                    onDelete:{ onDelete(sticker.id) }
                                 )
                                 .zIndex(isActive ? 10 : 0)
                             }
@@ -218,15 +277,14 @@ struct HomepageStickerCanvas: View {
                 }
                 .frame(width:vw,height:vh)
                 .coordinateSpace(name:"stickerCanvas")
-                .animation(ACMotion.gentle,value:editing)
             }
         }
     }
 
     private func marginGuide(width: CGFloat) -> some View {
         RoundedRectangle(cornerRadius:12,style:.continuous)
-            .strokeBorder(model.accentColor.opacity(0.24),style:StrokeStyle(lineWidth:1,dash:[5,5]))
-            .background(model.accentColor.opacity(0.025),in:RoundedRectangle(cornerRadius:12,style:.continuous))
+            .strokeBorder(accent.opacity(0.24),style:StrokeStyle(lineWidth:1,dash:[5,5]))
+            .background(accent.opacity(0.025),in:RoundedRectangle(cornerRadius:12,style:.continuous))
             .frame(width:max(0,width))
             .frame(maxHeight:.infinity)
     }

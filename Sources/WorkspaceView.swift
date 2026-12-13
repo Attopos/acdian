@@ -131,7 +131,7 @@ struct WorkspaceView: View {
             .contextMenu {
                 if model.activeModule != nil {
                     Button { model.openStickerLibrary() } label: { Label(model.localized("贴纸库…"),systemImage:"sparkles.rectangle.stack") }
-                    Button { withAnimation(ACMotion.gentle) { model.editingStickers.toggle() } } label: {
+                    Button { model.editingStickers.toggle() } label: {
                         Label(model.localized(model.editingStickers ? "完成贴纸编辑" : "编辑贴纸"),systemImage:model.editingStickers ? "checkmark.circle" : "slider.horizontal.below.square.and.square.filled")
                     }
                 }
