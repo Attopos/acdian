@@ -3101,7 +3101,7 @@ struct EPUBPane: View {
                 highlightsPanel(book:book,isDarkTheme:isDarkTheme)
             }
         }
-        .frame(width:304)
+        .frame(width:320)
         .frame(maxHeight:.infinity)
         .background(panelBg,in:RoundedRectangle(cornerRadius:14,style:.continuous))
         .overlay(RoundedRectangle(cornerRadius:14,style:.continuous).strokeBorder(borderCol,lineWidth:0.8))
@@ -3207,42 +3207,51 @@ struct EPUBPane: View {
                             .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal,8).padding(.vertical,5)
-                .background(Color.wash,in:RoundedRectangle(cornerRadius:7,style:.continuous))
-                .padding(.top,6)
+                .padding(.horizontal,10).padding(.vertical,7)
+                .background(Color.wash,in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                .padding(.top,8)
             }
-            .padding(.horizontal,16)
-            .padding(.top,16)
-            .padding(.bottom,12)
+            .padding(.horizontal,18)
+            .padding(.top,18)
+            .padding(.bottom,14)
 
             Rectangle().fill(Color.faint).frame(height:1)
 
             BookScrollView(accent:model.accentColor,inset:10,trailing:4) {
-                LazyVStack(alignment:.leading,spacing:2) {
-                    ForEach(filtered) { item in
+                LazyVStack(alignment:.leading,spacing:5) {
+                    ForEach(Array(filtered.enumerated()),id:\.element.id) { idx, item in
                         let isCurrent = item.chapterIndex == chapterIndex
+                        if idx > 0 && item.depth == 0 {
+                            Rectangle()
+                                .fill(Color.primary.opacity(0.07))
+                                .frame(height:0.5)
+                                .padding(.horizontal,12)
+                                .padding(.top,8)
+                                .padding(.bottom,4)
+                        }
                         Button {
                             let targetID = item.fragment.map { "ac-c\(item.chapterIndex)-\($0)" } ?? "ac-ch-\(item.chapterIndex)"
                             chapterIndex = item.chapterIndex
                             jumpSignal = (jumpSignal.id + 1, targetID, nil, nil)
                         } label: {
                             Text(item.title)
-                                .font(item.depth == 0 ? .editorial(12.5,weight:isCurrent ? .semibold : .medium) : .editorial(12,weight:isCurrent ? .semibold : .regular))
-                                .foregroundStyle(isCurrent ? model.accentColor : Color.ink.opacity(item.depth == 0 ? 0.88 : 0.72))
+                                .font(item.depth == 0 ? .editorial(13,weight:isCurrent ? .semibold : .medium) : .editorial(12.5,weight:isCurrent ? .semibold : .regular))
+                                .foregroundStyle(isCurrent ? model.accentColor : Color.ink.opacity(item.depth == 0 ? 0.90 : 0.74))
+                                .lineSpacing(3.5)
                                 .lineLimit(2)
                                 .multilineTextAlignment(.leading)
                                 .frame(maxWidth:.infinity,alignment:.leading)
-                                .padding(.leading,CGFloat(min(3,item.depth)) * 14 + 10)
-                                .padding(.trailing,10)
-                                .padding(.vertical,6)
-                                .background(isCurrent ? model.accentColor.opacity(0.09) : Color.clear,in:RoundedRectangle(cornerRadius:6,style:.continuous))
+                                .padding(.leading,CGFloat(min(3,item.depth)) * 16 + 12)
+                                .padding(.trailing,12)
+                                .padding(.vertical,8.5)
+                                .background(isCurrent ? model.accentColor.opacity(0.09) : Color.clear,in:RoundedRectangle(cornerRadius:7,style:.continuous))
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal,8)
-                .padding(.vertical,10)
+                .padding(.vertical,12)
             }
         }
     }

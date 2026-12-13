@@ -264,12 +264,12 @@ struct EPUBHighlightRow: View {
     }
 
     var body: some View {
-        VStack(alignment:.leading,spacing:6) {
+        VStack(alignment:.leading,spacing:8) {
             HStack(alignment:.top,spacing:10) {
                 Text(excerpt)
                     .font(.system(size:12.5))
                     .foregroundStyle(isDark ? Color(white:0.90) : Color(red:0.20,green:0.17,blue:0.14))
-                    .lineSpacing(3.5)
+                    .lineSpacing(4.5)
                     .lineLimit(2)
                     .truncationMode(.tail)
                     .multilineTextAlignment(.leading)
@@ -288,7 +288,7 @@ struct EPUBHighlightRow: View {
                 .foregroundStyle(isDark ? Color(white:0.55) : Color(red:0.48,green:0.43,blue:0.37))
                 .lineLimit(1)
         }
-        .padding(.vertical,10)
+        .padding(.vertical,13)
         .contentShape(Rectangle())
     }
 }
