@@ -747,6 +747,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           box-sizing: border-box;
           font-family: var(--ac-font) !important;
           font-size: var(--ac-font-size) !important;
+          font-weight: 500;
+          -webkit-text-stroke: 0.18px currentColor;
           line-height: var(--ac-line-height) !important;
           letter-spacing: var(--ac-letter-spacing) !important;
           text-align: var(--ac-align) !important;
@@ -790,6 +792,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           margin: 0 0 var(--ac-para-gap) 0 !important;
           padding: 0 !important;
           font-size: var(--ac-font-size) !important;
+          font-weight: 500 !important;
           line-height: var(--ac-line-height) !important;
           letter-spacing: var(--ac-letter-spacing) !important;
           text-indent: var(--ac-indent) !important;
@@ -802,7 +805,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           color: var(--ac-heading) !important;
           background-color: transparent !important;
           font-family: inherit !important;
-          font-weight: 600 !important;
+          font-weight: 700 !important;
+          -webkit-text-stroke: 0;
           line-height: 1.42 !important;
           margin: 0.4em 0 1.05em 0 !important;
           padding: 0 !important;
@@ -869,6 +873,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           text-align: center;
           font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
           font-size: 11.5px;
+          font-weight: 500;
           letter-spacing: 0.03em;
           color: var(--ac-muted);
           pointer-events: none;
@@ -884,6 +889,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           transform: translateX(-50%);
           font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
           font-size: 11px;
+          font-weight: 500;
           font-variant-numeric: tabular-nums;
           color: var(--ac-muted);
           pointer-events: none;
