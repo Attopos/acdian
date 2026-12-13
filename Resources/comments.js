@@ -102,7 +102,7 @@ export function serializeComments(state) {
   const doc=state.doc,threads=[];
   for(const thread of state.field(commentsField).threads) {
     if(!thread.replies.length)continue;
-    const replies=thread.replies.map(r=>{const item={id:r.id,text:r.text,created:r.created};if(r.edited)item.edited=r.edited;if(r.collapsed)item.collapsed=true;return item;});
+    const replies=thread.replies.map(r=>{const item={id:r.id,text:r.text,created:r.created};if(r.edited)item.edited=r.edited;if(r.collapsed===false)item.collapsed=false;return item;});
     const item={id:thread.id,created:thread.created,replies};
     if(thread.solved)item.solved=true;
     if(thread.collapsed)item.collapsed=true;
@@ -160,7 +160,7 @@ export function placeComments(text,json) {
   const threads=[];
   for(const saved of data.threads) {
     if(!saved||typeof saved.id!=='string'||!Array.isArray(saved.replies))continue;
-    const replies=saved.replies.filter(reply=>reply&&typeof reply.text==='string'&&reply.text.trim()).map(reply=>({id:typeof reply.id==='string'?reply.id:newID(),text:reply.text,created:Number(reply.created)||Date.now(),...(Number(reply.edited)?{edited:Number(reply.edited)}:{}),...(reply.collapsed?{collapsed:true}:{})}));
+    const replies=saved.replies.filter(reply=>reply&&typeof reply.text==='string'&&reply.text.trim()).map(reply=>({id:typeof reply.id==='string'?reply.id:newID(),text:reply.text,created:Number(reply.created)||Date.now(),...(Number(reply.edited)?{edited:Number(reply.edited)}:{}),...(reply.collapsed===false?{collapsed:false}:{})}));
     if(!replies.length)continue;
     const base={id:saved.id,created:Number(saved.created)||replies[0].created,replies,solved:!!saved.solved,...(saved.collapsed?{collapsed:true}:{})};
     if(saved.whole){threads.push({...base,whole:true,from:0,to:0});continue;}
@@ -512,7 +512,7 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
   }
   toggleReplyFold(threadID,replyID) {
     const thread=this.thread(threadID);if(!thread)return;
-    const replies=thread.replies.map(r=>r.id===replyID?{...r,collapsed:!r.collapsed}:r);
+    const replies=thread.replies.map(r=>r.id===replyID?{...r,collapsed:r.collapsed===false}:r);
     this.dispatch(updateThread.of({id:threadID,replies}));
   }
   makeCard(id) {
@@ -590,9 +590,9 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     const latest=this.thread(id);
     if(!latest)return;
     if(result&&typeof result.answer==='string'&&result.answer.trim()) {
-      this.dispatch(updateThread.of({id,replies:[...latest.replies,{id:newID(),text:result.answer.trim(),created:Date.now()}]}));
+      this.dispatch(updateThread.of({id,replies:[...latest.replies,{id:newID(),text:result.answer.trim(),created:Date.now(),collapsed:false}]}));
     } else if(result&&typeof result.error==='string'&&result.error.trim()) {
-      this.dispatch(updateThread.of({id,replies:[...latest.replies,{id:newID(),text:'@ai '+result.error.trim(),created:Date.now()}]}));
+      this.dispatch(updateThread.of({id,replies:[...latest.replies,{id:newID(),text:'@ai '+result.error.trim(),created:Date.now(),collapsed:false}]}));
     } else {
       this.fill(card,latest,this.strings(),this.view.state.facet(editorLanguage));
       this.schedule();
@@ -608,7 +608,7 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     if(!text.trim())return;
     const thread=this.thread(id);if(!thread)return;
     input.value='';this.drafts.delete(id);autosize(input);
-    const reply=updateThread.of({id,replies:[...thread.replies,{id:newID(),text,created:Date.now()}]});
+    const reply=updateThread.of({id,replies:[...thread.replies,{id:newID(),text,created:Date.now(),collapsed:false}]});
     if(callAI) {
       this.dispatch(reply);
       requestAnimationFrame(()=>this.askAI(id));
@@ -652,32 +652,22 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
       const parsed=splitAuthor(reply.text);
       const body=parsed.body.trim()?parsed.body:reply.text;
       const isEditing=this.editing?.thread===thread.id&&this.editing.reply===reply.id;
-      const isCollapsed=!!reply.collapsed&&!isEditing;
+      const isCollapsed=reply.collapsed!==false&&!isEditing;
       const item=document.createElement('div');item.className='cm-comment-reply'+(parsed.author?' is-ai':'')+(isCollapsed?' is-collapsed':'');
-      const meta=document.createElement('div');meta.className='cm-comment-meta';
-      const foldBtn=this.tool(()=>this.toggleReplyFold(thread.id,reply.id));
-      foldBtn.classList.add('cm-comment-reply-fold');foldBtn.innerHTML=icons.chevron;
-      meta.append(foldBtn);
-      meta.append(makeStickerBadge(parsed.author?'ai':'user',parsed.author,config.path(),isCollapsed?'is-mini':''));
+      const avatarBtn=document.createElement('button');avatarBtn.type='button';avatarBtn.className='cm-comment-avatar-btn';
+      avatarBtn.title=isCollapsed?(language.startsWith('zh')?'展开':'Expand'):(language.startsWith('zh')?'折叠':'Collapse');
+      avatarBtn.append(makeStickerBadge(parsed.author?'ai':'user',parsed.author,config.path(),isCollapsed?'is-mini':''));
+      avatarBtn.addEventListener('click',event=>{event.stopPropagation();this.toggleReplyFold(thread.id,reply.id);});
+      const content=document.createElement('div');content.className='cm-comment-reply-body';
       if(isCollapsed) {
-        const preview=document.createElement('span');preview.className='cm-comment-preview';
+        const preview=document.createElement('div');preview.className='cm-comment-preview';
         preview.textContent=previewSummary(body);
-        meta.append(preview);
-      } else if(reply.edited) {
-        const edited=document.createElement('span');edited.textContent=strings.edited;meta.append(edited);
-      }
-      meta.addEventListener('click',event=>{
-        if(event.target.closest('button'))return;
-        this.toggleReplyFold(thread.id,reply.id);
-      });
-      const tools=document.createElement('span');tools.className='cm-comment-reply-tools';
-      const edit=this.tool(()=>{this.editing={thread:thread.id,reply:reply.id};this.fill(card,this.thread(thread.id),this.strings(),this.view.state.facet(editorLanguage));});
-      edit.innerHTML=icons.edit;edit.title=strings.edit;edit.setAttribute('aria-label',strings.edit);
-      const remove=this.tool(()=>this.removeReply(thread.id,reply.id));
-      remove.innerHTML=icons.remove;remove.title=strings.deleteReply;remove.setAttribute('aria-label',strings.deleteReply);
-      tools.append(edit,remove);meta.append(tools);
-      item.append(meta);
-      if(isEditing) {
+        content.append(preview);
+        item.addEventListener('click',event=>{
+          if(event.target.closest('button'))return;
+          this.toggleReplyFold(thread.id,reply.id);
+        });
+      } else if(isEditing) {
         const input=document.createElement('textarea');input.className='cm-comment-input cm-comment-editor';input.rows=1;input.spellcheck=false;input.value=reply.text;
         input.setAttribute('aria-label',strings.edit);
         const done=save=>{
@@ -693,9 +683,9 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
         });
         input.addEventListener('input',()=>{autosize(input);this.schedule();});
         input.addEventListener('blur',()=>done(true));
-        item.append(input);
+        content.append(input);
         requestAnimationFrame(()=>{autosize(input);input.focus({preventScroll:true});input.setSelectionRange(input.value.length,input.value.length);this.schedule();});
-      } else if(!isCollapsed) {
+      } else {
         const text=document.createElement('div');text.className='cm-comment-text';
         text.innerHTML=renderCommentMarkdown(body);
         text.addEventListener('click',event=>{
@@ -705,8 +695,17 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
           config.post({type:'external',target:link.getAttribute('href'),currentPath:config.path()});
         });
         text.addEventListener('dblclick',()=>{this.editing={thread:thread.id,reply:reply.id};this.fill(card,this.thread(thread.id),this.strings(),this.view.state.facet(editorLanguage));});
-        item.append(text);
+        content.append(text);
       }
+      const tools=document.createElement('span');tools.className='cm-comment-reply-tools';
+      const foldBtn=this.tool(()=>this.toggleReplyFold(thread.id,reply.id));
+      foldBtn.classList.add('cm-comment-reply-fold');foldBtn.innerHTML=icons.chevron;
+      const edit=this.tool(()=>{this.editing={thread:thread.id,reply:reply.id};this.fill(card,this.thread(thread.id),this.strings(),this.view.state.facet(editorLanguage));});
+      edit.innerHTML=icons.edit;edit.title=strings.edit;edit.setAttribute('aria-label',strings.edit);
+      const remove=this.tool(()=>this.removeReply(thread.id,reply.id));
+      remove.innerHTML=icons.remove;remove.title=strings.deleteReply;remove.setAttribute('aria-label',strings.deleteReply);
+      tools.append(edit,remove,foldBtn);
+      item.append(avatarBtn,content,tools);
       items.push(item);
     }
     if(this.pendingAI.has(thread.id)) {
