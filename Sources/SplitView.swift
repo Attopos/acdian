@@ -32,6 +32,7 @@ struct SplitPane: View {
         if model.splitLoading { ProgressView().controlSize(.small) }
         else if entry.ext == "md" { SplitMarkdownEditor(model:model) }
         else if entry.ext == ComponentStore.fileExtension { ComponentPage(file:entry).id(entry.id) }
+        else if entry.ext == "epub" { EPUBPane(url:entry.url,relativePath:entry.relativePath,model:model).id(entry.id) }
         else if entry.ext == "pdf" { SplitPDFView(url:entry.url).id(entry.id) }
         else if AppModel.images.contains(entry.ext) { ImagePane(url:entry.url).id(entry.id) }
         else if AppModel.videos.contains(entry.ext) { VideoPane(url:entry.url).id(entry.id) }

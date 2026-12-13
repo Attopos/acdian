@@ -144,6 +144,9 @@ struct CommandPaletteView: View {
         if let mod = model.activeModule {
             list.append(Item(id:"ai-summarize-module",title:model.localized("AI 总结当前模块"),subtitle:mod.name,icon:"sparkles",shortcut:"",keywords:"ai module summary overview deepseek 模块 总结 导览") { model.summarizeActiveModule() })
         }
+        list.append(Item(id:"book-library",title:model.localized("书库"),subtitle:"Attachments/books",icon:"books.vertical",shortcut:"",keywords:"book library epub pdf read shelf 书库 书架 电子书 阅读") {
+            model.openBookLibrary()
+        })
         list.append(Item(id:"sticker-library",title:model.localized("贴纸库"),subtitle:"Attachments/stickers",icon:"sparkles.rectangle.stack",shortcut:"",keywords:"sticker library tray collection ex libris 贴纸 库 收藏") {
             model.openStickerLibrary()
         })

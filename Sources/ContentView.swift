@@ -520,6 +520,7 @@ struct ContentView: View {
         case .ai: return "ai"
         case .settings: return "settings"
         case .stickers: return "stickers"
+        case .books: return "books"
         case nil: return "none"
         }
     }
@@ -561,6 +562,7 @@ struct ContentView: View {
                 case .ai: AISummaryOverlay().transition(.opacity)
                 case .settings: SettingsOverlay().transition(.opacity)
                 case .stickers: StickerLibraryOverlay().transition(.opacity)
+                case .books: BookLibraryOverlay().transition(.opacity)
                 case nil: EmptyView()
                 }
             }
@@ -690,6 +692,7 @@ struct ContentView: View {
                             }
                         }
                     } else if file.ext == ComponentStore.fileExtension { ComponentPage(file:file).id(file.id) }
+                    else if file.ext == "epub" { EPUBPane(url:file.url,relativePath:file.relativePath,model:model).id(file.id) }
                     else if file.ext == "pdf" {
                         PDFPane(url:file.url,model:model).id(file.id)
                             .overlay(alignment:.bottomTrailing) {
@@ -758,7 +761,7 @@ struct TabStrip: View {
         GeometryReader { geometry in
             let leading: CGFloat = !atWindowEdge || model.fullScreen ? 16 : 88
             let logoReserve: CGFloat = 46
-            let rightReserve: CGFloat = 60
+            let rightReserve: CGFloat = 96
             let count = CGFloat(model.tabs.count)
             let room = max(ChromeTab.minWidth,geometry.size.width - leading - logoReserve - 24 - rightReserve)
             let width = model.tabs.isEmpty ? 0 : min(ChromeTab.maxWidth,max(ChromeTab.minWidth,(room + (count - 1) * ChromeTab.overlap) / count))
@@ -785,9 +788,12 @@ struct TabStrip: View {
                     }
                 }
                 Spacer(minLength:16)
-                SettingsButton().frame(width:32,height:32)
-                    .padding(.trailing,20)
-                    .frame(maxHeight:.infinity,alignment:.center)
+                HStack(spacing:4) {
+                    BookLibraryButton().frame(width:32,height:32)
+                    SettingsButton().frame(width:32,height:32)
+                }
+                .padding(.trailing,20)
+                .frame(maxHeight:.infinity,alignment:.center)
             }.padding(.leading,leading).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottomLeading)
         }.background(Color.adaptive(dark:NSColor.white.withAlphaComponent(0.025),light:NSColor.black.withAlphaComponent(0.028))).contentShape(Rectangle()).clipped()
     }
@@ -908,7 +914,7 @@ struct HomeArea: View {
     }
 }
 enum FileRow {
-    static func symbol(ext: String) -> String { if ext == "md" { return "doc.text" }; if ext == "pdf" { return "doc.richtext" }; if MediaKinds.images.contains(ext) { return "photo" }; if MediaKinds.videos.contains(ext) { return "film" }; if ext == ComponentStore.fileExtension { return "rectangle.grid.2x2" }; return "doc" }
+    static func symbol(ext: String) -> String { if ext == "md" { return "doc.text" }; if ext == "epub" { return "book.closed" }; if ext == "pdf" { return "doc.richtext" }; if MediaKinds.images.contains(ext) { return "photo" }; if MediaKinds.videos.contains(ext) { return "film" }; if ext == ComponentStore.fileExtension { return "rectangle.grid.2x2" }; return "doc" }
 }
 struct MoveToMenu: View {
     @EnvironmentObject var model: AppModel

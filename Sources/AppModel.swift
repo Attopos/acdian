@@ -346,6 +346,42 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         stickerLibraryRevision += 1
         refresh()
     }
+    func openBookLibrary() {
+        activeOverlay = .books
+    }
+    func openBook(_ relativePath: String) {
+        guard let root = index?.root else { return }
+        let entry = index?.files.first(where: { $0.relativePath == relativePath }) ?? Self.createdEntry(relativePath,at:root.appendingPathComponent(relativePath),root:root)
+        open(entry)
+    }
+    func importBooksToLibrary(urls: [URL]) {
+        guard let root = index?.root else { return }
+        let imported = BookStore.importBooks(from:urls,root:root)
+        if !imported.isEmpty {
+            bookLibraryRevision += 1
+            refresh()
+        }
+    }
+    func pickBooksForLibrary() {
+        guard index?.root != nil else { return }
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [UTType(filenameExtension:"epub"),.pdf].compactMap { $0 }
+        panel.prompt = localized("导入书籍")
+        guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
+        importBooksToLibrary(urls:panel.urls)
+    }
+    func deleteBookFromLibrary(_ relativePath: String) {
+        guard let root = index?.root else { return }
+        if selected?.relativePath == relativePath {
+            if let tab = tabs.first(where: { $0.path == relativePath }) { closeTab(tab.id) }
+            else { goHome() }
+        }
+        BookStore.deleteFromLibrary(relativePath:relativePath,root:root)
+        bookLibraryRevision += 1
+        refresh()
+    }
     #endif
     @Published private(set) var lastPageByModule: [String:String] = UserDefaults.standard.dictionary(forKey:"lastPageByModule") as? [String:String] ?? [:]
     func recordModuleLastPage(_ entry: VaultEntry) {
@@ -398,7 +434,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @Published var widePage: Bool = UserDefaults.standard.bool(forKey: "widePage") {
         didSet { preferences.set(widePage, forKey: "widePage") }
     }
-    enum ActiveOverlay: Equatable { case commands, jump, search, ai, settings, stickers }
+    enum ActiveOverlay: Equatable { case commands, jump, search, ai, settings, stickers, books }
     @Published var showBacklinks = false
     @Published var activeOverlay: ActiveOverlay? {
         didSet {
@@ -421,6 +457,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         get { activeOverlay == .stickers }
         set { if newValue { activeOverlay = .stickers } else if activeOverlay == .stickers { activeOverlay = nil } }
     }
+    var showingBookLibrary: Bool {
+        get { activeOverlay == .books }
+        set { if newValue { activeOverlay = .books } else if activeOverlay == .books { activeOverlay = nil } }
+    }
     var showingJump: Bool {
         get { activeOverlay == .jump }
         set { if newValue { activeOverlay = .jump } else if activeOverlay == .jump { activeOverlay = nil } }
@@ -430,6 +470,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         set { if newValue { activeOverlay = .search } else if activeOverlay == .search { activeOverlay = nil } }
     }
     @Published var stickerLibraryRevision = 0
+    @Published var bookLibraryRevision = 0
     let stickerState = StickerEditorState()
     var stickers: [HomepageSticker] {
         get { stickerState.stickers }
