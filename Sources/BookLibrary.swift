@@ -319,7 +319,7 @@ struct BookLibraryPage: View {
                     .font(.editorial(32,weight:.semibold))
                     .foregroundStyle(Color.ink)
                 if !books.isEmpty {
-                    Text("\(books.count) \(model.localized("册"))")
+                    Text(books.count == 1 ? model.localized("1 册") : model.localized("%@ 册",model.language.number(books.count)))
                         .font(.editorial(13.5))
                         .foregroundStyle(.secondary)
                 }

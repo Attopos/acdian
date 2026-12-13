@@ -1495,7 +1495,7 @@ struct EPUBPane: View {
                         Button { prefs.layout = mode } label: {
                             HStack(spacing:4) {
                                 Image(systemName:mode.icon).font(.system(size:10.5))
-                                Text(mode.label).font(.system(size:11.5,weight:on ? .semibold : .regular))
+                                Text(model.localized(mode.label)).font(.system(size:11.5,weight:on ? .semibold : .regular))
                             }
                             .foregroundStyle(on ? accent : Color.primary)
                             .padding(.horizontal,9).padding(.vertical,5)
@@ -1514,7 +1514,7 @@ struct EPUBPane: View {
                         ForEach(EPUBPageAnimation.allCases) { anim in
                             let on = prefs.animation == anim
                             Button { prefs.animation = anim } label: {
-                                Text(anim.label)
+                                Text(model.localized(anim.label))
                                     .font(.system(size:11.5,weight:on ? .semibold : .regular))
                                     .foregroundStyle(on ? accent : Color.primary)
                                     .padding(.horizontal,10).padding(.vertical,5)
@@ -1539,7 +1539,7 @@ struct EPUBPane: View {
                                     .fill(mode.swatchColor)
                                     .frame(width:26,height:26)
                                     .overlay(Circle().strokeBorder(on ? accent : Color.faint,lineWidth:on ? 2 : 1))
-                                Text(mode.label)
+                                Text(model.localized(mode.label))
                                     .font(.system(size:10.5,weight:on ? .semibold : .regular))
                                     .foregroundStyle(on ? accent : .secondary)
                             }
@@ -1559,7 +1559,7 @@ struct EPUBPane: View {
                     ForEach(EPUBFontFamily.allCases) { fam in
                         let on = prefs.font == fam
                         Button { prefs.font = fam } label: {
-                            Text(fam.label)
+                            Text(model.localized(fam.label))
                                 .font(.system(size:12,weight:on ? .semibold : .regular))
                                 .foregroundStyle(on ? accent : Color.primary)
                                 .frame(maxWidth:.infinity)
@@ -1596,7 +1596,7 @@ struct EPUBPane: View {
                     ForEach(EPUBMarginSize.allCases) { m in
                         let on = prefs.margin == m
                         Button { prefs.margin = m } label: {
-                            Text(m.label)
+                            Text(model.localized(m.label))
                                 .font(.system(size:11.5,weight:on ? .semibold : .regular))
                                 .foregroundStyle(on ? accent : Color.primary)
                                 .padding(.horizontal,11).padding(.vertical,5)
