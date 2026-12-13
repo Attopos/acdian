@@ -205,8 +205,8 @@ const icons={
   chevron:svg(['M7 5.5l4.5 4.5L7 14.5']),
   prompt:svg(['M4 6.5h12','M4 13.5h12','M8 4.5v4','M12 11.5v4'])
 };
-const GAP=10,CARD=324,COLUMN=356,HEADER=52;
-const COLUMN_GAP=40,TEXT_MIN=480,PAGE=900;
+const GAP=16,CARD=340,COLUMN=384,HEADER=52;
+const COLUMN_GAP=40,TEXT_MIN=460,PAGE=900;
 const collapsedKey='acdian.commentsCollapsed';
 const storedCollapsed=()=>{try{return localStorage.getItem(collapsedKey)==='1';}catch{return false;}};
 

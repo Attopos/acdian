@@ -79,7 +79,7 @@ const actions={
 export function installTouchCommands(view) {
   if(!isTouch())return;
   globalThis.acdianFormat=name=>{const run=actions[name];if(run){run(view);view.focus();}};
-  const COLUMN=352,TEXT=840;
+  const COLUMN=380,TEXT=840;
   const shift=()=>{const room=(innerWidth-TEXT)/2;document.documentElement.style.setProperty('--center-shift',(innerWidth>=1000&&room<COLUMN+16?Math.min(COLUMN+16-room,room):0)+'px');dispatchEvent(new Event('acdian-relayout'));};
   shift();
   let hold=null,origin=null;
