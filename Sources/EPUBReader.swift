@@ -642,6 +642,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     var systemDark = false
     var accentHex = "#d93b86"
     var bookTitle = ""
+    var uiLabels: [String:String] = [:]
 
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
         guard let reqURL = urlSchemeTask.request.url, let root = bookRoot else {
@@ -698,7 +699,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             "animation": prefs.animation.rawValue,
             "justify": prefs.justify,
             "indent": prefs.firstLineIndent,
-            "bookTitle": bookTitle
+            "bookTitle": bookTitle,
+            "ui": uiLabels
         ]
         guard let data = try? JSONSerialization.data(withJSONObject:obj),
               let str = String(data:data,encoding:.utf8) else { return "{}" }
@@ -984,7 +986,112 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           pointer-events: none;
         }
         ::selection {
-          background: color-mix(in srgb, var(--ac-heading) 22%, transparent);
+          background: rgba(235, 194, 72, 0.24);
+        }
+        html.ac-dark ::selection {
+          background: rgba(235, 194, 72, 0.28);
+        }
+        .ac-flow mark.ac-hl {
+          color: inherit !important;
+          padding: 1px 2px 1.5px 2px !important;
+          margin: 0 !important;
+          border-radius: 3px !important;
+          -webkit-box-decoration-break: clone;
+          box-decoration-break: clone;
+          cursor: pointer;
+          transition: background-color 140ms ease, box-shadow 240ms ease;
+        }
+        .ac-flow mark.ac-hl[data-color="yellow"] { background-color: rgba(246, 206, 68, 0.42) !important; }
+        .ac-flow mark.ac-hl[data-color="green"]  { background-color: rgba(120, 202, 128, 0.36) !important; }
+        .ac-flow mark.ac-hl[data-color="blue"]   { background-color: rgba(108, 180, 236, 0.34) !important; }
+        .ac-flow mark.ac-hl[data-color="pink"]   { background-color: rgba(238, 136, 174, 0.34) !important; }
+        html.ac-dark .ac-flow mark.ac-hl[data-color="yellow"] { background-color: rgba(226, 184, 58, 0.32) !important; }
+        html.ac-dark .ac-flow mark.ac-hl[data-color="green"]  { background-color: rgba(104, 186, 118, 0.30) !important; }
+        html.ac-dark .ac-flow mark.ac-hl[data-color="blue"]   { background-color: rgba(96, 166, 224, 0.30) !important; }
+        html.ac-dark .ac-flow mark.ac-hl[data-color="pink"]   { background-color: rgba(224, 118, 158, 0.30) !important; }
+        .ac-flow mark.ac-hl.ac-hl-flash {
+          box-shadow: 0 0 0 2px color-mix(in srgb, var(--ac-heading) 62%, transparent);
+        }
+        #ac-hl-pop {
+          position: fixed;
+          z-index: 60;
+          display: none;
+          flex-direction: column;
+          gap: 8px;
+          padding: 7px 10px;
+          border-radius: 10px;
+          background: rgba(252, 249, 243, 0.96);
+          border: 1px solid rgba(54, 47, 41, 0.12);
+          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+          backdrop-filter: blur(14px);
+          -webkit-backdrop-filter: blur(14px);
+          font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+          font-size: 12px;
+          color: #2f2924;
+          user-select: none;
+          -webkit-user-select: none;
+        }
+        html.ac-dark #ac-hl-pop {
+          background: rgba(34, 33, 31, 0.96);
+          border-color: rgba(255, 255, 255, 0.14);
+          box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+          color: #e6e3dc;
+        }
+        .ac-hl-row {
+          display: flex;
+          align-items: center;
+          gap: 7px;
+        }
+        .ac-hl-dot {
+          width: 18px;
+          height: 18px;
+          border-radius: 50%;
+          border: 1.5px solid rgba(0, 0, 0, 0.14);
+          cursor: pointer;
+          padding: 0;
+          transition: transform 110ms ease, box-shadow 110ms ease;
+        }
+        .ac-hl-dot:hover { transform: scale(1.12); }
+        .ac-hl-dot.active { box-shadow: 0 0 0 2px var(--ac-heading); }
+        .ac-hl-dot[data-c="yellow"] { background: #f2ca50; }
+        .ac-hl-dot[data-c="green"]  { background: #7cc984; }
+        .ac-hl-dot[data-c="blue"]   { background: #72b4e8; }
+        .ac-hl-dot[data-c="pink"]   { background: #ea88ac; }
+        .ac-hl-sep {
+          width: 1px;
+          height: 15px;
+          background: rgba(128, 120, 110, 0.25);
+          margin: 0 2px;
+        }
+        .ac-hl-btn {
+          border: none;
+          background: transparent;
+          color: inherit;
+          font-size: 11.5px;
+          padding: 3px 7px;
+          border-radius: 6px;
+          cursor: pointer;
+          white-space: nowrap;
+        }
+        .ac-hl-btn:hover { background: rgba(128, 120, 110, 0.14); }
+        .ac-hl-btn.danger { color: #c94545; }
+        .ac-hl-note-wrap {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+        }
+        .ac-hl-note-input {
+          width: 210px;
+          padding: 4px 8px;
+          border-radius: 6px;
+          border: 1px solid rgba(128, 120, 110, 0.28);
+          background: rgba(255, 255, 255, 0.72);
+          color: inherit;
+          font-size: 12px;
+          outline: none;
+        }
+        html.ac-dark .ac-hl-note-input {
+          background: rgba(255, 255, 255, 0.08);
         }
         </style>
         <script id="acdian-epub-bridge">
@@ -1011,7 +1118,10 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             flipping: false,
             wheelLockUntil: 0,
             wheelAccum: 0,
-            chromeShown: false
+            chromeShown: false,
+            highlights: [],
+            pendingSel: null,
+            activeHlId: null
           };
 
           var post = function(msg){
@@ -1058,11 +1168,15 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
                 '<div id="ac-leaf-back" class="ac-leaf-face"><div class="ac-face-body"></div><div class="ac-face-shade" id="ac-sh-back"></div></div>' +
               '</div>';
 
+            var hlPop = document.createElement('div');
+            hlPop.id = 'ac-hl-pop';
+
             body.appendChild(viewport);
             body.appendChild(topTitle);
             body.appendChild(numLeft);
             body.appendChild(numRight);
             body.appendChild(rig);
+            body.appendChild(hlPop);
 
             els = {
               viewport: viewport,
@@ -1072,6 +1186,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
               numLeft: numLeft,
               numRight: numRight,
               rig: rig,
+              hlPop: hlPop,
               underLeft: document.getElementById('ac-under-left'),
               underRight: document.getElementById('ac-under-right'),
               shLeft: document.getElementById('ac-sh-left'),
@@ -1427,18 +1542,316 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             }
 
             var fromSpread = state.spreadIndex;
-            setupFlipRig(fromSpread, target);
-            var maxDeg = state.isSpread ? -180 : -112;
-            var startDeg = delta > 0 ? 0 : maxDeg;
-            var endDeg = delta > 0 ? maxDeg : 0;
-            renderFlipAngle(startDeg);
-            animateFlipAngle(startDeg, endDeg, 430, function(){
-              state.spreadIndex = target;
-              syncStaticSpread();
-              els.rig.style.display = 'none';
-              reportMetrics();
+            hideHighlightPopover();
+            state.flipping = true;
+            post({
+              type: 'curlTurn',
+              forward: delta > 0,
+              originSpread: fromSpread,
+              targetSpread: target,
+              isSpread: state.isSpread,
+              isDark: !!state.prefs.dark
             });
           }
+
+          window.acdianEpubPreviewSpread = function(target) {
+            state.spreadIndex = Math.max(0, Math.min(state.spreadCount - 1, target));
+            syncStaticSpread();
+          };
+
+          window.acdianEpubFinishCurl = function(target, report) {
+            state.flipping = false;
+            state.spreadIndex = Math.max(0, Math.min(state.spreadCount - 1, target));
+            syncStaticSpread();
+            if (report) reportMetrics();
+          };
+
+          function hideHighlightPopover() {
+            state.pendingSel = null;
+            state.activeHlId = null;
+            if (els.hlPop) els.hlPop.style.display = 'none';
+          }
+
+          function positionPopover(rect) {
+            if (!els.hlPop || !rect) return;
+            els.hlPop.style.display = 'flex';
+            var pw = els.hlPop.offsetWidth || 220;
+            var ph = els.hlPop.offsetHeight || 38;
+            var left = Math.max(14, Math.min(state.vw - pw - 14, rect.left + rect.width / 2 - pw / 2));
+            var top = rect.top - ph - 10;
+            if (top < 14) top = Math.min(state.vh - ph - 14, rect.bottom + 10);
+            els.hlPop.style.left = Math.round(left) + 'px';
+            els.hlPop.style.top = Math.round(top) + 'px';
+          }
+
+          function chapterOffsetsForRange(range) {
+            var startNode = range.startContainer;
+            var el = startNode.nodeType === 1 ? startNode : startNode.parentElement;
+            var sec = el && el.closest ? el.closest('section.ac-chapter') : null;
+            if (!sec) return null;
+            var endEl = range.endContainer.nodeType === 1 ? range.endContainer : range.endContainer.parentElement;
+            var endSec = endEl && endEl.closest ? endEl.closest('section.ac-chapter') : null;
+            if (endSec !== sec) return null;
+            var chIdx = parseInt(sec.getAttribute('data-chapter') || '0', 10);
+            var pre = document.createRange();
+            pre.selectNodeContents(sec);
+            pre.setEnd(range.startContainer, range.startOffset);
+            var startOff = pre.toString().length;
+            var text = range.toString();
+            var endOff = startOff + text.length;
+            var rect = range.getBoundingClientRect();
+            var colIdx = state.isSpread ? state.spreadIndex * 2 : state.spreadIndex;
+            if (state.isSpread && rect && rect.left + rect.width / 2 >= state.vw / 2) {
+              colIdx = Math.min(state.totalCols - 1, colIdx + 1);
+            }
+            return {
+              chapterIndex: chIdx,
+              startOffset: startOff,
+              endOffset: endOff,
+              text: text,
+              pageNumber: colIdx + 1,
+              rect: rect
+            };
+          }
+
+          function unwrapAllHighlights() {
+            if (!els.content) return;
+            var marks = els.content.querySelectorAll('mark.ac-hl');
+            for (var i = 0; i < marks.length; i++) {
+              var m = marks[i];
+              var parent = m.parentNode;
+              if (!parent) continue;
+              while (m.firstChild) parent.insertBefore(m.firstChild, m);
+              parent.removeChild(m);
+              parent.normalize();
+            }
+          }
+
+          function wrapRangeInSection(sec, startOff, endOff, hlId, color) {
+            var walker = document.createTreeWalker(sec, NodeFilter.SHOW_TEXT, null);
+            var pos = 0;
+            var segments = [];
+            var node;
+            while ((node = walker.nextNode())) {
+              var len = node.nodeValue ? node.nodeValue.length : 0;
+              var nextPos = pos + len;
+              if (nextPos > startOff && pos < endOff) {
+                segments.push({
+                  node: node,
+                  s: Math.max(0, startOff - pos),
+                  e: Math.min(len, endOff - pos)
+                });
+              }
+              pos = nextPos;
+              if (pos >= endOff) break;
+            }
+            for (var i = segments.length - 1; i >= 0; i--) {
+              var seg = segments[i];
+              var target = seg.node;
+              if (seg.e < target.nodeValue.length) target.splitText(seg.e);
+              if (seg.s > 0) target = target.splitText(seg.s);
+              if (!target.nodeValue) continue;
+              var mark = document.createElement('mark');
+              mark.className = 'ac-hl';
+              mark.setAttribute('data-hl-id', hlId);
+              mark.setAttribute('data-color', color || 'yellow');
+              target.parentNode.insertBefore(mark, target);
+              mark.appendChild(target);
+            }
+          }
+
+          function renderAllHighlights() {
+            unwrapAllHighlights();
+            for (var i = 0; i < state.highlights.length; i++) {
+              var h = state.highlights[i];
+              var sec = document.getElementById('ac-ch-' + h.chapterIndex);
+              if (!sec) continue;
+              wrapRangeInSection(sec, h.startOffset, h.endOffset, h.id, h.color);
+            }
+          }
+
+          window.acdianEpubSetHighlights = function(list) {
+            ensureShell();
+            state.highlights = Array.isArray(list) ? list : [];
+            renderAllHighlights();
+          };
+
+          window.acdianEpubJumpHighlight = function(hlId) {
+            ensureShell();
+            var mark = els.content && els.content.querySelector('mark.ac-hl[data-hl-id="' + hlId + '"]');
+            if (!mark) return;
+            if (state.prefs.layout === 'scroll') {
+              mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            } else {
+              els.content.style.transition = 'none';
+              els.content.style.transform = 'translate3d(0, 0, 0)';
+              var frameLeft = els.frame.getBoundingClientRect().left;
+              var col = Math.max(0, Math.min(state.totalCols - 1, Math.floor((mark.getBoundingClientRect().left - frameLeft + 6) / state.colStep)));
+              state.spreadIndex = state.isSpread ? Math.floor(col / 2) : col;
+              syncStaticSpread();
+              reportMetrics();
+            }
+            var all = els.content.querySelectorAll('mark.ac-hl[data-hl-id="' + hlId + '"]');
+            for (var i = 0; i < all.length; i++) all[i].classList.add('ac-hl-flash');
+            setTimeout(function(){
+              for (var j = 0; j < all.length; j++) all[j].classList.remove('ac-hl-flash');
+            }, 1500);
+          };
+
+          function uiLabel(key, fallback) {
+            return (state.prefs.ui && state.prefs.ui[key]) || fallback;
+          }
+
+          function showSelectionPopover(selInfo) {
+            state.pendingSel = selInfo;
+            state.activeHlId = null;
+            var pop = els.hlPop;
+            if (!pop) return;
+            pop.innerHTML =
+              '<div class="ac-hl-row">' +
+                '<button class="ac-hl-dot" data-c="yellow"></button>' +
+                '<button class="ac-hl-dot" data-c="green"></button>' +
+                '<button class="ac-hl-dot" data-c="blue"></button>' +
+                '<button class="ac-hl-dot" data-c="pink"></button>' +
+                '<span class="ac-hl-sep"></span>' +
+                '<button class="ac-hl-btn" data-act="note">' + uiLabel('note', 'Note') + '</button>' +
+                '<button class="ac-hl-btn" data-act="copy">' + uiLabel('copy', 'Copy') + '</button>' +
+              '</div>';
+            positionPopover(selInfo.rect);
+          }
+
+          function showExistingHighlightPopover(hlId, rect, focusNote) {
+            var h = null;
+            for (var i = 0; i < state.highlights.length; i++) {
+              if (state.highlights[i].id === hlId) { h = state.highlights[i]; break; }
+            }
+            if (!h) return;
+            state.pendingSel = null;
+            state.activeHlId = hlId;
+            var pop = els.hlPop;
+            if (!pop) return;
+            var dots = ['yellow', 'green', 'blue', 'pink'].map(function(c){
+              return '<button class="ac-hl-dot' + (h.color === c ? ' active' : '') + '" data-c="' + c + '"></button>';
+            }).join('');
+            pop.innerHTML =
+              '<div class="ac-hl-row">' +
+                dots +
+                '<span class="ac-hl-sep"></span>' +
+                '<button class="ac-hl-btn" data-act="copyLink">' + uiLabel('copyLink', 'Copy Link') + '</button>' +
+                '<button class="ac-hl-btn" data-act="openNotes">' + uiLabel('notes', 'Notes') + '</button>' +
+                '<button class="ac-hl-btn danger" data-act="delete">' + uiLabel('delete', 'Delete') + '</button>' +
+              '</div>' +
+              '<div class="ac-hl-note-wrap">' +
+                '<input class="ac-hl-note-input" type="text" />' +
+              '</div>';
+            var input = pop.querySelector('.ac-hl-note-input');
+            if (input) {
+              input.placeholder = uiLabel('notePlaceholder', 'Add a note');
+              input.value = h.note || '';
+              input.addEventListener('keydown', function(ev){
+                ev.stopPropagation();
+                if (ev.key === 'Enter') {
+                  post({ type: 'highlightUpdate', id: hlId, color: h.color, note: input.value });
+                  hideHighlightPopover();
+                } else if (ev.key === 'Escape') {
+                  hideHighlightPopover();
+                }
+              });
+            }
+            positionPopover(rect);
+            if (focusNote && input) setTimeout(function(){ input.focus(); }, 20);
+          }
+
+          document.addEventListener('mousedown', function(e){
+            if (els.hlPop && els.hlPop.contains(e.target)) {
+              e.stopPropagation();
+              return;
+            }
+            if (els.hlPop && els.hlPop.style.display !== 'none') {
+              hideHighlightPopover();
+            }
+          }, true);
+
+          document.addEventListener('click', function(e){
+            if (els.hlPop && els.hlPop.contains(e.target)) {
+              var dot = e.target.closest && e.target.closest('.ac-hl-dot');
+              if (dot) {
+                var color = dot.getAttribute('data-c') || 'yellow';
+                if (state.pendingSel) {
+                  var info = state.pendingSel;
+                  window.getSelection()?.removeAllRanges();
+                  hideHighlightPopover();
+                  post({
+                    type: 'highlightAdd',
+                    chapterIndex: info.chapterIndex,
+                    startOffset: info.startOffset,
+                    endOffset: info.endOffset,
+                    pageNumber: info.pageNumber,
+                    text: info.text,
+                    color: color,
+                    note: ''
+                  });
+                } else if (state.activeHlId) {
+                  var curId = state.activeHlId;
+                  var inp = els.hlPop.querySelector('.ac-hl-note-input');
+                  post({ type: 'highlightUpdate', id: curId, color: color, note: inp ? inp.value : '' });
+                  hideHighlightPopover();
+                }
+                return;
+              }
+              var btn = e.target.closest && e.target.closest('.ac-hl-btn');
+              if (btn) {
+                var act = btn.getAttribute('data-act');
+                if (act === 'copy' && state.pendingSel) {
+                  post({ type: 'copyText', text: state.pendingSel.text });
+                  window.getSelection()?.removeAllRanges();
+                  hideHighlightPopover();
+                } else if (act === 'note' && state.pendingSel) {
+                  var info2 = state.pendingSel;
+                  var newId = 'hl_' + Math.random().toString(36).slice(2, 10);
+                  window.getSelection()?.removeAllRanges();
+                  post({
+                    type: 'highlightAdd',
+                    id: newId,
+                    chapterIndex: info2.chapterIndex,
+                    startOffset: info2.startOffset,
+                    endOffset: info2.endOffset,
+                    pageNumber: info2.pageNumber,
+                    text: info2.text,
+                    color: 'yellow',
+                    note: ''
+                  });
+                  setTimeout(function(){
+                    var mk = els.content && els.content.querySelector('mark.ac-hl[data-hl-id="' + newId + '"]');
+                    if (mk) showExistingHighlightPopover(newId, mk.getBoundingClientRect(), true);
+                  }, 60);
+                } else if (act === 'copyLink' && state.activeHlId) {
+                  post({ type: 'highlightCopyLink', id: state.activeHlId });
+                  hideHighlightPopover();
+                } else if (act === 'openNotes') {
+                  post({ type: 'openNotes' });
+                  hideHighlightPopover();
+                } else if (act === 'delete' && state.activeHlId) {
+                  post({ type: 'highlightDelete', id: state.activeHlId });
+                  hideHighlightPopover();
+                }
+                return;
+              }
+              return;
+            }
+            var mark = e.target && e.target.closest ? e.target.closest('mark.ac-hl') : null;
+            if (mark) {
+              var sel = window.getSelection && window.getSelection();
+              if (!sel || sel.isCollapsed) {
+                var hid = mark.getAttribute('data-hl-id');
+                if (hid) {
+                  e.stopPropagation();
+                  showExistingHighlightPopover(hid, mark.getBoundingClientRect(), false);
+                  return;
+                }
+              }
+            }
+          });
 
           function currentFraction() {
             if (state.prefs.layout === 'scroll') {
@@ -1564,8 +1977,9 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
 
           var drag = null;
           document.addEventListener('mousedown', function(e){
+            if (els.hlPop && els.hlPop.contains(e.target)) return;
             if (e.button !== 0 || state.prefs.layout === 'scroll' || state.flipping) return;
-            if (e.target && e.target.closest && e.target.closest('a[href]')) return;
+            if (e.target && e.target.closest && e.target.closest('a[href], mark.ac-hl')) return;
             var ratio = e.clientX / Math.max(1, state.vw);
             if (ratio < 0.78 && ratio > 0.22) return;
             var forward = ratio >= 0.78;
@@ -1574,11 +1988,11 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             drag = {
               startX: e.clientX,
               startY: e.clientY,
+              origin: state.spreadIndex,
               forward: forward,
               target: target,
               startedRig: false,
-              maxDeg: state.isSpread ? -180 : -112,
-              curDeg: forward ? 0 : (state.isSpread ? -180 : -112)
+              progress: forward ? 0 : 1
             };
           });
 
@@ -1588,40 +2002,64 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             if (!drag.startedRig) {
               if (Math.hypot(dx, e.clientY - drag.startY) < 6) return;
               if (state.prefs.animation !== 'curl') return;
-              setupFlipRig(state.spreadIndex, drag.target);
               drag.startedRig = true;
+              state.flipping = true;
+              hideHighlightPopover();
               window.getSelection()?.removeAllRanges();
+              post({
+                type: 'curlDragStart',
+                forward: drag.forward,
+                originSpread: drag.origin,
+                targetSpread: drag.target,
+                isSpread: state.isSpread,
+                isDark: !!state.prefs.dark
+              });
             }
-            var span = Math.max(180, state.vw * 0.56);
+            var span = Math.max(220, state.vw * 0.64);
             var p = drag.forward ? Math.min(1, Math.max(0, -dx / span)) : Math.min(1, Math.max(0, dx / span));
-            drag.curDeg = drag.forward ? (drag.maxDeg * p) : (drag.maxDeg * (1 - p));
-            renderFlipAngle(drag.curDeg);
+            var yNorm = (e.clientY / Math.max(1, state.vh)) - 0.5;
+            var angle = Math.max(-0.24, Math.min(0.24, -yNorm * 0.42));
+            drag.progress = drag.forward ? p : (1 - p);
+            post({ type: 'curlDragMove', progress: drag.progress, angle: angle });
           });
 
           window.addEventListener('mouseup', function(e){
-            if (!drag) return;
-            var d = drag;
-            drag = null;
-            if (!d.startedRig) {
-              var sel = window.getSelection && window.getSelection();
-              if (sel && !sel.isCollapsed) return;
-              if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 6) {
-                turnPage(d.forward ? 1 : -1);
+            if (drag) {
+              var d = drag;
+              drag = null;
+              if (!d.startedRig) {
+                var sel = window.getSelection && window.getSelection();
+                if (sel && !sel.isCollapsed) {
+                  var info0 = chapterOffsetsForRange(sel.getRangeAt(0));
+                  if (info0 && info0.text.trim().length > 0) showSelectionPopover(info0);
+                  return;
+                }
+                if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 6) {
+                  turnPage(d.forward ? 1 : -1);
+                }
+                return;
               }
+              var moved = d.forward ? d.progress : (1 - d.progress);
+              var commit = moved >= 0.22;
+              post({
+                type: 'curlDragEnd',
+                commit: commit,
+                forward: d.forward,
+                originSpread: d.origin,
+                targetSpread: d.target
+              });
               return;
             }
-            var progress = d.forward ? (d.curDeg / d.maxDeg) : (1 - d.curDeg / d.maxDeg);
-            var commit = progress >= 0.20;
-            var endDeg = commit ? (d.forward ? d.maxDeg : 0) : (d.forward ? 0 : d.maxDeg);
-            var dur = Math.max(120, Math.round(Math.abs(endDeg - d.curDeg) / Math.abs(d.maxDeg) * 340));
-            animateFlipAngle(d.curDeg, endDeg, dur, function(){
-              if (commit) {
-                state.spreadIndex = d.target;
-                syncStaticSpread();
-                reportMetrics();
+            if (els.hlPop && els.hlPop.contains(e.target)) return;
+            setTimeout(function(){
+              var sel2 = window.getSelection && window.getSelection();
+              if (!sel2 || sel2.isCollapsed || sel2.rangeCount === 0) return;
+              var range = sel2.getRangeAt(0);
+              var info = chapterOffsetsForRange(range);
+              if (info && info.text.trim().length > 0) {
+                showSelectionPopover(info);
               }
-              els.rig.style.display = 'none';
-            });
+            }, 10);
           });
 
           document.addEventListener('click', function(e){
@@ -1682,19 +2120,52 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 }
 
+final class EPUBHostView: NSView {
+    let webView: WKWebView
+    let curlView: EPUBPageCurlView
+
+    init(configuration: WKWebViewConfiguration) {
+        self.webView = WKWebView(frame:.zero,configuration:configuration)
+        self.curlView = EPUBPageCurlView(frame:.zero)
+        super.init(frame:.zero)
+        webView.setValue(false,forKey:"drawsBackground")
+        webView.autoresizingMask = [.width,.height]
+        curlView.autoresizingMask = [.width,.height]
+        addSubview(webView)
+        addSubview(curlView)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) not supported")
+    }
+
+    override func layout() {
+        super.layout()
+        webView.frame = bounds
+        curlView.frame = bounds
+    }
+}
+
 struct EPUBWebView: NSViewRepresentable {
     let book: EPUBBook
-    let jumpSignal: (id: Int, elementID: String?, fraction: Double?)
+    let jumpSignal: (id: Int, elementID: String?, fraction: Double?, highlightID: String?)
     let turnSignal: (id: Int, delta: Int)
+    let highlightsJSON: String
+    let uiLabels: [String:String]
     let prefs: EPUBPreferences
     let systemDark: Bool
     let accentHex: String
     let onMetrics: (Int, Int, Int, Double) -> Void
     let onChromeHover: (Bool) -> Void
+    let onHighlightAdd: (String?, Int, Int, Int, Int, String, EPUBHighlightColor, String) -> Void
+    let onHighlightUpdate: (String, EPUBHighlightColor, String) -> Void
+    let onHighlightDelete: (String) -> Void
+    let onHighlightCopyLink: (String) -> Void
+    let onOpenNotes: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(parent:self) }
 
-    func makeNSView(context: Context) -> WKWebView {
+    func makeNSView(context: Context) -> EPUBHostView {
         let config = WKWebViewConfiguration()
         let handler = EPUBSchemeHandler()
         handler.bookRoot = book.extractedRoot
@@ -1702,18 +2173,19 @@ struct EPUBWebView: NSViewRepresentable {
         handler.systemDark = systemDark
         handler.accentHex = accentHex
         handler.bookTitle = book.title
+        handler.uiLabels = uiLabels
         context.coordinator.schemeHandler = handler
         config.setURLSchemeHandler(handler,forURLScheme:"acdian-epub")
         config.userContentController.add(context.coordinator,name:"acdianEpub")
-        let web = WKWebView(frame:.zero,configuration:config)
-        web.setValue(false,forKey:"drawsBackground")
-        web.navigationDelegate = context.coordinator
-        context.coordinator.webView = web
+        let host = EPUBHostView(configuration:config)
+        host.webView.navigationDelegate = context.coordinator
+        context.coordinator.webView = host.webView
+        context.coordinator.curlView = host.curlView
         context.coordinator.loadBookIfNeeded(book:book,initialJump:jumpSignal)
-        return web
+        return host
     }
 
-    func updateNSView(_ webView: WKWebView, context: Context) {
+    func updateNSView(_ host: EPUBHostView, context: Context) {
         let c = context.coordinator
         c.parent = self
         c.schemeHandler?.bookRoot = book.extractedRoot
@@ -1721,15 +2193,21 @@ struct EPUBWebView: NSViewRepresentable {
         c.schemeHandler?.systemDark = systemDark
         c.schemeHandler?.accentHex = accentHex
         c.schemeHandler?.bookTitle = book.title
+        c.schemeHandler?.uiLabels = uiLabels
         let loaded = c.loadBookIfNeeded(book:book,initialJump:jumpSignal)
         if !loaded {
-            if c.lastPrefs != prefs || c.lastSystemDark != systemDark || c.lastAccent != accentHex {
+            if c.lastPrefs != prefs || c.lastSystemDark != systemDark || c.lastAccent != accentHex || c.lastUILabels != uiLabels {
                 c.lastPrefs = prefs
                 c.lastSystemDark = systemDark
                 c.lastAccent = accentHex
+                c.lastUILabels = uiLabels
                 if let json = c.schemeHandler?.prefsJSON() {
-                    webView.evaluateJavaScript("window.acdianEpubApplyPrefs && window.acdianEpubApplyPrefs(\(json))")
+                    host.webView.evaluateJavaScript("window.acdianEpubApplyPrefs && window.acdianEpubApplyPrefs(\(json))")
                 }
+            }
+            if c.lastHighlightsJSON != highlightsJSON {
+                c.lastHighlightsJSON = highlightsJSON
+                c.pushHighlights(highlightsJSON)
             }
             if c.lastJumpID != jumpSignal.id {
                 c.lastJumpID = jumpSignal.id
@@ -1738,56 +2216,78 @@ struct EPUBWebView: NSViewRepresentable {
             if c.lastTurnID != turnSignal.id {
                 c.lastTurnID = turnSignal.id
                 if turnSignal.delta != 0 {
-                    webView.evaluateJavaScript("window.acdianEpubTurn && window.acdianEpubTurn(\(turnSignal.delta))")
+                    host.webView.evaluateJavaScript("window.acdianEpubTurn && window.acdianEpubTurn(\(turnSignal.delta))")
                 }
             }
         }
     }
 
-    static func dismantleNSView(_ webView: WKWebView, coordinator: Coordinator) {
-        webView.configuration.userContentController.removeScriptMessageHandler(forName:"acdianEpub")
-        webView.navigationDelegate = nil
+    static func dismantleNSView(_ host: EPUBHostView, coordinator: Coordinator) {
+        host.curlView.hideAndRelease()
+        host.webView.configuration.userContentController.removeScriptMessageHandler(forName:"acdianEpub")
+        host.webView.navigationDelegate = nil
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         var parent: EPUBWebView
         weak var webView: WKWebView?
+        weak var curlView: EPUBPageCurlView?
         var schemeHandler: EPUBSchemeHandler?
         var loadedBookRoot: URL?
-        var pendingJumpAfterReady: (id: Int, elementID: String?, fraction: Double?)?
+        var pendingJumpAfterReady: (id: Int, elementID: String?, fraction: Double?, highlightID: String?)?
         var lastPrefs: EPUBPreferences
         var lastSystemDark: Bool
         var lastAccent: String
+        var lastUILabels: [String:String]
+        var lastHighlightsJSON: String
         var lastJumpID: Int
         var lastTurnID: Int
+
+        private var curlSessionID = 0
+        private var dragReady = false
+        private var dragLatestProgress: Float?
+        private var dragLatestAngle: Float = -0.10
+        private var dragPendingEnd: (commit: Bool, forward: Bool, origin: Int, target: Int)?
 
         init(parent: EPUBWebView) {
             self.parent = parent
             self.lastPrefs = parent.prefs
             self.lastSystemDark = parent.systemDark
             self.lastAccent = parent.accentHex
+            self.lastUILabels = parent.uiLabels
+            self.lastHighlightsJSON = parent.highlightsJSON
             self.lastJumpID = parent.jumpSignal.id
             self.lastTurnID = parent.turnSignal.id
         }
 
         @discardableResult
-        func loadBookIfNeeded(book: EPUBBook, initialJump: (id: Int, elementID: String?, fraction: Double?)) -> Bool {
+        func loadBookIfNeeded(book: EPUBBook, initialJump: (id: Int, elementID: String?, fraction: Double?, highlightID: String?)) -> Bool {
             if loadedBookRoot == book.extractedRoot { return false }
             loadedBookRoot = book.extractedRoot
             pendingJumpAfterReady = initialJump
             lastPrefs = parent.prefs
             lastSystemDark = parent.systemDark
             lastAccent = parent.accentHex
+            lastUILabels = parent.uiLabels
+            lastHighlightsJSON = parent.highlightsJSON
             lastJumpID = initialJump.id
             lastTurnID = parent.turnSignal.id
+            curlView?.hideAndRelease()
             if let url = URL(string:"acdian-epub://book/\(book.unifiedHTMLPath)") {
                 webView?.load(URLRequest(url:url))
             }
             return true
         }
 
-        func applyJump(_ jump: (id: Int, elementID: String?, fraction: Double?)) {
-            if let elID = jump.elementID, !elID.isEmpty {
+        func pushHighlights(_ json: String) {
+            webView?.evaluateJavaScript("window.acdianEpubSetHighlights && window.acdianEpubSetHighlights(\(json))")
+        }
+
+        func applyJump(_ jump: (id: Int, elementID: String?, fraction: Double?, highlightID: String?)) {
+            if let hlID = jump.highlightID, !hlID.isEmpty {
+                let escaped = hlID.replacingOccurrences(of:"'",with:"\\'")
+                webView?.evaluateJavaScript("window.acdianEpubJumpHighlight && window.acdianEpubJumpHighlight('\(escaped)')")
+            } else if let elID = jump.elementID, !elID.isEmpty {
                 let escaped = elID.replacingOccurrences(of:"'",with:"\\'")
                 webView?.evaluateJavaScript("window.acdianEpubJumpElement && window.acdianEpubJumpElement('\(escaped)')")
             } else if let frac = jump.fraction {
@@ -1795,10 +2295,106 @@ struct EPUBWebView: NSViewRepresentable {
             }
         }
 
+        private func handleCurlTurn(forward: Bool, target: Int, isSpread: Bool, isDark: Bool) {
+            guard let webView, let curlView, curlView.isReady else {
+                webView?.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(target), true)")
+                return
+            }
+            curlSessionID += 1
+            let sid = curlSessionID
+            webView.takeSnapshot(with:nil) { [weak self] curImg, _ in
+                guard let self, self.curlSessionID == sid, let curImg, let curTex = curlView.makeTexture(from:curImg) else {
+                    webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(target), true)")
+                    return
+                }
+                curlView.prepare(front:curTex,back:curTex,initialProgress:0,angle:0,isSpread:isSpread,isDark:isDark)
+                webView.evaluateJavaScript("window.acdianEpubPreviewSpread && window.acdianEpubPreviewSpread(\(target))") { _, _ in
+                    DispatchQueue.main.asyncAfter(deadline:.now() + 0.018) { [weak self] in
+                        guard let self, self.curlSessionID == sid else { return }
+                        webView.takeSnapshot(with:nil) { [weak self] destImg, _ in
+                            guard let self, self.curlSessionID == sid, let destImg, let destTex = curlView.makeTexture(from:destImg) else {
+                                curlView.hideAndRelease()
+                                webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(target), true)")
+                                return
+                            }
+                            let front = forward ? curTex : destTex
+                            let back = forward ? destTex : curTex
+                            let startP: Float = forward ? 0.0 : 1.0
+                            let endP: Float = forward ? 1.0 : 0.0
+                            let angle: Float = forward ? -0.11 : 0.09
+                            curlView.prepare(front:front,back:back,initialProgress:startP,angle:angle,isSpread:isSpread,isDark:isDark)
+                            curlView.animate(to:endP,duration:0.48) { [weak self] in
+                                guard let self, self.curlSessionID == sid else { return }
+                                curlView.hideAndRelease()
+                                webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(target), true)")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private func handleCurlDragStart(forward: Bool, origin: Int, target: Int, isSpread: Bool, isDark: Bool) {
+            guard let webView, let curlView, curlView.isReady else { return }
+            curlSessionID += 1
+            let sid = curlSessionID
+            dragReady = false
+            dragLatestProgress = forward ? 0.0 : 1.0
+            dragLatestAngle = forward ? -0.10 : 0.08
+            dragPendingEnd = nil
+            webView.takeSnapshot(with:nil) { [weak self] curImg, _ in
+                guard let self, self.curlSessionID == sid, let curImg, let curTex = curlView.makeTexture(from:curImg) else { return }
+                curlView.prepare(front:curTex,back:curTex,initialProgress:0,angle:0,isSpread:isSpread,isDark:isDark)
+                webView.evaluateJavaScript("window.acdianEpubPreviewSpread && window.acdianEpubPreviewSpread(\(target))") { _, _ in
+                    DispatchQueue.main.asyncAfter(deadline:.now() + 0.018) { [weak self] in
+                        guard let self, self.curlSessionID == sid else { return }
+                        webView.takeSnapshot(with:nil) { [weak self] destImg, _ in
+                            guard let self, self.curlSessionID == sid, let destImg, let destTex = curlView.makeTexture(from:destImg) else {
+                                curlView.hideAndRelease()
+                                webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(origin), false)")
+                                return
+                            }
+                            let front = forward ? curTex : destTex
+                            let back = forward ? destTex : curTex
+                            let initP = self.dragLatestProgress ?? (forward ? 0.0 : 1.0)
+                            curlView.prepare(front:front,back:back,initialProgress:initP,angle:self.dragLatestAngle,isSpread:isSpread,isDark:isDark)
+                            self.dragReady = true
+                            if let pending = self.dragPendingEnd {
+                                self.dragPendingEnd = nil
+                                self.finishCurlDrag(commit:pending.commit,forward:pending.forward,origin:pending.origin,target:pending.target,sid:sid)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private func finishCurlDrag(commit: Bool, forward: Bool, origin: Int, target: Int, sid: Int) {
+            guard let webView, let curlView else { return }
+            let endP: Float = commit ? (forward ? 1.0 : 0.0) : (forward ? 0.0 : 1.0)
+            let curP = dragLatestProgress ?? (forward ? 0.0 : 1.0)
+            let dur = max(0.16, Double(abs(endP - curP)) * 0.42)
+            curlView.animate(to:endP,duration:dur) { [weak self] in
+                guard let self, self.curlSessionID == sid else { return }
+                if commit {
+                    curlView.hideAndRelease()
+                    webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(target), true)")
+                } else {
+                    webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(origin), false)") { _, _ in
+                        DispatchQueue.main.asyncAfter(deadline:.now() + 0.016) { [weak self] in
+                            guard let self, self.curlSessionID == sid else { return }
+                            curlView.hideAndRelease()
+                        }
+                    }
+                }
+            }
+        }
+
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let body = message.body as? [String:Any], let type = body["type"] as? String else { return }
             switch type {
             case "ready":
+                pushHighlights(lastHighlightsJSON)
                 if let jump = pendingJumpAfterReady {
                     pendingJumpAfterReady = nil
                     applyJump(jump)
@@ -1813,6 +2409,69 @@ struct EPUBWebView: NSViewRepresentable {
                 if let show = body["show"] as? Bool {
                     parent.onChromeHover(show)
                 }
+            case "curlTurn":
+                let forward = body["forward"] as? Bool ?? true
+                let target = body["targetSpread"] as? Int ?? 0
+                let isSpread = body["isSpread"] as? Bool ?? true
+                let isDark = body["isDark"] as? Bool ?? false
+                handleCurlTurn(forward:forward,target:target,isSpread:isSpread,isDark:isDark)
+            case "curlDragStart":
+                let forward = body["forward"] as? Bool ?? true
+                let origin = body["originSpread"] as? Int ?? 0
+                let target = body["targetSpread"] as? Int ?? 0
+                let isSpread = body["isSpread"] as? Bool ?? true
+                let isDark = body["isDark"] as? Bool ?? false
+                handleCurlDragStart(forward:forward,origin:origin,target:target,isSpread:isSpread,isDark:isDark)
+            case "curlDragMove":
+                let p = Float(body["progress"] as? Double ?? 0)
+                let angle = Float(body["angle"] as? Double ?? -0.10)
+                dragLatestProgress = p
+                dragLatestAngle = angle
+                if dragReady {
+                    curlView?.updateInteractive(progress:p,angle:angle)
+                }
+            case "curlDragEnd":
+                let commit = body["commit"] as? Bool ?? false
+                let forward = body["forward"] as? Bool ?? true
+                let origin = body["originSpread"] as? Int ?? 0
+                let target = body["targetSpread"] as? Int ?? 0
+                if dragReady {
+                    finishCurlDrag(commit:commit,forward:forward,origin:origin,target:target,sid:curlSessionID)
+                } else {
+                    dragPendingEnd = (commit,forward,origin,target)
+                }
+            case "highlightAdd":
+                let customID = body["id"] as? String
+                let chIdx = body["chapterIndex"] as? Int ?? 0
+                let startOff = body["startOffset"] as? Int ?? 0
+                let endOff = body["endOffset"] as? Int ?? 0
+                let pageNum = body["pageNumber"] as? Int ?? 1
+                let text = body["text"] as? String ?? ""
+                let colorRaw = body["color"] as? String ?? "yellow"
+                let color = EPUBHighlightColor(rawValue:colorRaw) ?? .yellow
+                let note = body["note"] as? String ?? ""
+                parent.onHighlightAdd(customID,chIdx,startOff,endOff,pageNum,text,color,note)
+            case "highlightUpdate":
+                if let id = body["id"] as? String {
+                    let color = EPUBHighlightColor(rawValue:body["color"] as? String ?? "yellow") ?? .yellow
+                    let note = body["note"] as? String ?? ""
+                    parent.onHighlightUpdate(id,color,note)
+                }
+            case "highlightDelete":
+                if let id = body["id"] as? String {
+                    parent.onHighlightDelete(id)
+                }
+            case "highlightCopyLink":
+                if let id = body["id"] as? String {
+                    parent.onHighlightCopyLink(id)
+                }
+            case "copyText":
+                if let text = body["text"] as? String {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(text,forType:.string)
+                }
+            case "openNotes":
+                parent.onOpenNotes()
             case "external":
                 if let href = body["href"] as? String, let url = URL(string:href) {
                     NSWorkspace.shared.open(url)
@@ -1835,8 +2494,9 @@ struct EPUBPane: View {
     @State private var pageIndex = 0
     @State private var pageCount = 1
     @State private var overallFraction: Double = 0
-    @State private var jumpSignal: (id: Int, elementID: String?, fraction: Double?) = (0, nil, nil)
+    @State private var jumpSignal: (id: Int, elementID: String?, fraction: Double?, highlightID: String?) = (0, nil, nil, nil)
     @State private var turnSignal: (id: Int, delta: Int) = (0, 0)
+    @State private var highlights: [EPUBHighlight] = []
     @State private var showTOC = false
     @State private var showAppearance = false
     @State private var topBarHovered = false
@@ -1877,6 +2537,15 @@ struct EPUBPane: View {
                             book:book,
                             jumpSignal:jumpSignal,
                             turnSignal:turnSignal,
+                            highlightsJSON:EPUBHighlightStore.jsonString(for:highlights),
+                            uiLabels:[
+                                "note": model.localized("批注"),
+                                "copy": model.localized("复制"),
+                                "copyLink": model.localized("复制链接"),
+                                "notes": model.localized("书摘"),
+                                "delete": model.localized("删除"),
+                                "notePlaceholder": model.localized("添加批注（回车保存）")
+                            ],
                             prefs:prefs,
                             systemDark:scheme == .dark,
                             accentHex:accentHex,
@@ -1891,6 +2560,50 @@ struct EPUBPane: View {
                                 if webNearTop != near {
                                     withAnimation(.easeOut(duration:0.18)) { webNearTop = near }
                                 }
+                            },
+                            onHighlightAdd:{ customID, chIdx, startOff, endOff, pageNum, text, color, note in
+                                guard let root = model.index?.root else { return }
+                                let chTitle = (chIdx >= 0 && chIdx < book.chapters.count) ? book.chapters[chIdx].title : ""
+                                let hlID = customID ?? ("hl_" + String(UUID().uuidString.prefix(8)).lowercased())
+                                let item = EPUBHighlight(
+                                    id:hlID,
+                                    bookRelativePath:relativePath,
+                                    chapterIndex:chIdx,
+                                    chapterTitle:chTitle,
+                                    pageNumber:pageNum,
+                                    startOffset:startOff,
+                                    endOffset:endOff,
+                                    text:text,
+                                    note:note,
+                                    color:color,
+                                    createdAt:Date()
+                                )
+                                let res = EPUBHighlightStore.upsert(item,bookTitle:book.title,author:book.author,root:root)
+                                highlights = res.highlights
+                                model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
+                            },
+                            onHighlightUpdate:{ id, color, note in
+                                guard let root = model.index?.root, var existing = highlights.first(where: { $0.id == id }) else { return }
+                                existing.color = color
+                                existing.note = note
+                                let res = EPUBHighlightStore.upsert(existing,bookTitle:book.title,author:book.author,root:root)
+                                highlights = res.highlights
+                                model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
+                            },
+                            onHighlightDelete:{ id in
+                                guard let root = model.index?.root else { return }
+                                let res = EPUBHighlightStore.delete(id:id,bookRelativePath:relativePath,bookTitle:book.title,author:book.author,root:root)
+                                highlights = res.highlights
+                                model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
+                            },
+                            onHighlightCopyLink:{ id in
+                                let label = "《\(book.title)》"
+                                let link = EPUBHighlightStore.deepLink(bookRelativePath:relativePath,highlightID:id,label:label)
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(link,forType:.string)
+                            },
+                            onOpenNotes:{
+                                model.openBookNotes(bookTitle:book.title,bookRelativePath:relativePath,author:book.author)
                             }
                         )
                         .frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -1918,10 +2631,22 @@ struct EPUBPane: View {
         }
         .background(readerBackground)
         .onChange(of:prefs) { _, updated in updated.save() }
+        .onChange(of:model.anchor) { _, next in
+            if next.hasPrefix("hl=") {
+                let hlID = String(next.dropFirst(3))
+                jumpSignal = (jumpSignal.id + 1, nil, nil, hlID)
+                model.anchor = ""
+            }
+        }
         .task(id:url) {
             loadError = nil
             do {
                 let loaded = try await Task.detached(priority:.userInitiated) { try EPUBParser.openBook(at:url) }.value
+                if let root = model.index?.root {
+                    highlights = EPUBHighlightStore.load(bookRelativePath:relativePath,root:root)
+                }
+                let anchorHL: String? = model.anchor.hasPrefix("hl=") ? String(model.anchor.dropFirst(3)) : nil
+                if anchorHL != nil { model.anchor = "" }
                 let saved = BookStore.progress(for:relativePath)
                 let startFrac: Double
                 if let saved {
@@ -1934,7 +2659,11 @@ struct EPUBPane: View {
                     startFrac = 0
                 }
                 overallFraction = startFrac
-                jumpSignal = (jumpSignal.id + 1, nil, startFrac > 0.001 ? startFrac : nil)
+                if let anchorHL {
+                    jumpSignal = (jumpSignal.id + 1, nil, nil, anchorHL)
+                } else {
+                    jumpSignal = (jumpSignal.id + 1, nil, startFrac > 0.001 ? startFrac : nil, nil)
+                }
                 book = loaded
             } catch {
                 loadError = error.localizedDescription
@@ -1978,7 +2707,7 @@ struct EPUBPane: View {
                             get:{ overallFraction },
                             set:{ next in
                                 overallFraction = next
-                                jumpSignal = (jumpSignal.id + 1, nil, next)
+                                jumpSignal = (jumpSignal.id + 1, nil, next, nil)
                             }
                         ),
                         in:0...1
@@ -1992,6 +2721,23 @@ struct EPUBPane: View {
                         .frame(minWidth:30,alignment:.trailing)
                 }
             }
+
+            Button {
+                model.openBookNotes(bookTitle:book.title,bookRelativePath:relativePath,author:book.author)
+            } label: {
+                HStack(spacing:4) {
+                    Image(systemName:"highlighter").font(.system(size:12,weight:.medium))
+                    if !highlights.isEmpty {
+                        Text("\(highlights.count)").font(.system(size:11).monospacedDigit())
+                    }
+                }
+                .foregroundStyle(fg)
+                .padding(.horizontal,8)
+                .frame(height:28)
+                .background(Color.primary.opacity(0.04),in:RoundedRectangle(cornerRadius:7,style:.continuous))
+            }
+            .buttonStyle(.plain)
+            .help(model.localized("打开书摘笔记"))
 
             Button { showAppearance.toggle() } label: {
                 Text("Aa")
@@ -2199,7 +2945,7 @@ struct EPUBPane: View {
                         Button {
                             let targetID = item.fragment.map { "ac-c\(item.chapterIndex)-\($0)" } ?? "ac-ch-\(item.chapterIndex)"
                             chapterIndex = item.chapterIndex
-                            jumpSignal = (jumpSignal.id + 1, targetID, nil)
+                            jumpSignal = (jumpSignal.id + 1, targetID, nil, nil)
                         } label: {
                             Text(item.title)
                                 .font(item.depth == 0 ? .editorial(12.5,weight:isCurrent ? .semibold : .medium) : .editorial(12,weight:isCurrent ? .semibold : .regular))

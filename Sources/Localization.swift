@@ -380,7 +380,13 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         "上一章": ("Previous chapter", "Capítulo anterior"),
         "下一章": ("Next chapter", "Capítulo siguiente"),
         "正在打开电子书…": ("Opening book…", "Abriendo libro…"),
-        "在系统默认应用中打开": ("Open in Default App", "Abrir en la app predeterminada")
+        "在系统默认应用中打开": ("Open in Default App", "Abrir en la app predeterminada"),
+        "打开书摘笔记": ("Open Highlights Note", "Abrir notas de subrayado"),
+        "批注": ("Note", "Nota"),
+        "复制": ("Copy", "Copiar"),
+        "复制链接": ("Copy Link", "Copiar enlace"),
+        "书摘": ("Notes", "Notas"),
+        "添加批注（回车保存）": ("Add a note (Return to save)", "Añadir nota (Enter para guardar)")
     ]
 }
 

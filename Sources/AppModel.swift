@@ -356,6 +356,37 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let entry = index?.files.first(where: { $0.relativePath == relativePath }) ?? Self.createdEntry(relativePath,at:root.appendingPathComponent(relativePath),root:root)
         open(entry)
     }
+    func registerBookNotes(relativePath: String, content: String) {
+        guard let root = index?.root else { return }
+        let url = root.appendingPathComponent(relativePath)
+        if var updated = index {
+            if !updated.files.contains(where: { $0.relativePath == relativePath }) {
+                var prefix = ""
+                for folderName in relativePath.split(separator:"/").dropLast().map(String.init) {
+                    prefix = prefix.isEmpty ? folderName : prefix + "/" + folderName
+                    if Self.entry(prefix,in:updated.entries) == nil { updated = updated.addingFolder(prefix) }
+                }
+                let entry = Self.createdEntry(relativePath,at:url,root:root)
+                index = updated.addingFile(entry)
+                searchSaved(entry.id,content)
+            } else if let existing = updated.files.first(where: { $0.relativePath == relativePath }) {
+                searchSaved(existing.id,content)
+            }
+        }
+    }
+    func openBookNotes(bookTitle: String, bookRelativePath: String, author: String) {
+        guard let root = index?.root else { return }
+        let relPath = EPUBHighlightStore.notesRelativePath(bookTitle:bookTitle)
+        let url = root.appendingPathComponent(relPath)
+        if !FileManager.default.fileExists(atPath:url.path) {
+            let existing = EPUBHighlightStore.load(bookRelativePath:bookRelativePath,root:root)
+            let (_, md) = EPUBHighlightStore.writeMarkdown(highlights:existing,bookRelativePath:bookRelativePath,bookTitle:bookTitle,author:author,root:root)
+            registerBookNotes(relativePath:relPath,content:md)
+        }
+        showingBookLibrary = false
+        let entry = index?.files.first(where: { $0.relativePath == relPath }) ?? Self.createdEntry(relPath,at:url,root:root)
+        open(entry)
+    }
     func importBooksToLibrary(urls: [URL]) {
         guard let root = index?.root else { return }
         let imported = BookStore.importBooks(from:urls,root:root)
