@@ -2242,6 +2242,120 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 }
 
+struct EPUBRibbonSwallowtail: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let r = min(2.2, rect.width * 0.25)
+        p.move(to:CGPoint(x:rect.minX + r,y:rect.minY))
+        p.addLine(to:CGPoint(x:rect.maxX - r,y:rect.minY))
+        p.addQuadCurve(to:CGPoint(x:rect.maxX,y:rect.minY + r),control:CGPoint(x:rect.maxX,y:rect.minY))
+        p.addLine(to:CGPoint(x:rect.maxX,y:rect.maxY))
+        p.addLine(to:CGPoint(x:rect.midX,y:rect.maxY - rect.height * 0.28))
+        p.addLine(to:CGPoint(x:rect.minX,y:rect.maxY))
+        p.addLine(to:CGPoint(x:rect.minX,y:rect.minY + r))
+        p.addQuadCurve(to:CGPoint(x:rect.minX + r,y:rect.minY),control:CGPoint(x:rect.minX,y:rect.minY))
+        p.closeSubpath()
+        return p
+    }
+}
+
+struct EPUBBookmarkRibbonScrubber: View {
+    @Binding var value: Double
+    let pageNumber: Int
+    let pageCount: Int
+    let accent: Color
+    let inkColor: Color
+    let isDark: Bool
+    var trackWidth: CGFloat = 104
+    var showPercentage: Bool = true
+    @State private var dragging = false
+    @State private var hovering = false
+
+    var body: some View {
+        let clamped = min(1,max(0,value))
+        let active = dragging || hovering
+        return HStack(spacing:9) {
+            GeometryReader { geo in
+                let w = max(1,geo.size.width)
+                let thumbW: CGFloat = 9
+                let travel = max(1,w - thumbW)
+                let x = travel * CGFloat(clamped)
+                ZStack(alignment:.leading) {
+                    Capsule()
+                        .fill(isDark ? Color.white.opacity(0.14) : Color.black.opacity(0.10))
+                        .frame(height:2.2)
+
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors:[accent.opacity(0.62),accent],
+                                startPoint:.leading,
+                                endPoint:.trailing
+                            )
+                        )
+                        .frame(width:max(2,x + thumbW * 0.5),height:2.2)
+
+                    EPUBRibbonSwallowtail()
+                        .fill(
+                            LinearGradient(
+                                colors:[accent,accent.opacity(0.84)],
+                                startPoint:.top,
+                                endPoint:.bottom
+                            )
+                        )
+                        .overlay(
+                            EPUBRibbonSwallowtail()
+                                .stroke(Color.white.opacity(isDark ? 0.22 : 0.35),lineWidth:0.5)
+                        )
+                        .frame(width:thumbW,height:active ? 16.5 : 14.5)
+                        .shadow(color:accent.opacity(active ? 0.42 : 0.24),radius:active ? 4 : 2,y:1.5)
+                        .offset(x:x,y:2)
+                        .animation(.easeOut(duration:0.14),value:active)
+                }
+                .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance:0)
+                        .onChanged { g in
+                            dragging = true
+                            let next = min(1,max(0,Double((g.location.x - thumbW * 0.5) / travel)))
+                            value = next
+                        }
+                        .onEnded { _ in
+                            dragging = false
+                        }
+                )
+            }
+            .frame(width:trackWidth,height:24)
+            .onHover { hovering = $0 }
+            .overlay(alignment:.bottom) {
+                if dragging && pageCount > 1 {
+                    Text("\(pageNumber) / \(pageCount)")
+                        .font(.system(size:10,weight:.medium).monospacedDigit())
+                        .foregroundStyle(isDark ? Color(white:0.92) : Color(red:0.22,green:0.18,blue:0.15))
+                        .padding(.horizontal,7)
+                        .padding(.vertical,3)
+                        .background(
+                            (isDark ? Color(red:0.18,green:0.18,blue:0.17) : Color(red:0.98,green:0.95,blue:0.90)).opacity(0.96),
+                            in:Capsule()
+                        )
+                        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.10),lineWidth:0.5))
+                        .shadow(color:.black.opacity(0.14),radius:6,y:2)
+                        .offset(y:24)
+                        .transition(.opacity)
+                }
+            }
+
+            if showPercentage {
+                Text("\(Int((clamped * 100).rounded()))%")
+                    .font(.system(size:11.5,weight:.medium,design:.serif).italic().monospacedDigit())
+                    .foregroundStyle(inkColor)
+                    .frame(minWidth:30,alignment:.trailing)
+            }
+        }
+    }
+}
+
 #if os(macOS)
 final class EPUBHostView: NSView {
     let webView: WKWebView
@@ -2897,7 +3011,7 @@ struct EPUBPane: View {
 
             HStack(spacing:8) {
                 if pageCount > 1 {
-                    Slider(
+                    EPUBBookmarkRibbonScrubber(
                         value:Binding(
                             get:{ overallFraction },
                             set:{ next in
@@ -2905,16 +3019,14 @@ struct EPUBPane: View {
                                 jumpSignal = (jumpSignal.id + 1, nil, next, nil)
                             }
                         ),
-                        in:0...1
+                        pageNumber:pageIndex + 1,
+                        pageCount:pageCount,
+                        accent:model.accentColor,
+                        inkColor:subFg,
+                        isDark:isDarkTheme,
+                        trackWidth:98
                     )
-                    .controlSize(.mini)
-                    .frame(width:92)
-                    .padding(.leading,8)
-
-                    Text("\(Int((overallFraction * 100).rounded()))%")
-                        .font(.system(size:11).monospacedDigit())
-                        .foregroundStyle(subFg)
-                        .frame(minWidth:28,alignment:.trailing)
+                    .padding(.leading,10)
 
                     Rectangle().fill(pillBorder).frame(width:0.6,height:14)
                 }

@@ -700,17 +700,25 @@ struct IOSEPUBReaderScreen: View {
                     .foregroundStyle(.secondary)
             }
             if pageCount > 1 {
-                Slider(
-                    value:Binding(
-                        get:{ overallFraction },
-                        set:{ next in
-                            overallFraction = next
-                            jumpSignal = (jumpSignal.id + 1, nil, next, nil)
-                        }
-                    ),
-                    in:0...1
-                )
-                .tint(model.accentColor)
+                GeometryReader { geo in
+                    EPUBBookmarkRibbonScrubber(
+                        value:Binding(
+                            get:{ overallFraction },
+                            set:{ next in
+                                overallFraction = next
+                                jumpSignal = (jumpSignal.id + 1, nil, next, nil)
+                            }
+                        ),
+                        pageNumber:pageIndex + 1,
+                        pageCount:pageCount,
+                        accent:model.accentColor,
+                        inkColor:.secondary,
+                        isDark:prefs.theme.palette(systemDark:scheme == .dark).dark,
+                        trackWidth:max(120,geo.size.width),
+                        showPercentage:false
+                    )
+                }
+                .frame(height:26)
             }
         }
         .padding(.horizontal,20)
