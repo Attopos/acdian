@@ -6,7 +6,7 @@ struct EditableWorkspace: View {
 
     private var document: WorkspaceDocument? {
         let _ = model.indexGeneration
-        return WorkspaceDocument.read(file.url)
+        return WorkspaceDocument.read(file.url)?.mergingUnlisted(from: model.index?.files ?? [])
     }
 
     var body: some View {

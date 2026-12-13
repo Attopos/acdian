@@ -12,7 +12,9 @@ struct WorkspaceView: View {
     @FocusState private var findFocused: Bool
 
     private var document: WorkspaceDocument? {
-        model.memo("ws:" + file.relativePath) { WorkspaceDocument.read(file.url) }
+        model.memo("ws:" + file.relativePath) {
+            WorkspaceDocument.read(file.url)?.mergingUnlisted(from:model.index?.files ?? [])
+        }
     }
 
     private struct EntryItem: Identifiable {

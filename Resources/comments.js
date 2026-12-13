@@ -661,10 +661,8 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
         const preview=document.createElement('span');preview.className='cm-comment-preview';
         preview.textContent=previewSummary(body);
         meta.append(preview);
-      } else {
-        const time=document.createElement('span');time.textContent=timeLabel(reply.created,language,strings);time.title=new Date(reply.created).toLocaleString(language);
-        meta.append(time);
-        if(reply.edited){const edited=document.createElement('span');edited.textContent=strings.edited;meta.append(edited);}
+      } else if(reply.edited) {
+        const edited=document.createElement('span');edited.textContent=strings.edited;meta.append(edited);
       }
       meta.addEventListener('click',event=>{
         if(event.target.closest('button'))return;
