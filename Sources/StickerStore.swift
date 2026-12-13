@@ -314,15 +314,16 @@ private struct StickerEditKeyCatcher: NSViewRepresentable {
     }
     func updateNSView(_ nsView: KeyView, context: Context) {
         nsView.onExit = onExit
+        if nsView.window != nil { nsView.ensureInstalled() }
     }
     final class KeyView: NSView {
         var onExit: (() -> Void)?
         private var monitor: Any?
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if window != nil { install() } else { remove() }
+            if window != nil { ensureInstalled() } else { remove() }
         }
-        private func install() {
+        func ensureInstalled() {
             guard monitor == nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching:.keyDown) { [weak self] event in
                 guard let self, self.window?.isKeyWindow == true else { return event }
@@ -532,7 +533,7 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
             self.onUpdate = onUpdate
             self.onDelete = onDelete
             if !editing { hoveredID = nil }
-            let key = "\(items.count)|\(editing)|\(activeID ?? "")|\(Int(canvasSize.width))x\(Int(canvasSize.height))|\(Int(viewportHeight))|\(Int(leftMarginWidth))|\(Int(rightMarginWidth))|\(isDark)|\(items.map { "\($0.id):\($0.relX):\($0.relY):\($0.size):\($0.rotation):\($0.multiply)" }.joined(separator:","))"
+            let key = "\(items.count)|\(editing)|\(activeID ?? "")|\(Int(canvasSize.width))x\(Int(canvasSize.height))|\(Int(viewportHeight))|\(Int(leftMarginWidth))|\(Int(rightMarginWidth))|\(isDark)|\(items.map { "\($0.id):\($0.file):\($0.side.rawValue):\($0.relX):\($0.relY):\($0.size):\($0.rotation):\($0.multiply)" }.joined(separator:","))"
             if key != lastSyncKey {
                 lastSyncKey = key
                 syncLayers()
@@ -575,13 +576,16 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
             return CGPoint(x:x,y:y)
         }
 
-        private func clampedPosition(_ raw: CGPoint, size: CGFloat) -> (point: CGPoint, side: HomepageSticker.Side, relX: Double, relY: Double) {
+        private func clampedPosition(_ raw: CGPoint, ratio: Double) -> (point: CGPoint, side: HomepageSticker.Side, relX: Double, relY: Double) {
+            let side: HomepageSticker.Side = (raw.x < canvasSize.width / 2 && leftMarginWidth >= 64) ? .left : .right
+            let sideWidth = side == .left ? leftMarginWidth : rightMarginWidth
+            let cap = max(44,max(64,sideWidth) * Self.maxMarginScale)
+            let size = min(cap,max(44,rightMarginWidth * CGFloat(ratio)))
             let half = size / 2
             let minY = half + 16
             let maxY = max(minY,canvasSize.height - half - 16)
             let cy = min(maxY,max(minY,raw.y))
             let relY = Double(cy / viewportHeight)
-            let side: HomepageSticker.Side = (raw.x < canvasSize.width / 2 && leftMarginWidth >= 64) ? .left : .right
             let bounds = horizontalBounds(side:side,size:size)
             let cx = min(bounds.maxX,max(bounds.minX,raw.x))
             let relX = bounds.maxX > bounds.minX ? Double((cx - bounds.minX) / (bounds.maxX - bounds.minX)) : 0.5
@@ -870,7 +874,7 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
             case .move(let id, let startMouse, let startCenter, let baseSize, _, _):
                 guard let node = nodes[id] else { break }
                 let raw = CGPoint(x:startCenter.x + (pt.x - startMouse.x),y:startCenter.y + (pt.y - startMouse.y))
-                let clamped = clampedPosition(raw,size:baseSize).point
+                let clamped = clampedPosition(raw,ratio:storedRatio(for:node.sticker)).point
                 node.root.position = clamped
                 interaction = .move(id:id,startMouse:startMouse,startCenter:startCenter,baseSize:baseSize,currentPoint:clamped,moved:true)
             case .rotate(let id, let center, let startAngle, let baseDegrees, _):
@@ -895,31 +899,41 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
         override func mouseUp(with event: NSEvent) {
             guard let active = interaction else { return }
             interaction = nil
+            var updated: HomepageSticker?
             switch active {
-            case .move(let id, _, _, let baseSize, let currentPoint, let moved):
+            case .move(let id, _, _, _, let currentPoint, let moved):
                 if moved, let node = nodes[id] {
-                    let clamped = clampedPosition(currentPoint,size:baseSize)
+                    let ratio = storedRatio(for:node.sticker)
+                    let clamped = clampedPosition(currentPoint,ratio:ratio)
                     var next = node.sticker
                     next.side = clamped.side
                     next.relX = clamped.relX
                     next.relY = clamped.relY
-                    next.size = storedRatio(for:node.sticker)
-                    onUpdate(next)
+                    next.size = ratio
+                    updated = next
                 }
             case .rotate(let id, _, _, _, let currentDegrees):
                 if let node = nodes[id] {
                     var next = node.sticker
                     next.rotation = currentDegrees
-                    onUpdate(next)
+                    updated = next
                 }
             case .scale(let id, _, _, _, let currentRatio):
                 if let node = nodes[id] {
                     var next = node.sticker
                     next.size = currentRatio
-                    onUpdate(next)
+                    updated = next
                 }
             }
-            syncLayers()
+            if let next = updated {
+                if let idx = items.firstIndex(where: { $0.id == next.id }) { items[idx] = next }
+                nodes[next.id]?.sticker = next
+                lastSyncKey = ""
+                syncLayers()
+                onUpdate(next)
+            } else {
+                syncLayers()
+            }
         }
 
         override func menu(for event: NSEvent) -> NSMenu? {
@@ -1081,6 +1095,8 @@ struct StickerLibraryOverlay: View {
     }
 
     private func place(_ relativePath: String) {
+        guard model.showingStickerLibrary else { return }
+        NSApp.keyWindow?.makeFirstResponder(nil)
         if let mod = model.activeModule {
             if model.selected != nil { model.showModuleHome(mod.id) }
             model.placeStickerFromLibrary(relativePath,for:mod.folder)
