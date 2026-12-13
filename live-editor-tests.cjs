@@ -764,3 +764,29 @@ test('checking a task with indented body auto-folds to stem, unchecking unfolds 
  assert.ok(r2.w.document.body.textContent.includes('题干内容'));
  r2.close();
 });
+test('comments render inline and display LaTeX math and allow toggling individual questions, answers, and threads',()=>{
+ const text='RFC 6238 TOTP 原理解析。\n';
+ const saved=JSON.stringify({version:1,threads:[{id:'t1',from:0,to:8,quote:'RFC 6238',prefix:'',suffix:'',created:1,replies:[
+  {id:'q1',text:'为什么原点是 1970？',created:1},
+  {id:'a1',text:'@deepseek 公式是 $T = \\lfloor (Current\\ Unix\\ time - T_0)/X \\rfloor$，其中 $T_0$ 可自定义，代码 `$HOME` 不转公式。\n\n$$E = mc^2$$',created:2}
+ ]}]});
+ const r=setup('');
+ r.w.acdianSetDocument({text,currentPath:'totp.md',documentID:'d1',tabID:'tab1',comments:saved,editable:true});
+ const replies=[...r.w.document.querySelectorAll('.cm-comment-reply')];
+ assert.equal(replies.length,2);
+ const answerHTML=replies[1].querySelector('.cm-comment-text').innerHTML;
+ assert.ok(answerHTML.includes('cm-comment-math'),'inline math is tokenized for KaTeX');
+ assert.ok(answerHTML.includes('cm-comment-math-block'),'display math is tokenized for KaTeX');
+ assert.ok(answerHTML.includes('<code>$HOME</code>'),'inline code with dollar sign stays literal code');
+ replies[1].querySelector('.cm-comment-reply-fold').click();
+ const afterFold=[...r.w.document.querySelectorAll('.cm-comment-reply')];
+ assert.ok(afterFold[1].classList.contains('is-collapsed'),'AI answer collapses independently');
+ assert.equal(afterFold[1].querySelector('.cm-comment-text'),null,'collapsed answer hides full body');
+ assert.ok(afterFold[1].querySelector('.cm-comment-preview').textContent.includes('公式是'),'collapsed answer shows single-line preview');
+ assert.ok(!afterFold[0].classList.contains('is-collapsed'),'question stays expanded');
+ afterFold[0].querySelector('.cm-comment-reply-fold').click();
+ assert.ok(r.w.document.querySelectorAll('.cm-comment-reply')[0].classList.contains('is-collapsed'),'question also collapses independently');
+ r.w.document.querySelector('.cm-comment-fold').click();
+ assert.ok(r.w.document.querySelector('.cm-comment-card').classList.contains('thread-collapsed'),'whole thread card can toggle collapsed');
+ r.close();
+});

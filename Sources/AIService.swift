@@ -37,6 +37,7 @@ enum AIKeychain {
 struct AIConfig {
     static let defaultBaseURL = "https://api.deepseek.com"
     static let defaultModel = "deepseek-flash"
+    static let defaultCommentPrompt = "直奔结论、极简高密度作答（默认控制在 80–150 字以内，除非问题明确要求展开）。第一句直接给核心结论，必要时配 2–3 条短要点；数学或科学公式统一用 $...$ 或 $$...$$ LaTeX 表达。严禁寒暄、铺垫、复述原问题与总结陈词。"
 
     var baseURL: String
     var model: String

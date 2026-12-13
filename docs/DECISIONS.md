@@ -357,3 +357,8 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - 背景：iOS/iPad 仍残留冷灰蓝底色、旧版只读栈死代码、侧栏添加组件与单标签重复条等冗余，同时缺失 Mac 书刊化模块首页、分组搜索与反向链接。
 - 决定：统一三端暖纸配色、`PaperSurface`、`Font.editorial` 与 YAML `author` 淡色署名；iOS/iPad 补齐书刊模块主页（iPad 展示同步贴纸）、分组搜索与反向链接并删掉旧 `ReaderStore` 栈；保留 Mac 双页无侧栏、iPhone 单页底部 HUD、iPad `Teaching/` PencilKit sidecar 手写层三大端侧差异。
+
+## 2026-12-14 批注卡片加宽、KaTeX 公式渲染、问答独立折叠与精简 AI Prompt
+
+- 背景：批注栏 `268px` 过窄且未渲染 LaTeX 公式导致技术问答难以阅读，DeepSeek 默认回答偏长且多轮问答无法按条收起。
+- 决定：批注卡加宽至 `324px`（栏宽 `356px`）并接入行内/块级 KaTeX 渲染；支持单条提问、单条回答及整卡三级折叠并写回 `.comments.json`；默认系统提示词收紧为 80–150 字结论先行，并在设置与批注栏内提供实时自定义 `Prompt` 入口。

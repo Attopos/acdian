@@ -1227,6 +1227,22 @@ struct SettingsPanel: View {
                         .font(.system(size:12.5))
                 }
             }
+            VStack(alignment:.leading,spacing:5) {
+                HStack {
+                    Text(model.localized("问答 Prompt")).font(.system(size:11.5,weight:.medium)).foregroundStyle(.secondary)
+                    Spacer()
+                    if model.aiPrompt != AIConfig.defaultCommentPrompt {
+                        Button(model.localized("恢复默认")) { model.aiPrompt = AIConfig.defaultCommentPrompt }
+                            .buttonStyle(.plain).font(.system(size:11.5)).foregroundStyle(Color.acPink)
+                    }
+                }
+                TextEditor(text:$model.aiPrompt)
+                    .font(.system(size:12))
+                    .frame(height:62)
+                    .padding(4)
+                    .background(Color.wash,in:RoundedRectangle(cornerRadius:6,style:.continuous))
+                    .overlay(RoundedRectangle(cornerRadius:6,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
+            }
             if let note = aiTestNote {
                 Text(note).font(.system(size:12)).foregroundStyle(aiTestOK ? Color.green : Color.acPink).fixedSize(horizontal:false,vertical:true)
             }

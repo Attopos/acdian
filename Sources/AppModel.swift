@@ -191,6 +191,9 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @Published var aiModel: String = UserDefaults.standard.string(forKey:"aiModel") ?? AIConfig.defaultModel {
         didSet { UserDefaults.standard.set(aiModel,forKey:"aiModel") }
     }
+    @Published var aiPrompt: String = UserDefaults.standard.string(forKey:"aiPrompt") ?? AIConfig.defaultCommentPrompt {
+        didSet { UserDefaults.standard.set(aiPrompt,forKey:"aiPrompt") }
+    }
     @Published var aiKeyConfigured: Bool = !AIKeychain.load().isEmpty
     func saveAIKey(_ key: String) {
         AIKeychain.save(key)
@@ -1582,21 +1585,33 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         NotificationCenter.default.post(name:Notification.Name("acdianFindInPage"),object:nil,userInfo:["replace":replace,"split":splitFocused && splitEntry != nil])
     }
     func answerEditorRequest(_ value: [String:Any], reply: @escaping (String) -> Void) -> Bool {
-        guard let type = value["type"] as? String, ["listPages","fetchTitle","listHeadings","readEmbed","listTemplates","completeWord","askAIComment"].contains(type), let id = value["request"] as? Int else { return false }
+        guard let type = value["type"] as? String, ["listPages","fetchTitle","listHeadings","readEmbed","listTemplates","completeWord","askAIComment","getAIPrompt","setAIPrompt"].contains(type), let id = value["request"] as? Int else { return false }
         func send(_ result: Any) {
             guard let data = try? JSONSerialization.data(withJSONObject:["id":id,"result":result]), let json = String(data:data,encoding:.utf8) else { return }
             reply("window.acdianReply&&window.acdianReply(\(json));")
+        }
+        if type == "getAIPrompt" {
+            send(["prompt":aiPrompt,"defaultPrompt":AIConfig.defaultCommentPrompt])
+            return true
+        }
+        if type == "setAIPrompt" {
+            let next = (value["prompt"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+            aiPrompt = next.isEmpty ? AIConfig.defaultCommentPrompt : next
+            send(["prompt":aiPrompt])
+            return true
         }
         if type == "askAIComment" {
             let quote = (value["quote"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
             let history = (value["history"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
             let context = String((value["context"] as? String ?? text).prefix(12000))
+            let customRule = aiPrompt.trimmingCharacters(in:.whitespacesAndNewlines)
+            let activeRule = customRule.isEmpty ? AIConfig.defaultCommentPrompt : customRule
             let config = aiConfig
             Task {
                 do {
-                    let system = "你是嵌入在私人阅读器 ACdian 里的思考伙伴。请结合文章上下文，直接、清晰、简洁地解答用户在划选片段处留下的疑惑。使用简洁中文 Markdown（支持加粗、列表、行内代码），不要客套，不要重复原问题。"
+                    let system = "你是嵌入在私人阅读器 ACdian 里的思考伙伴。请结合文章上下文解答用户在划选片段处留下的问题，使用简洁中文 Markdown（支持加粗、列表、行内代码与 $...$ / $$...$$ LaTeX 公式）。\n\n回答规范：\n\(activeRule)"
                     let prompt = history.isEmpty
-                        ? "文章上下文：\n\(context)\n\n用户划选了以下片段并请求你直接解释或剖析其核心含义、背景或关键点：\n\(quote)"
+                        ? "文章上下文：\n\(context)\n\n用户划选片段：\n\(quote)"
                         : "文章上下文：\n\(context)\n\n划选原文：\n\(quote)\n\n用户批注与已有讨论：\n\(history)"
                     let raw = try await AIService.complete(config:config,system:system,user:prompt)
                     let prefixed = raw.hasPrefix("@") ? raw : "\(config.authorTag) \(raw)"

@@ -4,15 +4,16 @@
 
 ## 现在
 
-Mac 和 iOS / iPadOS 版 **1.9.1**（跨端视觉与核心能力对齐、冗余代码清理、iPad Teaching 手写批注落地）。
-- **三端统一体验与核心差异分工**：
-  - 统一暖羊皮纸黑/浅色板、纸张噪点纹理（`PaperSurface`）与衬线书刊排版（`Font.editorial`），目录与模块首页支持 YAML `author` 行尾淡色署名（`· 作者`）。
-  - iPad / iPhone 补齐书刊化模块主页（`IOSModuleHomeView`，iPad 宽屏同步展示 `.acdian-stickers.json` 贴纸）、`全部 / 文件名 / 正文提到` 分组搜索、反向链接抽屉（`IOSBacklinksDrawer`）与 4 段过滤附件库；彻底删除已废弃的旧只读栈（`ReaderStore`、`PageDB`、`MarkdownScreen`）、侧栏添加卡片索引入口、单标签重复顶栏及只读模块越权菜单。
-  - **端侧差异保留**：Mac 无侧栏极简桌面与双页卷页；iPhone EPUB 强制单页与底部单手悬浮 HUD + 亮度调节；iPad `Teaching/` 专属 `PencilKit` 极低延迟手写批注层（`.<文件名>.drawing` sidecar 持久化）。
+Mac 和 iOS / iPadOS 版 **1.9.1**（跨端视觉功能对齐、批注公式/折叠/AI Prompt 增强、iPad Teaching 手写批注落地）。
+- **批注与 AI 问答体验升级**：
+  - 批注卡片加宽至 `324px`（侧轨 `356px`），全面支持行内 `$...$` / `\(...\)` 与块级 `$$...$$` / `\[...\]` **KaTeX 公式渲染**；每条提问、每条 AI 回答及整张批注卡片均可独立折叠/展开（`toggle`）并持久化折叠态。
+  - 新增可自定义 **AI 问答 Prompt**（默认 80–150 字极简高密度结论先行，可在设置页及批注栏内嵌 `Prompt` 面板实时调整与一键恢复默认）；修复代码块刚打开页面时的横向滚动与光标跟随。
+- **三端统一书刊视觉与端侧差异**：
+  - 统一暖羊皮纸色板、`PaperSurface`、`Font.editorial` 与 YAML `author` 行尾淡色署名（`· 作者`）；iOS/iPad 补齐书刊模块主页（iPad 展示同步贴纸）、分组搜索与反向链接，彻底删除旧 `ReaderStore` 只读栈；保留 Mac 双页无侧栏、iPhone 单页底部 HUD + 亮度滑块、iPad `Teaching/` PencilKit `.drawing` sidecar 手写层。
 
 ## 下一步
 
-- 真机验证 iPhone 与 iPad **1.9.1 Build 2** 的模块主页、搜索分组、EPUB 单页排版及 Teaching Apple Pencil 批注手感。
+- 按需推送包含代码块横滚修复与批注公式/折叠/AI Prompt 的 iOS **1.9.1 Build 3** 到 TestFlight。
 
 ## 注意
 

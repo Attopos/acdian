@@ -102,8 +102,10 @@ export function serializeComments(state) {
   const doc=state.doc,threads=[];
   for(const thread of state.field(commentsField).threads) {
     if(!thread.replies.length)continue;
-    const item={id:thread.id,created:thread.created,replies:thread.replies};
+    const replies=thread.replies.map(r=>{const item={id:r.id,text:r.text,created:r.created};if(r.edited)item.edited=r.edited;if(r.collapsed)item.collapsed=true;return item;});
+    const item={id:thread.id,created:thread.created,replies};
     if(thread.solved)item.solved=true;
+    if(thread.collapsed)item.collapsed=true;
     if(thread.whole)item.whole=true;
     else if(thread.detached)Object.assign(item,{detached:true,from:thread.from,to:thread.from,quote:thread.quote||'',prefix:thread.prefix||'',suffix:thread.suffix||''});
     else Object.assign(item,{from:thread.from,to:thread.to,quote:doc.sliceString(thread.from,thread.to),prefix:doc.sliceString(Math.max(0,thread.from-CONTEXT),thread.from),suffix:doc.sliceString(thread.to,Math.min(doc.length,thread.to+CONTEXT))});
@@ -158,9 +160,9 @@ export function placeComments(text,json) {
   const threads=[];
   for(const saved of data.threads) {
     if(!saved||typeof saved.id!=='string'||!Array.isArray(saved.replies))continue;
-    const replies=saved.replies.filter(reply=>reply&&typeof reply.text==='string'&&reply.text.trim()).map(reply=>({id:typeof reply.id==='string'?reply.id:newID(),text:reply.text,created:Number(reply.created)||Date.now(),...(Number(reply.edited)?{edited:Number(reply.edited)}:{})}));
+    const replies=saved.replies.filter(reply=>reply&&typeof reply.text==='string'&&reply.text.trim()).map(reply=>({id:typeof reply.id==='string'?reply.id:newID(),text:reply.text,created:Number(reply.created)||Date.now(),...(Number(reply.edited)?{edited:Number(reply.edited)}:{}),...(reply.collapsed?{collapsed:true}:{})}));
     if(!replies.length)continue;
-    const base={id:saved.id,created:Number(saved.created)||replies[0].created,replies,solved:!!saved.solved};
+    const base={id:saved.id,created:Number(saved.created)||replies[0].created,replies,solved:!!saved.solved,...(saved.collapsed?{collapsed:true}:{})};
     if(saved.whole){threads.push({...base,whole:true,from:0,to:0});continue;}
     const quote=typeof saved.quote==='string'?saved.quote:'';
     const place=saved.detached?(quote.length>=4&&text.includes(quote)?anchorComment(text,saved):null):anchorComment(text,saved);
@@ -199,10 +201,12 @@ const icons={
   reopen:svg(['M5 9a5 5 0 1 1 1.5 4.5','M5 5v4h4']),
   remove:svg(['M5 6h10','M8 6V4.5h4V6','M6.5 6l.7 9.5h5.6l.7-9.5']),
   edit:svg(['M12.5 4.5l3 3L8 15H5v-3z']),
-  collapse:svg(['M5 6l4 4-4 4','M11 6l4 4-4 4'])
+  collapse:svg(['M5 6l4 4-4 4','M11 6l4 4-4 4']),
+  chevron:svg(['M7 5.5l4.5 4.5L7 14.5']),
+  prompt:svg(['M4 6.5h12','M4 13.5h12','M8 4.5v4','M12 11.5v4'])
 };
-const GAP=10,CARD=268,COLUMN=300,HEADER=52;
-const COLUMN_GAP=48,TEXT_MIN=480,PAGE=900;
+const GAP=10,CARD=324,COLUMN=356,HEADER=52;
+const COLUMN_GAP=40,TEXT_MIN=480,PAGE=900;
 const collapsedKey='acdian.commentsCollapsed';
 const storedCollapsed=()=>{try{return localStorage.getItem(collapsedKey)==='1';}catch{return false;}};
 
@@ -227,17 +231,43 @@ function splitAuthor(raw) {
 function escapeHTML(s) {
   return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
+function renderMathHTML(tex,display) {
+  const clean=tex.trim();
+  if(!clean)return '';
+  const tag=display?'div':'span';
+  const cls=display?'cm-comment-math-block':'cm-comment-math';
+  if(globalThis.katex?.renderToString) {
+    try {
+      return `<${tag} class="${cls}">${globalThis.katex.renderToString(clean,{displayMode:display,throwOnError:false,trust:false})}</${tag}>`;
+    } catch {}
+  }
+  return `<${tag} class="${cls}" data-tex="${escapeHTML(clean)}">${escapeHTML(display?'$$'+clean+'$$':'$'+clean+'$')}</${tag}>`;
+}
+function previewSummary(raw) {
+  return raw
+    .replace(/```[\s\S]*?```/g,' [code] ')
+    .replace(/\$\$([\s\S]+?)\$\$/g,'$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g,'$1')
+    .replace(/[#*_`~>$]/g,'')
+    .replace(/\s+/g,' ')
+    .trim();
+}
 function renderInlineMarkdown(text) {
-  const codes=[];
-  let out=escapeHTML(text).replace(/`([^`\n]+)`/g,(_,c)=>{codes.push(c);return '\u0000'+String(codes.length-1)+'\u0000';});
+  const codes=[],maths=[];
+  let src=text.replace(/`([^`\n]+)`/g,(_,c)=>{codes.push(c);return '\u0000C'+String(codes.length-1)+'\u0000';});
+  src=src.replace(/\\\((.+?)\\\)/g,(_,m)=>{maths.push(renderMathHTML(m,false));return '\u0000M'+String(maths.length-1)+'\u0000';});
+  src=src.replace(/\$(?!\s)((?:\\.|[^$\\\n])+?)(?<!\s)\$(?![0-9])/g,(_,m)=>{maths.push(renderMathHTML(m,false));return '\u0000M'+String(maths.length-1)+'\u0000';});
+  src=src.replace(/\$(\S)\$(?![0-9])/g,(_,m)=>{maths.push(renderMathHTML(m,false));return '\u0000M'+String(maths.length-1)+'\u0000';});
+  let out=escapeHTML(src);
   out=out.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g,'<a class="cm-comment-link" href="$2">$1</a>');
   out=out.replace(/\*\*([^\n*]+(?:\*(?!\*)[^\n*]*)*)\*\*/g,'<strong>$1</strong>');
   out=out.replace(/~~([^\n~]+)~~/g,'<del>$1</del>');
   out=out.replace(/(^|[^*])\*([^\s*\n](?:[^\n*]*[^\s*\n])?)\*(?!\*)/g,'$1<em>$2</em>');
-  return out.replace(/\u0000(\d+)\u0000/g,(_,i)=>'<code>'+codes[Number(i)]+'</code>');
+  out=out.replace(/\u0000C(\d+)\u0000/g,(_,i)=>'<code>'+escapeHTML(codes[Number(i)])+'</code>');
+  return out.replace(/\u0000M(\d+)\u0000/g,(_,i)=>maths[Number(i)]);
 }
 function renderCommentMarkdown(raw) {
-  const parts=raw.split(/(```[^\n]*\n[\s\S]*?```)/g);
+  const parts=raw.split(/(```[^\n]*\n[\s\S]*?```|\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\])/g);
   const html=[];
   let olCount=0;
   for(const part of parts) {
@@ -246,6 +276,10 @@ function renderCommentMarkdown(raw) {
       const nl=part.indexOf('\n');
       const code=nl>=0?part.slice(nl+1,-3).replace(/\n$/,''):part.slice(3,-3);
       html.push('<pre><code>'+escapeHTML(code)+'</code></pre>');
+      continue;
+    }
+    if((part.startsWith('$$')&&part.endsWith('$$')&&part.length>4)||(part.startsWith('\\[')&&part.endsWith('\\]')&&part.length>4)) {
+      html.push(renderMathHTML(part.slice(2,-2),true));
       continue;
     }
     const lines=part.split('\n');
@@ -260,6 +294,8 @@ function renderCommentMarkdown(raw) {
     };
     for(const line of lines) {
       if(!line.trim()){flushPara();flushList();continue;}
+      const hd=/^\s*#{1,6}\s+(.+)$/.exec(line);
+      if(hd){flushPara();flushList();olCount=0;html.push('<p class="cm-comment-h">'+renderInlineMarkdown(hd[1])+'</p>');continue;}
       const ul=/^\s*[-*•]\s+(.+)$/.exec(line);
       if(ul){flushPara();if(!list||list.tag!=='ul'){flushList();list={tag:'ul',items:[]};}list.items.push(ul[1]);continue;}
       const ol=/^\s*(\d+)\.\s+(.+)$/.exec(line);
@@ -278,7 +314,7 @@ function renderCommentMarkdown(raw) {
       const bq=/^\s*>\s?(.*)$/.exec(line);
       if(bq){flushPara();flushList();html.push('<blockquote class="cm-comment-bq">'+renderInlineMarkdown(bq[1])+'</blockquote>');continue;}
       flushList();
-      if(/^\s*(?:#{1,6}\s+|(?:---+|\*\*\*+)\s*$)/.test(line))olCount=0;
+      if(/^\s*(?:---+|\*\*\*+)\s*$/.test(line)){flushPara();olCount=0;continue;}
       para.push(line);
     }
     flushPara();flushList();
@@ -295,16 +331,22 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     this.panel=document.createElement('div');this.panel.className='cm-comments-panel';
     this.header=document.createElement('div');this.header.className='cm-comments-header';
     this.heading=document.createElement('span');
+    this.headerActions=document.createElement('div');this.headerActions.className='cm-comments-header-actions';
+    this.promptBtn=document.createElement('button');this.promptBtn.type='button';this.promptBtn.className='cm-comment-tool cm-comments-prompt-btn';this.promptBtn.innerHTML=icons.prompt;this.promptBtn.title='AI Prompt';
+    this.promptBtn.addEventListener('click',()=>this.togglePromptPanel());
     this.collapse=document.createElement('button');this.collapse.type='button';this.collapse.className='cm-comment-tool cm-comments-collapse';this.collapse.innerHTML=icons.collapse;
     this.collapse.addEventListener('click',()=>this.setCollapsed(true));
-    this.header.append(this.heading,this.collapse);
+    this.headerActions.append(this.promptBtn,this.collapse);
+    this.header.append(this.heading,this.headerActions);
+    this.promptBox=document.createElement('div');this.promptBox.className='cm-ai-prompt-box';this.promptBox.hidden=true;
+    this.buildPromptBox();
     this.opener=document.createElement('button');this.opener.type='button';this.opener.className='cm-comments-opener';this.opener.hidden=true;
     this.opener.addEventListener('click',()=>this.setCollapsed(false));
     this.collapsed=storedCollapsed();
     globalThis.acdianToggleComments=()=>this.setCollapsed(!this.collapsed);
     globalThis.acdianStartComment=()=>{if(this.collapsed)this.setCollapsed(false);startComment(this.view);};
     globalThis.acdianAskAI=()=>this.openAIComment();
-    this.dom.append(this.panel,this.footer,this.header,this.opener);
+    this.dom.append(this.panel,this.footer,this.header,this.promptBox,this.opener);
     this.dom.addEventListener('mousedown',event=>event.stopPropagation());
     view.scrollDOM.append(this.dom);
     this.resize=new ResizeObserver(()=>this.schedule());this.resize.observe(view.scrollDOM);
@@ -386,19 +428,92 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     }
     this.schedule();
   }
+  buildPromptBox() {
+    const title=document.createElement('div');title.className='cm-ai-prompt-title';title.innerHTML=deepseekIcon+'<span>AI Prompt</span>';
+    const input=document.createElement('textarea');input.className='cm-comment-input cm-ai-prompt-input';input.rows=3;input.spellcheck=false;
+    const bar=document.createElement('div');bar.className='cm-ai-prompt-bar';
+    const reset=document.createElement('button');reset.type='button';reset.className='cm-ai-prompt-reset';reset.textContent='Reset';
+    const save=document.createElement('button');save.type='button';save.className='cm-ai-prompt-save';save.textContent='Save';
+    reset.addEventListener('click',async()=>{
+      input.value=this.defaultAIPrompt||'';
+      await ask(config.post,{type:'setAIPrompt',prompt:''},5000);
+      this.promptBox.hidden=true;
+    });
+    save.addEventListener('click',async()=>{
+      await ask(config.post,{type:'setAIPrompt',prompt:input.value},5000);
+      this.promptBox.hidden=true;
+    });
+    input.addEventListener('keydown',event=>{
+      if(event.key==='Escape'){event.preventDefault();this.promptBox.hidden=true;}
+      else if(event.key==='Enter'&&(event.metaKey||event.ctrlKey)){event.preventDefault();save.click();}
+    });
+    bar.append(reset,save);
+    this.promptInput=input;this.promptResetBtn=reset;this.promptSaveBtn=save;
+    this.promptBox.append(title,input,bar);
+  }
+  async togglePromptPanel(anchorEl=null) {
+    if(!this.promptBox.hidden){this.promptBox.hidden=true;return;}
+    const zh=this.view.state.facet(editorLanguage).startsWith('zh');
+    this.promptResetBtn.textContent=zh?'恢复默认':'Reset';
+    this.promptSaveBtn.textContent=zh?'保存':'Save';
+    const res=await ask(config.post,{type:'getAIPrompt'},5000);
+    if(res&&typeof res.prompt==='string'){
+      this.defaultAIPrompt=res.defaultPrompt||res.prompt;
+      this.promptInput.value=res.prompt;
+    }
+    this.promptAnchor=anchorEl;
+    this.promptBox.hidden=false;
+    this.positionPromptBox();
+    requestAnimationFrame(()=>this.promptInput.focus({preventScroll:true}));
+  }
+  positionPromptBox() {
+    if(this.promptBox.hidden)return;
+    const width=Math.min(CARD,window.innerWidth-24);
+    this.promptBox.style.width=width+'px';
+    if(this.promptAnchor&&this.promptAnchor.isConnected) {
+      const r=this.promptAnchor.getBoundingClientRect();
+      this.promptBox.style.top=Math.min(window.innerHeight-180,Math.max(12,Math.round(r.bottom+6)))+'px';
+      this.promptBox.style.right=Math.max(12,Math.round(window.innerWidth-r.right))+'px';
+    } else {
+      const r=this.header.getBoundingClientRect();
+      this.promptBox.style.top=Math.round((r.bottom||HEADER)+6)+'px';
+      this.promptBox.style.right=Math.max(12,Math.round(window.innerWidth-(r.right||window.innerWidth-16)+12))+'px';
+    }
+  }
+  toggleThreadFold(id) {
+    const thread=this.thread(id);if(!thread||!thread.replies.length)return;
+    this.dispatch(updateThread.of({id,collapsed:!thread.collapsed}));
+  }
+  toggleReplyFold(threadID,replyID) {
+    const thread=this.thread(threadID);if(!thread)return;
+    const replies=thread.replies.map(r=>r.id===replyID?{...r,collapsed:!r.collapsed}:r);
+    this.dispatch(updateThread.of({id:threadID,replies}));
+  }
   makeCard(id) {
     const dom=document.createElement('div');dom.className='cm-comment-card';dom.dataset.id=id;
     const head=document.createElement('div');head.className='cm-comment-head';
+    const fold=this.tool(()=>this.toggleThreadFold(id));fold.classList.add('cm-comment-fold');fold.innerHTML=icons.chevron;
     const quote=document.createElement('div');quote.className='cm-comment-quote';
+    quote.addEventListener('click',event=>{
+      const thread=this.thread(id);
+      if(thread&&thread.replies.length&&(this.view.state.field(commentsField).active===id||thread.collapsed)){
+        event.stopPropagation();
+        this.toggleThreadFold(id);
+      }
+    });
+    const countBadge=document.createElement('span');countBadge.className='cm-comment-fold-count';countBadge.hidden=true;
     const ai=this.tool(()=>this.askAI(id));ai.classList.add('cm-comment-ai');
     const resolve=this.tool(()=>{const thread=this.thread(id);if(!thread)return;if(!thread.replies.length){this.dispatch(removeThread.of(id));return;}this.dispatch(updateThread.of({id,solved:!thread.solved}),setActive.of(null));});
     const remove=this.tool(()=>this.dispatch(removeThread.of(id)));
-    head.append(quote,ai,resolve,remove);
+    head.append(fold,quote,countBadge,ai,resolve,remove);
     if(globalThis.acdianTouch){const hide=this.tool(()=>this.setCollapsed(true));hide.classList.add('cm-comments-collapse');hide.innerHTML=icons.collapse;hide.title=this.strings().collapse;hide.setAttribute('aria-label',this.strings().collapse);head.append(hide);}
     const replies=document.createElement('div');replies.className='cm-comment-replies';
     const composer=document.createElement('div');composer.className='cm-comment-composer';
     const aiHeader=document.createElement('div');aiHeader.className='cm-comment-ai-head';aiHeader.hidden=true;
-    aiHeader.innerHTML=deepseekIcon+'<span>@deepseek</span>';
+    const aiLabel=document.createElement('span');aiLabel.className='cm-comment-ai-label';aiLabel.innerHTML=deepseekIcon+'<span>@deepseek</span>';
+    const aiPromptBtn=document.createElement('button');aiPromptBtn.type='button';aiPromptBtn.className='cm-comment-prompt-pill';aiPromptBtn.innerHTML=icons.prompt+'<span>Prompt</span>';
+    aiPromptBtn.addEventListener('click',event=>{event.stopPropagation();this.togglePromptPanel(aiPromptBtn);});
+    aiHeader.append(aiLabel,aiPromptBtn);
     const input=document.createElement('textarea');input.className='cm-comment-input';input.rows=1;input.spellcheck=false;
     composer.append(aiHeader,input);
     dom.append(head,replies,composer);
@@ -417,7 +532,7 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
       const thread=this.thread(id);
       if(thread&&!thread.replies.length&&!this.pendingAI.has(id)&&!input.value.trim()&&document.activeElement!==input){this.aiThreads.delete(id);this.dispatch(removeThread.of(id));}
     },200));
-    return {dom,quote,ai,aiHeader,resolve,remove,replies,input,thread:null};
+    return {dom,fold,quote,countBadge,ai,aiHeader,resolve,remove,replies,input,thread:null};
   }
   openAIComment(targetID=null) {
     if(this.collapsed)this.setCollapsed(false);
@@ -484,9 +599,14 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
   }
   fill(card,thread,strings,language) {
     card.thread=thread;
+    const threadCollapsed=!!thread.collapsed&&thread.replies.length>0&&!this.pendingAI.has(thread.id);
     card.dom.classList.toggle('solved',!!thread.solved);
     card.dom.classList.toggle('draft',!thread.replies.length);
     card.dom.classList.toggle('detached',!!thread.detached);
+    card.dom.classList.toggle('thread-collapsed',threadCollapsed);
+    card.fold.hidden=!thread.replies.length;
+    card.countBadge.hidden=!threadCollapsed;
+    card.countBadge.textContent=String(thread.replies.length);
     card.quote.textContent=thread.whole?strings.page:thread.detached?strings.detached.replace('%s',(thread.quote||'').replace(/\s+/g,' ')):this.view.state.sliceDoc(thread.from,thread.to).replace(/\s+/g,' ');
     card.quote.title=card.quote.textContent;
     const aiPending=this.aiThreads.has(thread.id);
@@ -504,12 +624,28 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     const items=[];
     for(const reply of thread.replies) {
       const parsed=splitAuthor(reply.text);
-      const item=document.createElement('div');item.className='cm-comment-reply'+(parsed.author?' is-ai':'');
+      const body=parsed.body.trim()?parsed.body:reply.text;
+      const isEditing=this.editing?.thread===thread.id&&this.editing.reply===reply.id;
+      const isCollapsed=!!reply.collapsed&&!isEditing;
+      const item=document.createElement('div');item.className='cm-comment-reply'+(parsed.author?' is-ai':'')+(isCollapsed?' is-collapsed':'');
       const meta=document.createElement('div');meta.className='cm-comment-meta';
+      const foldBtn=this.tool(()=>this.toggleReplyFold(thread.id,reply.id));
+      foldBtn.classList.add('cm-comment-reply-fold');foldBtn.innerHTML=icons.chevron;
+      meta.append(foldBtn);
       if(parsed.author){const badge=document.createElement('span');badge.className='cm-comment-author';if(parsed.author.toLowerCase().includes('deepseek'))badge.innerHTML=deepseekIcon+'<span>'+parsed.author+'</span>';else badge.textContent=parsed.author;meta.append(badge);}
-      const time=document.createElement('span');time.textContent=timeLabel(reply.created,language,strings);time.title=new Date(reply.created).toLocaleString(language);
-      meta.append(time);
-      if(reply.edited){const edited=document.createElement('span');edited.textContent=strings.edited;meta.append(edited);}
+      if(isCollapsed) {
+        const preview=document.createElement('span');preview.className='cm-comment-preview';
+        preview.textContent=previewSummary(body);
+        meta.append(preview);
+      } else {
+        const time=document.createElement('span');time.textContent=timeLabel(reply.created,language,strings);time.title=new Date(reply.created).toLocaleString(language);
+        meta.append(time);
+        if(reply.edited){const edited=document.createElement('span');edited.textContent=strings.edited;meta.append(edited);}
+      }
+      meta.addEventListener('click',event=>{
+        if(event.target.closest('button'))return;
+        this.toggleReplyFold(thread.id,reply.id);
+      });
       const tools=document.createElement('span');tools.className='cm-comment-reply-tools';
       const edit=this.tool(()=>{this.editing={thread:thread.id,reply:reply.id};this.fill(card,this.thread(thread.id),this.strings(),this.view.state.facet(editorLanguage));});
       edit.innerHTML=icons.edit;edit.title=strings.edit;edit.setAttribute('aria-label',strings.edit);
@@ -517,7 +653,7 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
       remove.innerHTML=icons.remove;remove.title=strings.deleteReply;remove.setAttribute('aria-label',strings.deleteReply);
       tools.append(edit,remove);meta.append(tools);
       item.append(meta);
-      if(this.editing?.thread===thread.id&&this.editing.reply===reply.id) {
+      if(isEditing) {
         const input=document.createElement('textarea');input.className='cm-comment-input cm-comment-editor';input.rows=1;input.spellcheck=false;input.value=reply.text;
         input.setAttribute('aria-label',strings.edit);
         const done=save=>{
@@ -535,9 +671,8 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
         input.addEventListener('blur',()=>done(true));
         item.append(input);
         requestAnimationFrame(()=>{autosize(input);input.focus({preventScroll:true});input.setSelectionRange(input.value.length,input.value.length);this.schedule();});
-      } else {
+      } else if(!isCollapsed) {
         const text=document.createElement('div');text.className='cm-comment-text';
-        const body=parsed.body.trim()?parsed.body:reply.text;
         text.innerHTML=renderCommentMarkdown(body);
         text.addEventListener('click',event=>{
           const link=event.target.closest('a.cm-comment-link');
@@ -608,6 +743,7 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     }
     classes.toggle('cm-comments-wide',mode==='wide');classes.toggle('cm-comments-narrow',mode==='narrow');
     for(const element of [this.panel,this.header]){element.style.top=m.fixedTop+'px';element.style.right=m.fixedRight+'px';element.style.width=COLUMN+'px';}
+    this.positionPromptBox();
     const topInset=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-right-inset'))||0;
     this.opener.style.top=(m.fixedTop+12)+'px';this.opener.style.right=(m.fixedRight+16+topInset)+'px';
     this.opener.hidden=!(any&&this.collapsed&&(m.wide||globalThis.acdianTouch));
@@ -659,4 +795,4 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
 export function comments(config) {
   return [commentsField,undoPlaces,commentsPanel(config),Prec.high(keymap.of([{key:'Mod-Shift-m',run:startComment}]))];
 }
-export const commentsTest={anchorComment,placeComments,serializeComments,similarity,startComment,commentsField,setActive,updateThread,removeThread};
+export const commentsTest={anchorComment,placeComments,serializeComments,similarity,startComment,commentsField,setActive,updateThread,removeThread,renderCommentMarkdown};

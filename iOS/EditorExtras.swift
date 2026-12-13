@@ -239,6 +239,14 @@ struct SettingsSheet: View {
                     Picker(model.localized("图标"),selection:$icon) { ForEach(AppIconStyle.allCases) { Text(model.localized($0.title)).tag($0) } }.pickerStyle(.segmented)
                         .onChange(of:icon) { _,style in UIApplication.shared.setAlternateIconName(style == .black ? "AppIconBlack" : nil) }
                 }
+                Section("AI") {
+                    TextField("deepseek-flash",text:$model.aiModel).autocorrectionDisabled().textInputAutocapitalization(.never)
+                    TextField("https://api.deepseek.com",text:$model.aiBaseURL).autocorrectionDisabled().textInputAutocapitalization(.never)
+                    TextField("Prompt",text:$model.aiPrompt,axis:.vertical).lineLimit(3...6)
+                    if model.aiPrompt != AIConfig.defaultCommentPrompt {
+                        Button(model.localized("恢复默认")) { model.aiPrompt = AIConfig.defaultCommentPrompt }
+                    }
+                }
                 Section("iCloud") {
                     let path = model.index?.root.path ?? ""
                     Label(path.contains("/Mobile Documents/") ? "iCloud Drive › ACdian" : model.localized("iCloud 不可用，正在显示本机文件夹。"),systemImage:path.contains("/Mobile Documents/") ? "icloud" : "icloud.slash")
