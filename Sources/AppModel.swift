@@ -1451,9 +1451,13 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         openID = UUID()
         withEditorSnapshot {
             guard self.leavePage(), let i = self.tabs.firstIndex(where: { $0.id == id }) else { return }
+            let wasBook = self.tabs[i].path?.hasPrefix(BookStore.folderPath + "/") == true
             self.tabs.remove(at:i); self.activeTabID = nil
             self.clearOpenDocument(); self.statusValue = .ready
-            if self.tabs.isEmpty, let promoted = self.splitEntry {
+            if wasBook {
+                if self.tabs.isEmpty { _ = self.closeSplit() }
+                self.openBookLibrary()
+            } else if self.tabs.isEmpty, let promoted = self.splitEntry {
                 guard self.closeSplit() else { return }
                 self.open(promoted,skipConfirmation:true)
             } else {
@@ -1924,6 +1928,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
     }
     private func followModule(to path: String) {
+        if path.hasPrefix(BookStore.folderPath + "/") { return }
         guard let active = activeModule, !active.contains(path) else { return }
         activeModuleID = module(containing:path)?.id
     }
