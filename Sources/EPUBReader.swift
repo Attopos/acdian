@@ -1780,52 +1780,26 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
                 '<button class="ac-hl-dot" data-c="blue"></button>' +
                 '<button class="ac-hl-dot" data-c="pink"></button>' +
                 '<span class="ac-hl-sep"></span>' +
-                '<button class="ac-hl-btn" data-act="note">' + uiLabel('note', 'Note') + '</button>' +
                 '<button class="ac-hl-btn" data-act="copy">' + uiLabel('copy', 'Copy') + '</button>' +
               '</div>';
             positionPopover(selInfo.rect);
           }
 
-          function showExistingHighlightPopover(hlId, rect, focusNote) {
-            var h = null;
+          function showExistingHighlightPopover(hlId, rect) {
+            var exists = false;
             for (var i = 0; i < state.highlights.length; i++) {
-              if (state.highlights[i].id === hlId) { h = state.highlights[i]; break; }
+              if (state.highlights[i].id === hlId) { exists = true; break; }
             }
-            if (!h) return;
+            if (!exists) return;
             state.pendingSel = null;
             state.activeHlId = hlId;
             var pop = els.hlPop;
             if (!pop) return;
-            var dots = ['yellow', 'green', 'blue', 'pink'].map(function(c){
-              return '<button class="ac-hl-dot' + (h.color === c ? ' active' : '') + '" data-c="' + c + '"></button>';
-            }).join('');
             pop.innerHTML =
               '<div class="ac-hl-row">' +
-                dots +
-                '<span class="ac-hl-sep"></span>' +
-                '<button class="ac-hl-btn" data-act="copyLink">' + uiLabel('copyLink', 'Copy Link') + '</button>' +
-                '<button class="ac-hl-btn" data-act="openNotes">' + uiLabel('notes', 'Notes') + '</button>' +
                 '<button class="ac-hl-btn danger" data-act="delete">' + uiLabel('delete', 'Delete') + '</button>' +
-              '</div>' +
-              '<div class="ac-hl-note-wrap">' +
-                '<input class="ac-hl-note-input" type="text" />' +
               '</div>';
-            var input = pop.querySelector('.ac-hl-note-input');
-            if (input) {
-              input.placeholder = uiLabel('notePlaceholder', 'Add a note');
-              input.value = h.note || '';
-              input.addEventListener('keydown', function(ev){
-                ev.stopPropagation();
-                if (ev.key === 'Enter') {
-                  post({ type: 'highlightUpdate', id: hlId, color: h.color, note: input.value });
-                  hideHighlightPopover();
-                } else if (ev.key === 'Escape') {
-                  hideHighlightPopover();
-                }
-              });
-            }
             positionPopover(rect);
-            if (focusNote && input) setTimeout(function(){ input.focus(); }, 20);
           }
 
           document.addEventListener('mousedown', function(e){
