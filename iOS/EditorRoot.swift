@@ -81,6 +81,11 @@ struct EditorWorkspace: View {
         .onChange(of:model.showingBookLibrary) { _,showing in
             if showing { compactColumn = .detail }
         }
+        .onAppear {
+            if model.showingBookLibrary || model.showingTrash || model.selected != nil {
+                compactColumn = .detail
+            }
+        }
         .onChange(of:model.activeModuleID) { _,_ in
             if let module = model.activeModule,
                (module.kind == .attachments || (module.home != nil && model.index?.files.contains(where: { $0.relativePath == module.home }) == true)) {

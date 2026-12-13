@@ -136,6 +136,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             if oldValue?.relativePath != selected?.relativePath { cancelAutosave() }
             if let path = selected?.relativePath { recordVisit(path) }
             if let entry = selected, entry.ext == "md", !isDraft { recordModuleLastPage(entry) }
+            saveAppStage()
         }
     }
     @Published private(set) var backHistory: [String] = []
@@ -434,9 +435,9 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @Published var sidebarWidth: Double = { let stored = UserDefaults.standard.double(forKey:"sidebarWidth"); return stored == 0 ? AppModel.defaultSidebarWidth : min(max(stored,AppModel.sidebarWidths.lowerBound),AppModel.sidebarWidths.upperBound) }()
     func storeSidebarWidth() { UserDefaults.standard.set(sidebarWidth,forKey:"sidebarWidth") }
     @Published var fullScreen = false
-    @Published var showingTrash = false { didSet { if showingTrash { showingMarket = false; showingBookLibrary = false } } }
+    @Published var showingTrash = false { didSet { if showingTrash { showingMarket = false; showingBookLibrary = false }; saveAppStage() } }
     @Published var showingMarket = false { didSet { if showingMarket { showingTrash = false; showingBookLibrary = false } } }
-    @Published var showingBookLibrary = false { didSet { if showingBookLibrary { showingTrash = false; showingMarket = false; activeOverlay = nil; if editingStickers { editingStickers = false } } } }
+    @Published var showingBookLibrary = false { didSet { if showingBookLibrary { showingTrash = false; showingMarket = false; activeOverlay = nil; if editingStickers { editingStickers = false } }; saveAppStage() } }
     @Published private(set) var trashEntries: [PageTrash.Entry] = []
     @Published var error: String?
     private let preferences: UserDefaults
@@ -471,7 +472,9 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         didSet { preferences.set(widePage, forKey: "widePage") }
     }
     enum ActiveOverlay: Equatable { case jump, search, ai, settings, stickers }
-    @Published var showBacklinks = false
+    @Published var showBacklinks: Bool = UserDefaults.standard.bool(forKey:"showBacklinks") {
+        didSet { preferences.set(showBacklinks,forKey:"showBacklinks") }
+    }
     @Published var activeOverlay: ActiveOverlay? {
         didSet {
             if activeOverlay != nil, editingStickers { editingStickers = false }
@@ -647,9 +650,12 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 let newIndex = try VaultIndex(root:url)
                 DispatchQueue.main.async {
                     guard self.loadID == request else { return }
+                    self.restoringSession = true
                     self.index = newIndex; self.selected = nil; self.text = ""; self.originalText = ""; self.clearDraftState(); self.query = ""; self.insertion = nil; self.loading = false; self.editorDocumentID = UUID()
                     self.showingTrash = false; self.showingMarket = false; self.showingBookLibrary = false; self.loadModules(); self.rebuildSearch(); self.statusValue = .openedPages(newIndex.files.count)
                     self.refreshTrash(); self.restoreTabs(openActive:true)
+                    self.restoringSession = false
+                    self.saveAppStage()
                 }
             } catch { DispatchQueue.main.async { guard self.loadID == request else { return }; self.loading = false; self.error = self.localizedError(error) } }
         }
@@ -1318,8 +1324,32 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     private var tabsKey: String { "openTabs:" + (index?.root.path ?? "") }
     private var activeTabKey: String { "activeTab:" + (index?.root.path ?? "") }
     private var tabViewsKey: String { "tabViews:" + (index?.root.path ?? "") }
+    private var appStageKey: String { "appStage:" + (index?.root.path ?? "") }
+    private var splitStateKey: String { "splitState:" + (index?.root.path ?? "") }
+    private var restoringSession = false
+
+    private func saveAppStage() {
+        guard index != nil, !loading, !restoringSession else { return }
+        let stage: String
+        if showingBookLibrary { stage = "books" }
+        else if showingTrash { stage = "trash" }
+        else if selected != nil { stage = "page" }
+        else { stage = "home" }
+        preferences.set(stage,forKey:appStageKey)
+    }
+
+    func saveSplitState() {
+        guard index != nil, !restoringSession else { return }
+        if let splitPath {
+            let payload: [String:Any] = ["path":splitPath,"fraction":Double(splitFraction),"onLeft":splitOnLeft]
+            preferences.set(payload,forKey:splitStateKey)
+        } else {
+            preferences.removeObject(forKey:splitStateKey)
+        }
+    }
+
     private func saveTabs() {
-        guard index != nil else { return }
+        guard index != nil, !restoringSession else { return }
         preferences.set(tabs.compactMap(\.path),forKey:tabsKey)
         preferences.set(tabs.first(where: { $0.id == activeTabID })?.path,forKey:activeTabKey)
         saveTabViews()
@@ -1337,14 +1367,36 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         var seen = Set<String>()
         let homes = moduleHomes
         let restored = (preferences.stringArray(forKey:tabsKey) ?? []).filter { files.contains($0) && !homes.contains($0) && seen.insert($0).inserted }
-        let chosen = active.flatMap { restored.contains($0) ? $0 : nil } ?? restored.last
-        tabs = chosen.map { [PageTab(path:$0)] } ?? []
+        tabs = restored.map { PageTab(path:$0) }
         for tab in tabs {
             guard let path = tab.path, let view = views[path], view.count == 4, view.allSatisfy({ $0.isFinite && abs($0) < 1e12 }) else { continue }
             tabMemory[tab.id] = TabMemory(view:EditorViewState(anchor:max(0,Int(view[0])),head:max(0,Int(view[1])),scrollPosition:max(0,Int(view[2])),scrollOffset:view[3]))
         }
+        let chosenTab = active.flatMap { path in tabs.first(where: { $0.path == path }) } ?? tabs.last
+        activeTabID = chosenTab?.id
         saveTabViews()
-        if openActive, let tab = tabs.first { selectTab(tab.id) }
+        guard openActive else { return }
+        let savedStage = preferences.string(forKey:appStageKey) ?? (chosenTab != nil ? "page" : "home")
+        switch savedStage {
+        case "books":
+            showingBookLibrary = true
+            bookLibraryRevision += 1
+        case "trash":
+            showingTrash = true
+        case "home":
+            break
+        default:
+            if let tab = chosenTab {
+                selectTab(tab.id)
+                if let sp = preferences.dictionary(forKey:splitStateKey),
+                   let spPath = sp["path"] as? String,
+                   let spEntry = index.files.first(where: { $0.relativePath == spPath }) {
+                    if let frac = sp["fraction"] as? Double { splitFraction = min(max(frac,0.2),0.8) }
+                    if let onLeft = sp["onLeft"] as? Bool { splitOnLeft = onLeft }
+                    openInSplit(spEntry)
+                }
+            }
+        }
     }
     private func showInTab(_ id: UUID?, path: String?) {
         guard let id, let i = tabs.firstIndex(where: { $0.id == id }) else { let tab = PageTab(path:path); tabs.append(tab); activeTabID = tab.id; return }
@@ -2832,12 +2884,12 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
     }
 
-    @Published private(set) var splitPath: String?
+    @Published private(set) var splitPath: String? { didSet { saveSplitState() } }
     @Published private(set) var splitEntry: VaultEntry?
     @Published private(set) var splitLoading = false
     @Published private(set) var splitDocumentID = UUID()
-    @Published var splitOnLeft = false
-    @Published var splitFraction: CGFloat = 0.5
+    @Published var splitOnLeft = false { didSet { saveSplitState() } }
+    @Published var splitFraction: CGFloat = 0.5 { didSet { saveSplitState() } }
     @Published var splitFocused = false
     var splitRefreshPending = false
     private(set) var splitText = ""
