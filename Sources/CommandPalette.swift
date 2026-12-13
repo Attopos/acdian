@@ -6,7 +6,9 @@ struct CommandPaletteView: View {
     @State private var text = ""
     @State private var selection = 0
     @State private var scope = 0
+    @State private var built = BuiltResults(items:[],showScopes:false,pageCount:0,bodyCount:0,cmdCount:0)
     @FocusState private var focused: Bool
+    private var vaultKey: String { "\(model.indexGeneration)|\(model.searchRevision)" }
 
     struct Item: Identifiable {
         let id: String
@@ -20,7 +22,6 @@ struct CommandPaletteView: View {
     }
 
     var body: some View {
-        let built = buildResults()
         let items = built.items
         PaletteOverlay(width:640,onClose:close) {
             HStack(spacing:10) {
@@ -55,7 +56,7 @@ struct CommandPaletteView: View {
 
             ScrollViewReader { proxy in
                 BookScrollView(accent:model.accentColor,inset:12,trailing:4) {
-                    VStack(alignment:.leading,spacing:0) {
+                    LazyVStack(alignment:.leading,spacing:0) {
                         ForEach(Array(items.enumerated()),id:\.element.id) { index,item in
                             CommandPaletteRow(item:item,query:cleanNeedle,selected:index == selection,accent:model.accentColor)
                                 .id(index)
@@ -70,8 +71,7 @@ struct CommandPaletteView: View {
                     }
                     .padding(.vertical,6)
                 }
-                .frame(maxHeight:480)
-                .fixedSize(horizontal:false,vertical:true)
+                .frame(height:items.isEmpty ? 52 : min(CGFloat(items.count) * 48 + 12,480))
                 .onChange(of:selection) { _,value in proxy.scrollTo(value) }
             }
         }
@@ -81,10 +81,12 @@ struct CommandPaletteView: View {
                 text = model.commandInitialQuery
                 model.commandInitialQuery = ""
             }
+            built = buildResults()
             DispatchQueue.main.async { focused = true }
         }
-        .onChange(of:text) { _,_ in selection = 0; scope = 0 }
-        .onChange(of:scope) { _,_ in selection = 0 }
+        .onChange(of:text) { _,_ in selection = 0; scope = 0; built = buildResults() }
+        .onChange(of:scope) { _,_ in selection = 0; built = buildResults() }
+        .onChange(of:vaultKey) { _,_ in built = buildResults() }
         .background(PaletteKeyHandler(
             onDown: { selection = min(selection + 1,max(items.count - 1,0)) },
             onUp: { selection = max(selection - 1,0) },

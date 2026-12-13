@@ -123,10 +123,11 @@ struct QuickJumpView: View {
     @State private var text: String
     @State private var everywhere = true
     @State private var selection = 0
+    @State private var results: (titles: [VaultEntry], body: [VaultEntry]) = ([],[])
     @FocusState private var focused: Bool
+    private var vaultKey: String { "\(model.indexGeneration)|\(model.searchRevision)" }
     init(text: String = "") { _text = State(initialValue:text) }
     var body: some View {
-        let results = model.jumpResults(text,everywhere:everywhere || model.activeModule == nil)
         let all = results.titles + results.body
         PaletteOverlay(onClose:close) {
             field
@@ -154,10 +155,20 @@ struct QuickJumpView: View {
         }
         .onAppear {
             model.refreshSilently(force:true)
+            results = model.jumpResults(text,everywhere:everywhere || model.activeModule == nil)
             DispatchQueue.main.async { focused = true }
         }
-        .onChange(of:text) { _,_ in selection = 0 }
-        .onChange(of:everywhere) { _,_ in selection = 0 }
+        .onChange(of:text) { _,_ in
+            selection = 0
+            results = model.jumpResults(text,everywhere:everywhere || model.activeModule == nil)
+        }
+        .onChange(of:everywhere) { _,_ in
+            selection = 0
+            results = model.jumpResults(text,everywhere:everywhere || model.activeModule == nil)
+        }
+        .onChange(of:vaultKey) { _,_ in
+            results = model.jumpResults(text,everywhere:everywhere || model.activeModule == nil)
+        }
         .background(PaletteKeyHandler(
             onDown: { selection = min(selection + 1,max(all.count - 1,0)) },
             onUp: { selection = max(selection - 1,0) },

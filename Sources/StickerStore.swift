@@ -1145,6 +1145,7 @@ private struct StickerTrayItem: View {
                             radius:hovering ? 12 : 5,
                             y:hovering ? 6 : 2.5
                         )
+                        .drawingGroup(opaque:false)
                         .rotationEffect(.degrees(hovering ? 0 : baseAngle))
                         .scaleEffect(hovering ? 1.09 : 1)
                         .offset(y:hovering ? -3 : 0)

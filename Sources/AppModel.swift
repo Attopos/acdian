@@ -2152,40 +2152,43 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         guard !needle.isEmpty else { return ([],[]) }
         let hidden = hiddenFolders, covered = componentHiddenFolders, homes = moduleHomes
         let activePrefix = activeModule.map { $0.folder + "/" }
-        let files = index.files.filter { file in
-            if hidden.contains(where: { file.relativePath.hasPrefix($0 + "/") }) { return false }
-            if homes.contains(file.relativePath) { return false }
-            return !covered.contains(where: { file.relativePath.hasPrefix($0 + "/") })
-        }
-        var names: [VaultEntry] = [], content: [SearchHit] = []
-        for file in files {
+        var named: [(entry: VaultEntry, folded: String)] = []
+        var bodyHits: [(entry: VaultEntry, loc: Int)] = []
+        for file in index.files {
+            if hidden.contains(where: { file.relativePath.hasPrefix($0 + "/") }) { continue }
+            if homes.contains(file.relativePath) { continue }
+            if covered.contains(where: { file.relativePath.hasPrefix($0 + "/") }) { continue }
             let title = Self.searchFold(Self.editableName(file))
             if title.contains(needle) || Self.searchFold(file.name).contains(needle) {
-                names.append(file)
-            } else if file.ext == "md", let folded = searchFolded[file.relativePath], folded.range(of:needle,options:.literal).location != NSNotFound {
-                content.append(SearchHit(entry:file,snippet:searchSnippet(for:file.relativePath,raw:raw,before:24,after:80)))
+                named.append((file,title))
+            } else if file.ext == "md", let folded = searchFolded[file.relativePath] {
+                let r = folded.range(of:needle,options:.literal)
+                if r.location != NSNotFound { bodyHits.append((file,r.location)) }
             }
         }
-        names.sort { a,b in
-            let fa = Self.searchFold(Self.editableName(a)), fb = Self.searchFold(Self.editableName(b))
-            let ea = fa == needle, eb = fb == needle
+        named.sort { a,b in
+            let ea = a.folded == needle, eb = b.folded == needle
             if ea != eb { return ea }
-            let pa = fa.hasPrefix(needle), pb = fb.hasPrefix(needle)
+            let pa = a.folded.hasPrefix(needle), pb = b.folded.hasPrefix(needle)
             if pa != pb { return pa }
-            if let activePrefix {
-                let ia = a.relativePath.hasPrefix(activePrefix), ib = b.relativePath.hasPrefix(activePrefix)
-                if ia != ib { return ia }
-            }
-            return (a.modified ?? .distantPast) > (b.modified ?? .distantPast)
-        }
-        content.sort { a,b in
             if let activePrefix {
                 let ia = a.entry.relativePath.hasPrefix(activePrefix), ib = b.entry.relativePath.hasPrefix(activePrefix)
                 if ia != ib { return ia }
             }
             return (a.entry.modified ?? .distantPast) > (b.entry.modified ?? .distantPast)
         }
-        return (Array(names.prefix(40)),Array(content.prefix(40)))
+        bodyHits.sort { a,b in
+            if let activePrefix {
+                let ia = a.entry.relativePath.hasPrefix(activePrefix), ib = b.entry.relativePath.hasPrefix(activePrefix)
+                if ia != ib { return ia }
+            }
+            return (a.entry.modified ?? .distantPast) > (b.entry.modified ?? .distantPast)
+        }
+        let topNames = named.prefix(40).map(\.entry)
+        let topContent = bodyHits.prefix(40).map { item in
+            SearchHit(entry:item.entry,snippet:searchSnippet(for:item.entry.relativePath,raw:raw,before:24,after:80,hintLocation:item.loc))
+        }
+        return (topNames,topContent)
     }
     func pagesWithTag(_ raw: String) -> [VaultEntry] {
         guard let index else { return [] }
