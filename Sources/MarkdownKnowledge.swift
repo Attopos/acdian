@@ -48,8 +48,8 @@ enum MarkdownKnowledge {
     static func frontmatterAuthor(at url: URL) -> String? {
         guard let fh = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? fh.close() }
-        guard let data = try? fh.read(upToCount: 512), !data.isEmpty,
-              let head = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { return nil }
+        guard let data = try? fh.read(upToCount: 512), !data.isEmpty else { return nil }
+        let head = String(decoding: data, as: UTF8.self)
         let start = head.hasPrefix("\u{FEFF}") ? head.index(after: head.startIndex) : head.startIndex
         guard head[start...].hasPrefix("---") else { return nil }
         let lines = head[start...].components(separatedBy: .newlines)
