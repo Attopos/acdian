@@ -269,11 +269,12 @@ struct BookLibraryPage: View {
                             .padding(.vertical,96)
                         } else {
                             let rows = shelfRows(from:filteredBooks,perRow:perRow)
-                            let minShelves = max(rows.count,2)
+                            let needExtraAddRow = searchText.isEmpty && !rows.isEmpty && (rows.last?.count ?? 0) >= perRow
+                            let shelfCount = max(1,rows.count + (needExtraAddRow ? 1 : 0))
                             VStack(spacing:38) {
-                                ForEach(0..<minShelves,id:\.self) { rowIndex in
+                                ForEach(0..<shelfCount,id:\.self) { rowIndex in
                                     let rowBooks = rowIndex < rows.count ? rows[rowIndex] : []
-                                    let showAddSlot = rowIndex == max(0,rows.count - 1) && rowBooks.count < perRow && searchText.isEmpty
+                                    let showAddSlot = rowIndex == shelfCount - 1 && rowBooks.count < perRow && searchText.isEmpty
                                     BookshelfRow(
                                         books:rowBooks,
                                         perRow:perRow,
