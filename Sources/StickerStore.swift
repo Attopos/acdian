@@ -604,11 +604,7 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
             return CGPoint(x:x,y:y)
         }
 
-        private func clampedPosition(_ raw: CGPoint, ratio: Double) -> (point: CGPoint, side: HomepageSticker.Side, relX: Double, relY: Double) {
-            let side: HomepageSticker.Side = (raw.x < canvasSize.width / 2 && leftMarginWidth >= 64) ? .left : .right
-            let sideWidth = side == .left ? leftMarginWidth : rightMarginWidth
-            let cap = max(44,max(64,sideWidth) * Self.maxMarginScale)
-            let size = min(cap,max(44,rightMarginWidth * CGFloat(ratio)))
+        private func clampedPoint(_ raw: CGPoint, side: HomepageSticker.Side, size: CGFloat) -> (point: CGPoint, relX: Double, relY: Double) {
             let half = size / 2
             let minY = half + 16
             let maxY = max(minY,canvasSize.height - half - 16)
@@ -617,7 +613,16 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
             let bounds = horizontalBounds(side:side,size:size)
             let cx = min(bounds.maxX,max(bounds.minX,raw.x))
             let relX = bounds.maxX > bounds.minX ? Double((cx - bounds.minX) / (bounds.maxX - bounds.minX)) : 0.5
-            return (CGPoint(x:cx,y:cy),side,relX,relY)
+            return (CGPoint(x:cx,y:cy),relX,relY)
+        }
+
+        private func clampedPosition(_ raw: CGPoint, ratio: Double) -> (point: CGPoint, side: HomepageSticker.Side, relX: Double, relY: Double) {
+            let side: HomepageSticker.Side = (raw.x < canvasSize.width / 2 && leftMarginWidth >= 64) ? .left : .right
+            let sideWidth = side == .left ? leftMarginWidth : rightMarginWidth
+            let cap = max(44,max(64,sideWidth) * Self.maxMarginScale)
+            let size = min(cap,max(44,rightMarginWidth * CGFloat(ratio)))
+            let result = clampedPoint(raw,side:side,size:size)
+            return (result.point,side,result.relX,result.relY)
         }
 
         private func syncLayers() {
@@ -928,6 +933,7 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
                 let targetSize = resolvedSize(for:node.sticker,ratio:nextRatio)
                 let s = baseSize > 0 ? targetSize / baseSize : 1
                 let rot = CATransform3DMakeRotation(CGFloat(rotation * .pi / 180),0,0,1)
+                node.root.position = clampedPoint(center,side:node.sticker.side,size:targetSize).point
                 node.root.transform = CATransform3DConcat(CATransform3DMakeScale(s,s,1),rot)
                 interaction = .scale(id:id,center:center,baseSize:baseSize,rotation:rotation,currentRatio:nextRatio)
             }
@@ -956,10 +962,14 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
                     next.rotation = currentDegrees
                     updated = next
                 }
-            case .scale(let id, _, _, _, let currentRatio):
+            case .scale(let id, let center, _, _, let currentRatio):
                 if let node = nodes[id] {
+                    let targetSize = resolvedSize(for:node.sticker,ratio:currentRatio)
+                    let clamped = clampedPoint(center,side:node.sticker.side,size:targetSize)
                     var next = node.sticker
                     next.size = currentRatio
+                    next.relX = clamped.relX
+                    next.relY = clamped.relY
                     updated = next
                 }
             }
