@@ -40,21 +40,76 @@ enum BookStore {
     static let folderPath = "Attachments/books"
     static let bookExtensions: Set<String> = ["epub","pdf"]
     private static let progressPrefix = "acdian.bookProgress."
+    private static let progressFileName = ".acdian-reading-progress.json"
     private static let metaLock = NSLock()
     private static var metaCache: [String:(stamp: String, item: BookItem)] = [:]
+    private static var progressRoot: URL?
+    private static var pendingProgressWrite: DispatchWorkItem?
+
+    private static func progressFileURL(root: URL) -> URL {
+        root.appendingPathComponent(folderPath,isDirectory:true).appendingPathComponent(progressFileName)
+    }
+
+    static func syncProgressFromVault(root: URL) {
+        metaLock.lock()
+        progressRoot = root
+        metaLock.unlock()
+        let url = progressFileURL(root:root)
+        guard let data = try? Data(contentsOf:url),
+              let map = try? JSONDecoder().decode([String:BookReadingProgress].self,from:data) else { return }
+        for (rel, remote) in map {
+            let local = progress(for:rel)
+            if local == nil || remote.lastReadAt > local!.lastReadAt {
+                if let encoded = try? JSONEncoder().encode(remote) {
+                    UserDefaults.standard.set(encoded,forKey:progressPrefix + rel)
+                }
+            }
+        }
+    }
 
     static func progress(for relativePath: String) -> BookReadingProgress? {
         guard let data = UserDefaults.standard.data(forKey:progressPrefix + relativePath) else { return nil }
         return try? JSONDecoder().decode(BookReadingProgress.self,from:data)
     }
 
-    static func saveProgress(_ progress: BookReadingProgress, for relativePath: String) {
+    static func saveProgress(_ progress: BookReadingProgress, for relativePath: String, root: URL? = nil) {
         if let data = try? JSONEncoder().encode(progress) {
             UserDefaults.standard.set(data,forKey:progressPrefix + relativePath)
         }
+        metaLock.lock()
+        if let root { progressRoot = root }
+        let targetRoot = root ?? progressRoot
+        pendingProgressWrite?.cancel()
+        guard let targetRoot else {
+            metaLock.unlock()
+            return
+        }
+        let work = DispatchWorkItem {
+            let dir = targetRoot.appendingPathComponent(folderPath,isDirectory:true)
+            let url = progressFileURL(root:targetRoot)
+            var merged: [String:BookReadingProgress] = [:]
+            if let existingData = try? Data(contentsOf:url),
+               let decoded = try? JSONDecoder().decode([String:BookReadingProgress].self,from:existingData) {
+                merged = decoded
+            }
+            if let prev = merged[relativePath], prev.lastReadAt > progress.lastReadAt {
+                return
+            }
+            merged[relativePath] = progress
+            try? FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+            let enc = JSONEncoder()
+            enc.outputFormatting = [.prettyPrinted,.sortedKeys]
+            if let out = try? enc.encode(merged) {
+                try? out.write(to:url,options:.atomic)
+            }
+        }
+        pendingProgressWrite = work
+        metaLock.unlock()
+        DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now() + 0.8,execute:work)
     }
 
     static func libraryBooks(root: URL) -> [BookItem] {
+        syncProgressFromVault(root:root)
         let dir = root.appendingPathComponent(folderPath,isDirectory:true)
         guard let entries = try? FileManager.default.contentsOfDirectory(
             at:dir,

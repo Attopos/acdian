@@ -2937,6 +2937,7 @@ struct EPUBPane: View {
             do {
                 let loaded = try await Task.detached(priority:.userInitiated) { try EPUBParser.openBook(at:url) }.value
                 if let root = model.index?.root {
+                    BookStore.syncProgressFromVault(root:root)
                     highlights = EPUBHighlightStore.load(bookRelativePath:relativePath,root:root)
                 }
                 let anchorHL: String? = model.anchor.hasPrefix("hl=") ? String(model.anchor.dropFirst(3)) : nil
@@ -3637,7 +3638,8 @@ struct EPUBPane: View {
     private func persistProgress(book: EPUBBook, fraction: Double) {
         BookStore.saveProgress(
             BookReadingProgress(chapterIndex:0,scrollFraction:fraction,chapterCount:1000,lastReadAt:Date()),
-            for:relativePath
+            for:relativePath,
+            root:model.index?.root
         )
     }
 }

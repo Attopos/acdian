@@ -516,7 +516,8 @@ struct IOSEPUBReaderScreen: View {
                         overallFraction = frac
                         BookStore.saveProgress(
                             BookReadingProgress(chapterIndex:0,scrollFraction:frac,chapterCount:1000,lastReadAt:Date()),
-                            for:relativePath
+                            for:relativePath,
+                            root:model.index?.root
                         )
                     },
                     onToggleChrome:{
@@ -606,6 +607,7 @@ struct IOSEPUBReaderScreen: View {
                 try await ReaderFiles.materialize(url)
                 let loaded = try await Task.detached(priority:.userInitiated) { try EPUBParser.openBook(at:url) }.value
                 if let root = model.index?.root {
+                    BookStore.syncProgressFromVault(root:root)
                     highlights = EPUBHighlightStore.load(bookRelativePath:relativePath,root:root)
                 }
                 let anchorHL: String? = model.anchor.hasPrefix("hl=") ? String(model.anchor.dropFirst(3)) : nil
