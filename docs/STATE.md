@@ -1,19 +1,17 @@
 # 状态
 
-更新：2026-12-14
+更新：2026-12-15
 
 ## 现在
 
-Mac 和 iOS / iPadOS 版 **1.9.1**（跨端视觉功能对齐、批注公式/折叠/AI Prompt 增强、iPad Teaching 手写批注落地）。
-- **批注与 AI 问答体验升级**：
-  - 批注卡片加宽至 `324px`（侧轨 `356px`），全面支持行内 `$...$` / `\(...\)` 与块级 `$$...$$` / `\[...\]` **KaTeX 公式渲染**；每条提问、每条 AI 回答及整张批注卡片均可独立折叠/展开（`toggle`）并持久化折叠态。
-  - 新增可自定义 **AI 问答 Prompt**（默认 80–150 字极简高密度结论先行，可在设置页及批注栏内嵌 `Prompt` 面板实时调整与一键恢复默认）；修复代码块刚打开页面时的横向滚动与光标跟随。
-- **三端统一书刊视觉与端侧差异**：
-  - 统一暖羊皮纸色板、`PaperSurface`、`Font.editorial` 与 YAML `author` 行尾淡色署名（`· 作者`）；iOS/iPad 补齐书刊模块主页（iPad 展示同步贴纸）、分组搜索与反向链接，彻底删除旧 `ReaderStore` 只读栈；保留 Mac 双页无侧栏、iPhone 单页底部 HUD + 亮度滑块、iPad `Teaching/` PencilKit `.drawing` sidecar 手写层。
+Mac 和 iOS / iPadOS 版 **1.9.1**（TestFlight 最新已上传 **1.9.1 Build 4**）。
+- **Library 独立模块 & Workspace 自动发现**：`Book Library` 升级为 `PageModule.Kind.books` 一等模块（移除悬浮态 `showingBookLibrary`）；`WorkspaceDocument` 自动发现未登记 `.md` 并保持对象子目录不平铺。
+- **批注与编辑器打磨**：批注采用极简无边框流 + 贴纸头像（无名字、无 timestamp、左头像右正文两栏对齐、右上角 `Comments` 标题点击循环跳转）；Attachments 支持重命名、按添加时间排序与一键清理未引用附件；iPad 侧栏收窄（`210–268pt`）；交互动画块（`acdian-interactive`）禁止切源码且修复长文档加载截断，只允许整块删除。
+- **三端统一书刊视觉与端侧差异**：统一暖羊皮纸色板、`PaperSurface`、`Font.editorial` 与 YAML `author` 署名；保留 Mac 双页、iPhone 单页底部 HUD + 亮度滑块、iPad `Teaching/` PencilKit `.drawing` sidecar 手写层。
 
 ## 下一步
 
-- 按需推送包含代码块横滚修复与批注公式/折叠/AI Prompt 的 iOS **1.9.1 Build 3** 到 TestFlight。
+- 按需对 `Arena` 首页做精简 3 组结构（行尾轻量显示 `岗位 · 日期`）以及后续统一整理各模块文章分类。
 
 ## 注意
 
