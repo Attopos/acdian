@@ -69,10 +69,22 @@ struct WorkspaceDocument: Codable, Equatable {
     func mergingUnlisted(from files: [VaultEntry]) -> WorkspaceDocument {
         let root = source.trimmingCharacters(in:CharacterSet(charactersIn:"/"))
         guard !root.isEmpty else { return self }
+        let rootLower = root.lowercased()
         let prefix = root + "/"
         var registered = Set<String>()
         var folderToGroup: [String:Int] = [:]
         var folderToSection: [String:Int] = [:]
+        var groupDirCounts: [String:[Int:Int]] = [:]
+        var sectionDirCounts: [String:[Int:Int]] = [:]
+        var ownedPrefixes = Set<String>()
+
+        func topSubfolder(of path: String) -> String? {
+            guard path.hasPrefix(prefix) else { return nil }
+            let rest = String(path.dropFirst(prefix.count))
+            guard let slash = rest.firstIndex(of:"/") else { return nil }
+            return (prefix + rest[..<slash]).lowercased()
+        }
+
         for (gi,group) in groups.enumerated() {
             let byTitle = (prefix + group.title).lowercased()
             if folderToGroup[byTitle] == nil { folderToGroup[byTitle] = gi }
@@ -80,13 +92,22 @@ struct WorkspaceDocument: Codable, Equatable {
                 if let page = card.page, !page.isEmpty {
                     registered.insert(page)
                     let dir = (page as NSString).deletingLastPathComponent.lowercased()
-                    if !dir.isEmpty && dir != root.lowercased() && folderToGroup[dir] == nil {
-                        folderToGroup[dir] = gi
+                    if !dir.isEmpty && dir != rootLower {
+                        groupDirCounts[dir,default:[:]][gi,default:0] += 1
+                        if let top = topSubfolder(of:page), folderToGroup[top] == nil {
+                            ownedPrefixes.insert(top)
+                        }
                     }
                 }
                 for link in card.links ?? [] where !link.page.isEmpty {
                     registered.insert(link.page)
                 }
+            }
+        }
+        for (dir,counts) in groupDirCounts where folderToGroup[dir] == nil {
+            if let best = counts.max(by: { $0.value < $1.value }), best.value >= 2 {
+                folderToGroup[dir] = best.key
+                ownedPrefixes.remove(dir)
             }
         }
         for (si,section) in sections.enumerated() {
@@ -95,16 +116,36 @@ struct WorkspaceDocument: Codable, Equatable {
             for asset in section.items where !asset.page.isEmpty {
                 registered.insert(asset.page)
                 let dir = (asset.page as NSString).deletingLastPathComponent.lowercased()
-                if !dir.isEmpty && dir != root.lowercased() && folderToGroup[dir] == nil && folderToSection[dir] == nil {
-                    folderToSection[dir] = si
+                if !dir.isEmpty && dir != rootLower {
+                    sectionDirCounts[dir,default:[:]][si,default:0] += 1
+                    ownedPrefixes.insert(dir)
+                    if let top = topSubfolder(of:asset.page), folderToGroup[top] == nil && folderToSection[top] == nil {
+                        ownedPrefixes.insert(top)
+                    }
                 }
             }
         }
+        for (dir,counts) in sectionDirCounts where folderToGroup[dir] == nil && folderToSection[dir] == nil {
+            if let best = counts.max(by: { $0.value < $1.value }), best.value >= 2 {
+                folderToSection[dir] = best.key
+            }
+        }
+
+        let skipAuxFolders: Set<String> = ["refs","assets","build","templates","shots","files"]
         let unlisted = files.filter { file in
-            file.ext == "md"
-                && !file.name.hasPrefix(".")
-                && file.relativePath.hasPrefix(prefix)
-                && !registered.contains(file.relativePath)
+            guard file.ext == "md",
+                  !file.name.hasPrefix("."),
+                  file.relativePath.hasPrefix(prefix),
+                  !registered.contains(file.relativePath) else { return false }
+            let dir = (file.relativePath as NSString).deletingLastPathComponent.lowercased()
+            if folderToGroup[dir] != nil || folderToSection[dir] != nil { return true }
+            if dir == rootLower { return true }
+            for owned in ownedPrefixes {
+                if dir == owned || dir.hasPrefix(owned + "/") { return false }
+            }
+            let relParts = file.relativePath.dropFirst(prefix.count).split(separator:"/").dropLast().map { $0.lowercased() }
+            if relParts.contains(where: { skipAuxFolders.contains($0) }) { return false }
+            return true
         }.sorted { a, b in
             let da = a.modified ?? .distantPast
             let db = b.modified ?? .distantPast
