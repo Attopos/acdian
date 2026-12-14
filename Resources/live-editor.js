@@ -587,14 +587,14 @@ function interactiveInfo(state,node) {
 }
 const interactiveHeights=new Map(),frameCode=new WeakMap();
 class InteractiveWidget extends WidgetType {
-  constructor(code,height,language) { super(); Object.assign(this,{code,height,language}); }
-  eq(other) { return this.code===other.code&&this.height===other.height&&this.language===other.language; }
+  constructor(code,height,language,selected=false) { super(); Object.assign(this,{code,height,language,selected}); }
+  eq(other) { return this.code===other.code&&this.height===other.height&&this.language===other.language&&this.selected===other.selected; }
   get estimatedHeight() { return (this.height||interactiveHeights.get(this.code)||240)+36+16; }
   toDOM(view) {
-    const holder=document.createElement('div');holder.className='cm-live-block cm-block-interactive';
+    const holder=document.createElement('div');holder.className='cm-live-block cm-block-interactive'+(this.selected?' cm-block-selected':'');
     const bar=document.createElement('div');bar.className='cm-interactive-bar';
     const label=document.createElement('span');label.className='cm-interactive-label';label.textContent='✦ '+uiText(view.state,'interactive');
-    const button=(text,action)=>{const element=document.createElement('button');element.type='button';element.textContent=text;element.addEventListener('mousedown',event=>event.preventDefault());element.addEventListener('click',event=>{event.preventDefault();action();});return element;};
+    const button=(text,action,cls)=>{const element=document.createElement('button');element.type='button';if(cls)element.className=cls;element.textContent=text;element.addEventListener('mousedown',event=>event.preventDefault());element.addEventListener('click',event=>{event.preventDefault();action();});return element;};
     const frame=document.createElement('iframe');frame.className='cm-interactive-frame';
     frame.setAttribute('sandbox','allow-scripts');frame.setAttribute('referrerpolicy','no-referrer');frame.title=uiText(view.state,'interactive');
     if(this.height){frame.dataset.fixedHeight='true';frame.style.height=this.height+'px';}
@@ -603,13 +603,19 @@ class InteractiveWidget extends WidgetType {
     frame.addEventListener('load',()=>frame.contentWindow?.postMessage({type:'acdian-interactive:run',source:this.code,theme:currentAppearance(),language:metadata.language},'*'));
     frame.src=interactiveFrameURL;
     const rerun=button(uiText(view.state,'rerun'),()=>{frame.src='about:blank';requestAnimationFrame(()=>{frame.src=interactiveFrameURL;});});
-    const source=button(uiText(view.state,'editSource'),()=>{
-      if(!metadata.editable)return;
-      const pos=view.posAtDOM(holder),line=view.state.doc.lineAt(pos);
-      const target=line.number<view.state.doc.lines?view.state.doc.line(line.number+1).to:line.to;
-      view.dispatch({selection:EditorSelection.cursor(target),scrollIntoView:true});view.focus();
-    });
-    bar.append(label,rerun,source);holder.append(bar,frame);
+    bar.append(label,rerun);
+    if(metadata.editable) {
+      const del=button(uiText(view.state,'deleteImage'),()=>{
+        const pos=view.posAtDOM(holder);
+        const block=findAtomicBlock(view.state,pos,pos);
+        if(!block)return;
+        const nextEnd=block.to<view.state.doc.length&&view.state.doc.sliceString(block.to,block.to+1)==='\n'?block.to+1:block.to;
+        view.dispatch({changes:{from:block.from,to:nextEnd},selection:EditorSelection.cursor(Math.min(block.from,view.state.doc.length-(nextEnd-block.from))),userEvent:'delete'});
+        view.focus();
+      },'cm-interactive-delete');
+      bar.append(del);
+    }
+    holder.append(bar,frame);
     return spacedBlock(holder);
   }
   ignoreEvent() { return true; }
@@ -933,13 +939,25 @@ function decorations(state,reuse=new Map(),blocks=[]) {
       continue;
     }
     const info=interactiveInfo(state,node);if(!info)continue;
-    const first=state.doc.lineAt(node.from),last=state.doc.lineAt(node.to),close=node.lastChild;
-    if(!(close?.name==='CodeMark'&&state.doc.lineAt(close.from).number===last.number&&last.number>first.number))continue;
+    const first=state.doc.lineAt(node.from);
+    let last=state.doc.lineAt(node.to),close=node.lastChild;
+    if(!(close?.name==='CodeMark'&&state.doc.lineAt(close.from).number===last.number&&last.number>first.number)) {
+      const openMatch=/^\s*(`{3,}|~{3,})/.exec(first.text);
+      if(!openMatch)continue;
+      const fenceChar=openMatch[1][0],fenceLen=openMatch[1].length;
+      const closeRe=new RegExp('^\\s*'+fenceChar+'{'+fenceLen+',}\\s*$');
+      let foundLine=0;
+      for(let ln=first.number+1;ln<=state.doc.lines;ln++){
+        if(closeRe.test(state.doc.line(ln).text)){foundLine=ln;break;}
+      }
+      if(!foundLine)continue;
+      last=state.doc.line(foundLine);
+    }
     const from=first.from,to=last.to;
-    if(showsSource(state,reuse,from,to))continue;
+    const selected=state.selection.ranges.some(range=>!range.empty&&range.from<to&&range.to>from);
     const language=state.facet(editorLanguage),old=reuse.get(from+':'+to);
-    const widget=old instanceof InteractiveWidget&&old.height===info.height&&old.language===language?old:
-      new InteractiveWidget(first.number+1<last.number?state.doc.sliceString(state.doc.line(first.number+1).from,state.doc.line(last.number-1).to):'',info.height,language);
+    const widget=old instanceof InteractiveWidget&&old.height===info.height&&old.language===language&&old.selected===selected?old:
+      new InteractiveWidget(first.number+1<last.number?state.doc.sliceString(state.doc.line(first.number+1).from,state.doc.line(last.number-1).to):'',info.height,language,selected);
     list.push(Decoration.replace({widget,block:true}).range(from,to));covered.push([from,to]);blocks.push({from,to,widget});
   }
   let code=0;
@@ -1405,7 +1423,7 @@ function editSelectedBlock(view) {
   if(state.readOnly||state.selection.ranges.length!==1||range.empty)return false;
   const block=findAtomicBlock(state,range.from,range.to);
   if(!block||block.from!==range.from||block.to!==range.to)return false;
-  if(block.widget instanceof BlockWidget&&block.widget.kind==='image')return false;
+  if((block.widget instanceof BlockWidget&&block.widget.kind==='image')||block.widget instanceof InteractiveWidget)return false;
   view.dispatch({selection:EditorSelection.cursor(Math.min(block.from+1,block.to)),scrollIntoView:true,userEvent:'select'});
   return true;
 }

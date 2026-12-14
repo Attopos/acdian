@@ -70,6 +70,7 @@ struct EditorWorkspace: View {
     var body: some View {
         NavigationSplitView(columnVisibility:$columns,preferredCompactColumn:$compactColumn) {
             SidebarList(model:model,sheet:$sheet,searching:$searching,compactColumn:$compactColumn)
+                .navigationSplitViewColumnWidth(min:210,ideal:236,max:268)
         } detail: { DetailPane(model:model,sheet:$sheet,showingPhotos:$showingPhotos,showingFiles:$showingFiles,showingOutline:$showingOutline) }
         .onChange(of:model.selected?.id) { _,id in
             if id != nil { compactColumn = .detail }

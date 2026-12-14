@@ -103,6 +103,7 @@ html.light .cm-editor .cm-date-stamp { mix-blend-mode:multiply; opacity:.66; col
 .cm-editor .cm-interactive-label { flex:1; color:var(--accent-text); }
 .cm-editor .cm-interactive-bar button { font:inherit; color:var(--muted); background:none; border:0; border-radius:5px; padding:1px 8px; cursor:pointer; }
 .cm-editor .cm-interactive-bar button:hover { color:var(--menu-text); background:var(--hover-bg); }
+.cm-editor .cm-interactive-bar button.cm-interactive-delete:hover { color:#e57373; background:rgba(229,115,115,.12); }
 .cm-mouse-selecting .cm-editor .cm-interactive-frame { pointer-events:none; }
 .cm-editor .cm-interactive-frame { display:block; width:100%; height:240px; border:0; background:transparent; color-scheme:normal; }
 .cm-editor .cm-activeLine { background:none; }
