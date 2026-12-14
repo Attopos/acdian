@@ -507,10 +507,9 @@ struct BrandMark: View {
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
     private var stageKey: String {
-        if model.selected != nil, !model.showingTrash, !model.showingMarket, !model.showingBookLibrary { return "page" }
+        if model.selected != nil, !model.showingTrash, !model.showingMarket { return "page" }
         if model.showingTrash { return "trash" }
         if model.showingMarket { return "market" }
-        if model.showingBookLibrary { return "books" }
         return "home"
     }
     private var overlayKey: String {
@@ -526,7 +525,7 @@ struct ContentView: View {
     var body: some View {
         VStack(spacing:0) {
             ZStack {
-                if model.selected != nil, !model.showingTrash, !model.showingMarket, !model.showingBookLibrary {
+                if model.selected != nil, !model.showingTrash, !model.showingMarket {
                     pageColumns
                         .transition(.opacity)
                 } else {
@@ -539,7 +538,6 @@ struct ContentView: View {
                         }
                         if model.showingTrash { TrashView(model:model).transition(.opacity) }
                         else if model.showingMarket { ComponentMarketView().transition(.opacity) }
-                        else if model.showingBookLibrary { BookLibraryPage().transition(.opacity) }
                         else { HomeArea().transition(.opacity) }
                     }
                     .transition(.opacity)
@@ -763,7 +761,7 @@ struct TabStrip: View {
             let count = CGFloat(model.tabs.count)
             let room = max(ChromeTab.minWidth,geometry.size.width - leading - logoReserve - 24 - rightReserve)
             let width = model.tabs.isEmpty ? 0 : min(ChromeTab.maxWidth,max(ChromeTab.minWidth,(room + (count - 1) * ChromeTab.overlap) / count))
-            let activeID: UUID? = model.selected != nil && !model.showingTrash && !model.showingMarket && !model.showingBookLibrary ? model.activeTabID : nil
+            let activeID: UUID? = model.selected != nil && !model.showingTrash && !model.showingMarket ? model.activeTabID : nil
             HStack(alignment:.bottom,spacing:0) {
                 Button {
                     model.splitFocused = false
@@ -810,7 +808,6 @@ struct TabButton: View {
         ChromeTab(title:model.tabTitle(tab),symbol:FileRow.symbol(ext:((tab.path ?? "x.md") as NSString).pathExtension.lowercased()),active:active,dimmed:dimmed,hovering:hovering,separator:separator,width:width,accent:model.accentColor,closeLabel:model.localized("关闭标签页")) { model.closeTab(tab.id) }
             .onTapGesture {
                 model.splitFocused = false
-                model.showingBookLibrary = false
                 model.showingTrash = false
                 model.showingMarket = false
                 model.selectTab(tab.id)
@@ -911,6 +908,7 @@ struct HomeArea: View {
         ZStack {
             if let module = model.activeModule {
                 if module.kind == .attachments { AttachmentsView(module:module).id(key).transition(.opacity) }
+                else if module.kind == .books { BookLibraryPage().id(key).transition(.opacity) }
                 else if let home = module.home, home.hasSuffix("." + ComponentStore.fileExtension), let file = model.index?.files.first(where: { $0.relativePath == home }) { ComponentPage(file:file).id(file.id).transition(.opacity) }
                 else { ModuleHomeView(module:module).id(key).transition(.opacity) }
             } else { LauncherView().id(key).transition(.opacity) }
@@ -927,7 +925,7 @@ struct MoveToMenu: View {
     var body: some View {
         let parent = (entry.relativePath as NSString).deletingLastPathComponent
         Menu {
-            ForEach(model.presentModules) { module in
+            ForEach(model.presentModules.filter { $0.kind != .books }) { module in
                 if let folder = model.index.flatMap({ AppModel.entry(module.folder,in:$0.entries) }) {
                     MoveFolderMenu(folder:folder,title:module.name,moving:entry)
                 }

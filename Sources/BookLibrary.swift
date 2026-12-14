@@ -307,18 +307,19 @@ struct BookLibraryButton: View {
     @EnvironmentObject var model: AppModel
     @State private var hovering = false
     var body: some View {
+        let active = model.isShowingBookLibrary
         Button {
-            if model.showingBookLibrary { model.showingBookLibrary = false }
+            if active { model.goHome() }
             else { model.openBookLibrary() }
         } label: {
             Image(systemName:"books.vertical")
                 .font(.system(size:14.5,weight:.medium))
                 .frame(width:32,height:32)
-                .background(model.showingBookLibrary ? Color.acPink.opacity(0.12) : (hovering ? Color.wash : .clear),in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                .background(active ? Color.acPink.opacity(0.12) : (hovering ? Color.wash : .clear),in:RoundedRectangle(cornerRadius:8,style:.continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(model.showingBookLibrary ? Color.acPink : (hovering ? Color.primary : Color.secondary))
+        .foregroundStyle(active ? Color.acPink : (hovering ? Color.primary : Color.secondary))
         .onHover { hovering = $0 }
         .help(model.localized("书库"))
         .accessibilityLabel(model.localized("书库"))

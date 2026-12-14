@@ -7,7 +7,7 @@ enum MediaKinds {
 }
 
 struct PageModule: Codable, Identifiable, Equatable {
-    enum Kind: String, Codable { case pages, attachments }
+    enum Kind: String, Codable { case pages, attachments, books }
     var id: String { folder }
     var name: String
     var folder: String
@@ -98,9 +98,16 @@ enum ModuleStore {
     }
 
     static func load(root: URL) -> [PageModule] {
+        var list: [PageModule]
         if let data = try? Data(contentsOf:root.appendingPathComponent(fileName)),
-           let file = try? JSONDecoder().decode(File.self,from:data) { return file.modules }
-        return discover(root:root)
+           let file = try? JSONDecoder().decode(File.self,from:data) { list = file.modules }
+        else { list = discover(root:root) }
+        if !list.contains(where: { $0.kind == .books }) {
+            let books = PageModule(name:"Library",folder:BookStore.folderPath,icon:"books.vertical",color:"amber",kind:.books)
+            if let idx = list.firstIndex(where: { $0.kind == .attachments }) { list.insert(books,at:idx) }
+            else { list.append(books) }
+        }
+        return list
     }
     static func save(_ modules: [PageModule], root: URL, base: [PageModule]? = nil) throws {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted,.sortedKeys,.withoutEscapingSlashes]

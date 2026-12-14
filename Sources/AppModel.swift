@@ -351,13 +351,17 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         refresh()
     }
     #endif
+    var booksModule: PageModule? { modules.first { $0.kind == .books } }
+    var isShowingBookLibrary: Bool { activeModule?.kind == .books && selected == nil && !showingTrash && !showingMarket }
     func openBookLibrary() {
-        showingBookLibrary = true
         bookLibraryRevision += 1
+        activeOverlay = nil
+        if editingStickers { editingStickers = false }
+        guard let mod = booksModule else { return }
+        showModuleHome(mod.id)
     }
     func openBook(_ relativePath: String) {
         guard let root = index?.root else { return }
-        showingBookLibrary = false
         let entry = index?.files.first(where: { $0.relativePath == relativePath }) ?? Self.createdEntry(relativePath,at:root.appendingPathComponent(relativePath),root:root)
         open(entry)
     }
@@ -388,7 +392,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             let (_, md) = EPUBHighlightStore.writeMarkdown(highlights:existing,bookRelativePath:bookRelativePath,bookTitle:bookTitle,author:author,root:root)
             registerBookNotes(relativePath:relPath,content:md)
         }
-        showingBookLibrary = false
         let entry = index?.files.first(where: { $0.relativePath == relPath }) ?? Self.createdEntry(relPath,at:url,root:root)
         open(entry)
     }
@@ -424,7 +427,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     @Published private(set) var lastPageByModule: [String:String] = UserDefaults.standard.dictionary(forKey:"lastPageByModule") as? [String:String] ?? [:]
     func recordModuleLastPage(_ entry: VaultEntry) {
-        guard let mod = modules.first(where: { entry.relativePath.hasPrefix($0.folder + "/") }),
+        guard let mod = module(containing:entry.relativePath),
               lastPageByModule[mod.id] != entry.relativePath else { return }
         lastPageByModule[mod.id] = entry.relativePath
         UserDefaults.standard.set(lastPageByModule,forKey:"lastPageByModule")
@@ -438,9 +441,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @Published var sidebarWidth: Double = { let stored = UserDefaults.standard.double(forKey:"sidebarWidth"); return stored == 0 ? AppModel.defaultSidebarWidth : min(max(stored,AppModel.sidebarWidths.lowerBound),AppModel.sidebarWidths.upperBound) }()
     func storeSidebarWidth() { UserDefaults.standard.set(sidebarWidth,forKey:"sidebarWidth") }
     @Published var fullScreen = false
-    @Published var showingTrash = false { didSet { if showingTrash { showingMarket = false; showingBookLibrary = false }; saveAppStage() } }
-    @Published var showingMarket = false { didSet { if showingMarket { showingTrash = false; showingBookLibrary = false } } }
-    @Published var showingBookLibrary = false { didSet { if showingBookLibrary { showingTrash = false; showingMarket = false; activeOverlay = nil; if editingStickers { editingStickers = false } }; saveAppStage() } }
+    @Published var showingTrash = false { didSet { if showingTrash { showingMarket = false }; saveAppStage() } }
+    @Published var showingMarket = false { didSet { if showingMarket { showingTrash = false } } }
     @Published private(set) var trashEntries: [PageTrash.Entry] = []
     @Published var error: String?
     private let preferences: UserDefaults
@@ -655,7 +657,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                     guard self.loadID == request else { return }
                     self.restoringSession = true
                     self.index = newIndex; self.selected = nil; self.text = ""; self.originalText = ""; self.clearDraftState(); self.query = ""; self.insertion = nil; self.loading = false; self.editorDocumentID = UUID()
-                    self.showingTrash = false; self.showingMarket = false; self.showingBookLibrary = false; self.loadModules(); self.rebuildSearch(); self.statusValue = .openedPages(newIndex.files.count)
+                    self.showingTrash = false; self.showingMarket = false; self.loadModules(); self.rebuildSearch(); self.statusValue = .openedPages(newIndex.files.count)
                     self.refreshTrash(); self.restoreTabs(openActive:true)
                     self.restoringSession = false
                     self.saveAppStage()
@@ -1231,7 +1233,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     private func openAfterSnapshot(_ entry: VaultEntry, fragment: String, skipConfirmation: Bool, fromDisk: Bool, inPlace: Bool = true) {
         guard skipConfirmation || leavePage() else { return }
         if entry.relativePath == splitPath { guard closeSplit() else { return } }
-        showingTrash = false; showingMarket = false; showingBookLibrary = false
+        showingTrash = false; showingMarket = false
         let tab = tabs.first(where: { $0.path == entry.relativePath })?.id ?? (isDraft && draftFile == nil || inPlace ? activeTabID ?? tabs.first?.id : nil)
         let needsText = entry.ext == "md" || Self.textExtensions.contains(entry.ext)
         let request = UUID(); openID = request
@@ -1320,7 +1322,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         openID = UUID()
         withEditorSnapshot {
             guard self.leavePage(), self.closeSplit() else { return }
-            self.clearOpenDocument(); self.showingTrash = false; self.showingMarket = false; self.showingBookLibrary = false; self.statusValue = .ready
+            self.clearOpenDocument(); self.showingTrash = false; self.showingMarket = false; self.statusValue = .ready
             self.activeModuleID = nil; self.query = ""
         }
     }
@@ -1334,8 +1336,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     private func saveAppStage() {
         guard index != nil, !loading, !restoringSession else { return }
         let stage: String
-        if showingBookLibrary { stage = "books" }
-        else if showingTrash { stage = "trash" }
+        if showingTrash { stage = "trash" }
         else if selected != nil { stage = "page" }
         else { stage = "home" }
         preferences.set(stage,forKey:appStageKey)
@@ -1382,7 +1383,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let savedStage = preferences.string(forKey:appStageKey) ?? (chosenTab != nil ? "page" : "home")
         switch savedStage {
         case "books":
-            showingBookLibrary = true
+            if let mod = booksModule { activeModuleID = mod.id }
             bookLibraryRevision += 1
         case "trash":
             showingTrash = true
@@ -1894,7 +1895,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         guard let index else { return [] }
         let key = "presentModules:\(modules.map { "\($0.folder):\($0.hidden):\($0.readOnly)" }.joined(separator:"|"))"
         return memo(key) {
-            modules.filter { module in Self.entry(module.folder,in:index.entries)?.isDirectory == true }
+            modules.filter { module in module.kind == .books || Self.entry(module.folder,in:index.entries)?.isDirectory == true }
         }
     }
     var attachmentsFolder: String { modules.first { $0.kind == .attachments }?.folder ?? "Attachments" }
@@ -1922,14 +1923,16 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     var moduleHomes: Set<String> { Set(modules.compactMap { $0.home }.filter { $0.hasSuffix("." + ComponentStore.fileExtension) }) }
     func enterModule(_ id: String?) {
-        if let id, let module = modules.first(where: { $0.id == id }), module.home.map(moduleHomes.contains) == true, selected != nil || showingTrash || showingMarket || showingBookLibrary {
+        if let id, let module = modules.first(where: { $0.id == id }),
+           (module.kind == .books || module.home.map(moduleHomes.contains) == true),
+           selected != nil || showingTrash || showingMarket {
             showModuleHome(id); return
         }
         guard activeModuleID != id else { return }
         activeModuleID = id; query = ""
     }
     func toggleModule(_ id: String) {
-        let showingHome = selected == nil && !showingTrash && !showingMarket && !showingBookLibrary
+        let showingHome = selected == nil && !showingTrash && !showingMarket
         if activeModuleID == id, showingHome || modules.first(where: { $0.id == id })?.home.map(moduleHomes.contains) != true { enterModule(nil) }
         else { enterModule(id) }
     }
@@ -1937,13 +1940,12 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         openID = UUID()
         withEditorSnapshot {
             guard self.leavePage(), self.closeSplit() else { return }
-            self.clearOpenDocument(); self.showingTrash = false; self.showingMarket = false; self.showingBookLibrary = false; self.statusValue = .ready
+            self.clearOpenDocument(); self.showingTrash = false; self.showingMarket = false; self.statusValue = .ready
             self.activeModuleID = id; self.query = ""
             completion?()
         }
     }
     private func followModule(to path: String) {
-        if path.hasPrefix(BookStore.folderPath + "/") { return }
         guard let active = activeModule, !active.contains(path) else { return }
         activeModuleID = module(containing:path)?.id
     }
@@ -2923,7 +2925,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     func openInSplit(_ entry: VaultEntry) {
         guard !entry.isDirectory, entry.relativePath != splitPath else { return }
-        guard selected != nil, !showingTrash, !showingMarket, !showingBookLibrary else { open(entry); return }
+        guard selected != nil, !showingTrash, !showingMarket else { open(entry); return }
         guard entry.relativePath != currentPagePath, saveSplit() else { return }
         splitTitleEditEnded()
         splitSaveTask?.cancel(); splitSaveTask = nil; splitTypedTitle = nil
@@ -2955,7 +2957,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     func swapSplitSides() { splitOnLeft.toggle(); splitFraction = 1 - splitFraction }
     func openInFocusedColumn(_ entry: VaultEntry) {
-        guard selected != nil, !showingTrash, !showingMarket, !showingBookLibrary else { open(entry); return }
+        guard selected != nil, !showingTrash, !showingMarket else { open(entry); return }
         if entry.relativePath == splitPath { splitFocused = true; return }
         if entry.relativePath == currentPagePath { splitFocused = false; return }
         if splitFocused, splitEntry != nil, !entry.isDirectory { openInSplit(entry) } else { open(entry) }
