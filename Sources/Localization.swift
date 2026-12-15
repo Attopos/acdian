@@ -390,6 +390,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         "两端对齐": ("Justify", "Justificar"),
         "上一章": ("Previous chapter", "Capítulo anterior"),
         "下一章": ("Next chapter", "Capítulo siguiente"),
+        "返回第 %@ 页": ("Back to p.%@", "Volver a p.%@"),
         "正在打开电子书…": ("Opening book…", "Abriendo libro…"),
         "在系统默认应用中打开": ("Open in Default App", "Abrir en la app predeterminada"),
         "打开书摘笔记": ("Open Highlights Note", "Abrir notas de subrayado"),

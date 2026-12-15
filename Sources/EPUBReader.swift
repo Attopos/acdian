@@ -231,7 +231,7 @@ enum EPUBThemeMode: String, CaseIterable, Codable, Identifiable {
         case .white:
             return ("#FFFFFF","#1D1D1F","#3E627A","#7A7A80","rgba(0,0,0,0.08)",false)
         case .night:
-            return ("#141413","#DEDCD5","#82A8C2","#8A8780","rgba(255,255,255,0.10)",true)
+            return ("#141413","#CFCBC2","#82A8C2","#827F78","rgba(255,255,255,0.10)",true)
         }
     }
 }
@@ -911,6 +911,11 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           color: var(--ac-ink) !important;
           word-break: break-word;
           overflow-wrap: break-word;
+          hanging-punctuation: allow-end;
+          line-break: strict;
+          hyphens: auto;
+          -webkit-hyphens: auto;
+          text-autospace: normal;
         }
         html.ac-mode-paged .ac-flow {
           column-fill: auto;
@@ -976,6 +981,10 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           border: none !important;
           orphans: 1 !important;
           widows: 1 !important;
+          hanging-punctuation: allow-end;
+          line-break: strict;
+          hyphens: auto;
+          -webkit-hyphens: auto;
         }
         html.ac-bold .ac-flow, html.ac-bold .ac-flow p, html.ac-bold .ac-flow li {
           font-weight: 700 !important;
@@ -1482,7 +1491,16 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             } else if (els.topTitle) {
               els.topTitle.style.padding = '0 160px';
             }
-            var frameH = Math.max(160, vh - topY - botY);
+            var rawFrameH = Math.max(160, vh - topY - botY);
+            var linePx = Math.max(12, (p.fontSize || 18) * (p.lineHeight || 1.92));
+            var linesFit = Math.max(4, Math.floor(rawFrameH / linePx));
+            var frameH = Math.round(linesFit * linePx);
+            var extraSlack = Math.max(0, rawFrameH - frameH);
+            if (extraSlack > 0) {
+              var addTop = Math.floor(extraSlack / 2);
+              topY += addTop;
+              botY += (extraSlack - addTop);
+            }
             var baseMargin = p.margin || 86;
             var padX, gap, colW, frameW;
             if (spread) {
@@ -2556,6 +2574,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             }
             if (href.startsWith('#')) {
               e.preventDefault();
+              var fromCol = state.isSpread ? state.spreadIndex * 2 : state.spreadIndex;
+              post({ type: 'internalJump', fromPage: fromCol + 1, fromFraction: currentFraction() });
               window.acdianEpubJumpElement(href.slice(1));
               return;
             }
