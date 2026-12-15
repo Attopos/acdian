@@ -207,12 +207,10 @@ enum BookStore {
             return item
         }
         return items.sorted { lhs, rhs in
-            let lRead = progress(for:lhs.relativePath)?.lastReadAt
-            let rRead = progress(for:rhs.relativePath)?.lastReadAt
-            if let lRead, let rRead, lRead != rRead { return lRead > rRead }
-            if lRead != nil && rRead == nil { return true }
-            if lRead == nil && rRead != nil { return false }
-            return lhs.modified > rhs.modified
+            let lDate = max(progress(for:lhs.relativePath)?.lastReadAt ?? .distantPast,lhs.modified)
+            let rDate = max(progress(for:rhs.relativePath)?.lastReadAt ?? .distantPast,rhs.modified)
+            if lDate != rDate { return lDate > rDate }
+            return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
         }
     }
 
@@ -243,6 +241,7 @@ enum BookStore {
                 n += 1
             }
             try FileManager.default.copyItem(at:source,to:dest)
+            try? FileManager.default.setAttributes([.modificationDate:Date()],ofItemAtPath:dest.path)
             return "\(folderPath)/\(candidate)"
         } catch {
             return nil
