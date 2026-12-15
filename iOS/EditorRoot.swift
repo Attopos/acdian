@@ -1,6 +1,7 @@
 import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
+import QuickLook
 
 struct EditorRoot: View {
     @StateObject private var holder = ModelHolder()
@@ -200,25 +201,21 @@ struct SidebarList: View {
         List {
             if !model.query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
                 let grouped = model.sidebarSearchResults()
-                Section {
-                    Picker("",selection:$searchScope) {
-                        Text(model.localized("全部")).tag(SearchScope.all)
-                        Text(model.localized("文件名")).tag(SearchScope.title)
-                        Text(model.localized("正文提到")).tag(SearchScope.body)
-                    }
-                    .pickerStyle(.segmented)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top:4,leading:8,bottom:4,trailing:8))
-                }
-                if searchScope != .body && !grouped.names.isEmpty {
+                let hasNames = searchScope != .body && !grouped.names.isEmpty
+                let hasBody = searchScope != .title && !grouped.content.isEmpty
+                if hasNames {
                     Section(model.localized("文件名")) {
                         ForEach(grouped.names) { item in searchTitleRow(item) }
                     }
                 }
-                if searchScope != .title && !grouped.content.isEmpty {
+                if hasBody {
                     Section(model.localized("正文提到")) {
                         ForEach(grouped.content) { hit in searchBodyRow(hit) }
                     }
+                }
+                if !hasNames && !hasBody {
+                    ContentUnavailableView.search(text:model.query)
+                        .listRowBackground(Color.clear)
                 }
             } else {
                 if model.activeModule == nil {
@@ -287,6 +284,11 @@ struct SidebarList: View {
         .refreshable { model.refresh() }
         .modifier(SidebarFooterModifier(enabled:sizeClass != .compact,model:model,sheet:$sheet,compactColumn:$compactColumn))
         .searchable(text:$model.query,isPresented:$searching,prompt:model.localized("搜索"))
+        .searchScopes($searchScope) {
+            Text(model.localized("全部")).tag(SearchScope.all)
+            Text(model.localized("文件名")).tag(SearchScope.title)
+            Text(model.localized("正文提到")).tag(SearchScope.body)
+        }
         .navigationTitle(model.activeModule?.name ?? model.localized("模块"))
         .toolbar {
             ToolbarItem(placement:.topBarLeading) {
@@ -423,6 +425,13 @@ struct SidebarList: View {
             }
         }
         .accessibilityIdentifier("row-" + entry.relativePath)
+        .swipeActions(edge:.trailing,allowsFullSwipe:false) {
+            if !readOnly {
+                Button(role:.destructive) { model.delete(entry) } label: {
+                    Label(model.localized("移到垃圾桶"),systemImage:"trash")
+                }
+            }
+        }
         .contextMenu {
             if sizeClass != .compact, !entry.isDirectory, entry.ext == "md" {
                 Button { model.openInSplit(entry) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
@@ -467,12 +476,12 @@ struct DetailPane: View {
     @Binding var showingFiles: Bool
     @Binding var showingOutline: Bool
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var keyboardVisible = false
     @State private var shareURL: URL?
     @State private var showRefDrawer = false
     @State private var refDrawerKey = "JD"
     @State private var pencilActive = false
     @State private var pencilClearSignal = 0
+    @State private var pdfFindSignal = 0
     @ObservedObject private var host = EditorHost.shared
     private var isTeachingPad: Bool {
         UIDevice.current.userInterfaceIdiom == .pad
@@ -537,6 +546,8 @@ struct DetailPane: View {
                             .foregroundStyle(model.showBacklinks ? Color.acPink : Color.primary)
                         }
                         .accessibilityIdentifier("backlinks")
+                        Button { host.presentFind(replace:false) } label: { Image(systemName:"magnifyingglass") }
+                            .accessibilityIdentifier("findInPage")
                         Button { showingOutline.toggle() } label: { Image(systemName:"list.bullet.indent") }.accessibilityIdentifier("outline")
                             .popover(isPresented:$showingOutline) { OutlineList(model:model) { showingOutline = false } }
                         if let index = model.index, RoadmapPayload.place(of:selected,index:index) != nil {
@@ -550,10 +561,16 @@ struct DetailPane: View {
                             .accessibilityIdentifier("attach")
                         }
                     }
+                } else if let selected = model.selected, selected.ext == "pdf", !model.showingTrash {
+                    ToolbarItem(placement:.topBarTrailing) {
+                        Button { pdfFindSignal += 1 } label: { Image(systemName:"magnifyingglass") }
+                    }
                 }
-            }
-            .safeAreaInset(edge:.bottom,spacing:0) {
-                if keyboardVisible, model.selected?.ext == "md", !model.selectedIsReadOnly { FormatBar() }
+                if model.selected?.ext == "md", !model.selectedIsReadOnly, !model.showingTrash {
+                    ToolbarItemGroup(placement:.keyboard) {
+                        FormatBar()
+                    }
+                }
             }
         }
         .sheet(isPresented:Binding(get:{ sizeClass == .compact && showRefDrawer && !refs.isEmpty },set:{ showRefDrawer = $0 })) {
@@ -583,8 +600,6 @@ struct DetailPane: View {
             }
         }
         .sheet(item:Binding(get:{ shareURL.map(SharedFile.init) },set:{ shareURL = $0?.url })) { ShareSheet(url:$0.url) }
-        .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillShowNotification)) { _ in keyboardVisible = true }
-        .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillHideNotification)) { _ in keyboardVisible = false }
     }
     @ViewBuilder private var content: some View {
         if model.showingTrash { TrashList(model:model) }
@@ -635,7 +650,7 @@ struct DetailPane: View {
         else if let file = model.selected, file.ext == ComponentStore.fileExtension, ComponentStore.read(file.url)?.component == .roadmap { EditableRoadmap(model:model,file:file).id(file.id) }
         else if let file = model.selected, file.ext == ComponentStore.fileExtension, ComponentStore.read(file.url)?.component == .workspace { EditableWorkspace(model:model,file:file).id(file.id) }
         else if let file = model.selected, file.ext == ComponentStore.fileExtension { EditableCardIndex(model:model,file:file) }
-        else if let file = model.selected { AttachmentPreview(file:file,model:model) }
+        else if let file = model.selected { AttachmentPreview(file:file,model:model,pdfFindSignal:pdfFindSignal) }
         else if let module = model.activeModule, module.kind == .attachments { AttachmentsGrid(model:model,module:module) }
         else if let module = model.activeModule, module.kind == .books { IOSBookLibraryScreen(model:model) }
         else if let module = model.activeModule, let home = module.home, let file = model.index?.files.first(where: { $0.relativePath == home }), ComponentStore.read(file.url)?.component == .roadmap { EditableRoadmap(model:model,file:file).id(file.id) }
@@ -670,31 +685,25 @@ struct TabStrip: View {
 struct FormatBar: View {
     private let actions: [(String,String)] = [("bold","bold"),("italic","italic"),("strike","strikethrough"),("code","chevron.left.forwardslash.chevron.right"),("h1","textformat.size"),("bullet","list.bullet"),("todo","checklist"),("quote","text.quote"),("undo","arrow.uturn.backward"),("redo","arrow.uturn.forward")]
     var body: some View {
-        VStack(spacing:0) {
-            Rectangle().fill(Color.faint).frame(height:0.8)
-            HStack(spacing:4) {
-                ScrollView(.horizontal,showsIndicators:false) {
-                    HStack(spacing:2) {
-                        ForEach(actions,id:\.0) { action,symbol in
-                            Button { EditorHost.shared.format(action) } label: {
-                                Image(systemName:symbol).font(.system(size:14.5,weight:.medium)).frame(width:38,height:36)
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(Color.ink.opacity(0.88))
-                            .accessibilityIdentifier("format-\(action)")
+        HStack(spacing:4) {
+            ScrollView(.horizontal,showsIndicators:false) {
+                HStack(spacing:2) {
+                    ForEach(actions,id:\.0) { action,symbol in
+                        Button { EditorHost.shared.format(action) } label: {
+                            Image(systemName:symbol).font(.system(size:14.5,weight:.medium)).frame(width:36,height:32)
                         }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Color.ink.opacity(0.88))
+                        .accessibilityIdentifier("format-\(action)")
                     }
                 }
-                Button { EditorHost.shared.dismissKeyboard() } label: {
-                    Image(systemName:"keyboard.chevron.compact.down").font(.system(size:15)).frame(width:38,height:36)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("hideKeyboard")
             }
-            .padding(.horizontal,8)
-            .padding(.vertical,3)
-            .background(Color.rail)
+            Button { EditorHost.shared.dismissKeyboard() } label: {
+                Image(systemName:"keyboard.chevron.compact.down").font(.system(size:15)).frame(width:34,height:32)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .accessibilityIdentifier("hideKeyboard")
         }
     }
 }
@@ -702,15 +711,36 @@ struct FormatBar: View {
 struct AttachmentPreview: View {
     let file: VaultEntry
     @ObservedObject var model: AppModel
+    var pdfFindSignal = 0
     @State private var data: Data?
+    @State private var materialized = false
+    @State private var quickLookURL: URL?
     var body: some View {
         Group {
-            if let data, file.ext == "pdf" { PDFScreen(data:data).ignoresSafeArea(edges:.bottom) }
+            if let data, file.ext == "pdf" { PDFScreen(data:data,findSignal:pdfFindSignal).ignoresSafeArea(edges:.bottom) }
             else if let data, file.ext == "svg" { SVGScreen(data:data) }
-            else if let data, MediaKinds.images.contains(file.ext) { ImageScreen(data:data) }
-            else if data != nil { ReaderEmptyState(icon:"doc",message:file.name) }
-            else { ProgressView() }
-        }.task(id:file.id) { data = try? await ReaderFiles.data(file.url) }
+            else if let data, MediaKinds.images.contains(file.ext) {
+                ImageScreen(data:data)
+                    .toolbar {
+                        ToolbarItem(placement:.topBarTrailing) {
+                            Button { quickLookURL = file.url } label: { Image(systemName:"square.and.arrow.up") }
+                        }
+                    }
+            } else if materialized {
+                QuickLookFileView(url:file.url).ignoresSafeArea(edges:.bottom)
+            } else {
+                ProgressView()
+            }
+        }
+        .quickLookPreview($quickLookURL)
+        .task(id:file.id) {
+            if file.ext == "pdf" || file.ext == "svg" || MediaKinds.images.contains(file.ext) {
+                data = try? await ReaderFiles.data(file.url)
+            } else {
+                try? await ReaderFiles.materialize(file.url)
+                materialized = true
+            }
+        }
     }
 }
 
@@ -724,7 +754,21 @@ struct TrashList: View {
                 Text(model.language.remainingTrashDays(max(1,Int(ceil(entry.expiresAt.timeIntervalSinceNow / 86400))))).font(.caption).foregroundStyle(.secondary)
                 Button(model.localized("恢复")) { model.restoreFromTrash(entry) }.buttonStyle(.bordered).accessibilityIdentifier("restore-" + entry.name)
             }
-        }.overlay { if model.trashEntries.isEmpty { ReaderEmptyState(icon:"trash",message:model.localized("垃圾桶")) } }
+            .swipeActions(edge:.leading,allowsFullSwipe:true) {
+                Button { model.restoreFromTrash(entry) } label: {
+                    Label(model.localized("恢复"),systemImage:"arrow.uturn.backward")
+                }
+                .tint(Color.acPink)
+            }
+        }.overlay {
+            if model.trashEntries.isEmpty {
+                ContentUnavailableView(
+                    model.localized("垃圾桶是空的"),
+                    systemImage:"trash",
+                    description:Text(model.localized("删除的文件会保留 15 天，之后自动彻底删除。"))
+                )
+            }
+        }
         .toolbar {
             if !model.trashEntries.isEmpty {
                 ToolbarItem(placement:.primaryAction) {

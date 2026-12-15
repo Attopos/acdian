@@ -38,7 +38,12 @@ import AppKit
                 Button(model.localized("前进")) { model.goForward() }.keyboardShortcut("]").disabled(model.forwardHistory.isEmpty)
             }
             CommandGroup(replacing:.appInfo) { Button(model.localized("关于 ACdian")) { NSApp.orderFrontStandardAboutPanel(options:[.applicationName:"ACdian",.applicationVersion:(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.2.9"),.credits:NSAttributedString(string:model.localized("本地 Markdown 阅读器"))]) } }
-            CommandGroup(replacing:.appSettings) { Button(model.localized("设置…")) { model.showingSettings.toggle() }.keyboardShortcut(",") }
+        }
+        Settings {
+            SettingsPanel(onClose:{ NSApp.keyWindow?.close() },showCloseButton:false)
+                .environmentObject(model)
+                .frame(width:680,height:460)
+                .background(PaperSurface())
         }
     }
 }
@@ -70,7 +75,7 @@ import AppKit
     }
     func applicationDidBecomeActive(_ notification: Notification) { model?.refreshTrash() }
     func configureWindow() {
-        for window in NSApp.windows where window.canBecomeMain {
+        for window in NSApp.windows where window.canBecomeMain && window.identifier?.rawValue.localizedCaseInsensitiveContains("settings") != true {
             window.delegate = self; window.title = "ACdian"; window.titleVisibility = .hidden
             window.backgroundColor = NSColor(name:nil) { $0.bestMatch(from:[.darkAqua,.aqua]) == .aqua ? NSColor(red:0.973,green:0.961,blue:0.933,alpha:1) : NSColor(red:0.065,green:0.065,blue:0.078,alpha:1) }
             window.isMovableByWindowBackground = true; window.tabbingMode = .disallowed

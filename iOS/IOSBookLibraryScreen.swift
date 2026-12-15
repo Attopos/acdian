@@ -29,25 +29,18 @@ struct IOSBookLibraryScreen: View {
                         .frame(maxWidth:.infinity)
                         .padding(.top,80)
                 } else if books.isEmpty {
-                    VStack(spacing:14) {
-                        Image(systemName:"books.vertical")
-                            .font(.system(size:42,weight:.ultraLight))
-                            .foregroundStyle(model.accentColor)
-                        Text(model.localized("书架还是空的"))
-                            .font(.headline)
+                    ContentUnavailableView {
+                        Label(model.localized("书架还是空的"),systemImage:"books.vertical")
+                    } description: {
                         Text(model.localized("导入 .epub 或 .pdf 书籍，随 iCloud 同步，支持直接阅读。"))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
+                    } actions: {
                         Button { importing = true } label: {
                             Label(model.localized("导入书籍"),systemImage:"plus")
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(model.accentColor)
                     }
-                    .frame(maxWidth:.infinity)
-                    .padding(.top,80)
-                    .padding(.horizontal,32)
+                    .padding(.top,60)
                 } else {
                     LazyVGrid(columns:columns,alignment:.leading,spacing:24) {
                         ForEach(filtered) { book in

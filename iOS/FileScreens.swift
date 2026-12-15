@@ -1,19 +1,26 @@
 import SwiftUI
 import PDFKit
 import WebKit
+import QuickLook
 
 struct PDFScreen: UIViewRepresentable {
     let data: Data
     var fragment = ""
+    var findSignal = 0
     func makeUIView(context: Context) -> PDFView {
         let view = PDFView()
         view.autoScales = true
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
+        view.isFindInteractionEnabled = true
         view.backgroundColor = UIColor(red:0.090,green:0.082,blue:0.075,alpha:1)
         return view
     }
     func updateUIView(_ view: PDFView, context: Context) {
+        if context.coordinator.lastFindSignal != findSignal {
+            context.coordinator.lastFindSignal = findSignal
+            view.findInteraction.presentFindNavigator(showingReplace:false)
+        }
         guard context.coordinator.shown != data else { return }
         context.coordinator.shown = data
         view.document = PDFDocument(data:data)
@@ -22,7 +29,32 @@ struct PDFScreen: UIViewRepresentable {
         }
     }
     func makeCoordinator() -> Coordinator { Coordinator() }
-    final class Coordinator { var shown: Data? }
+    final class Coordinator {
+        var shown: Data?
+        var lastFindSignal = 0
+    }
+}
+
+struct QuickLookFileView: UIViewControllerRepresentable {
+    let url: URL
+    func makeCoordinator() -> Coordinator { Coordinator(url:url) }
+    func makeUIViewController(context: Context) -> QLPreviewController {
+        let vc = QLPreviewController()
+        vc.dataSource = context.coordinator
+        return vc
+    }
+    func updateUIViewController(_ vc: QLPreviewController, context: Context) {
+        if context.coordinator.url != url {
+            context.coordinator.url = url
+            vc.reloadData()
+        }
+    }
+    final class Coordinator: NSObject, QLPreviewControllerDataSource {
+        var url: URL
+        init(url: URL) { self.url = url }
+        func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+        func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> any QLPreviewItem { url as NSURL }
+    }
 }
 
 struct ImageScreen: View {

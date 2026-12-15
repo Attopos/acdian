@@ -506,6 +506,7 @@ struct BrandMark: View {
 }
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.openSettings) private var openSettings
     private var stageKey: String {
         if model.selected != nil, !model.showingTrash, !model.showingMarket { return "page" }
         if model.showingTrash { return "trash" }
@@ -557,7 +558,7 @@ struct ContentView: View {
                 case .jump: QuickJumpView().transition(.opacity)
                 case .search: VaultSearchView().transition(.opacity)
                 case .ai: AISummaryOverlay().transition(.opacity)
-                case .settings: SettingsOverlay().transition(.opacity)
+                case .settings: EmptyView()
                 case .stickers: StickerLibraryOverlay().transition(.opacity)
                 case nil: EmptyView()
                 }
@@ -572,6 +573,11 @@ struct ContentView: View {
             }
         }
         .onChange(of:model.activeOverlay) { oldValue, newValue in
+            if newValue == .settings {
+                model.activeOverlay = nil
+                openSettings()
+                return
+            }
             if oldValue != nil, newValue == nil, stageKey == "page" {
                 DispatchQueue.main.async {
                     if model.splitFocused, model.splitEntry?.ext == "md" {
@@ -1010,43 +1016,20 @@ struct TrashView: View {
 
 struct SettingsButton: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.openSettings) private var openSettings
     @State private var hovering = false
     var body: some View {
-        Button { model.showingSettings.toggle() } label: {
+        Button { openSettings() } label: {
             Image(systemName:"gearshape")
                 .font(.system(size:15.5,weight:.medium))
                 .frame(width:32,height:32)
-                .background(model.showingSettings ? Color.acPink.opacity(0.12) : (hovering ? Color.wash : .clear),in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                .background(hovering ? Color.wash : .clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(model.showingSettings ? Color.acPink : (hovering ? Color.primary : Color.secondary))
+        .foregroundStyle(hovering ? Color.primary : Color.secondary)
         .onHover { hovering = $0 }
         .help(model.localized("设置") + " ⌘,").accessibilityLabel(model.localized("设置")).accessibilityIdentifier("settingsButton")
-    }
-}
-struct SettingsOverlay: View {
-    @EnvironmentObject var model: AppModel
-    @Environment(\.colorScheme) private var scheme
-    @State private var appeared = false
-    var body: some View {
-        ZStack {
-            Color.black.opacity(appeared ? (scheme == .dark ? 0.45 : 0.16) : 0)
-                .ignoresSafeArea()
-                .onTapGesture { model.showingSettings = false }
-            SettingsPanel(onClose:{ model.showingSettings = false })
-                .environmentObject(model)
-                .frame(width:680,height:450)
-                .background(PaperSurface())
-                .clipShape(RoundedRectangle(cornerRadius:16,style:.continuous))
-                .overlay(RoundedRectangle(cornerRadius:16,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
-                .shadow(color:.black.opacity(scheme == .dark ? 0.45 : 0.16),radius:30,y:12)
-                .scaleEffect(appeared ? 1 : 0.96)
-                .opacity(appeared ? 1 : 0)
-                .offset(y:appeared ? 0 : -8)
-        }
-        .onAppear { withAnimation(ACMotion.overlay) { appeared = true } }
-        .onExitCommand { model.showingSettings = false }
     }
 }
 struct SettingsPanel: View {
@@ -1072,6 +1055,7 @@ struct SettingsPanel: View {
     }
     @EnvironmentObject var model: AppModel
     let onClose: () -> Void
+    var showCloseButton = true
     @State private var section: Section = .general
     @State private var confirmingMove = false
     @State private var apiKey = ""
@@ -1132,16 +1116,18 @@ struct SettingsPanel: View {
                         .font(.editorial(20,weight:.semibold))
                         .foregroundStyle(Color.ink)
                     Spacer()
-                    Button(action:onClose) {
-                        Image(systemName:"xmark")
-                            .font(.system(size:11,weight:.semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(width:26,height:26)
-                            .background(Color.wash,in:Circle())
-                            .contentShape(Circle())
+                    if showCloseButton {
+                        Button(action:onClose) {
+                            Image(systemName:"xmark")
+                                .font(.system(size:11,weight:.semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(width:26,height:26)
+                                .background(Color.wash,in:Circle())
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Esc")
                     }
-                    .buttonStyle(.plain)
-                    .help("Esc")
                 }
                 .padding(.horizontal,26)
                 .padding(.top,20)

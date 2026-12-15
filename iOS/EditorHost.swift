@@ -80,12 +80,16 @@ import UniformTypeIdentifiers
         view.scrollView.isScrollEnabled = false; view.scrollView.bounces = false
         view.scrollView.contentInsetAdjustmentBehavior = .never
         view.allowsLinkPreview = false
+        view.isFindInteractionEnabled = true
         view.navigationDelegate = self
         load()
     }
     private func load() {
         ready = false; documentID = nil; installed = false; lastSent = nil; lastConfig = ""; sentFilesGeneration = -1
         if let url = Bundle.main.url(forResource:"live-editor",withExtension:"html") { view.loadFileURL(url,allowingReadAccessTo:url.deletingLastPathComponent()) }
+    }
+    func presentFind(replace: Bool = false) {
+        view.findInteraction?.presentFindNavigator(showingReplace:replace)
     }
     private var isCurrent: Bool {
         guard let model, let documentID else { return false }

@@ -1,4 +1,5 @@
 import SwiftUI
+import QuickLookThumbnailing
 
 struct ModuleSheet: View {
     @ObservedObject var model: AppModel
@@ -250,8 +251,15 @@ private struct Thumbnail: View {
             if let image { Image(uiImage:image).resizable().scaledToFill() }
             else { Image(systemName:MediaKinds.videos.contains(file.ext) ? "film" : "photo").font(.title).foregroundStyle(.secondary) }
         }.task(id:file.id) {
+            try? await ReaderFiles.materialize(file.url)
+            let req = QLThumbnailGenerator.Request(fileAt:file.url,size:CGSize(width:320,height:320),scale:UIScreen.main.scale,representationTypes:.thumbnail)
+            if let rep = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for:req) {
+                if !Task.isCancelled { image = rep.uiImage }
+                return
+            }
             guard MediaKinds.images.contains(file.ext), let data = try? await ReaderFiles.data(file.url) else { return }
-            image = await Task.detached { UIImage(data:data)?.preparingThumbnail(of:CGSize(width:400,height:400)) }.value
+            let fallback = await Task.detached { UIImage(data:data)?.preparingThumbnail(of:CGSize(width:320,height:320)) }.value
+            if !Task.isCancelled { image = fallback }
         }
     }
 }
@@ -266,7 +274,11 @@ struct OutlineList: View {
                     Text(heading.title).padding(.leading,CGFloat(max(0,heading.level - 1)) * 14).foregroundStyle(index == model.activeHeading ? Color.acPink : Color.ink)
                 }
             }
-        }.frame(minWidth:280,minHeight:320).overlay { if model.headings.isEmpty { Text(model.localized("目录")).foregroundStyle(.tertiary) } }
+        }.frame(minWidth:280,minHeight:320).overlay {
+            if model.headings.isEmpty {
+                ContentUnavailableView(model.localized("这篇笔记还没有标题"),systemImage:"list.bullet.indent")
+            }
+        }
     }
 }
 
