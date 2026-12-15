@@ -498,6 +498,7 @@ private struct BookshelfRow: View {
                             onReveal:{ onReveal(book) },
                             onDelete:{ onDelete(book) }
                         )
+                        .id(book.relativePath)
                     } else if idx == books.count && showAddSlot {
                         AddBookSlot(accent:accent,action:onAdd)
                     } else {
@@ -524,6 +525,7 @@ private struct BookshelfRow: View {
                                 accent:accent,
                                 onRename:{ newTitle in onRename(book,newTitle) }
                             )
+                            .id(book.relativePath)
                         } else {
                             Color.clear.frame(width:136,height:1)
                         }
@@ -796,8 +798,14 @@ private struct BookShelfVolume: View {
             Button(role:.destructive,action:onDelete) { Label(model.localized("移到垃圾桶"),systemImage:"trash") }
         }
         .task(id:book.relativePath) {
-            if cover == nil {
-                cover = await BookCovers.loadAsync(for:book)
+            if let hit = BookCovers.cached(for:book.relativePath) {
+                cover = hit
+                return
+            }
+            cover = nil
+            let loaded = await BookCovers.loadAsync(for:book)
+            if !Task.isCancelled {
+                cover = loaded
             }
         }
     }

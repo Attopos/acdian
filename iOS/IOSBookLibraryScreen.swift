@@ -242,8 +242,12 @@ private struct IOSBookCoverTile: View {
                 cover = hit
                 return
             }
+            cover = nil
             try? await ReaderFiles.materialize(book.url)
-            cover = await BookCovers.loadAsync(for:book)
+            let loaded = await BookCovers.loadAsync(for:book)
+            if !Task.isCancelled {
+                cover = loaded
+            }
         }
     }
 }
