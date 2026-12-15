@@ -1981,16 +1981,29 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
               frag.appendChild(box);
             }
             els.selLayer.replaceChildren(frag);
-            if ('ontouchstart' in window) {
-              if (touchSelTimer) clearTimeout(touchSelTimer);
-              touchSelTimer = setTimeout(function(){
-                var s = window.getSelection && window.getSelection();
-                if (!s || s.isCollapsed || s.rangeCount === 0) return;
-                var info = chapterOffsetsForRange(s.getRangeAt(0));
-                if (info && info.text.trim().length > 0) showSelectionPopover(info);
-              }, 240);
-            }
           }
+
+          window.acdianEpubHighlightSelection = function() {
+            var s = window.getSelection && window.getSelection();
+            if (!s || s.isCollapsed || s.rangeCount === 0) return false;
+            var info = chapterOffsetsForRange(s.getRangeAt(0));
+            if (!info || !info.text.trim().length) return false;
+            s.removeAllRanges();
+            clearSelOverlay();
+            hideHighlightPopover();
+            post({
+              type: 'highlightAdd',
+              chapterIndex: info.chapterIndex,
+              startOffset: info.startOffset,
+              endOffset: info.endOffset,
+              contextPrefix: info.contextPrefix || '',
+              pageNumber: info.pageNumber,
+              text: info.text,
+              color: 'pink',
+              note: ''
+            });
+            return true;
+          };
 
           document.addEventListener('selectionchange', renderSelOverlay);
 
@@ -2151,23 +2164,16 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           }
 
           function showSelectionPopover(selInfo) {
+            if ('ontouchstart' in window) return;
             state.pendingSel = selInfo;
             state.activeHlId = null;
             var pop = els.hlPop;
             if (!pop) return;
-            var extra = '';
-            if (state.prefs.ui && state.prefs.ui.lookup) {
-              extra += '<span class="ac-hl-sep"></span><button class="ac-hl-btn" data-act="lookup">' + uiLabel('lookup', 'Look Up') + '</button>';
-            }
-            if (state.prefs.ui && state.prefs.ui.share) {
-              extra += '<span class="ac-hl-sep"></span><button class="ac-hl-btn" data-act="share">' + uiLabel('share', 'Share') + '</button>';
-            }
             pop.innerHTML =
               '<div class="ac-hl-row">' +
-                '<button class="ac-hl-dot" data-c="pink"></button>' +
+                '<button class="ac-hl-btn" data-act="highlight">' + uiLabel('highlight', 'Highlight') + '</button>' +
                 '<span class="ac-hl-sep"></span>' +
                 '<button class="ac-hl-btn" data-act="copy">' + uiLabel('copy', 'Copy') + '</button>' +
-                extra +
               '</div>';
             positionPopover(selInfo.rect);
           }
@@ -2234,7 +2240,22 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
               var btn = e.target.closest && e.target.closest('.ac-hl-btn');
               if (btn) {
                 var act = btn.getAttribute('data-act');
-                if (act === 'copy' && state.pendingSel) {
+                if (act === 'highlight' && state.pendingSel) {
+                  var infoH = state.pendingSel;
+                  window.getSelection()?.removeAllRanges();
+                  hideHighlightPopover();
+                  post({
+                    type: 'highlightAdd',
+                    chapterIndex: infoH.chapterIndex,
+                    startOffset: infoH.startOffset,
+                    endOffset: infoH.endOffset,
+                    contextPrefix: infoH.contextPrefix || '',
+                    pageNumber: infoH.pageNumber,
+                    text: infoH.text,
+                    color: 'pink',
+                    note: ''
+                  });
+                } else if (act === 'copy' && state.pendingSel) {
                   post({ type: 'copyText', text: state.pendingSel.text });
                   window.getSelection()?.removeAllRanges();
                   hideHighlightPopover();
@@ -2268,7 +2289,15 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
                 var hid = mark.getAttribute('data-hl-id');
                 if (hid) {
                   e.stopPropagation();
-                  showExistingHighlightPopover(hid, mark.getBoundingClientRect(), false);
+                  if ('ontouchstart' in window) {
+                    var hlText = '';
+                    for (var k = 0; k < state.highlights.length; k++) {
+                      if (state.highlights[k].id === hid) { hlText = state.highlights[k].text || ''; break; }
+                    }
+                    post({ type: 'highlightTap', id: hid, text: hlText });
+                  } else {
+                    showExistingHighlightPopover(hid, mark.getBoundingClientRect(), false);
+                  }
                   return;
                 }
               }

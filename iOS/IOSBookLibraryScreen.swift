@@ -20,8 +20,8 @@ struct IOSBookLibraryScreen: View {
     }
 
     var body: some View {
-        let perRow = sizeClass == .compact ? 3 : 5
-        let rows = chunked(filtered,size:perRow)
+        let colCount = sizeClass == .compact ? 2 : 5
+        let columns = Array(repeating:GridItem(.flexible(),spacing:18,alignment:.top),count:colCount)
         ScrollView {
             VStack(alignment:.leading,spacing:24) {
                 if loading && books.isEmpty {
@@ -49,20 +49,17 @@ struct IOSBookLibraryScreen: View {
                     .padding(.top,80)
                     .padding(.horizontal,32)
                 } else {
-                    ForEach(Array(rows.enumerated()),id:\.offset) { _, rowBooks in
-                        IOSShelfRow(
-                            books:rowBooks,
-                            perRow:perRow,
-                            isDark:scheme == .dark,
-                            accent:model.accentColor,
-                            model:model
-                        )
+                    LazyVGrid(columns:columns,alignment:.leading,spacing:24) {
+                        ForEach(filtered) { book in
+                            IOSBookGridCell(book:book,accent:model.accentColor,model:model)
+                        }
                     }
                 }
             }
-            .padding(.horizontal,16)
+            .padding(.horizontal,20)
             .padding(.vertical,16)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(Color.canvas)
         .navigationTitle(model.localized("书库"))
         .navigationBarTitleDisplayMode(.large)
@@ -100,70 +97,39 @@ struct IOSBookLibraryScreen: View {
         loading = false
     }
 
-    private func chunked(_ list: [BookItem], size: Int) -> [[BookItem]] {
-        guard size > 0, !list.isEmpty else { return [] }
-        return stride(from:0,to:list.count,by:size).map { i in
-            Array(list[i..<min(i + size,list.count)])
-        }
-    }
 }
 
-private struct IOSShelfRow: View {
-    let books: [BookItem]
-    let perRow: Int
-    let isDark: Bool
+private struct IOSBookGridCell: View {
+    let book: BookItem
     let accent: Color
     @ObservedObject var model: AppModel
 
     var body: some View {
-        VStack(spacing:0) {
-            HStack(alignment:.bottom,spacing:14) {
-                ForEach(books) { book in
-                    IOSBookCoverTile(book:book,accent:accent,model:model)
-                        .frame(maxWidth:.infinity)
-                }
-                if books.count < perRow {
-                    ForEach(0..<(perRow - books.count),id:\.self) { _ in
-                        Color.clear.frame(maxWidth:.infinity).frame(height:1)
+        let prog = BookStore.progress(for:book.relativePath)
+        let pct = prog.map { Int(($0.chapterCount == 1000 ? $0.scrollFraction : $0.overallFraction) * 100) } ?? 0
+        VStack(alignment:.leading,spacing:8) {
+            IOSBookCoverTile(book:book,accent:accent,model:model)
+            VStack(alignment:.leading,spacing:2) {
+                Text(book.title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(2)
+                HStack(spacing:4) {
+                    if !book.author.isEmpty {
+                        Text(book.author)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    if pct > 0 {
+                        Text("\(pct)%")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(accent)
                     }
                 }
             }
-            .padding(.horizontal,8)
-
-            HStack(alignment:.top,spacing:14) {
-                ForEach(books) { book in
-                    let prog = BookStore.progress(for:book.relativePath)
-                    let pct = prog.map { Int(($0.chapterCount == 1000 ? $0.scrollFraction : $0.overallFraction) * 100) } ?? 0
-                    VStack(alignment:.leading,spacing:2) {
-                        Text(book.title)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Color.ink)
-                            .lineLimit(2)
-                        HStack(spacing:4) {
-                            if !book.author.isEmpty {
-                                Text(book.author)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                            if pct > 0 {
-                                Text("\(pct)%")
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(accent)
-                            }
-                        }
-                    }
-                    .frame(maxWidth:.infinity,alignment:.leading)
-                }
-                if books.count < perRow {
-                    ForEach(0..<(perRow - books.count),id:\.self) { _ in
-                        Color.clear.frame(maxWidth:.infinity).frame(height:1)
-                    }
-                }
-            }
-            .padding(.horizontal,8)
-            .padding(.top,8)
         }
+        .frame(maxWidth:.infinity,alignment:.leading)
     }
 }
 
@@ -177,47 +143,49 @@ private struct IOSBookCoverTile: View {
         Button {
             model.openBook(book.relativePath)
         } label: {
-            ZStack {
-                if let cover {
-                    Image(uiImage:cover)
-                        .resizable()
-                        .aspectRatio(contentMode:.fill)
-                } else {
-                    LinearGradient(
-                        colors:[Color(red:0.22,green:0.24,blue:0.30),Color(red:0.14,green:0.15,blue:0.20)],
-                        startPoint:.topLeading,
-                        endPoint:.bottomTrailing
-                    )
-                    .overlay(alignment:.leading) {
-                        VStack(alignment:.leading,spacing:4) {
-                            Text(book.title)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .lineLimit(3)
-                            if !book.author.isEmpty {
-                                Text(book.author)
-                                    .font(.caption2)
-                                    .foregroundStyle(.white.opacity(0.7))
-                                    .lineLimit(1)
+            Color.clear
+                .aspectRatio(0.68,contentMode:.fit)
+                .overlay {
+                    if let cover {
+                        Image(uiImage:cover)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        LinearGradient(
+                            colors:[Color(red:0.22,green:0.24,blue:0.30),Color(red:0.14,green:0.15,blue:0.20)],
+                            startPoint:.topLeading,
+                            endPoint:.bottomTrailing
+                        )
+                        .overlay(alignment:.leading) {
+                            VStack(alignment:.leading,spacing:4) {
+                                Text(book.title)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(3)
+                                if !book.author.isEmpty {
+                                    Text(book.author)
+                                        .font(.caption2)
+                                        .foregroundStyle(.white.opacity(0.7))
+                                        .lineLimit(1)
+                                }
                             }
+                            .padding(10)
                         }
-                        .padding(8)
                     }
                 }
-            }
-            .aspectRatio(0.68,contentMode:.fit)
-            .clipShape(RoundedRectangle(cornerRadius:5,style:.continuous))
-            .overlay(alignment:.leading) {
-                LinearGradient(
-                    colors:[.black.opacity(0.24),.white.opacity(0.14),.clear],
-                    startPoint:.leading,
-                    endPoint:.trailing
-                )
-                .frame(width:6)
-                .clipShape(RoundedRectangle(cornerRadius:5,style:.continuous))
-            }
-            .overlay(RoundedRectangle(cornerRadius:5,style:.continuous).strokeBorder(Color.black.opacity(0.14),lineWidth:0.6))
-            .shadow(color:.black.opacity(0.22),radius:6,y:3)
+                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius:6,style:.continuous))
+                .overlay(alignment:.leading) {
+                    LinearGradient(
+                        colors:[.black.opacity(0.24),.white.opacity(0.14),.clear],
+                        startPoint:.leading,
+                        endPoint:.trailing
+                    )
+                    .frame(width:6)
+                    .clipShape(RoundedRectangle(cornerRadius:6,style:.continuous))
+                }
+                .overlay(RoundedRectangle(cornerRadius:6,style:.continuous).strokeBorder(Color.black.opacity(0.14),lineWidth:0.6))
+                .shadow(color:.black.opacity(0.22),radius:6,y:3)
         }
         .buttonStyle(.plain)
         .contextMenu {

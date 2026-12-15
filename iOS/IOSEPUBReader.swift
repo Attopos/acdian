@@ -3,8 +3,34 @@ import UIKit
 import WebKit
 import Metal
 
+final class IOSEPUBNativeWebView: WKWebView {
+    var highlightActionTitle = "Highlight"
+    var onHighlightAction: (() -> Void)?
+
+    override func buildMenu(with builder: any UIMenuBuilder) {
+        super.buildMenu(with:builder)
+        guard builder.system == .context else { return }
+        let cmd = UICommand(
+            title:highlightActionTitle,
+            image:UIImage(systemName:"highlighter"),
+            action:#selector(acdianTriggerHighlight)
+        )
+        let menu = UIMenu(title:"",options:.displayInline,children:[cmd])
+        builder.insertChild(menu,atStartOfMenu:.standardEdit)
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(acdianTriggerHighlight) { return true }
+        return super.canPerformAction(action,withSender:sender)
+    }
+
+    @objc private func acdianTriggerHighlight() {
+        onHighlightAction?()
+    }
+}
+
 final class IOSEPUBHostView: UIView {
-    let webView: WKWebView
+    let webView: IOSEPUBNativeWebView
     let curlView: EPUBPageCurlView
     var onSafeAreaChanged: ((CGFloat, CGFloat) -> Void)?
     private var lastSafeTop: CGFloat = -1
@@ -14,7 +40,7 @@ final class IOSEPUBHostView: UIView {
     private var stableSafeBot: CGFloat = 0
 
     init(configuration: WKWebViewConfiguration) {
-        self.webView = WKWebView(frame:.zero,configuration:configuration)
+        self.webView = IOSEPUBNativeWebView(frame:.zero,configuration:configuration)
         self.curlView = EPUBPageCurlView(frame:.zero)
         super.init(frame:.zero)
         webView.isOpaque = false
@@ -77,6 +103,7 @@ struct IOSEPUBWebView: UIViewRepresentable {
     let onMetrics: (Int, Int, Int, Double) -> Void
     let onToggleChrome: () -> Void
     let onInternalJump: (Int, Double) -> Void
+    let onHighlightTap: (String, String) -> Void
     let onHighlightAdd: (String?, Int, Int, Int, String, Int, String, EPUBHighlightColor, String) -> Void
     let onHighlightDelete: (String) -> Void
 
@@ -103,7 +130,12 @@ struct IOSEPUBWebView: UIViewRepresentable {
         config.userContentController.add(context.coordinator,name:"acdianEpub")
 
         let host = IOSEPUBHostView(configuration:config)
+        host.webView.highlightActionTitle = uiLabels["highlight"] ?? "Highlight"
+        host.webView.onHighlightAction = { [weak wv = host.webView] in
+            wv?.evaluateJavaScript("window.acdianEpubHighlightSelection && window.acdianEpubHighlightSelection()")
+        }
         host.webView.navigationDelegate = context.coordinator
+        host.webView.highlightActionTitle = uiLabels["highlight"] ?? "Highlight"
         host.webView.scrollView.isScrollEnabled = prefs.layout == .scroll
         host.webView.scrollView.bounces = prefs.layout == .scroll
         host.onSafeAreaChanged = { [weak coord = context.coordinator] top, bot in
@@ -136,6 +168,7 @@ struct IOSEPUBWebView: UIViewRepresentable {
         c.schemeHandler?.accentHex = accentHex
         c.schemeHandler?.bookTitle = book.title
         c.schemeHandler?.uiLabels = uiLabels
+        host.webView.highlightActionTitle = uiLabels["highlight"] ?? "Highlight"
         host.webView.scrollView.isScrollEnabled = prefs.layout == .scroll
         host.webView.scrollView.bounces = prefs.layout == .scroll
 
@@ -570,6 +603,11 @@ struct IOSEPUBWebView: UIViewRepresentable {
                 let color = EPUBHighlightColor(rawValue:body["color"] as? String ?? "pink") ?? .pink
                 let note = body["note"] as? String ?? ""
                 parent.onHighlightAdd(customID,chIdx,startOff,endOff,ctxPrefix,pageNum,text,color,note)
+            case "highlightTap":
+                if let id = body["id"] as? String {
+                    let text = body["text"] as? String ?? ""
+                    parent.onHighlightTap(id,text)
+                }
             case "highlightDelete":
                 if let id = body["id"] as? String {
                     parent.onHighlightDelete(id)
@@ -639,10 +677,10 @@ struct IOSEPUBReaderScreen: View {
     @State private var jumpSignal: (id: Int, elementID: String?, fraction: Double?, highlightID: String?) = (0, nil, nil, nil)
     @State private var highlights: [EPUBHighlight] = []
     @State private var showChrome = false
-    @State private var showMenu = false
     @State private var showTOC = false
     @State private var showHighlights = false
     @State private var showAppearance = false
+    @State private var tappedHighlight: (id: String, text: String)?
     @State private var tocFilter = ""
     @State private var prefs = EPUBPreferences.load()
     @State private var findSignal = 0
@@ -686,6 +724,7 @@ struct IOSEPUBReaderScreen: View {
                     jumpSignal:jumpSignal,
                     highlightsJSON:EPUBHighlightStore.jsonString(for:highlights),
                     uiLabels:[
+                        "highlight": model.localized("高亮"),
                         "copy": model.localized("复制"),
                         "lookup": model.localized("查询"),
                         "share": model.localized("分享"),
@@ -715,6 +754,9 @@ struct IOSEPUBReaderScreen: View {
                         withAnimation(.easeOut(duration:0.2)) {
                             returnBookmark = (fromPage, fromFrac)
                         }
+                    },
+                    onHighlightTap:{ id, text in
+                        tappedHighlight = (id, text)
                     },
                     onHighlightAdd:{ customID, chIdx, startOff, endOff, ctxPrefix, pageNum, text, color, note in
                         guard let root = model.index?.root else { return }
@@ -748,38 +790,15 @@ struct IOSEPUBReaderScreen: View {
                 .ignoresSafeArea()
 
                 if showChrome {
-                    ZStack {
-                        if showMenu {
-                            Color.black.opacity(0.001)
-                                .ignoresSafeArea()
-                                .onTapGesture {
-                                    withAnimation(.easeOut(duration:0.18)) { showMenu = false }
-                                }
-                        }
-
-                        VStack(spacing:0) {
-                            topOverlay(book:book)
-                            Spacer()
-                            bottomOverlay(book:book)
-                        }
-
-                        if showMenu {
-                            VStack {
-                                Spacer()
-                                HStack {
-                                    Spacer()
-                                    floatingMenuCard(book:book)
-                                        .padding(.trailing,18)
-                                        .padding(.bottom,68)
-                                }
-                            }
-                            .transition(.scale(scale:0.92,anchor:.bottomTrailing).combined(with:.opacity))
-                        }
+                    VStack(spacing:0) {
+                        topOverlay(book:book)
+                        Spacer()
+                        bottomOverlay(book:book)
                     }
                     .transition(.opacity)
                 }
 
-                if let rb = returnBookmark, !showMenu {
+                if let rb = returnBookmark {
                     VStack {
                         Spacer()
                         HStack {
@@ -808,8 +827,30 @@ struct IOSEPUBReaderScreen: View {
         .statusBarHidden(!showChrome)
         .persistentSystemOverlays(!showChrome ? .hidden : .automatic)
         .onChange(of:showChrome) { _, visible in
-            if !visible { showMenu = false }
             (model.services as? IOSPlatformServices)?.readerStatusBarHidden = !visible
+        }
+        .confirmationDialog(
+            "",
+            isPresented:Binding(get:{ tappedHighlight != nil },set:{ if !$0 { tappedHighlight = nil } }),
+            titleVisibility:.hidden
+        ) {
+            if let hl = tappedHighlight {
+                Button(model.localized("复制")) {
+                    if !hl.text.isEmpty { UIPasteboard.general.string = hl.text }
+                    tappedHighlight = nil
+                }
+                Button(model.localized("删除高亮"),role:.destructive) {
+                    if let root = model.index?.root, let book {
+                        let res = EPUBHighlightStore.delete(id:hl.id,bookRelativePath:relativePath,bookTitle:book.title,author:book.author,root:root)
+                        highlights = res.highlights
+                        model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
+                    }
+                    tappedHighlight = nil
+                }
+                Button(model.localized("取消"),role:.cancel) {
+                    tappedHighlight = nil
+                }
+            }
         }
         .onChange(of:prefs) { _, updated in
             updated.save()
@@ -921,7 +962,6 @@ struct IOSEPUBReaderScreen: View {
                 Spacer()
 
                 Button {
-                    showMenu = false
                     showHighlights = true
                 } label: {
                     ZStack(alignment:.topTrailing) {
@@ -991,9 +1031,28 @@ struct IOSEPUBReaderScreen: View {
 
             HStack {
                 Spacer()
-                Button {
-                    withAnimation(.spring(response:0.26,dampingFraction:0.84)) {
-                        showMenu.toggle()
+                Menu {
+                    Button {
+                        showTOC = true
+                    } label: {
+                        Label(model.localized("目录"),systemImage:"list.bullet.rectangle")
+                    }
+
+                    Button {
+                        withAnimation(.easeOut(duration:0.16)) { showChrome = false }
+                        DispatchQueue.main.asyncAfter(deadline:.now() + 0.14) {
+                            findSignal += 1
+                        }
+                    } label: {
+                        Label(model.localized("查找"),systemImage:"magnifyingglass")
+                    }
+
+                    Divider()
+
+                    Button {
+                        showAppearance = true
+                    } label: {
+                        Label(model.localized("主题与设置"),systemImage:"textformat.size")
                     }
                 } label: {
                     Image(systemName:"ellipsis")
@@ -1004,89 +1063,10 @@ struct IOSEPUBReaderScreen: View {
                         .overlay(Circle().strokeBorder(stroke,lineWidth:0.6))
                         .shadow(color:.black.opacity(isDarkTheme ? 0.30 : 0.10),radius:10,y:3)
                 }
-                .buttonStyle(.plain)
             }
         }
         .padding(.horizontal,18)
         .padding(.bottom,6)
-    }
-
-    private func floatingMenuCard(book: EPUBBook) -> some View {
-        let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
-        let fg: Color = isDarkTheme ? Color(white:0.92) : Color(red:0.18,green:0.15,blue:0.12)
-        let stroke: Color = isDarkTheme ? Color.white.opacity(0.14) : Color.black.opacity(0.08)
-
-        return VStack(spacing:0) {
-            Button {
-                showMenu = false
-                showTOC = true
-            } label: {
-                HStack(spacing:12) {
-                    Image(systemName:"list.bullet.rectangle")
-                        .font(.system(size:15,weight:.medium))
-                        .frame(width:22)
-                    Text(model.localized("目录"))
-                        .font(.subheadline.weight(.medium))
-                    Spacer()
-                }
-                .foregroundStyle(fg)
-                .padding(.horizontal,16)
-                .frame(height:44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                showMenu = false
-                withAnimation(.easeOut(duration:0.16)) { showChrome = false }
-                DispatchQueue.main.asyncAfter(deadline:.now() + 0.14) {
-                    findSignal += 1
-                }
-            } label: {
-                HStack(spacing:12) {
-                    Image(systemName:"magnifyingglass")
-                        .font(.system(size:15,weight:.medium))
-                        .frame(width:22)
-                    Text(model.localized("查找"))
-                        .font(.subheadline.weight(.medium))
-                    Spacer()
-                }
-                .foregroundStyle(fg)
-                .padding(.horizontal,16)
-                .frame(height:44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            Rectangle()
-                .fill(fg.opacity(0.10))
-                .frame(height:0.6)
-                .padding(.horizontal,14)
-
-            Button {
-                showMenu = false
-                showAppearance = true
-            } label: {
-                HStack(spacing:12) {
-                    Text("Aa")
-                        .font(.system(size:15,weight:.semibold,design:.serif))
-                        .frame(width:22)
-                    Text(model.localized("主题与设置"))
-                        .font(.subheadline.weight(.medium))
-                    Spacer()
-                }
-                .foregroundStyle(fg)
-                .padding(.horizontal,16)
-                .frame(height:44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.vertical,6)
-        .frame(width:216)
-        .background(.ultraThinMaterial,in:RoundedRectangle(cornerRadius:20,style:.continuous))
-        .overlay(RoundedRectangle(cornerRadius:20,style:.continuous).strokeBorder(stroke,lineWidth:0.6))
-        .shadow(color:.black.opacity(isDarkTheme ? 0.42 : 0.14),radius:22,y:8)
     }
 
     private func returnBookmarkPill(page: Int, fraction: Double) -> some View {
@@ -1181,6 +1161,7 @@ struct IOSEPUBReaderScreen: View {
                     }
                 }
                 .listStyle(.plain)
+                .scrollDismissesKeyboard(.interactively)
             }
             .navigationTitle(model.localized("目录"))
             .navigationBarTitleDisplayMode(.inline)
@@ -1234,6 +1215,7 @@ struct IOSEPUBReaderScreen: View {
                         }
                     }
                     .listStyle(.plain)
+                .scrollDismissesKeyboard(.interactively)
                 }
             }
             .navigationTitle(model.localized("高亮与笔记"))
@@ -1353,36 +1335,14 @@ struct IOSEPUBReaderScreen: View {
                     }
 
                     Section(model.localized("文字")) {
-                        HStack {
-                            Text(model.localized("字号"))
-                            Spacer()
-                            HStack(spacing:0) {
-                                Button { prefs.fontSize = max(13,prefs.fontSize - 1) } label: {
-                                    Text("A-")
-                                        .font(.system(size:13,weight:.semibold))
-                                        .frame(width:44,height:30)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-
-                                Rectangle().fill(Color.primary.opacity(0.10)).frame(width:0.8,height:14)
-
+                        Stepper(value:$prefs.fontSize,in:13...30,step:1) {
+                            HStack {
+                                Text(model.localized("字号"))
+                                Spacer()
                                 Text("\(Int(prefs.fontSize.rounded()))")
-                                    .font(.system(size:13,weight:.medium).monospacedDigit())
+                                    .font(.subheadline.monospacedDigit())
                                     .foregroundStyle(.secondary)
-                                    .frame(width:38)
-
-                                Rectangle().fill(Color.primary.opacity(0.10)).frame(width:0.8,height:14)
-
-                                Button { prefs.fontSize = min(30,prefs.fontSize + 1) } label: {
-                                    Text("A+")
-                                        .font(.system(size:15,weight:.semibold))
-                                        .frame(width:44,height:30)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
                             }
-                            .background(Color.primary.opacity(0.06),in:Capsule())
                         }
 
                         NavigationLink {

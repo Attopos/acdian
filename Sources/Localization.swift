@@ -403,6 +403,8 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         "书摘": ("Notes", "Notas"),
         "添加批注（回车保存）": ("Add a note (Return to save)", "Añadir nota (Enter para guardar)"),
         "高亮与笔记": ("Highlights & Notes", "Subrayados y notas"),
+        "高亮": ("Highlight", "Subrayar"),
+        "删除高亮": ("Remove Highlight", "Quitar subrayado"),
         "暂无高亮": ("No Highlights", "Sin subrayados"),
         "主题与设置": ("Themes & Settings", "Temas y ajustes"),
         "阅读设置": ("Reading Settings", "Ajustes de lectura"),
