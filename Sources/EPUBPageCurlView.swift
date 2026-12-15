@@ -30,13 +30,18 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
     private var isSpread: Bool = true
     private var isDark: Bool = false
 
+    #if os(iOS)
+    private var displayLink: CADisplayLink?
+    #else
     private var animTimer: Timer?
+    #endif
     private var animStartTime: CFTimeInterval = 0
-    private var animDuration: CFTimeInterval = 0.52
+    private var animDuration: CFTimeInterval = 0.30
     private var animFrom: Float = 0
     private var animTo: Float = 1
     private var animStartAngle: Float = -0.10
     private var animCompletion: (() -> Void)?
+    private var textureLoader: MTKTextureLoader?
 
     private static let shaderSource = """
     #include <metal_stdlib>
@@ -86,7 +91,7 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
     ) {
         constexpr float PI = 3.14159265359;
         float t = clamp(u.progress, 0.0, 1.0);
-        float aspect = max(0.5, u.aspect);
+        float aspect = max(0.25, u.aspect);
         float spread = u.isSpread > 0.5 ? 1.0 : 0.0;
         float spineX = spread * 0.5 * aspect;
         float darkScale = u.isDark > 0.5 ? 1.55 : 1.0;
@@ -100,13 +105,13 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
 
         float2 P = float2(in.uv.x * aspect, in.uv.y);
         float edgeFade = sin(t * PI);
-        float R = u.radius * (0.68 + 0.36 * edgeFade);
-        float flatten = 1.0 - smoothstep(0.62, 0.98, t);
-        float theta = u.angle * flatten * smoothstep(0.0, 0.14, t);
+        float R = u.radius * (0.72 + 0.32 * edgeFade);
+        float flatten = 1.0 - smoothstep(0.58, 0.96, t);
+        float theta = u.angle * flatten * smoothstep(0.0, 0.10, t);
         float2 N = float2(cos(theta), sin(theta));
 
-        float startCx = aspect + R * 0.18;
-        float endCx = spread > 0.5 ? (spineX - 0.5 * PI * R) : (-0.5 * PI * R - R * 0.65);
+        float startCx = aspect + R * 0.08;
+        float endCx = spread > 0.5 ? (spineX - 0.5 * PI * R) : (-0.5 * PI * R * 0.72);
         float cx = mix(startCx, endCx, t);
         float2 C = float2(cx, 0.5);
 
@@ -212,8 +217,10 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
         self.delegate = self
         self.isPaused = true
         self.enableSetNeedsDisplay = true
+        self.preferredFramesPerSecond = 120
         self.clearColor = MTLClearColor(red:0,green:0,blue:0,alpha:0)
         self.colorPixelFormat = .bgra8Unorm
+        if let dev { self.textureLoader = MTKTextureLoader(device:dev) }
         #if os(macOS)
         self.layer?.isOpaque = false
         #else
@@ -271,6 +278,10 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
         #else
         guard let cg = image.cgImage else { return nil }
         #endif
+        if let loader = textureLoader,
+           let tex = try? loader.newTexture(cgImage:cg,options:[.SRGB:false,.textureUsage:NSNumber(value:MTLTextureUsage.shaderRead.rawValue)]) {
+            return tex
+        }
         let width = cg.width
         let height = cg.height
         guard width > 0, height > 0 else { return nil }
@@ -310,21 +321,39 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
     func animate(to target: Float, duration: CFTimeInterval, completion: @escaping () -> Void) {
         stopAnimation()
         animStartTime = CACurrentMediaTime()
-        animDuration = max(0.14,duration)
+        animDuration = max(0.12,duration)
         animFrom = progress
         animTo = max(0,min(1,target))
         animStartAngle = curlAngle
         animCompletion = completion
+        #if os(iOS)
+        let link = CADisplayLink(target:self,selector:#selector(handleDisplayLink))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum:80,maximum:120,preferred:120)
+        link.add(to:.main,forMode:.common)
+        displayLink = link
+        #else
         let timer = Timer(timeInterval:1.0 / 120.0,repeats:true) { [weak self] _ in
             self?.tickAnimation()
         }
         RunLoop.main.add(timer,forMode:.common)
         animTimer = timer
+        #endif
     }
 
+    #if os(iOS)
+    @objc private func handleDisplayLink() {
+        tickAnimation()
+    }
+    #endif
+
     func stopAnimation() {
+        #if os(iOS)
+        displayLink?.invalidate()
+        displayLink = nil
+        #else
         animTimer?.invalidate()
         animTimer = nil
+        #endif
         animCompletion = nil
     }
 
@@ -338,12 +367,14 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
     private func tickAnimation() {
         let elapsed = CACurrentMediaTime() - animStartTime
         let raw = Float(min(1.0,max(0.0,elapsed / animDuration)))
-        let eased: Float = raw < 0.5
-            ? 4.0 * raw * raw * raw
-            : 1.0 - pow(-2.0 * raw + 2.0, 3.0) / 2.0
+        let eased: Float = 1.0 - pow(1.0 - raw, 3.0)
         progress = animFrom + (animTo - animFrom) * eased
-        curlAngle = animStartAngle * (1.0 - eased * 0.35)
+        curlAngle = animStartAngle * (1.0 - eased * 0.45)
+        #if os(iOS)
+        draw()
+        #else
         triggerRedraw()
+        #endif
         if raw >= 1.0 {
             let done = animCompletion
             stopAnimation()
@@ -367,10 +398,12 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
 
         let w = max(1.0, Float(bounds.width))
         let h = max(1.0, Float(bounds.height))
+        let aspect = w / h
+        let radius: Float = isSpread ? 0.105 : min(0.088, aspect * 0.155)
         var uniforms = Uniforms(
             progress:progress,
-            aspect:w / h,
-            radius:0.108,
+            aspect:aspect,
+            radius:radius,
             angle:curlAngle,
             isSpread:isSpread ? 1.0 : 0.0,
             isDark:isDark ? 1.0 : 0.0,

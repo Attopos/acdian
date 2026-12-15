@@ -1767,7 +1767,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             if (anim === 'slide') {
               state.spreadIndex = target;
               var leftCol = state.isSpread ? target * 2 : target;
-              els.content.style.transition = 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1)';
+              els.content.style.transition = 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)';
               els.content.style.transform = 'translate3d(' + (-leftCol * state.colStep) + 'px, 0, 0)';
               updatePageNumbers(leftCol);
               reportMetrics();

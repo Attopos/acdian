@@ -350,7 +350,9 @@ struct IOSEPUBWebView: UIViewRepresentable {
 
         private func captureAndPreparePan(sid: Int, forward: Bool, origin: Int, target: Int, isSpread: Bool, isDark: Bool) {
             guard let webView, let curlView else { return }
-            webView.takeSnapshot(with:nil) { [weak self] curImg, _ in
+            let curCfg = WKSnapshotConfiguration()
+            curCfg.afterScreenUpdates = false
+            webView.takeSnapshot(with:curCfg) { [weak self] curImg, _ in
                 guard let self, self.curlSessionID == sid, let curImg, let curTex = curlView.makeTexture(from:curImg) else {
                     self?.activePan = nil
                     webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(origin), false)")
@@ -358,9 +360,11 @@ struct IOSEPUBWebView: UIViewRepresentable {
                 }
                 curlView.prepare(front:curTex,back:curTex,initialProgress:0,angle:0,isSpread:isSpread,isDark:isDark)
                 webView.evaluateJavaScript("window.acdianEpubPreviewSpread && window.acdianEpubPreviewSpread(\(target))") { [weak self] _, _ in
-                    DispatchQueue.main.asyncAfter(deadline:.now() + 0.018) { [weak self] in
+                    DispatchQueue.main.asyncAfter(deadline:.now() + 0.005) { [weak self] in
                         guard let self, self.curlSessionID == sid else { return }
-                        webView.takeSnapshot(with:nil) { [weak self] destImg, _ in
+                        let destCfg = WKSnapshotConfiguration()
+                        destCfg.afterScreenUpdates = true
+                        webView.takeSnapshot(with:destCfg) { [weak self] destImg, _ in
                             guard let self, self.curlSessionID == sid, var pan = self.activePan, pan.sid == sid,
                                   let destImg, let destTex = curlView.makeTexture(from:destImg) else {
                                 curlView.hideAndRelease()
@@ -385,7 +389,7 @@ struct IOSEPUBWebView: UIViewRepresentable {
         private func finishPan(pan: (sid: Int, forward: Bool, origin: Int, target: Int, ready: Bool, progress: Float, angle: Float, pendingEnd: Bool, pendingCommit: Bool), commit: Bool) {
             guard let webView, let curlView else { activePan = nil; return }
             let endP: Float = commit ? (pan.forward ? 1.0 : 0.0) : (pan.forward ? 0.0 : 1.0)
-            let dur = max(0.16, Double(abs(endP - pan.progress)) * 0.42)
+            let dur = max(0.12, Double(abs(endP - pan.progress)) * 0.26)
             curlView.animate(to:endP,duration:dur) { [weak self] in
                 guard let self, self.curlSessionID == pan.sid else { return }
                 self.activePan = nil
@@ -395,7 +399,7 @@ struct IOSEPUBWebView: UIViewRepresentable {
                     webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(pan.target), true)")
                 } else {
                     webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(pan.origin), false)") { [weak self] _, _ in
-                        DispatchQueue.main.asyncAfter(deadline:.now() + 0.016) { [weak self] in
+                        DispatchQueue.main.asyncAfter(deadline:.now() + 0.012) { [weak self] in
                             guard let self, self.curlSessionID == pan.sid else { return }
                             curlView.hideAndRelease()
                         }
@@ -411,16 +415,20 @@ struct IOSEPUBWebView: UIViewRepresentable {
             }
             curlSessionID += 1
             let sid = curlSessionID
-            webView.takeSnapshot(with:nil) { [weak self] curImg, _ in
+            let curCfg = WKSnapshotConfiguration()
+            curCfg.afterScreenUpdates = false
+            webView.takeSnapshot(with:curCfg) { [weak self] curImg, _ in
                 guard let self, self.curlSessionID == sid, let curImg, let curTex = curlView.makeTexture(from:curImg) else {
                     webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(target), true)")
                     return
                 }
                 curlView.prepare(front:curTex,back:curTex,initialProgress:0,angle:0,isSpread:isSpread,isDark:isDark)
                 webView.evaluateJavaScript("window.acdianEpubPreviewSpread && window.acdianEpubPreviewSpread(\(target))") { [weak self] _, _ in
-                    DispatchQueue.main.asyncAfter(deadline:.now() + 0.018) { [weak self] in
+                    DispatchQueue.main.asyncAfter(deadline:.now() + 0.005) { [weak self] in
                         guard let self, self.curlSessionID == sid else { return }
-                        webView.takeSnapshot(with:nil) { [weak self] destImg, _ in
+                        let destCfg = WKSnapshotConfiguration()
+                        destCfg.afterScreenUpdates = true
+                        webView.takeSnapshot(with:destCfg) { [weak self] destImg, _ in
                             guard let self, self.curlSessionID == sid, let destImg, let destTex = curlView.makeTexture(from:destImg) else {
                                 curlView.hideAndRelease()
                                 webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(target), true)")
@@ -430,9 +438,9 @@ struct IOSEPUBWebView: UIViewRepresentable {
                             let back = forward ? destTex : curTex
                             let startP: Float = forward ? 0.0 : 1.0
                             let endP: Float = forward ? 1.0 : 0.0
-                            let angle: Float = forward ? -0.10 : 0.08
+                            let angle: Float = forward ? -0.09 : 0.07
                             curlView.prepare(front:front,back:back,initialProgress:startP,angle:angle,isSpread:isSpread,isDark:isDark)
-                            curlView.animate(to:endP,duration:0.46) { [weak self] in
+                            curlView.animate(to:endP,duration:0.28) { [weak self] in
                                 guard let self, self.curlSessionID == sid else { return }
                                 self.pageHaptic.impactOccurred(intensity:0.5)
                                 curlView.hideAndRelease()
