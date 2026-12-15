@@ -565,7 +565,6 @@ struct IOSEPUBReaderScreen: View {
     @State private var showCustomizeTheme = false
     @State private var tocFilter = ""
     @State private var prefs = EPUBPreferences.load()
-    @State private var brightness: Double = Double(UIScreen.main.brightness)
     @State private var findSignal = 0
     @ObservedObject private var fontLoader = EPUBFontLoader.shared
 
@@ -575,6 +574,7 @@ struct IOSEPUBReaderScreen: View {
 
     private var effectivePrefs: EPUBPreferences {
         var p = prefs
+        p.theme = .auto
         if isPhone && p.layout == .spread {
             p.layout = .single
         }
@@ -582,12 +582,7 @@ struct IOSEPUBReaderScreen: View {
     }
 
     private var readerBackground: Color {
-        switch prefs.theme {
-        case .paper: return Color(red:0.937,green:0.890,blue:0.808)
-        case .auto: return Color.canvas
-        case .white: return .white
-        case .night: return Color(red:0.078,green:0.078,blue:0.075)
-        }
+        scheme == .dark ? Color(red:0.090,green:0.086,blue:0.078) : Color(red:0.980,green:0.973,blue:0.953)
     }
 
     private var accentHex: String {
@@ -747,7 +742,7 @@ struct IOSEPUBReaderScreen: View {
         }
         .sheet(isPresented:$showAppearance) {
             appearanceSheet
-                .presentationDetents([.height(418)])
+                .presentationDetents([.height(344)])
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(24)
                 .presentationBackground(.ultraThinMaterial)
@@ -786,7 +781,7 @@ struct IOSEPUBReaderScreen: View {
     }
 
     private func topOverlay(book: EPUBBook) -> some View {
-        let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
+        let isDarkTheme = scheme == .dark
         let fg: Color = isDarkTheme ? Color(white:0.92) : Color(red:0.18,green:0.15,blue:0.12)
         let stroke: Color = isDarkTheme ? Color.white.opacity(0.14) : Color.black.opacity(0.08)
         return ZStack {
@@ -835,7 +830,7 @@ struct IOSEPUBReaderScreen: View {
     }
 
     private func bottomOverlay(book: EPUBBook) -> some View {
-        let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
+        let isDarkTheme = scheme == .dark
         let fg: Color = isDarkTheme ? Color(white:0.92) : Color(red:0.18,green:0.15,blue:0.12)
         let stroke: Color = isDarkTheme ? Color.white.opacity(0.14) : Color.black.opacity(0.08)
         return ZStack {
@@ -894,117 +889,97 @@ struct IOSEPUBReaderScreen: View {
     }
 
     private func floatingMenuCard(book: EPUBBook) -> some View {
-        let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
+        let isDarkTheme = scheme == .dark
         let fg: Color = isDarkTheme ? Color(white:0.92) : Color(red:0.18,green:0.15,blue:0.12)
         let stroke: Color = isDarkTheme ? Color.white.opacity(0.14) : Color.black.opacity(0.08)
         let isScroll = effectivePrefs.layout == .scroll
 
         return VStack(spacing:0) {
-            HStack(spacing:0) {
-                Button {
-                    prefs.layout = isScroll ? .single : .scroll
-                } label: {
-                    VStack(spacing:5) {
-                        Image(systemName:isScroll ? "scroll" : "book.pages")
-                            .font(.system(size:17,weight:.medium))
-                        Text(model.localized(isScroll ? "滚动" : "单页"))
-                            .font(.caption.weight(.medium))
-                    }
-                    .foregroundStyle(fg)
-                    .frame(maxWidth:.infinity)
-                    .frame(height:58)
-                    .contentShape(Rectangle())
+            Button {
+                showMenu = false
+                showTOC = true
+            } label: {
+                HStack(spacing:12) {
+                    Image(systemName:"list.bullet.rectangle")
+                        .font(.system(size:15,weight:.medium))
+                        .frame(width:22)
+                    Text(model.localized("目录"))
+                        .font(.subheadline.weight(.medium))
+                    Spacer()
                 }
-                .buttonStyle(.plain)
-
-                Button {
-                    prefs.theme = isDarkTheme ? .paper : .night
-                } label: {
-                    VStack(spacing:5) {
-                        Image(systemName:isDarkTheme ? "sun.max" : "moon")
-                            .font(.system(size:17,weight:.medium))
-                        Text(model.localized(isDarkTheme ? "暖纸" : "静夜"))
-                            .font(.caption.weight(.medium))
-                    }
-                    .foregroundStyle(fg)
-                    .frame(maxWidth:.infinity)
-                    .frame(height:58)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+                .foregroundStyle(fg)
+                .padding(.horizontal,16)
+                .frame(height:44)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal,8)
-            .padding(.vertical,6)
+            .buttonStyle(.plain)
+
+            Button {
+                showMenu = false
+                withAnimation(.easeOut(duration:0.16)) { showChrome = false }
+                DispatchQueue.main.asyncAfter(deadline:.now() + 0.14) {
+                    findSignal += 1
+                }
+            } label: {
+                HStack(spacing:12) {
+                    Image(systemName:"magnifyingglass")
+                        .font(.system(size:15,weight:.medium))
+                        .frame(width:22)
+                    Text(model.localized("查找"))
+                        .font(.subheadline.weight(.medium))
+                    Spacer()
+                }
+                .foregroundStyle(fg)
+                .padding(.horizontal,16)
+                .frame(height:44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                prefs.layout = isScroll ? .single : .scroll
+            } label: {
+                HStack(spacing:12) {
+                    Image(systemName:isScroll ? "scroll" : "book.pages")
+                        .font(.system(size:15,weight:.medium))
+                        .frame(width:22)
+                    Text(model.localized(isScroll ? "滚动" : "单页"))
+                        .font(.subheadline.weight(.medium))
+                    Spacer()
+                }
+                .foregroundStyle(fg)
+                .padding(.horizontal,16)
+                .frame(height:44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
 
             Rectangle()
                 .fill(fg.opacity(0.10))
                 .frame(height:0.6)
                 .padding(.horizontal,14)
 
-            VStack(spacing:0) {
-                Button {
-                    showMenu = false
-                    showTOC = true
-                } label: {
-                    HStack(spacing:12) {
-                        Image(systemName:"list.bullet.rectangle")
-                            .font(.system(size:15,weight:.medium))
-                            .frame(width:22)
-                        Text(model.localized("目录"))
-                            .font(.subheadline.weight(.medium))
-                        Spacer()
-                    }
-                    .foregroundStyle(fg)
-                    .padding(.horizontal,16)
-                    .frame(height:44)
-                    .contentShape(Rectangle())
+            Button {
+                showMenu = false
+                showAppearance = true
+            } label: {
+                HStack(spacing:12) {
+                    Text("Aa")
+                        .font(.system(size:15,weight:.semibold,design:.serif))
+                        .frame(width:22)
+                    Text(model.localized("主题与设置"))
+                        .font(.subheadline.weight(.medium))
+                    Spacer()
                 }
-                .buttonStyle(.plain)
-
-                Button {
-                    showMenu = false
-                    withAnimation(.easeOut(duration:0.16)) { showChrome = false }
-                    DispatchQueue.main.asyncAfter(deadline:.now() + 0.14) {
-                        findSignal += 1
-                    }
-                } label: {
-                    HStack(spacing:12) {
-                        Image(systemName:"magnifyingglass")
-                            .font(.system(size:15,weight:.medium))
-                            .frame(width:22)
-                        Text(model.localized("查找"))
-                            .font(.subheadline.weight(.medium))
-                        Spacer()
-                    }
-                    .foregroundStyle(fg)
-                    .padding(.horizontal,16)
-                    .frame(height:44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    showMenu = false
-                    showAppearance = true
-                } label: {
-                    HStack(spacing:12) {
-                        Text("Aa")
-                            .font(.system(size:15,weight:.semibold,design:.serif))
-                            .frame(width:22)
-                        Text(model.localized("主题与设置"))
-                            .font(.subheadline.weight(.medium))
-                        Spacer()
-                    }
-                    .foregroundStyle(fg)
-                    .padding(.horizontal,16)
-                    .frame(height:44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+                .foregroundStyle(fg)
+                .padding(.horizontal,16)
+                .frame(height:44)
+                .contentShape(Rectangle())
             }
-            .padding(.vertical,6)
+            .buttonStyle(.plain)
         }
-        .frame(width:236)
+        .padding(.vertical,6)
+        .frame(width:220)
         .background(.ultraThinMaterial,in:RoundedRectangle(cornerRadius:20,style:.continuous))
         .overlay(RoundedRectangle(cornerRadius:20,style:.continuous).strokeBorder(stroke,lineWidth:0.6))
         .shadow(color:.black.opacity(isDarkTheme ? 0.42 : 0.14),radius:22,y:8)
@@ -1014,24 +989,51 @@ struct IOSEPUBReaderScreen: View {
         let needle = tocFilter.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
         let filtered = needle.isEmpty ? book.toc : book.toc.filter { $0.title.lowercased().contains(needle) }
         return NavigationStack {
-            List(filtered) { item in
-                let isCurrent = item.chapterIndex == chapterIndex
-                Button {
-                    let targetID = item.fragment.map { "ac-c\(item.chapterIndex)-\($0)" } ?? "ac-ch-\(item.chapterIndex)"
-                    chapterIndex = item.chapterIndex
-                    jumpSignal = (jumpSignal.id + 1, targetID, nil, nil)
-                    showTOC = false
-                    withAnimation(.easeOut(duration:0.18)) { showChrome = false }
-                } label: {
-                    Text(item.title)
-                        .font(item.depth == 0 ? .subheadline.weight(isCurrent ? .semibold : .medium) : .subheadline)
-                        .foregroundStyle(isCurrent ? Color.acPink : Color.ink)
-                        .padding(.leading,CGFloat(min(3,item.depth)) * 16)
-                        .lineLimit(2)
+            VStack(spacing:0) {
+                HStack(spacing:8) {
+                    Image(systemName:"magnifyingglass")
+                        .font(.system(size:14,weight:.medium))
+                        .foregroundStyle(.secondary)
+                    TextField(model.localized("筛选目录…"),text:$tocFilter)
+                        .font(.subheadline)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    if !tocFilter.isEmpty {
+                        Button { tocFilter = "" } label: {
+                            Image(systemName:"xmark.circle.fill")
+                                .font(.system(size:14))
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
+                .padding(.horizontal,12)
+                .frame(height:36)
+                .background(Color.primary.opacity(0.06),in:RoundedRectangle(cornerRadius:10,style:.continuous))
+                .padding(.horizontal,16)
+                .padding(.top,8)
+                .padding(.bottom,10)
+
+                Divider()
+
+                List(filtered) { item in
+                    let isCurrent = item.chapterIndex == chapterIndex
+                    Button {
+                        let targetID = item.fragment.map { "ac-c\(item.chapterIndex)-\($0)" } ?? "ac-ch-\(item.chapterIndex)"
+                        chapterIndex = item.chapterIndex
+                        jumpSignal = (jumpSignal.id + 1, targetID, nil, nil)
+                        showTOC = false
+                        withAnimation(.easeOut(duration:0.18)) { showChrome = false }
+                    } label: {
+                        Text(item.title)
+                            .font(item.depth == 0 ? .subheadline.weight(isCurrent ? .semibold : .medium) : .subheadline)
+                            .foregroundStyle(isCurrent ? Color.acPink : Color.ink)
+                            .padding(.leading,CGFloat(min(3,item.depth)) * 16)
+                            .lineLimit(2)
+                    }
+                }
+                .listStyle(.plain)
             }
-            .listStyle(.plain)
-            .searchable(text:$tocFilter,prompt:model.localized("筛选目录…"))
             .navigationTitle(model.localized("目录"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1043,7 +1045,7 @@ struct IOSEPUBReaderScreen: View {
     }
 
     private func highlightsSheet(book: EPUBBook) -> some View {
-        let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
+        let isDarkTheme = scheme == .dark
         return NavigationStack {
             Group {
                 if highlights.isEmpty {
@@ -1118,9 +1120,8 @@ struct IOSEPUBReaderScreen: View {
     }
 
     private var appearanceSheet: some View {
-        let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
+        let isDarkTheme = scheme == .dark
         let pillBg: Color = isDarkTheme ? Color.white.opacity(0.08) : Color.black.opacity(0.055)
-        let cardBorder: Color = isDarkTheme ? Color.white.opacity(0.14) : Color.black.opacity(0.12)
         let accent = model.accentColor
         let linePresets: [(label: String, value: Double)] = [
             ("紧凑", 1.45),
@@ -1145,30 +1146,21 @@ struct IOSEPUBReaderScreen: View {
 
                 Spacer()
 
-                HStack(spacing:0) {
-                    Button {
-                        prefs.layout = effectivePrefs.layout == .scroll ? .single : .scroll
-                    } label: {
+                Button {
+                    prefs.layout = effectivePrefs.layout == .scroll ? .single : .scroll
+                } label: {
+                    HStack(spacing:5) {
                         Image(systemName:effectivePrefs.layout == .scroll ? "scroll" : "book.pages")
-                            .font(.system(size:14,weight:.medium))
-                            .frame(width:38,height:32)
-                            .contentShape(Rectangle())
+                            .font(.system(size:13,weight:.medium))
+                        Text(model.localized(effectivePrefs.layout == .scroll ? "滚动" : "单页"))
+                            .font(.caption.weight(.medium))
                     }
-                    .buttonStyle(.plain)
-
-                    Rectangle().fill(Color.primary.opacity(0.10)).frame(width:0.8,height:16)
-
-                    Button {
-                        prefs.theme = isDarkTheme ? .paper : .night
-                    } label: {
-                        Image(systemName:isDarkTheme ? "sun.max.fill" : "moon.fill")
-                            .font(.system(size:14,weight:.medium))
-                            .frame(width:38,height:32)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal,12)
+                    .frame(height:32)
+                    .background(pillBg,in:Capsule())
                 }
-                .background(pillBg,in:Capsule())
+                .buttonStyle(.plain)
             }
             .padding(.top,6)
 
@@ -1301,14 +1293,14 @@ struct IOSEPUBReaderScreen: View {
             }
 
             HStack(spacing:10) {
-                Text(model.localized("页边距"))
+                Text(model.localized("左右"))
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .frame(width:44,alignment:.leading)
 
-                Picker(model.localized("页边距"),selection:$prefs.margin) {
+                Picker(model.localized("左右边距"),selection:$prefs.margin) {
                     ForEach(EPUBMarginSize.allCases) { m in
                         Text(model.localized(m.label)).tag(m)
                     }
@@ -1317,50 +1309,19 @@ struct IOSEPUBReaderScreen: View {
             }
 
             HStack(spacing:10) {
-                Image(systemName:"sun.min")
-                    .font(.system(size:13,weight:.medium))
+                Text(model.localized("上下"))
+                    .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
-                Slider(
-                    value:Binding(
-                        get:{ brightness },
-                        set:{ next in
-                            brightness = next
-                            UIScreen.main.brightness = CGFloat(next)
-                        }
-                    ),
-                    in:0.05...1.0
-                )
-                .tint(.primary)
-                Image(systemName:"sun.max")
-                    .font(.system(size:16,weight:.medium))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal,2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(width:44,alignment:.leading)
 
-            HStack(spacing:8) {
-                ForEach(EPUBThemeMode.allCases) { mode in
-                    let on = prefs.theme == mode
-                    let pal = iosThemeCardColors(mode)
-                    Button { prefs.theme = mode } label: {
-                        VStack(spacing:2) {
-                            Text("Aa")
-                                .font(fontLoader.swiftUIFont(for:prefs.font,size:16,bold:prefs.boldText))
-                                .foregroundStyle(pal.fg)
-                            Text(model.localized(mode.label))
-                                .font(.caption2.weight(on ? .semibold : .regular))
-                                .lineLimit(1)
-                                .foregroundStyle(pal.fg.opacity(0.78))
-                        }
-                        .frame(maxWidth:.infinity)
-                        .frame(height:48)
-                        .background(pal.bg,in:RoundedRectangle(cornerRadius:12,style:.continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius:12,style:.continuous)
-                                .strokeBorder(on ? accent : cardBorder,lineWidth:on ? 2 : 0.8)
-                        )
+                Picker(model.localized("上下边距"),selection:$prefs.verticalMargin) {
+                    ForEach(EPUBMarginSize.allCases) { m in
+                        Text(model.localized(m.label)).tag(m)
                     }
-                    .buttonStyle(.plain)
                 }
+                .pickerStyle(.segmented)
             }
 
             Button {
@@ -1387,7 +1348,7 @@ struct IOSEPUBReaderScreen: View {
 
     private var iosCustomizeThemeSheet: some View {
         let accent = model.accentColor
-        let pal = iosThemeCardColors(prefs.theme)
+        let pal = iosThemeCardColors(.auto)
         let layouts: [EPUBLayoutMode] = isPhone ? [.single,.scroll] : EPUBLayoutMode.allCases
 
         let isCJKBook: Bool = {
@@ -1452,7 +1413,12 @@ struct IOSEPUBReaderScreen: View {
                     iosSliderRow(title:"行距",value:$prefs.lineHeight,range:1.20...2.40,step:0.05,display:String(format:"%.2f",prefs.lineHeight))
                     iosSliderRow(title:"字距",value:$prefs.letterSpacing,range:0.0...0.12,step:0.01,display:"\(Int((prefs.letterSpacing * 100).rounded()))%")
                     iosSliderRow(title:"段距",value:$prefs.paragraphSpacing,range:0.35...1.6,step:0.05,display:String(format:"%.2f",prefs.paragraphSpacing))
-                    Picker(model.localized("页边距"),selection:$prefs.margin) {
+                    Picker(model.localized("左右边距"),selection:$prefs.margin) {
+                        ForEach(EPUBMarginSize.allCases) { m in
+                            Text(model.localized(m.label)).tag(m)
+                        }
+                    }
+                    Picker(model.localized("上下边距"),selection:$prefs.verticalMargin) {
                         ForEach(EPUBMarginSize.allCases) { m in
                             Text(model.localized(m.label)).tag(m)
                         }
@@ -1559,6 +1525,12 @@ private struct IOSEPUBPreviewWebView: UIViewRepresentable {
         case .medium: marginPx = 36
         case .wide: marginPx = 52
         }
+        let vMarginPx: Int
+        switch prefs.verticalMargin {
+        case .narrow: vMarginPx = 6
+        case .medium: vMarginPx = 18
+        case .wide: vMarginPx = 32
+        }
         let obj: [String:Any] = [
             "bg": pal.bg,
             "ink": pal.ink,
@@ -1568,6 +1540,7 @@ private struct IOSEPUBPreviewWebView: UIViewRepresentable {
             "letterSpacing": prefs.letterSpacing,
             "paragraphSpacing": prefs.paragraphSpacing,
             "margin": marginPx,
+            "vMargin": vMarginPx,
             "indent": prefs.firstLineIndent,
             "justify": prefs.justify,
             "bold": prefs.boldText,
@@ -1622,6 +1595,8 @@ private struct IOSEPUBPreviewWebView: UIViewRepresentable {
           var wrap = document.getElementById('pv-wrap');
           wrap.style.paddingLeft = p.margin + 'px';
           wrap.style.paddingRight = p.margin + 'px';
+          wrap.style.paddingTop = (p.vMargin || 12) + 'px';
+          wrap.style.paddingBottom = (p.vMargin || 12) + 'px';
           wrap.style.fontFamily = p.font;
           wrap.style.fontSize = p.fontSize + 'px';
           wrap.style.lineHeight = String(p.lineHeight);

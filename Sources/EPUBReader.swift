@@ -262,9 +262,10 @@ struct EPUBPreferences: Codable, Equatable {
     var letterSpacing: Double = 0.02
     var paragraphSpacing: Double = 1.02
     var margin: EPUBMarginSize = .medium
+    var verticalMargin: EPUBMarginSize = .medium
     var layout: EPUBLayoutMode = .spread
     var animation: EPUBPageAnimation = .curl
-    var theme: EPUBThemeMode = .paper
+    var theme: EPUBThemeMode = .auto
     var justify: Bool = true
     var firstLineIndent: Bool = false
     var boldText: Bool = false
@@ -281,9 +282,10 @@ struct EPUBPreferences: Codable, Equatable {
         letterSpacing = try c.decodeIfPresent(Double.self,forKey:.letterSpacing) ?? 0.02
         paragraphSpacing = try c.decodeIfPresent(Double.self,forKey:.paragraphSpacing) ?? 1.02
         margin = try c.decodeIfPresent(EPUBMarginSize.self,forKey:.margin) ?? .medium
+        verticalMargin = try c.decodeIfPresent(EPUBMarginSize.self,forKey:.verticalMargin) ?? .medium
         layout = try c.decodeIfPresent(EPUBLayoutMode.self,forKey:.layout) ?? .spread
         animation = try c.decodeIfPresent(EPUBPageAnimation.self,forKey:.animation) ?? .curl
-        theme = try c.decodeIfPresent(EPUBThemeMode.self,forKey:.theme) ?? .paper
+        theme = try c.decodeIfPresent(EPUBThemeMode.self,forKey:.theme) ?? .auto
         justify = try c.decodeIfPresent(Bool.self,forKey:.justify) ?? true
         firstLineIndent = try c.decodeIfPresent(Bool.self,forKey:.firstLineIndent) ?? false
         boldText = try c.decodeIfPresent(Bool.self,forKey:.boldText) ?? false
@@ -816,6 +818,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             "letterSpacing": prefs.letterSpacing,
             "paragraphSpacing": prefs.paragraphSpacing,
             "margin": prefs.margin.horizontalPx,
+            "verticalMargin": prefs.verticalMargin.horizontalPx,
             "layout": prefs.layout.rawValue,
             "animation": prefs.animation.rawValue,
             "justify": prefs.justify,
@@ -875,7 +878,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           overflow-x: hidden !important;
           max-width: 760px !important;
           margin: 0 auto !important;
-          padding: calc(var(--ac-safe-top, 0px) + 48px) var(--ac-scroll-pad-x, 48px) calc(var(--ac-safe-bottom, 0px) + 100px) !important;
+          padding: var(--ac-scroll-pad-y, 64px) var(--ac-scroll-pad-x, 48px) !important;
           box-sizing: border-box !important;
         }
         #ac-epub-viewport {
@@ -1431,10 +1434,17 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             document.documentElement.classList.toggle('ac-mode-paged', paged);
             document.documentElement.classList.toggle('ac-mode-scroll', !paged);
 
+            var baseVMargin = p.verticalMargin || 96;
             if (!paged) {
               var scrollMargin = p.margin || 96;
               var scrollPadX = vw < 740 ? (scrollMargin <= 70 ? 24 : (scrollMargin >= 120 ? 52 : 36)) : Math.max(40, Math.round(scrollMargin * 0.72));
+              var safeTopS = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-top') || '0', 10) || 0;
+              var safeBotS = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-bottom') || '0', 10) || 0;
+              var baseBandS = Math.max(safeTopS, safeBotS, vw < 740 ? 44 : 36);
+              var vExtraS = baseVMargin <= 70 ? 18 : (baseVMargin >= 120 ? 52 : 34);
+              var scrollPadY = baseBandS + vExtraS;
               document.documentElement.style.setProperty('--ac-scroll-pad-x', scrollPadX + 'px');
+              document.documentElement.style.setProperty('--ac-scroll-pad-y', scrollPadY + 'px');
               els.frame.removeAttribute('style');
               els.content.removeAttribute('style');
               state.spreadIndex = 0;
@@ -1449,17 +1459,22 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
               return;
             }
 
-            var topY = 70, botY = 58;
+            var vExtra = baseVMargin <= 70 ? 18 : (baseVMargin >= 120 ? 52 : 34);
+            var topY = 56 + vExtra;
+            var botY = 56 + vExtra;
             if (vw < 740) {
               var safeTop = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-top') || '0', 10) || 0;
               var safeBot = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-bottom') || '0', 10) || 0;
-              topY = Math.max(66, safeTop + 34);
-              botY = Math.max(46, safeBot + 26);
+              var baseBand = Math.max(safeTop, safeBot, 48);
+              topY = baseBand + vExtra;
+              botY = baseBand + vExtra;
               if (els.topTitle) {
-                els.topTitle.style.top = Math.max(14, safeTop + 6) + 'px';
+                els.topTitle.style.top = Math.max(12, Math.round(topY - 26)) + 'px';
                 els.topTitle.style.padding = '0 24px';
               }
-              if (els.numLeft) els.numLeft.style.bottom = Math.max(12, safeBot + 8) + 'px';
+              if (els.numLeft) {
+                els.numLeft.style.bottom = Math.max(12, Math.round(botY - 26)) + 'px';
+              }
             } else if (els.topTitle) {
               els.topTitle.style.padding = '0 160px';
             }
