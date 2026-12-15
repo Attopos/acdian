@@ -1279,53 +1279,53 @@ struct IOSEPUBReaderScreen: View {
         let pal = iosThemeCardColors(prefs.theme)
         let layouts: [EPUBLayoutMode] = isPhone ? [.single,.scroll] : EPUBLayoutMode.allCases
 
+        let isCJKBook: Bool = {
+            let sample = (book?.title ?? "") + (book?.chapters.prefix(3).map(\.title).joined() ?? "")
+            return sample.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
+        }()
+
         return VStack(spacing:0) {
-            ZStack(alignment:.top) {
-                pal.bg
-                VStack(alignment:.leading,spacing:12) {
-                    HStack {
-                        Button { showCustomizeTheme = false } label: {
-                            Image(systemName:"xmark")
-                                .font(.system(size:14,weight:.semibold))
-                                .foregroundStyle(pal.fg.opacity(0.8))
-                                .frame(width:32,height:32)
-                                .background(pal.fg.opacity(0.08),in:Circle())
-                        }
-                        .buttonStyle(.plain)
-
-                        Spacer()
-
-                        Text(model.localized("自定义主题"))
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(pal.fg)
-
-                        Spacer()
-
-                        Button { showCustomizeTheme = false } label: {
-                            Image(systemName:"checkmark")
-                                .font(.system(size:14,weight:.bold))
-                                .foregroundStyle(.white)
-                                .frame(width:32,height:32)
-                                .background(accent,in:Circle())
-                        }
-                        .buttonStyle(.plain)
+            VStack(spacing:0) {
+                HStack {
+                    Button { showCustomizeTheme = false } label: {
+                        Image(systemName:"xmark")
+                            .font(.system(size:14,weight:.semibold))
+                            .foregroundStyle(pal.fg.opacity(0.8))
+                            .frame(width:32,height:32)
+                            .background(pal.fg.opacity(0.08),in:Circle())
                     }
+                    .buttonStyle(.plain)
 
-                    Text("Aa")
-                        .font(fontLoader.swiftUIFont(for:prefs.font,size:26,bold:true))
+                    Spacer()
+
+                    Text(model.localized("自定义主题"))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(pal.fg)
 
-                    Text(model.localized("历史总是表现为细节的，而对历史细节的考证，也为我们理解更宏大的时代脉络提供了坚实的基础。"))
-                        .font(fontLoader.swiftUIFont(for:prefs.font,size:min(22,max(14,prefs.fontSize * 0.92)),bold:prefs.boldText))
-                        .tracking(prefs.letterSpacing * 10)
-                        .lineSpacing(max(1,(prefs.lineHeight - 1.15) * 14))
-                        .foregroundStyle(pal.fg)
-                        .lineLimit(3)
+                    Spacer()
+
+                    Button { showCustomizeTheme = false } label: {
+                        Image(systemName:"checkmark")
+                            .font(.system(size:14,weight:.bold))
+                            .foregroundStyle(.white)
+                            .frame(width:32,height:32)
+                            .background(accent,in:Circle())
+                    }
+                    .buttonStyle(.plain)
                 }
-                .padding(.horizontal,20)
-                .padding(.vertical,16)
+                .padding(.horizontal,18)
+                .padding(.top,14)
+                .padding(.bottom,8)
+
+                IOSEPUBPreviewWebView(
+                    prefs:effectivePrefs,
+                    systemDark:scheme == .dark,
+                    fontRevision:fontLoader.revision,
+                    isCJK:isCJKBook
+                )
+                .frame(height:186)
             }
-            .frame(height:186)
+            .background(pal.bg)
 
             Form {
                 Section(model.localized("文字")) {
@@ -1393,5 +1393,180 @@ struct IOSEPUBReaderScreen: View {
             Slider(value:snapped,in:range).tint(model.accentColor)
             Text(display).font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width:36,alignment:.trailing)
         }
+    }
+}
+
+private final class IOSEPUBPreviewSchemeHandler: NSObject, WKURLSchemeHandler {
+    var html = ""
+
+    func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
+        guard let reqURL = urlSchemeTask.request.url else {
+            urlSchemeTask.didFailWithError(URLError(.badURL))
+            return
+        }
+        var rel = reqURL.path
+        if rel.hasPrefix("/") { rel.removeFirst() }
+        if rel.hasPrefix("__acdian_font__/") {
+            let key = String(rel.dropFirst("__acdian_font__/".count))
+            if let fam = EPUBFontFamily(rawValue:key),
+               let fontURL = EPUBFontLoader.shared.fontFileURL(for:fam),
+               let fontData = try? Data(contentsOf:fontURL) {
+                let ext = fontURL.pathExtension.lowercased()
+                let mime = ext == "ttc" ? "font/collection" : (ext == "otf" ? "font/otf" : "font/ttf")
+                let resp = URLResponse(url:reqURL,mimeType:mime,expectedContentLength:fontData.count,textEncodingName:nil)
+                urlSchemeTask.didReceive(resp)
+                urlSchemeTask.didReceive(fontData)
+                urlSchemeTask.didFinish()
+                return
+            }
+            urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
+            return
+        }
+        let data = Data(html.utf8)
+        let resp = URLResponse(url:reqURL,mimeType:"text/html",expectedContentLength:data.count,textEncodingName:"utf-8")
+        urlSchemeTask.didReceive(resp)
+        urlSchemeTask.didReceive(data)
+        urlSchemeTask.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
+}
+
+private struct IOSEPUBPreviewWebView: UIViewRepresentable {
+    let prefs: EPUBPreferences
+    let systemDark: Bool
+    let fontRevision: Int
+    let isCJK: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    private func previewPayloadJSON() -> String {
+        let pal = prefs.theme.palette(systemDark:systemDark)
+        let marginPx: Int
+        switch prefs.margin {
+        case .narrow: marginPx = 24
+        case .medium: marginPx = 36
+        case .wide: marginPx = 52
+        }
+        let obj: [String:Any] = [
+            "bg": pal.bg,
+            "ink": pal.ink,
+            "font": prefs.font.cssStack,
+            "fontSize": Int(prefs.fontSize.rounded()),
+            "lineHeight": prefs.lineHeight,
+            "letterSpacing": prefs.letterSpacing,
+            "paragraphSpacing": prefs.paragraphSpacing,
+            "margin": marginPx,
+            "indent": prefs.firstLineIndent,
+            "justify": prefs.justify,
+            "bold": prefs.boldText,
+            "fontCSS": EPUBFontLoader.shared.fontFaceCSS()
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject:obj),
+              let str = String(data:data,encoding:.utf8) else { return "{}" }
+        return str
+    }
+
+    private func buildHTML() -> String {
+        let initialJSON = previewPayloadJSON().replacingOccurrences(of:"</",with:"<\\/")
+        let p1 = isCJK
+            ? "历史总是表现为细节的，而对历史细节的考证，也为我们理解更宏大的时代脉络提供了坚实的基础。"
+            : "Typography shapes the rhythm of reading, giving each line room to breathe on the page."
+        let p2 = isCJK
+            ? "调节字体、行距、段距、页边距与首行缩进时，这里会与正文保持完全一致的排版效果。"
+            : "Adjust font, line height, paragraph gap, margins, indent, and alignment to preview the exact book layout."
+        return """
+        <!DOCTYPE html><html><head><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+        <style id="pv-fonts"></style>
+        <style>
+        html, body {
+          margin: 0;
+          padding: 0;
+          overflow: hidden;
+          -webkit-font-smoothing: antialiased;
+          text-rendering: optimizeLegibility;
+        }
+        #pv-wrap {
+          box-sizing: border-box;
+          padding-top: 6px;
+          padding-bottom: 12px;
+        }
+        p {
+          margin: 0;
+          padding: 0;
+          word-break: break-word;
+          overflow-wrap: break-word;
+        }
+        p:last-child { margin-bottom: 0 !important; }
+        </style>
+        </head><body>
+        <div id="pv-wrap"><p>\(p1)</p><p>\(p2)</p></div>
+        <script>
+        window.applyPreview = function(p) {
+          var fs = document.getElementById('pv-fonts');
+          if (fs && typeof p.fontCSS === 'string' && fs.textContent !== p.fontCSS) fs.textContent = p.fontCSS;
+          document.documentElement.style.background = p.bg;
+          document.body.style.background = p.bg;
+          var wrap = document.getElementById('pv-wrap');
+          wrap.style.paddingLeft = p.margin + 'px';
+          wrap.style.paddingRight = p.margin + 'px';
+          wrap.style.fontFamily = p.font;
+          wrap.style.fontSize = p.fontSize + 'px';
+          wrap.style.lineHeight = String(p.lineHeight);
+          wrap.style.letterSpacing = p.letterSpacing + 'em';
+          wrap.style.color = p.ink;
+          wrap.style.textAlign = p.justify ? 'justify' : 'left';
+          wrap.style.fontWeight = p.bold ? '700' : '500';
+          wrap.style.webkitTextStroke = (p.bold ? '0.34px' : '0.16px') + ' currentColor';
+          var ps = wrap.querySelectorAll('p');
+          for (var i = 0; i < ps.length; i++) {
+            ps[i].style.marginBottom = p.paragraphSpacing + 'em';
+            ps[i].style.textIndent = p.indent ? '2em' : '0';
+          }
+        };
+        window.applyPreview(\(initialJSON));
+        </script>
+        </body></html>
+        """
+    }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        let handler = IOSEPUBPreviewSchemeHandler()
+        handler.html = buildHTML()
+        context.coordinator.handler = handler
+        config.setURLSchemeHandler(handler,forURLScheme:"acdian-epub")
+        let wv = WKWebView(frame:.zero,configuration:config)
+        wv.isOpaque = false
+        wv.backgroundColor = .clear
+        wv.scrollView.backgroundColor = .clear
+        wv.scrollView.isScrollEnabled = false
+        wv.scrollView.bounces = false
+        wv.isUserInteractionEnabled = false
+        context.coordinator.lastPrefs = prefs
+        context.coordinator.lastDark = systemDark
+        context.coordinator.lastRev = fontRevision
+        if let url = URL(string:"acdian-epub://book/preview.html") {
+            wv.load(URLRequest(url:url))
+        }
+        return wv
+    }
+
+    func updateUIView(_ wv: WKWebView, context: Context) {
+        let c = context.coordinator
+        guard c.lastPrefs != prefs || c.lastDark != systemDark || c.lastRev != fontRevision else { return }
+        c.lastPrefs = prefs
+        c.lastDark = systemDark
+        c.lastRev = fontRevision
+        let json = previewPayloadJSON()
+        wv.evaluateJavaScript("window.applyPreview && window.applyPreview(\(json))")
+    }
+
+    final class Coordinator {
+        var handler: IOSEPUBPreviewSchemeHandler?
+        var lastPrefs: EPUBPreferences?
+        var lastDark: Bool = false
+        var lastRev: Int = -1
     }
 }
