@@ -1,6 +1,9 @@
 import SwiftUI
 #if os(macOS)
 import AppKit
+#elseif os(iOS)
+import UIKit
+import CoreText
 #endif
 import WebKit
 
@@ -52,14 +55,101 @@ enum EPUBFontFamily: String, CaseIterable, Codable, Identifiable {
     }
     var cssStack: String {
         switch self {
-        case .songti: return "\"Songti SC\", \"STSong\", \"Noto Serif CJK SC\", Georgia, serif"
-        case .mincho: return "\"Hiragino Mincho ProN\", \"Iowan Old Style\", \"Songti SC\", Georgia, serif"
-        case .kaiti: return "\"Kaiti SC\", \"STKaiti\", \"BiauKai\", \"Songti SC\", serif"
-        case .pingfang: return "\"PingFang SC\", \"Hiragino Sans GB\", -apple-system, BlinkMacSystemFont, sans-serif"
-        case .yuanti: return "\"Yuanti SC\", \"STYuanti-SC-Regular\", \"PingFang SC\", sans-serif"
+        case .songti: return "\"Songti SC\", \"STSongti-SC-Regular\", \"STSong\", \"Hiragino Mincho ProN\", \"Noto Serif CJK SC\", ui-serif, Georgia, serif"
+        case .mincho: return "\"Hiragino Mincho ProN\", \"Iowan Old Style\", \"Songti SC\", ui-serif, Georgia, serif"
+        case .kaiti: return "\"Kaiti SC\", \"STKaitiSC-Regular\", \"STKaiti\", \"BiauKai\", \"Hiragino Mincho ProN\", serif"
+        case .pingfang: return "\"PingFang SC\", \"Hiragino Sans\", \"Hiragino Sans GB\", -apple-system, BlinkMacSystemFont, sans-serif"
+        case .yuanti: return "\"Yuanti SC\", \"STYuanti-SC-Regular\", ui-rounded, \"PingFang SC\", sans-serif"
+        }
+    }
+    var iosPostScriptName: String? {
+        switch self {
+        case .songti: return "STSongti-SC-Regular"
+        case .kaiti: return "STKaitiSC-Regular"
+        case .yuanti: return "STYuanti-SC-Regular"
+        case .mincho, .pingfang: return nil
         }
     }
 }
+
+#if os(iOS)
+final class EPUBFontLoader: ObservableObject {
+    static let shared = EPUBFontLoader()
+    @Published var downloading: Set<EPUBFontFamily> = []
+    @Published var revision: Int = 0
+    private var resolved: Set<EPUBFontFamily> = []
+
+    func isInstalled(_ family: EPUBFontFamily) -> Bool {
+        guard let ps = family.iosPostScriptName else { return true }
+        if resolved.contains(family) { return true }
+        if UIFont(name:ps,size:17) != nil {
+            resolved.insert(family)
+            return true
+        }
+        return false
+    }
+
+    func ensureFont(_ family: EPUBFontFamily) {
+        guard let ps = family.iosPostScriptName else { return }
+        if isInstalled(family) || downloading.contains(family) { return }
+        downloading.insert(family)
+        let attrs: [CFString:Any] = [kCTFontNameAttribute: ps]
+        let desc = CTFontDescriptorCreateWithAttributes(attrs as CFDictionary)
+        CTFontDescriptorMatchFontDescriptorsWithProgressHandler([desc] as CFArray, nil) { [weak self] state, _ in
+            if state == .didFinish {
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.downloading.remove(family)
+                    if UIFont(name:ps,size:17) != nil {
+                        self.resolved.insert(family)
+                    }
+                    self.revision += 1
+                }
+            } else if state == .didFailWithError {
+                DispatchQueue.main.async {
+                    self?.downloading.remove(family)
+                }
+            }
+            return true
+        }
+    }
+
+    func preloadCommonFonts() {
+        ensureFont(.songti)
+    }
+
+    func swiftUIFont(for family: EPUBFontFamily, size: CGFloat, bold: Bool) -> Font {
+        let weight: Font.Weight = bold ? .semibold : .regular
+        switch family {
+        case .songti:
+            if UIFont(name:"STSongti-SC-Regular",size:size) != nil {
+                return .custom(bold ? "STSongti-SC-Bold" : "STSongti-SC-Regular",size:size)
+            }
+            if UIFont(name:"HiraMinProN-W3",size:size) != nil {
+                return .custom(bold ? "HiraMinProN-W6" : "HiraMinProN-W3",size:size)
+            }
+            return .system(size:size,weight:weight,design:.serif)
+        case .mincho:
+            if UIFont(name:"HiraMinProN-W3",size:size) != nil {
+                return .custom(bold ? "HiraMinProN-W6" : "HiraMinProN-W3",size:size)
+            }
+            return .system(size:size,weight:weight,design:.serif)
+        case .kaiti:
+            if UIFont(name:"STKaitiSC-Regular",size:size) != nil {
+                return .custom(bold ? "STKaitiSC-Bold" : "STKaitiSC-Regular",size:size)
+            }
+            return .system(size:size,weight:weight,design:.serif)
+        case .pingfang:
+            return .system(size:size,weight:weight,design:.default)
+        case .yuanti:
+            if UIFont(name:"STYuanti-SC-Regular",size:size) != nil {
+                return .custom(bold ? "STYuanti-SC-Bold" : "STYuanti-SC-Regular",size:size)
+            }
+            return .system(size:size,weight:weight,design:.rounded)
+        }
+    }
+}
+#endif
 
 enum EPUBLayoutMode: String, CaseIterable, Codable, Identifiable {
     case spread, single, scroll
@@ -743,7 +833,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           overflow-x: hidden !important;
           max-width: 760px !important;
           margin: 0 auto !important;
-          padding: 58px 48px 110px !important;
+          padding: calc(var(--ac-safe-top, 0px) + 48px) var(--ac-scroll-pad-x, 48px) calc(var(--ac-safe-bottom, 0px) + 100px) !important;
           box-sizing: border-box !important;
         }
         #ac-epub-viewport {
@@ -768,8 +858,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           box-sizing: border-box;
           font-family: var(--ac-font) !important;
           font-size: var(--ac-font-size) !important;
-          font-weight: 500;
-          -webkit-text-stroke: 0.18px currentColor;
+          font-weight: 400;
           line-height: var(--ac-line-height) !important;
           letter-spacing: var(--ac-letter-spacing) !important;
           text-align: var(--ac-align) !important;
@@ -809,11 +898,29 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           background-color: transparent !important;
           font-family: inherit !important;
         }
+        .ac-flow div, .ac-flow li, .ac-flow blockquote, .ac-flow dd, .ac-flow dt {
+          line-height: var(--ac-line-height) !important;
+        }
+        .ac-flow span, .ac-flow a, .ac-flow em, .ac-flow strong,
+        .ac-flow b, .ac-flow i, .ac-flow u, .ac-flow mark {
+          line-height: inherit !important;
+        }
+        .ac-flow strong, .ac-flow b {
+          font-weight: 700 !important;
+        }
+        .ac-flow sup, .ac-flow sub {
+          line-height: 0 !important;
+          font-size: 0.72em !important;
+        }
+        .ac-flow li, .ac-flow dd, .ac-flow blockquote {
+          font-size: var(--ac-font-size) !important;
+          letter-spacing: var(--ac-letter-spacing) !important;
+        }
         .ac-flow p {
           margin: 0 0 var(--ac-para-gap) 0 !important;
           padding: 0 !important;
           font-size: var(--ac-font-size) !important;
-          font-weight: 500 !important;
+          font-weight: 400 !important;
           line-height: var(--ac-line-height) !important;
           letter-spacing: var(--ac-letter-spacing) !important;
           text-indent: var(--ac-indent) !important;
@@ -822,9 +929,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           orphans: 2;
           widows: 2;
         }
-        html.ac-bold .ac-flow, html.ac-bold .ac-flow p {
+        html.ac-bold .ac-flow, html.ac-bold .ac-flow p, html.ac-bold .ac-flow li {
           font-weight: 600 !important;
-          -webkit-text-stroke: 0.34px currentColor;
         }
         .ac-flow h1, .ac-flow h2, .ac-flow h3, .ac-flow h4, .ac-flow h5, .ac-flow h6 {
           color: var(--ac-heading) !important;
@@ -907,6 +1013,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           overflow: hidden;
           text-overflow: ellipsis;
           padding: 0 160px;
+          transition: opacity 160ms ease;
         }
         .ac-page-num {
           position: fixed;
@@ -919,6 +1026,11 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           color: var(--ac-muted);
           pointer-events: none;
           z-index: 15;
+          transition: opacity 160ms ease;
+        }
+        html.ac-chrome-shown #ac-top-title,
+        html.ac-chrome-shown .ac-page-num {
+          opacity: 0 !important;
         }
         html.ac-mode-scroll #ac-top-title,
         html.ac-mode-scroll .ac-page-num { display: none !important; }
@@ -1145,6 +1257,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             wheelLockUntil: 0,
             wheelAccum: 0,
             chromeShown: false,
+            chromeVisible: false,
+            prefsRaf: 0,
             highlights: [],
             pendingSel: null,
             activeHlId: null
@@ -1274,6 +1388,9 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             document.documentElement.classList.toggle('ac-mode-scroll', !paged);
 
             if (!paged) {
+              var scrollMargin = p.margin || 86;
+              var scrollPadX = vw < 740 ? (scrollMargin <= 60 ? 18 : (scrollMargin >= 110 ? 32 : 24)) : Math.max(36, Math.round(scrollMargin * 0.65));
+              document.documentElement.style.setProperty('--ac-scroll-pad-x', scrollPadX + 'px');
               els.frame.removeAttribute('style');
               els.content.removeAttribute('style');
               state.spreadIndex = 0;
@@ -1292,10 +1409,15 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             if (vw < 740) {
               var safeTop = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-top') || '0', 10) || 0;
               var safeBot = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-bottom') || '0', 10) || 0;
-              topY = Math.max(66, safeTop + 36);
+              topY = Math.max(66, safeTop + 34);
               botY = Math.max(46, safeBot + 26);
-              if (els.topTitle) els.topTitle.style.top = Math.max(14, safeTop + 8) + 'px';
+              if (els.topTitle) {
+                els.topTitle.style.top = Math.max(14, safeTop + 6) + 'px';
+                els.topTitle.style.padding = '0 24px';
+              }
               if (els.numLeft) els.numLeft.style.bottom = Math.max(12, safeBot + 8) + 'px';
+            } else if (els.topTitle) {
+              els.topTitle.style.padding = '0 160px';
             }
             var frameH = Math.max(160, vh - topY - botY);
             var baseMargin = p.margin || 86;
@@ -1390,7 +1512,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
               }
             } else {
               els.numLeft.style.left = (state.vw / 2) + 'px';
-              els.numLeft.textContent = String(leftCol + 1);
+              els.numLeft.textContent = state.vw < 740 ? ((leftCol + 1) + ' / ' + state.totalCols) : String(leftCol + 1);
               els.numLeft.style.display = 'block';
               els.numRight.style.display = 'none';
             }
@@ -2083,6 +2205,11 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             layoutContent(currentFraction());
           };
 
+          window.acdianEpubSetChromeVisible = function(visible) {
+            state.chromeVisible = !!visible;
+            document.documentElement.classList.toggle('ac-chrome-shown', state.chromeVisible);
+          };
+
           window.acdianEpubHandleTap = function(xRatio, yRatio) {
             var sel = window.getSelection && window.getSelection();
             if (sel && !sel.isCollapsed) return;
@@ -2092,6 +2219,10 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             }
             if (els.hlPop && els.hlPop.style.display !== 'none') {
               hideHighlightPopover();
+              return;
+            }
+            if (state.chromeVisible) {
+              post({ type: 'toggleChrome' });
               return;
             }
             if (state.prefs.layout !== 'scroll') {
@@ -2129,6 +2260,20 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             var frac = currentFraction();
             state.prefs = Object.assign({}, state.prefs, nextPrefs || {});
             applyCSSVars();
+            if (state.prefsRaf) cancelAnimationFrame(state.prefsRaf);
+            state.prefsRaf = requestAnimationFrame(function(){
+              state.prefsRaf = 0;
+              layoutContent(frac);
+            });
+          };
+
+          window.acdianEpubRefreshFonts = function() {
+            var frac = currentFraction();
+            applyCSSVars();
+            if (els.content) {
+              els.content.style.fontFamily = '';
+              void els.content.offsetHeight;
+            }
             layoutContent(frac);
           };
 
@@ -3498,7 +3643,7 @@ struct EPUBPane: View {
                             .padding(.leading,6)
 
                         VStack(spacing:12) {
-                            customizeSliderRow(title:"行距",icon:"arrow.up.and.down.text.horizontal",value:$prefs.lineHeight,range:1.45...2.35,step:0.05,display:String(format:"%.2f",prefs.lineHeight),accent:accent)
+                            customizeSliderRow(title:"行距",icon:"arrow.up.and.down.text.horizontal",value:$prefs.lineHeight,range:1.20...2.40,step:0.05,display:String(format:"%.2f",prefs.lineHeight),accent:accent)
                             customizeSliderRow(title:"字距",icon:"character.textbox",value:$prefs.letterSpacing,range:0.0...0.12,step:0.01,display:"\(Int((prefs.letterSpacing * 100).rounded()))%",accent:accent)
                             customizeSliderRow(title:"段距",icon:"paragraphsign",value:$prefs.paragraphSpacing,range:0.35...1.6,step:0.05,display:String(format:"%.2f",prefs.paragraphSpacing),accent:accent)
 

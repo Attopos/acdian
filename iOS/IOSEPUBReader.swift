@@ -8,6 +8,9 @@ final class IOSEPUBHostView: UIView {
     var onSafeAreaChanged: ((CGFloat, CGFloat) -> Void)?
     private var lastSafeTop: CGFloat = -1
     private var lastSafeBot: CGFloat = -1
+    private var lastLayoutWidth: CGFloat = 0
+    private var stableSafeTop: CGFloat = 0
+    private var stableSafeBot: CGFloat = 0
 
     init(configuration: WKWebViewConfiguration) {
         self.webView = WKWebView(frame:.zero,configuration:configuration)
@@ -41,8 +44,15 @@ final class IOSEPUBHostView: UIView {
     }
 
     private func notifySafeAreaIfNeeded() {
-        let top = safeAreaInsets.top
-        let bot = safeAreaInsets.bottom
+        if abs(bounds.width - lastLayoutWidth) > 1 {
+            lastLayoutWidth = bounds.width
+            stableSafeTop = 0
+            stableSafeBot = 0
+        }
+        if safeAreaInsets.top > 0.5 { stableSafeTop = max(stableSafeTop,safeAreaInsets.top) }
+        if safeAreaInsets.bottom > 0.5 { stableSafeBot = max(stableSafeBot,safeAreaInsets.bottom) }
+        let top = stableSafeTop > 0 ? stableSafeTop : safeAreaInsets.top
+        let bot = stableSafeBot > 0 ? stableSafeBot : safeAreaInsets.bottom
         if abs(top - lastSafeTop) > 0.5 || abs(bot - lastSafeBot) > 0.5 {
             lastSafeTop = top
             lastSafeBot = bot
@@ -59,6 +69,8 @@ struct IOSEPUBWebView: UIViewRepresentable {
     let prefs: EPUBPreferences
     let systemDark: Bool
     let accentHex: String
+    let showChrome: Bool
+    let fontRevision: Int
     let onMetrics: (Int, Int, Int, Double) -> Void
     let onToggleChrome: () -> Void
     let onHighlightAdd: (String?, Int, Int, Int, String, Int, String, EPUBHighlightColor, String) -> Void
@@ -127,6 +139,14 @@ struct IOSEPUBWebView: UIViewRepresentable {
                     host.webView.evaluateJavaScript("window.acdianEpubApplyPrefs && window.acdianEpubApplyPrefs(\(json))")
                 }
             }
+            if c.lastShowChrome != showChrome {
+                c.lastShowChrome = showChrome
+                host.webView.evaluateJavaScript("window.acdianEpubSetChromeVisible && window.acdianEpubSetChromeVisible(\(showChrome ? "true" : "false"))")
+            }
+            if c.lastFontRevision != fontRevision {
+                c.lastFontRevision = fontRevision
+                host.webView.evaluateJavaScript("window.acdianEpubRefreshFonts && window.acdianEpubRefreshFonts()")
+            }
             if c.lastHighlightsJSON != highlightsJSON {
                 c.lastHighlightsJSON = highlightsJSON
                 c.pushHighlights(highlightsJSON)
@@ -158,6 +178,8 @@ struct IOSEPUBWebView: UIViewRepresentable {
         var lastUILabels: [String:String]
         var lastHighlightsJSON: String
         var lastJumpID: Int
+        var lastShowChrome: Bool
+        var lastFontRevision: Int
 
         private var isReady = false
         private var pendingSafeArea: (CGFloat, CGFloat)?
@@ -172,6 +194,8 @@ struct IOSEPUBWebView: UIViewRepresentable {
             self.lastUILabels = parent.uiLabels
             self.lastHighlightsJSON = parent.highlightsJSON
             self.lastJumpID = parent.jumpSignal.id
+            self.lastShowChrome = parent.showChrome
+            self.lastFontRevision = parent.fontRevision
         }
 
         @discardableResult
@@ -409,6 +433,7 @@ struct IOSEPUBWebView: UIViewRepresentable {
             case "ready":
                 isReady = true
                 if let sa = pendingSafeArea { pushSafeArea(top:sa.0,bottom:sa.1) }
+                webView?.evaluateJavaScript("window.acdianEpubSetChromeVisible && window.acdianEpubSetChromeVisible(\(parent.showChrome ? "true" : "false"))")
                 pushHighlights(lastHighlightsJSON)
                 if let jump = pendingJumpAfterReady {
                     pendingJumpAfterReady = nil
@@ -481,6 +506,7 @@ struct IOSEPUBReaderScreen: View {
     @State private var tocFilter = ""
     @State private var prefs = EPUBPreferences.load()
     @State private var brightness: Double = Double(UIScreen.main.brightness)
+    @ObservedObject private var fontLoader = EPUBFontLoader.shared
 
     private var isPhone: Bool {
         UIDevice.current.userInterfaceIdiom == .phone
@@ -488,9 +514,8 @@ struct IOSEPUBReaderScreen: View {
 
     private var effectivePrefs: EPUBPreferences {
         var p = prefs
-        if isPhone {
+        if isPhone && p.layout == .spread {
             p.layout = .single
-            p.fontSize = max(14, min(30, prefs.fontSize + 2))
         }
         return p
     }
@@ -525,6 +550,8 @@ struct IOSEPUBReaderScreen: View {
                     prefs:effectivePrefs,
                     systemDark:scheme == .dark,
                     accentHex:accentHex,
+                    showChrome:showChrome,
+                    fontRevision:fontLoader.revision,
                     onMetrics:{ pIdx, pCnt, chIdx, frac in
                         pageIndex = pIdx
                         pageCount = pCnt
@@ -593,7 +620,14 @@ struct IOSEPUBReaderScreen: View {
         }
         .toolbar(.hidden,for:.navigationBar)
         .statusBarHidden(!showChrome)
-        .onChange(of:prefs) { _, updated in updated.save() }
+        .onChange(of:prefs) { _, updated in
+            updated.save()
+            fontLoader.ensureFont(updated.font)
+        }
+        .onAppear {
+            fontLoader.preloadCommonFonts()
+            fontLoader.ensureFont(prefs.font)
+        }
         .onChange(of:model.anchor) { _, next in
             if next.hasPrefix("hl=") {
                 let hlID = String(next.dropFirst(3))
@@ -617,8 +651,9 @@ struct IOSEPUBReaderScreen: View {
         }
         .sheet(isPresented:$showAppearance) {
             appearanceSheet
-                .presentationDetents([.height(410)])
+                .presentationDetents([.height(470),.large])
                 .presentationDragIndicator(.visible)
+                .presentationBackgroundInteraction(.enabled)
         }
         .sheet(isPresented:$showCustomizeTheme) {
             iosCustomizeThemeSheet
@@ -901,152 +936,246 @@ struct IOSEPUBReaderScreen: View {
         let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
         let pillBg: Color = isDarkTheme ? Color.white.opacity(0.08) : Color.black.opacity(0.055)
         let cardBorder: Color = isDarkTheme ? Color.white.opacity(0.14) : Color.black.opacity(0.12)
-        let anims = EPUBPageAnimation.allCases
+        let accent = model.accentColor
+        let linePresets: [(label: String, value: Double)] = [
+            ("紧凑", 1.45),
+            ("适中", 1.75),
+            ("宽松", 2.05)
+        ]
 
-        return VStack(spacing:16) {
-            HStack(spacing:12) {
-                Button { showAppearance = false } label: {
-                    Image(systemName:"xmark")
-                        .font(.system(size:14,weight:.bold))
+        return ScrollView(.vertical,showsIndicators:false) {
+            VStack(spacing:14) {
+                HStack(spacing:10) {
+                    Button { showAppearance = false } label: {
+                        Image(systemName:"xmark")
+                            .font(.system(size:13,weight:.bold))
+                            .foregroundStyle(.primary)
+                            .frame(width:32,height:32)
+                            .background(pillBg,in:Circle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Text(model.localized("阅读设置"))
+                        .font(.headline.weight(.semibold))
                         .foregroundStyle(.primary)
-                        .frame(width:34,height:34)
-                        .background(pillBg,in:Circle())
+
+                    Spacer()
+
+                    HStack(spacing:0) {
+                        Button {
+                            prefs.layout = effectivePrefs.layout == .scroll ? .single : .scroll
+                        } label: {
+                            Image(systemName:effectivePrefs.layout == .scroll ? "scroll" : "book.pages")
+                                .font(.system(size:14,weight:.medium))
+                                .frame(width:38,height:32)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+
+                        Rectangle().fill(Color.primary.opacity(0.10)).frame(width:0.8,height:16)
+
+                        Button {
+                            prefs.theme = isDarkTheme ? .paper : .night
+                        } label: {
+                            Image(systemName:isDarkTheme ? "sun.max.fill" : "moon.fill")
+                                .font(.system(size:14,weight:.medium))
+                                .frame(width:38,height:32)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .background(pillBg,in:Capsule())
+                }
+                .padding(.top,6)
+
+                HStack(spacing:10) {
+                    Text(model.localized("字号"))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width:34,alignment:.leading)
+
+                    HStack(spacing:0) {
+                        Button { prefs.fontSize = max(13,prefs.fontSize - 1) } label: {
+                            Text("A-")
+                                .font(.system(size:14,weight:.semibold))
+                                .frame(maxWidth:.infinity,minHeight:38)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+
+                        Rectangle().fill(Color.primary.opacity(0.10)).frame(width:0.8,height:16)
+
+                        Text("\(Int(prefs.fontSize.rounded()))")
+                            .font(.system(size:13,weight:.medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(width:46)
+
+                        Rectangle().fill(Color.primary.opacity(0.10)).frame(width:0.8,height:16)
+
+                        Button { prefs.fontSize = min(30,prefs.fontSize + 1) } label: {
+                            Text("A+")
+                                .font(.system(size:16,weight:.semibold))
+                                .frame(maxWidth:.infinity,minHeight:38)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .background(pillBg,in:Capsule())
+                }
+
+                HStack(spacing:10) {
+                    Text(model.localized("字体"))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width:34,alignment:.leading)
+
+                    HStack(spacing:6) {
+                        ForEach(EPUBFontFamily.allCases) { fam in
+                            let on = prefs.font == fam
+                            let loading = fontLoader.downloading.contains(fam)
+                            Button {
+                                prefs.font = fam
+                                fontLoader.ensureFont(fam)
+                            } label: {
+                                HStack(spacing:3) {
+                                    Text(model.localized(fam.label))
+                                        .font(fontLoader.swiftUIFont(for:fam,size:13,bold:on))
+                                    if loading {
+                                        ProgressView().controlSize(.mini)
+                                    }
+                                }
+                                .foregroundStyle(on ? .white : .primary)
+                                .frame(maxWidth:.infinity)
+                                .frame(height:36)
+                                .background(on ? accent : pillBg,in:RoundedRectangle(cornerRadius:10,style:.continuous))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                HStack(spacing:10) {
+                    Text(model.localized("行距"))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width:34,alignment:.leading)
+
+                    HStack(spacing:6) {
+                        ForEach(linePresets,id:\.label) { preset in
+                            let on = abs(prefs.lineHeight - preset.value) < 0.08
+                            Button { prefs.lineHeight = preset.value } label: {
+                                Text(model.localized(preset.label))
+                                    .font(.caption.weight(on ? .semibold : .regular))
+                                    .foregroundStyle(on ? .white : .primary)
+                                    .frame(maxWidth:.infinity)
+                                    .frame(height:34)
+                                    .background(on ? accent : pillBg,in:RoundedRectangle(cornerRadius:9,style:.continuous))
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        HStack(spacing:0) {
+                            Button {
+                                prefs.lineHeight = max(1.20,((prefs.lineHeight - 0.05) * 20).rounded() / 20)
+                            } label: {
+                                Image(systemName:"minus")
+                                    .font(.system(size:12,weight:.semibold))
+                                    .frame(width:30,height:34)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+
+                            Text(String(format:"%.2f",prefs.lineHeight))
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .frame(width:32)
+
+                            Button {
+                                prefs.lineHeight = min(2.40,((prefs.lineHeight + 0.05) * 20).rounded() / 20)
+                            } label: {
+                                Image(systemName:"plus")
+                                    .font(.system(size:12,weight:.semibold))
+                                    .frame(width:30,height:34)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .background(pillBg,in:RoundedRectangle(cornerRadius:9,style:.continuous))
+                    }
+                }
+
+                HStack(spacing:10) {
+                    Image(systemName:"sun.min")
+                        .font(.system(size:13,weight:.medium))
+                        .foregroundStyle(.secondary)
+                    Slider(
+                        value:Binding(
+                            get:{ brightness },
+                            set:{ next in
+                                brightness = next
+                                UIScreen.main.brightness = CGFloat(next)
+                            }
+                        ),
+                        in:0.05...1.0
+                    )
+                    .tint(.primary)
+                    Image(systemName:"sun.max")
+                        .font(.system(size:16,weight:.medium))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal,2)
+
+                HStack(spacing:8) {
+                    ForEach(EPUBThemeMode.allCases) { mode in
+                        let on = prefs.theme == mode
+                        let pal = iosThemeCardColors(mode)
+                        Button { prefs.theme = mode } label: {
+                            VStack(spacing:2) {
+                                Text("Aa")
+                                    .font(fontLoader.swiftUIFont(for:prefs.font,size:16,bold:prefs.boldText))
+                                    .foregroundStyle(pal.fg)
+                                Text(model.localized(mode.label))
+                                    .font(.caption2.weight(on ? .semibold : .regular))
+                                    .foregroundStyle(pal.fg.opacity(0.78))
+                            }
+                            .frame(maxWidth:.infinity)
+                            .frame(height:52)
+                            .background(pal.bg,in:RoundedRectangle(cornerRadius:12,style:.continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius:12,style:.continuous)
+                                    .strokeBorder(on ? accent : cardBorder,lineWidth:on ? 2 : 0.8)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                Button {
+                    showAppearance = false
+                    DispatchQueue.main.asyncAfter(deadline:.now() + 0.12) {
+                        showCustomizeTheme = true
+                    }
+                } label: {
+                    HStack(spacing:6) {
+                        Image(systemName:"slider.horizontal.3").font(.subheadline)
+                        Text(model.localized("更多排版设置")).font(.subheadline.weight(.medium))
+                    }
+                    .frame(maxWidth:.infinity)
+                    .frame(height:40)
+                    .background(pillBg,in:Capsule())
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-
-                Text(model.localized("主题与设置"))
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(.primary)
-
-                Spacer()
             }
-            .padding(.top,6)
-
-            HStack(spacing:10) {
-                HStack(spacing:0) {
-                    Button { prefs.fontSize = max(13,prefs.fontSize - 1) } label: {
-                        Text("A")
-                            .font(.system(size:14,weight:.semibold))
-                            .frame(maxWidth:.infinity,minHeight:42)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-
-                    Rectangle().fill(Color.primary.opacity(0.10)).frame(width:0.8,height:18)
-
-                    Button { prefs.fontSize = min(28,prefs.fontSize + 1) } label: {
-                        Text("A")
-                            .font(.system(size:19,weight:.semibold))
-                            .frame(maxWidth:.infinity,minHeight:42)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                .background(pillBg,in:Capsule())
-
-                HStack(spacing:0) {
-                    Button {
-                        if let idx = anims.firstIndex(of:prefs.animation) {
-                            prefs.animation = anims[(idx + 1) % anims.count]
-                        } else {
-                            prefs.animation = .curl
-                        }
-                    } label: {
-                        Image(systemName:pageTurnIcon)
-                            .font(.system(size:16,weight:.medium))
-                            .frame(width:48,height:42)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-
-                    Rectangle().fill(Color.primary.opacity(0.10)).frame(width:0.8,height:18)
-
-                    Button {
-                        prefs.theme = isDarkTheme ? .paper : .night
-                    } label: {
-                        Image(systemName:isDarkTheme ? "sun.max.fill" : "moon.fill")
-                            .font(.system(size:15,weight:.medium))
-                            .frame(width:48,height:42)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                .background(pillBg,in:Capsule())
-            }
-
-            HStack(spacing:10) {
-                Image(systemName:"sun.min")
-                    .font(.system(size:13,weight:.medium))
-                    .foregroundStyle(.secondary)
-                Slider(
-                    value:Binding(
-                        get:{ brightness },
-                        set:{ next in
-                            brightness = next
-                            UIScreen.main.brightness = CGFloat(next)
-                        }
-                    ),
-                    in:0.05...1.0
-                )
-                .tint(.primary)
-                Image(systemName:"sun.max")
-                    .font(.system(size:16,weight:.medium))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal,2)
-
-            LazyVGrid(columns:[GridItem(.flexible(),spacing:12),GridItem(.flexible(),spacing:12)],spacing:12) {
-                ForEach(EPUBThemeMode.allCases) { mode in
-                    let on = prefs.theme == mode
-                    let pal = iosThemeCardColors(mode)
-                    Button { prefs.theme = mode } label: {
-                        VStack(spacing:3) {
-                            HStack(alignment:.firstTextBaseline,spacing:1) {
-                                Text("大").font(.system(size:20,weight:prefs.boldText ? .semibold : .medium,design:.serif))
-                                Text("小").font(.system(size:13,weight:prefs.boldText ? .semibold : .regular,design:.serif))
-                            }
-                            .foregroundStyle(pal.fg)
-                            Text(model.localized(mode.label))
-                                .font(.caption.weight(on ? .semibold : .regular))
-                                .foregroundStyle(pal.fg.opacity(0.76))
-                        }
-                        .frame(maxWidth:.infinity)
-                        .frame(height:68)
-                        .background(pal.bg,in:RoundedRectangle(cornerRadius:14,style:.continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius:14,style:.continuous)
-                                .strokeBorder(on ? Color.primary.opacity(0.78) : cardBorder,lineWidth:on ? 2 : 0.8)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-
-            Button {
-                showAppearance = false
-                DispatchQueue.main.asyncAfter(deadline:.now() + 0.12) {
-                    showCustomizeTheme = true
-                }
-            } label: {
-                HStack(spacing:6) {
-                    Image(systemName:"slider.horizontal.3").font(.subheadline)
-                    Text(model.localized("自定义")).font(.subheadline.weight(.medium))
-                }
-                .frame(maxWidth:.infinity)
-                .frame(height:42)
-                .background(pillBg,in:Capsule())
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            .padding(.horizontal,20)
+            .padding(.bottom,18)
         }
-        .padding(.horizontal,20)
-        .padding(.bottom,18)
     }
 
     private var iosCustomizeThemeSheet: some View {
         let accent = model.accentColor
         let pal = iosThemeCardColors(prefs.theme)
-        let layouts: [EPUBLayoutMode] = sizeClass == .compact ? [.single,.scroll] : EPUBLayoutMode.allCases
+        let layouts: [EPUBLayoutMode] = isPhone ? [.single,.scroll] : EPUBLayoutMode.allCases
 
         return VStack(spacing:0) {
             ZStack(alignment:.top) {
@@ -1081,15 +1210,15 @@ struct IOSEPUBReaderScreen: View {
                     }
 
                     HStack(alignment:.firstTextBaseline,spacing:2) {
-                        Text("大").font(.system(size:26,weight:prefs.boldText ? .bold : .medium,design:.serif))
-                        Text("小").font(.system(size:14,weight:prefs.boldText ? .semibold : .regular,design:.serif))
+                        Text("大").font(fontLoader.swiftUIFont(for:prefs.font,size:26,bold:true))
+                        Text("小").font(fontLoader.swiftUIFont(for:prefs.font,size:14,bold:prefs.boldText))
                     }
                     .foregroundStyle(pal.fg)
 
                     Text("历史总是表现为细节的，而对历史细节的考证，也为我们理解更宏大的时代脉络提供了坚实的基础。")
-                        .font(.system(size:min(22,max(14,prefs.fontSize * 0.92)),weight:prefs.boldText ? .semibold : .regular,design:.serif))
+                        .font(fontLoader.swiftUIFont(for:prefs.font,size:min(22,max(14,prefs.fontSize * 0.92)),bold:prefs.boldText))
                         .tracking(prefs.letterSpacing * 10)
-                        .lineSpacing(max(2,(prefs.lineHeight - 1.2) * 10))
+                        .lineSpacing(max(1,(prefs.lineHeight - 1.15) * 14))
                         .foregroundStyle(pal.fg)
                         .lineLimit(3)
                 }
@@ -1109,7 +1238,7 @@ struct IOSEPUBReaderScreen: View {
                 }
 
                 Section(model.localized("排版与间距")) {
-                    iosSliderRow(title:"行距",value:$prefs.lineHeight,range:1.45...2.35,step:0.05,display:String(format:"%.2f",prefs.lineHeight))
+                    iosSliderRow(title:"行距",value:$prefs.lineHeight,range:1.20...2.40,step:0.05,display:String(format:"%.2f",prefs.lineHeight))
                     iosSliderRow(title:"字距",value:$prefs.letterSpacing,range:0.0...0.12,step:0.01,display:"\(Int((prefs.letterSpacing * 100).rounded()))%")
                     iosSliderRow(title:"段距",value:$prefs.paragraphSpacing,range:0.35...1.6,step:0.05,display:String(format:"%.2f",prefs.paragraphSpacing))
                     Picker(model.localized("页边距"),selection:$prefs.margin) {
@@ -1120,11 +1249,12 @@ struct IOSEPUBReaderScreen: View {
                 }
 
                 Section {
-                    if !isPhone {
-                        Picker(model.localized("渲染模式"),selection:$prefs.layout) {
-                            ForEach(layouts) { mode in
-                                Text(model.localized(mode.label)).tag(mode)
-                            }
+                    Picker(model.localized("渲染模式"),selection:Binding(
+                        get:{ effectivePrefs.layout },
+                        set:{ prefs.layout = $0 }
+                    )) {
+                        ForEach(layouts) { mode in
+                            Text(model.localized(mode.label)).tag(mode)
                         }
                     }
                     if effectivePrefs.layout != .scroll {
