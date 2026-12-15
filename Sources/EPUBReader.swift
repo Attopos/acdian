@@ -55,11 +55,19 @@ enum EPUBFontFamily: String, CaseIterable, Codable, Identifiable {
     }
     var cssStack: String {
         switch self {
-        case .songti: return "\"Songti SC\", \"STSongti-SC-Regular\", \"STSong\", \"Hiragino Mincho ProN\", \"Noto Serif CJK SC\", ui-serif, Georgia, serif"
-        case .mincho: return "\"Hiragino Mincho ProN\", \"Iowan Old Style\", \"Songti SC\", ui-serif, Georgia, serif"
-        case .kaiti: return "\"Kaiti SC\", \"STKaitiSC-Regular\", \"STKaiti\", \"BiauKai\", \"Hiragino Mincho ProN\", serif"
-        case .pingfang: return "\"PingFang SC\", \"Hiragino Sans\", \"Hiragino Sans GB\", -apple-system, BlinkMacSystemFont, sans-serif"
-        case .yuanti: return "\"Yuanti SC\", \"STYuanti-SC-Regular\", ui-rounded, \"PingFang SC\", sans-serif"
+        case .songti: return "\"ACSongti\", \"Songti SC\", \"STSong\", \"Noto Serif CJK SC\", \"PingFang SC\", serif"
+        case .mincho: return "\"ACSongti\", \"Songti SC\", \"Iowan Old Style\", \"PingFang SC\", Georgia, serif"
+        case .kaiti: return "\"ACKaiti\", \"Kaiti SC\", \"STKaiti\", \"BiauKai\", \"PingFang SC\", serif"
+        case .pingfang: return "\"PingFang SC\", \"Hiragino Sans GB\", -apple-system, BlinkMacSystemFont, sans-serif"
+        case .yuanti: return "\"ACYuanti\", \"Yuanti SC\", \"STYuanti-SC-Regular\", \"PingFang SC\", sans-serif"
+        }
+    }
+    var customFaceName: String? {
+        switch self {
+        case .songti: return "ACSongti"
+        case .kaiti: return "ACKaiti"
+        case .yuanti: return "ACYuanti"
+        case .mincho, .pingfang: return nil
         }
     }
     var iosPostScriptName: String? {
@@ -77,16 +85,37 @@ final class EPUBFontLoader: ObservableObject {
     static let shared = EPUBFontLoader()
     @Published var downloading: Set<EPUBFontFamily> = []
     @Published var revision: Int = 0
-    private var resolved: Set<EPUBFontFamily> = []
+    private var resolvedURLs: [EPUBFontFamily:URL] = [:]
+
+    private func resolveLocalURL(for family: EPUBFontFamily) -> URL? {
+        if let cached = resolvedURLs[family] { return cached }
+        guard let ps = family.iosPostScriptName else { return nil }
+        let attrs: [CFString:Any] = [kCTFontNameAttribute: ps]
+        let desc = CTFontDescriptorCreateWithAttributes(attrs as CFDictionary)
+        if let matched = CTFontDescriptorCreateMatchingFontDescriptor(desc, nil),
+           let url = CTFontDescriptorCopyAttribute(matched, kCTFontURLAttribute) as? URL {
+            resolvedURLs[family] = url
+            return url
+        }
+        return nil
+    }
+
+    func fontFileURL(for family: EPUBFontFamily) -> URL? {
+        resolveLocalURL(for:family)
+    }
+
+    func fontFaceCSS() -> String {
+        var rules: [String] = []
+        for fam in EPUBFontFamily.allCases {
+            guard let face = fam.customFaceName, resolveLocalURL(for:fam) != nil else { continue }
+            rules.append("@font-face { font-family: \"\(face)\"; src: url(\"acdian-epub://book/__acdian_font__/\(fam.rawValue)?v=\(revision)\"); font-weight: 100 900; font-style: normal; font-display: swap; }")
+        }
+        return rules.joined(separator:"\n")
+    }
 
     func isInstalled(_ family: EPUBFontFamily) -> Bool {
-        guard let ps = family.iosPostScriptName else { return true }
-        if resolved.contains(family) { return true }
-        if UIFont(name:ps,size:17) != nil {
-            resolved.insert(family)
-            return true
-        }
-        return false
+        guard family.iosPostScriptName != nil else { return true }
+        return resolveLocalURL(for:family) != nil
     }
 
     func ensureFont(_ family: EPUBFontFamily) {
@@ -100,9 +129,7 @@ final class EPUBFontLoader: ObservableObject {
                 DispatchQueue.main.async {
                     guard let self else { return }
                     self.downloading.remove(family)
-                    if UIFont(name:ps,size:17) != nil {
-                        self.resolved.insert(family)
-                    }
+                    _ = self.resolveLocalURL(for:family)
                     self.revision += 1
                 }
             } else if state == .didFailWithError {
@@ -121,17 +148,9 @@ final class EPUBFontLoader: ObservableObject {
     func swiftUIFont(for family: EPUBFontFamily, size: CGFloat, bold: Bool) -> Font {
         let weight: Font.Weight = bold ? .semibold : .regular
         switch family {
-        case .songti:
+        case .songti, .mincho:
             if UIFont(name:"STSongti-SC-Regular",size:size) != nil {
                 return .custom(bold ? "STSongti-SC-Bold" : "STSongti-SC-Regular",size:size)
-            }
-            if UIFont(name:"HiraMinProN-W3",size:size) != nil {
-                return .custom(bold ? "HiraMinProN-W6" : "HiraMinProN-W3",size:size)
-            }
-            return .system(size:size,weight:weight,design:.serif)
-        case .mincho:
-            if UIFont(name:"HiraMinProN-W3",size:size) != nil {
-                return .custom(bold ? "HiraMinProN-W6" : "HiraMinProN-W3",size:size)
             }
             return .system(size:size,weight:weight,design:.serif)
         case .kaiti:
@@ -737,6 +756,23 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         var rel = reqURL.path
         if rel.hasPrefix("/") { rel.removeFirst() }
         rel = rel.removingPercentEncoding ?? rel
+        #if os(iOS)
+        if rel.hasPrefix("__acdian_font__/") {
+            let key = String(rel.dropFirst("__acdian_font__/".count))
+            if let fam = EPUBFontFamily(rawValue:key),
+               let fontURL = EPUBFontLoader.shared.fontFileURL(for:fam),
+               let fontData = try? Data(contentsOf:fontURL) {
+                let mime = Self.mimeType(for:fontURL.pathExtension.lowercased())
+                let response = URLResponse(url:reqURL,mimeType:mime,expectedContentLength:fontData.count,textEncodingName:nil)
+                urlSchemeTask.didReceive(response)
+                urlSchemeTask.didReceive(fontData)
+                urlSchemeTask.didFinish()
+                return
+            }
+            urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
+            return
+        }
+        #endif
         let fileURL = root.appendingPathComponent(rel).standardizedFileURL
         let rootStd = root.standardizedFileURL.path
         guard fileURL.path.hasPrefix(rootStd + "/") || fileURL.path == rootStd,
@@ -795,8 +831,14 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
 
     private func injectReaderAssets(into html: String) -> String {
         let initialJSON = prefsJSON().replacingOccurrences(of:"</",with:"<\\/")
+        #if os(iOS)
+        let fontFaceRules = EPUBFontLoader.shared.fontFaceCSS()
+        #else
+        let fontFaceRules = ""
+        #endif
         let assets = """
         <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+        <style id="acdian-epub-fonts">\(fontFaceRules)</style>
         <style id="acdian-epub-style">
         :root {
           --ac-bg: #EFE3CE;
@@ -858,7 +900,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           box-sizing: border-box;
           font-family: var(--ac-font) !important;
           font-size: var(--ac-font-size) !important;
-          font-weight: 400;
+          font-weight: 500;
+          -webkit-text-stroke: 0.16px currentColor;
           line-height: var(--ac-line-height) !important;
           letter-spacing: var(--ac-letter-spacing) !important;
           text-align: var(--ac-align) !important;
@@ -920,7 +963,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           margin: 0 0 var(--ac-para-gap) 0 !important;
           padding: 0 !important;
           font-size: var(--ac-font-size) !important;
-          font-weight: 400 !important;
+          font-weight: 500 !important;
           line-height: var(--ac-line-height) !important;
           letter-spacing: var(--ac-letter-spacing) !important;
           text-indent: var(--ac-indent) !important;
@@ -930,7 +973,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           widows: 2;
         }
         html.ac-bold .ac-flow, html.ac-bold .ac-flow p, html.ac-bold .ac-flow li {
-          font-weight: 600 !important;
+          font-weight: 700 !important;
+          -webkit-text-stroke: 0.34px currentColor;
         }
         .ac-flow h1, .ac-flow h2, .ac-flow h3, .ac-flow h4, .ac-flow h5, .ac-flow h6 {
           color: var(--ac-heading) !important;
@@ -2267,7 +2311,9 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             });
           };
 
-          window.acdianEpubRefreshFonts = function() {
+          window.acdianEpubRefreshFonts = function(fontCSS) {
+            var styleEl = document.getElementById('acdian-epub-fonts');
+            if (styleEl && typeof fontCSS === 'string') styleEl.textContent = fontCSS;
             var frac = currentFraction();
             applyCSSVars();
             if (els.content) {
@@ -2495,6 +2541,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         case "webp": return "image/webp"
         case "svg": return "image/svg+xml"
         case "ttf": return "font/ttf"
+        case "ttc": return "font/collection"
         case "otf": return "font/otf"
         case "woff": return "font/woff"
         case "woff2": return "font/woff2"
