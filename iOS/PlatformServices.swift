@@ -4,6 +4,7 @@ import UIKit
     struct Confirmation: Identifiable { let id = UUID(); let title, detail, action, cancel: String; let answer: (Bool) -> Void }
     @Published var confirmation: Confirmation?
     @Published var pickRequest: (imagesOnly: Bool, picked: ([URL]) -> Void)?
+    @Published var readerStatusBarHidden = false
     var isActive: Bool { UIApplication.shared.applicationState == .active }
     var becameActive: Notification.Name { UIApplication.didBecomeActiveNotification }
     func applyAppearance(_ appearance: AppAppearance) {

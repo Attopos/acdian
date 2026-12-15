@@ -74,7 +74,10 @@ struct EditorWorkspace: View {
         } detail: { DetailPane(model:model,sheet:$sheet,showingPhotos:$showingPhotos,showingFiles:$showingFiles,showingOutline:$showingOutline) }
         .onChange(of:model.selected?.id) { _,id in
             if id != nil { compactColumn = .detail }
+            if model.selected?.ext != "epub" { services.readerStatusBarHidden = false }
         }
+        .statusBarHidden(services.readerStatusBarHidden)
+        .persistentSystemOverlays(services.readerStatusBarHidden ? .hidden : .automatic)
         .onChange(of:model.showingTrash) { _,showing in
             if showing { compactColumn = .detail }
         }
