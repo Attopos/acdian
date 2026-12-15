@@ -21,6 +21,7 @@ final class IOSEPUBHostView: UIView {
         webView.scrollView.backgroundColor = .clear
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.allowsBackForwardNavigationGestures = false
+        webView.isFindInteractionEnabled = true
         webView.autoresizingMask = [.flexibleWidth,.flexibleHeight]
         curlView.autoresizingMask = [.flexibleWidth,.flexibleHeight]
         addSubview(webView)
@@ -71,6 +72,7 @@ struct IOSEPUBWebView: UIViewRepresentable {
     let accentHex: String
     let showChrome: Bool
     let fontRevision: Int
+    let findSignal: Int
     let onMetrics: (Int, Int, Int, Double) -> Void
     let onToggleChrome: () -> Void
     let onHighlightAdd: (String?, Int, Int, Int, String, Int, String, EPUBHighlightColor, String) -> Void
@@ -153,6 +155,10 @@ struct IOSEPUBWebView: UIViewRepresentable {
                     host.webView.evaluateJavaScript("window.acdianEpubRefreshFonts && window.acdianEpubRefreshFonts()")
                 }
             }
+            if c.lastFindSignal != findSignal {
+                c.lastFindSignal = findSignal
+                host.webView.findInteraction?.presentFindNavigator(showingReplace:false)
+            }
             if c.lastHighlightsJSON != highlightsJSON {
                 c.lastHighlightsJSON = highlightsJSON
                 c.pushHighlights(highlightsJSON)
@@ -186,6 +192,8 @@ struct IOSEPUBWebView: UIViewRepresentable {
         var lastJumpID: Int
         var lastShowChrome: Bool
         var lastFontRevision: Int
+        var lastFindSignal: Int
+        private let pageHaptic = UIImpactFeedbackGenerator(style:.light)
 
         private var isReady = false
         private var pendingSafeArea: (CGFloat, CGFloat)?
@@ -202,6 +210,7 @@ struct IOSEPUBWebView: UIViewRepresentable {
             self.lastJumpID = parent.jumpSignal.id
             self.lastShowChrome = parent.showChrome
             self.lastFontRevision = parent.fontRevision
+            self.lastFindSignal = parent.findSignal
         }
 
         @discardableResult
@@ -381,6 +390,7 @@ struct IOSEPUBWebView: UIViewRepresentable {
                 guard let self, self.curlSessionID == pan.sid else { return }
                 self.activePan = nil
                 if commit {
+                    self.pageHaptic.impactOccurred(intensity:0.55)
                     curlView.hideAndRelease()
                     webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(pan.target), true)")
                 } else {
@@ -424,6 +434,7 @@ struct IOSEPUBWebView: UIViewRepresentable {
                             curlView.prepare(front:front,back:back,initialProgress:startP,angle:angle,isSpread:isSpread,isDark:isDark)
                             curlView.animate(to:endP,duration:0.46) { [weak self] in
                                 guard let self, self.curlSessionID == sid else { return }
+                                self.pageHaptic.impactOccurred(intensity:0.5)
                                 curlView.hideAndRelease()
                                 webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(target), true)")
                             }
@@ -478,6 +489,16 @@ struct IOSEPUBWebView: UIViewRepresentable {
                 if let text = body["text"] as? String {
                     UIPasteboard.general.string = text
                 }
+            case "lookupText":
+                if let text = body["text"] as? String {
+                    let trimmed = text.trimmingCharacters(in:.whitespacesAndNewlines)
+                    if !trimmed.isEmpty { presentDictionary(term:trimmed) }
+                }
+            case "shareText":
+                if let text = body["text"] as? String {
+                    let trimmed = text.trimmingCharacters(in:.whitespacesAndNewlines)
+                    if !trimmed.isEmpty { presentShare(text:trimmed) }
+                }
             case "external":
                 if let href = body["href"] as? String, let url = URL(string:href) {
                     UIApplication.shared.open(url)
@@ -485,6 +506,30 @@ struct IOSEPUBWebView: UIViewRepresentable {
             default:
                 break
             }
+        }
+
+        private func topViewController() -> UIViewController? {
+            guard let scene = hostView?.window?.windowScene ?? UIApplication.shared.connectedScenes.first as? UIWindowScene,
+                  var vc = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController else { return nil }
+            while let presented = vc.presentedViewController { vc = presented }
+            return vc
+        }
+
+        private func presentDictionary(term: String) {
+            guard let vc = topViewController() else { return }
+            let dict = UIReferenceLibraryViewController(term:term)
+            dict.modalPresentationStyle = .pageSheet
+            vc.present(dict,animated:true)
+        }
+
+        private func presentShare(text: String) {
+            guard let vc = topViewController() else { return }
+            let activity = UIActivityViewController(activityItems:[text],applicationActivities:nil)
+            if let pop = activity.popoverPresentationController, let hostView {
+                pop.sourceView = hostView
+                pop.sourceRect = CGRect(x:hostView.bounds.midX,y:hostView.bounds.midY,width:1,height:1)
+            }
+            vc.present(activity,animated:true)
         }
     }
 }
@@ -512,6 +557,7 @@ struct IOSEPUBReaderScreen: View {
     @State private var tocFilter = ""
     @State private var prefs = EPUBPreferences.load()
     @State private var brightness: Double = Double(UIScreen.main.brightness)
+    @State private var findSignal = 0
     @ObservedObject private var fontLoader = EPUBFontLoader.shared
 
     private var isPhone: Bool {
@@ -551,6 +597,8 @@ struct IOSEPUBReaderScreen: View {
                     highlightsJSON:EPUBHighlightStore.jsonString(for:highlights),
                     uiLabels:[
                         "copy": model.localized("复制"),
+                        "lookup": model.localized("查询"),
+                        "share": model.localized("分享"),
                         "delete": model.localized("删除")
                     ],
                     prefs:effectivePrefs,
@@ -558,6 +606,7 @@ struct IOSEPUBReaderScreen: View {
                     accentHex:accentHex,
                     showChrome:showChrome,
                     fontRevision:fontLoader.revision,
+                    findSignal:findSignal,
                     onMetrics:{ pIdx, pCnt, chIdx, frac in
                         pageIndex = pIdx
                         pageCount = pCnt
@@ -657,10 +706,13 @@ struct IOSEPUBReaderScreen: View {
         }
         .sheet(isPresented:$showAppearance) {
             appearanceSheet
-                .presentationDetents([.height(376)])
+                .presentationDetents([.height(418)])
                 .presentationDragIndicator(.visible)
+                .presentationCornerRadius(24)
+                .presentationBackground(.ultraThinMaterial)
                 .presentationBackgroundInteraction(.enabled)
         }
+        .sensoryFeedback(.selection,trigger:prefs)
         .sheet(isPresented:$showCustomizeTheme) {
             iosCustomizeThemeSheet
                 .presentationDetents([.large])
@@ -718,6 +770,22 @@ struct IOSEPUBReaderScreen: View {
                 .buttonStyle(.plain)
 
                 Spacer()
+
+                Button {
+                    withAnimation(.easeOut(duration:0.16)) { showChrome = false }
+                    DispatchQueue.main.asyncAfter(deadline:.now() + 0.14) {
+                        findSignal += 1
+                    }
+                } label: {
+                    Image(systemName:"magnifyingglass")
+                        .font(.system(size:15,weight:.semibold))
+                        .foregroundStyle(fg)
+                        .frame(width:38,height:38)
+                        .background(.ultraThinMaterial,in:Circle())
+                        .overlay(Circle().strokeBorder(stroke,lineWidth:0.6))
+                        .shadow(color:.black.opacity(isDarkTheme ? 0.28 : 0.08),radius:8,y:2)
+                }
+                .buttonStyle(.plain)
             }
         }
         .padding(.horizontal,16)
@@ -998,7 +1066,8 @@ struct IOSEPUBReaderScreen: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .frame(width:38,alignment:.leading)
+                    .minimumScaleFactor(0.8)
+                    .frame(width:44,alignment:.leading)
 
                 HStack(spacing:0) {
                     Button { prefs.fontSize = max(13,prefs.fontSize - 1) } label: {
@@ -1034,7 +1103,8 @@ struct IOSEPUBReaderScreen: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .frame(width:38,alignment:.leading)
+                    .minimumScaleFactor(0.8)
+                    .frame(width:44,alignment:.leading)
 
                 HStack(spacing:6) {
                     ForEach(EPUBFontFamily.allCases) { fam in
@@ -1069,7 +1139,8 @@ struct IOSEPUBReaderScreen: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .frame(width:38,alignment:.leading)
+                    .minimumScaleFactor(0.8)
+                    .frame(width:44,alignment:.leading)
 
                 HStack(spacing:6) {
                     ForEach(linePresets,id:\.label) { preset in
@@ -1116,6 +1187,22 @@ struct IOSEPUBReaderScreen: View {
                     }
                     .background(pillBg,in:RoundedRectangle(cornerRadius:9,style:.continuous))
                 }
+            }
+
+            HStack(spacing:10) {
+                Text(model.localized("页边距"))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(width:44,alignment:.leading)
+
+                Picker(model.localized("页边距"),selection:$prefs.margin) {
+                    ForEach(EPUBMarginSize.allCases) { m in
+                        Text(model.localized(m.label)).tag(m)
+                    }
+                }
+                .pickerStyle(.segmented)
             }
 
             HStack(spacing:10) {

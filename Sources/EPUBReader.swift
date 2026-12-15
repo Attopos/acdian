@@ -248,9 +248,9 @@ enum EPUBMarginSize: String, CaseIterable, Codable, Identifiable {
     }
     var horizontalPx: Int {
         switch self {
-        case .narrow: return 54
-        case .medium: return 86
-        case .wide: return 122
+        case .narrow: return 60
+        case .medium: return 96
+        case .wide: return 144
         }
     }
 }
@@ -1432,8 +1432,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             document.documentElement.classList.toggle('ac-mode-scroll', !paged);
 
             if (!paged) {
-              var scrollMargin = p.margin || 86;
-              var scrollPadX = vw < 740 ? (scrollMargin <= 60 ? 18 : (scrollMargin >= 110 ? 32 : 24)) : Math.max(36, Math.round(scrollMargin * 0.65));
+              var scrollMargin = p.margin || 96;
+              var scrollPadX = vw < 740 ? (scrollMargin <= 70 ? 24 : (scrollMargin >= 120 ? 52 : 36)) : Math.max(40, Math.round(scrollMargin * 0.72));
               document.documentElement.style.setProperty('--ac-scroll-pad-x', scrollPadX + 'px');
               els.frame.removeAttribute('style');
               els.content.removeAttribute('style');
@@ -1474,9 +1474,9 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
               colW = Math.max(180, (usable - gap) / 2);
               frameW = colW * 2 + gap;
             } else if (vw < 740) {
-              var mobileMargin = baseMargin <= 60 ? 20 : (baseMargin >= 110 ? 34 : 26);
+              var mobileMargin = baseMargin <= 70 ? 24 : (baseMargin >= 120 ? 52 : 36);
               padX = mobileMargin;
-              colW = Math.max(200, vw - padX * 2);
+              colW = Math.max(180, vw - padX * 2);
               gap = 40;
               frameW = colW;
             } else {
@@ -1908,6 +1908,25 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
               els.selLayer.replaceChildren();
               return;
             }
+            if (state.prefs.layout !== 'scroll' && els.frame) {
+              var rr = range.getBoundingClientRect();
+              var fb = els.frame.getBoundingClientRect();
+              if (rr.width > 0 && rr.height > 0 && (rr.right < fb.left + 2 || rr.left > fb.right - 2)) {
+                var curLeftCol = state.isSpread ? state.spreadIndex * 2 : state.spreadIndex;
+                var deltaCols = Math.floor((rr.left - fb.left + 6) / state.colStep);
+                var targetCol = Math.max(0, Math.min(state.totalCols - 1, curLeftCol + deltaCols));
+                var targetSpread = state.isSpread ? Math.floor(targetCol / 2) : targetCol;
+                if (targetSpread !== state.spreadIndex) {
+                  state.spreadIndex = targetSpread;
+                  var x = -(state.isSpread ? targetSpread * 2 : targetSpread) * state.colStep;
+                  els.content.style.transition = 'none';
+                  els.content.style.transform = 'translate3d(' + x + 'px, 0, 0)';
+                  updatePageNumbers(state.isSpread ? targetSpread * 2 : targetSpread);
+                  renderHighlightOverlay();
+                  reportMetrics();
+                }
+              }
+            }
             var fs = parseFloat(getComputedStyle(startEl).fontSize) || state.prefs.fontSize || 18;
             var boxes = buildUniformRects(range.getClientRects(), fs, visibleOverlayBounds());
             var frag = document.createDocumentFragment();
@@ -2096,11 +2115,19 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             state.activeHlId = null;
             var pop = els.hlPop;
             if (!pop) return;
+            var extra = '';
+            if (state.prefs.ui && state.prefs.ui.lookup) {
+              extra += '<span class="ac-hl-sep"></span><button class="ac-hl-btn" data-act="lookup">' + uiLabel('lookup', 'Look Up') + '</button>';
+            }
+            if (state.prefs.ui && state.prefs.ui.share) {
+              extra += '<span class="ac-hl-sep"></span><button class="ac-hl-btn" data-act="share">' + uiLabel('share', 'Share') + '</button>';
+            }
             pop.innerHTML =
               '<div class="ac-hl-row">' +
                 '<button class="ac-hl-dot" data-c="pink"></button>' +
                 '<span class="ac-hl-sep"></span>' +
                 '<button class="ac-hl-btn" data-act="copy">' + uiLabel('copy', 'Copy') + '</button>' +
+                extra +
               '</div>';
             positionPopover(selInfo.rect);
           }
@@ -2169,6 +2196,14 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
                 var act = btn.getAttribute('data-act');
                 if (act === 'copy' && state.pendingSel) {
                   post({ type: 'copyText', text: state.pendingSel.text });
+                  window.getSelection()?.removeAllRanges();
+                  hideHighlightPopover();
+                } else if (act === 'lookup' && state.pendingSel) {
+                  post({ type: 'lookupText', text: state.pendingSel.text });
+                  window.getSelection()?.removeAllRanges();
+                  hideHighlightPopover();
+                } else if (act === 'share' && state.pendingSel) {
+                  post({ type: 'shareText', text: state.pendingSel.text });
                   window.getSelection()?.removeAllRanges();
                   hideHighlightPopover();
                 } else if (act === 'copy' && state.activeHlId) {
