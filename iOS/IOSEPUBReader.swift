@@ -821,7 +821,7 @@ struct IOSEPUBReaderScreen: View {
             }
         }
         .padding(.horizontal,18)
-        .padding(.top,6)
+        .padding(.top,4)
     }
 
     private func bottomOverlay(book: EPUBBook) -> some View {
@@ -880,7 +880,7 @@ struct IOSEPUBReaderScreen: View {
             }
         }
         .padding(.horizontal,18)
-        .padding(.bottom,10)
+        .padding(.bottom,6)
     }
 
     private func floatingMenuCard(book: EPUBBook) -> some View {

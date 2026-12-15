@@ -1465,17 +1465,19 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             var topY = 52 + vExtra;
             var botY = 44 + vExtra;
             if (vw < 740) {
-              var safeTop = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-top') || '0', 10) || 0;
-              var safeBot = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-bottom') || '0', 10) || 0;
-              var topPad = baseVMargin <= 70 ? 6 : (baseVMargin >= 120 ? 34 : 18);
-              topY = Math.max(58, safeTop + topPad);
-              botY = Math.max(44, safeBot + topPad + 8);
+              var rawSafeTop = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-top') || '0', 10) || 0;
+              var rawSafeBot = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-bottom') || '0', 10) || 0;
+              var safeTop = rawSafeTop > 0 ? rawSafeTop : (vh >= 780 ? 54 : 20);
+              var safeBot = rawSafeBot > 0 ? rawSafeBot : (vh >= 780 ? 34 : 0);
+              var gapHud = baseVMargin <= 70 ? 8 : (baseVMargin >= 120 ? 36 : 20);
+              topY = safeTop + 42 + gapHud;
+              botY = safeBot + 50 + gapHud;
               if (els.topTitle) {
-                els.topTitle.style.top = Math.max(12, Math.round(topY - 22)) + 'px';
-                els.topTitle.style.padding = '0 24px';
+                els.topTitle.style.top = Math.round(safeTop + 15) + 'px';
+                els.topTitle.style.padding = '0 64px';
               }
               if (els.numLeft) {
-                els.numLeft.style.bottom = Math.max(14, Math.round(botY * 0.42)) + 'px';
+                els.numLeft.style.bottom = Math.round(safeBot + 18) + 'px';
               }
             } else if (els.topTitle) {
               els.topTitle.style.padding = '0 160px';
