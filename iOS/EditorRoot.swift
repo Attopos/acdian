@@ -64,9 +64,16 @@ struct EditorWorkspace: View {
     @State private var showingFiles = false
     @State private var sheet: EditorSheet?
     @State private var columns = NavigationSplitViewVisibility.all
-    @State private var compactColumn = NavigationSplitViewColumn.sidebar
+    @State private var compactColumn: NavigationSplitViewColumn
     @State private var searching = false
     @State private var showingOutline = false
+
+    init(model: AppModel, services: IOSPlatformServices) {
+        self.model = model
+        self.services = services
+        let openDetail = model.showingTrash || model.selected != nil || model.activeModule?.kind == .books || model.activeModule?.kind == .attachments
+        _compactColumn = State(initialValue:openDetail ? .detail : .sidebar)
+    }
     var body: some View {
         NavigationSplitView(columnVisibility:$columns,preferredCompactColumn:$compactColumn) {
             SidebarList(model:model,sheet:$sheet,searching:$searching,compactColumn:$compactColumn)

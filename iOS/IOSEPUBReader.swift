@@ -91,6 +91,13 @@ struct IOSEPUBWebView: UIViewRepresentable {
         handler.accentHex = accentHex
         handler.bookTitle = book.title
         handler.uiLabels = uiLabels
+        handler.initialFraction = jumpSignal.fraction ?? 0
+        handler.initialChromeVisible = showChrome
+        if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+           let win = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first {
+            handler.initialSafeTop = Int(win.safeAreaInsets.top.rounded())
+            handler.initialSafeBot = Int(win.safeAreaInsets.bottom.rounded())
+        }
         context.coordinator.schemeHandler = handler
         config.setURLSchemeHandler(handler,forURLScheme:"acdian-epub")
         config.userContentController.add(context.coordinator,name:"acdianEpub")
@@ -208,6 +215,7 @@ struct IOSEPUBWebView: UIViewRepresentable {
         private var lastReportedPage = 0
         private var cachedCurTex: (page: Int, size: CGSize, tex: MTLTexture)?
         private var precacheWork: DispatchWorkItem?
+        private let precacheQueue = DispatchQueue(label:"acdian.epub.precache",qos:.utility)
         private var activePan: (sid: Int, forward: Bool, origin: Int, target: Int, ready: Bool, progress: Float, angle: Float, pendingEnd: Bool, pendingCommit: Bool, pendingVelocity: CGFloat)?
 
         func invalidatePrecache() {
@@ -218,10 +226,10 @@ struct IOSEPUBWebView: UIViewRepresentable {
 
         func schedulePrecache(forPage page: Int? = nil) {
             precacheWork?.cancel()
-            guard isReady, !parent.showChrome, activePan == nil else { return }
+            guard isReady, parent.prefs.animation == .curl, !parent.showChrome, activePan == nil else { return }
             let targetPage = page ?? lastReportedPage
             let work = DispatchWorkItem { [weak self] in
-                guard let self, self.isReady, !self.parent.showChrome, self.activePan == nil,
+                guard let self, self.isReady, self.parent.prefs.animation == .curl, !self.parent.showChrome, self.activePan == nil,
                       let webView = self.webView, let curlView = self.curlView, curlView.isReady else { return }
                 let snapSize = webView.bounds.size
                 guard snapSize.width > 10, snapSize.height > 10 else { return }
@@ -229,13 +237,19 @@ struct IOSEPUBWebView: UIViewRepresentable {
                 cfg.afterScreenUpdates = false
                 webView.takeSnapshot(with:cfg) { [weak self] img, _ in
                     guard let self, !self.parent.showChrome, self.activePan == nil,
-                          self.lastReportedPage == targetPage,
-                          let img, let tex = curlView.makeTexture(from:img) else { return }
-                    self.cachedCurTex = (targetPage, snapSize, tex)
+                          self.lastReportedPage == targetPage, let img else { return }
+                    self.precacheQueue.async { [weak self, weak curlView] in
+                        guard let curlView, let tex = curlView.makeTexture(from:img) else { return }
+                        DispatchQueue.main.async { [weak self] in
+                            guard let self, !self.parent.showChrome, self.activePan == nil,
+                                  self.lastReportedPage == targetPage else { return }
+                            self.cachedCurTex = (targetPage, snapSize, tex)
+                        }
+                    }
                 }
             }
             precacheWork = work
-            DispatchQueue.main.asyncAfter(deadline:.now() + 0.24,execute:work)
+            DispatchQueue.main.asyncAfter(deadline:.now() + 0.35,execute:work)
         }
 
         init(parent: IOSEPUBWebView) {
@@ -255,8 +269,11 @@ struct IOSEPUBWebView: UIViewRepresentable {
         func loadBookIfNeeded(book: EPUBBook, initialJump: (id: Int, elementID: String?, fraction: Double?, highlightID: String?)) -> Bool {
             if loadedBookRoot == book.extractedRoot { return false }
             loadedBookRoot = book.extractedRoot
-            pendingJumpAfterReady = initialJump
+            pendingJumpAfterReady = (initialJump.elementID != nil || initialJump.highlightID != nil) ? initialJump : nil
             isReady = false
+            invalidatePrecache()
+            schemeHandler?.initialFraction = initialJump.fraction ?? 0
+            schemeHandler?.initialChromeVisible = parent.showChrome
             lastPrefs = parent.prefs
             lastSystemDark = parent.systemDark
             lastAccent = parent.accentHex
@@ -516,8 +533,7 @@ struct IOSEPUBWebView: UIViewRepresentable {
             case "ready":
                 isReady = true
                 if let sa = pendingSafeArea { pushSafeArea(top:sa.0,bottom:sa.1) }
-                webView?.evaluateJavaScript("window.acdianEpubSetChromeVisible && window.acdianEpubSetChromeVisible(\(parent.showChrome ? "true" : "false"))")
-                pushHighlights(lastHighlightsJSON)
+                if lastHighlightsJSON != "[]" { pushHighlights(lastHighlightsJSON) }
                 if let jump = pendingJumpAfterReady {
                     pendingJumpAfterReady = nil
                     applyJump(jump)
@@ -807,6 +823,15 @@ struct IOSEPUBReaderScreen: View {
         .onDisappear {
             (model.services as? IOSPlatformServices)?.readerStatusBarHidden = false
         }
+        .onChange(of:model.index?.root) { _, root in
+            guard let root, highlights.isEmpty else { return }
+            let relPath = relativePath
+            Task.detached(priority:.utility) {
+                BookStore.syncProgressFromVault(root:root)
+                let hls = EPUBHighlightStore.load(bookRelativePath:relPath,root:root)
+                await MainActor.run { if !hls.isEmpty { highlights = hls } }
+            }
+        }
         .onChange(of:model.anchor) { _, next in
             if next.hasPrefix("hl=") {
                 let hlID = String(next.dropFirst(3))
@@ -838,11 +863,18 @@ struct IOSEPUBReaderScreen: View {
             loadError = nil
             do {
                 try await ReaderFiles.materialize(url)
-                let loaded = try await Task.detached(priority:.userInitiated) { try EPUBParser.openBook(at:url) }.value
-                if let root = model.index?.root {
-                    BookStore.syncProgressFromVault(root:root)
-                    highlights = EPUBHighlightStore.load(bookRelativePath:relativePath,root:root)
-                }
+                let root = model.index?.root
+                let relPath = relativePath
+                let (loaded, loadedHighlights) = try await Task.detached(priority:.userInitiated) {
+                    let b = try EPUBParser.openBook(at:url)
+                    var hls: [EPUBHighlight] = []
+                    if let root {
+                        BookStore.syncProgressFromVault(root:root)
+                        hls = EPUBHighlightStore.load(bookRelativePath:relPath,root:root)
+                    }
+                    return (b, hls)
+                }.value
+                highlights = loadedHighlights
                 let anchorHL: String? = model.anchor.hasPrefix("hl=") ? String(model.anchor.dropFirst(3)) : nil
                 if anchorHL != nil { model.anchor = "" }
                 let saved = BookStore.progress(for:relativePath)

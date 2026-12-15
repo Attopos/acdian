@@ -649,16 +649,39 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         accessURLs.removeAll { $0.standardizedFileURL.path != url.standardizedFileURL.path }
         pageStorageRoot = url
         let request = UUID(); loadID = request; openID = UUID(); loading = true; statusValue = .readingPages
+        if let savedBook = preferences.string(forKey:"lastOpenBook:" + url.path), !savedBook.isEmpty {
+            let bookURL = url.appendingPathComponent(savedBook)
+            if FileManager.default.fileExists(atPath:bookURL.path) {
+                restoringSession = true
+                selected = Self.createdEntry(savedBook,at:bookURL,root:url)
+                restoringSession = false
+            }
+        }
         DispatchQueue.global(qos:.userInitiated).async {
             do {
                 Self.foldMetadataConflicts(url)
                 let newIndex = try VaultIndex(root:url)
                 DispatchQueue.main.async {
                     guard self.loadID == request else { return }
+                    let preservedBook = (self.selected?.ext == "epub") ? self.selected : nil
                     self.restoringSession = true
-                    self.index = newIndex; self.selected = nil; self.text = ""; self.originalText = ""; self.clearDraftState(); self.query = ""; self.insertion = nil; self.loading = false; self.editorDocumentID = UUID()
+                    self.index = newIndex
+                    if preservedBook == nil {
+                        self.selected = nil; self.text = ""; self.originalText = ""; self.clearDraftState(); self.editorDocumentID = UUID()
+                    }
+                    self.query = ""; self.insertion = nil; self.loading = false
                     self.showingTrash = false; self.showingMarket = false; self.loadModules(); self.rebuildSearch(); self.statusValue = .openedPages(newIndex.files.count)
-                    self.refreshTrash(); self.restoreTabs(openActive:true)
+                    self.refreshTrash(); self.restoreTabs(openActive:preservedBook == nil)
+                    if let preservedBook {
+                        self.selected = preservedBook
+                        if !self.tabs.contains(where: { $0.path == preservedBook.relativePath }) {
+                            let tab = PageTab(path:preservedBook.relativePath)
+                            self.tabs.append(tab)
+                            self.activeTabID = tab.id
+                        } else if let existing = self.tabs.first(where: { $0.path == preservedBook.relativePath }) {
+                            self.activeTabID = existing.id
+                        }
+                    }
                     self.restoringSession = false
                     self.saveAppStage()
                 }
@@ -1329,17 +1352,23 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     private var tabsKey: String { "openTabs:" + (index?.root.path ?? "") }
     private var activeTabKey: String { "activeTab:" + (index?.root.path ?? "") }
     private var tabViewsKey: String { "tabViews:" + (index?.root.path ?? "") }
-    private var appStageKey: String { "appStage:" + (index?.root.path ?? "") }
+    private var appStageKey: String { "appStage:" + ((index?.root ?? pageStorageRoot)?.path ?? "") }
+    private var lastBookKey: String { "lastOpenBook:" + ((index?.root ?? pageStorageRoot)?.path ?? "") }
     private var splitStateKey: String { "splitState:" + (index?.root.path ?? "") }
     private var restoringSession = false
 
     private func saveAppStage() {
-        guard index != nil, !loading, !restoringSession else { return }
+        guard index != nil || pageStorageRoot != nil, !loading, !restoringSession else { return }
         let stage: String
         if showingTrash { stage = "trash" }
         else if selected != nil { stage = "page" }
         else { stage = "home" }
         preferences.set(stage,forKey:appStageKey)
+        if let sel = selected, sel.ext == "epub" {
+            preferences.set(sel.relativePath,forKey:lastBookKey)
+        } else {
+            preferences.removeObject(forKey:lastBookKey)
+        }
     }
 
     func saveSplitState() {
@@ -1370,7 +1399,9 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let views = preferences.dictionary(forKey:tabViewsKey) as? [String:[Double]] ?? [:]
         var seen = Set<String>()
         let homes = moduleHomes
-        let restored = (preferences.stringArray(forKey:tabsKey) ?? []).filter { files.contains($0) && !homes.contains($0) && seen.insert($0).inserted }
+        let restored = (preferences.stringArray(forKey:tabsKey) ?? []).filter { path in
+            (files.contains(path) || (path.lowercased().hasSuffix(".epub") && FileManager.default.fileExists(atPath:index.root.appendingPathComponent(path).path))) && !homes.contains(path) && seen.insert(path).inserted
+        }
         tabs = restored.map { PageTab(path:$0) }
         for tab in tabs {
             guard let path = tab.path, let view = views[path], view.count == 4, view.allSatisfy({ $0.isFinite && abs($0) < 1e12 }) else { continue }

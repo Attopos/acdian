@@ -749,6 +749,10 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     var accentHex = "#d93b86"
     var bookTitle = ""
     var uiLabels: [String:String] = [:]
+    var initialFraction: Double = 0
+    var initialSafeTop: Int = 0
+    var initialSafeBot: Int = 0
+    var initialChromeVisible: Bool = false
 
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
         guard let reqURL = urlSchemeTask.request.url, let root = bookRoot else {
@@ -825,7 +829,11 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             "indent": prefs.firstLineIndent,
             "bold": prefs.boldText,
             "bookTitle": bookTitle,
-            "ui": uiLabels
+            "ui": uiLabels,
+            "initialFraction": initialFraction,
+            "safeTop": initialSafeTop,
+            "safeBot": initialSafeBot,
+            "chromeVisible": initialChromeVisible
         ]
         guard let data = try? JSONSerialization.data(withJSONObject:obj),
               let str = String(data:data,encoding:.utf8) else { return "{}" }
@@ -913,9 +921,6 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           overflow-wrap: break-word;
           hanging-punctuation: allow-end;
           line-break: strict;
-          hyphens: auto;
-          -webkit-hyphens: auto;
-          text-autospace: normal;
         }
         html.ac-mode-paged .ac-flow {
           column-fill: auto;
@@ -983,8 +988,6 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           widows: 1 !important;
           hanging-punctuation: allow-end;
           line-break: strict;
-          hyphens: auto;
-          -webkit-hyphens: auto;
         }
         html.ac-bold .ac-flow, html.ac-bold .ac-flow p, html.ac-bold .ac-flow li {
           font-weight: 700 !important;
@@ -2316,8 +2319,13 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
 
           window.acdianEpubSetSafeArea = function(topPx, botPx) {
             var r = document.documentElement.style;
-            r.setProperty('--ac-safe-top', Math.round(topPx || 0) + 'px');
-            r.setProperty('--ac-safe-bottom', Math.round(botPx || 0) + 'px');
+            var nt = Math.round(topPx || 0);
+            var nb = Math.round(botPx || 0);
+            var ct = parseInt(r.getPropertyValue('--ac-safe-top') || '0', 10) || 0;
+            var cb = parseInt(r.getPropertyValue('--ac-safe-bottom') || '0', 10) || 0;
+            if (Math.abs(nt - ct) <= 1 && Math.abs(nb - cb) <= 1) return;
+            r.setProperty('--ac-safe-top', nt + 'px');
+            r.setProperty('--ac-safe-bottom', nb + 'px');
             layoutContent(currentFraction());
           };
 
@@ -2423,12 +2431,24 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
 
           function init() {
             ensureShell();
+            var p = state.prefs || {};
+            var r = document.documentElement.style;
+            if (typeof p.safeTop === 'number' && p.safeTop > 0) r.setProperty('--ac-safe-top', Math.round(p.safeTop) + 'px');
+            if (typeof p.safeBot === 'number' && p.safeBot > 0) r.setProperty('--ac-safe-bottom', Math.round(p.safeBot) + 'px');
+            state.chromeVisible = !!p.chromeVisible;
+            document.documentElement.classList.toggle('ac-chrome-shown', state.chromeVisible);
             applyCSSVars();
-            layoutContent(0);
+            var startFrac = (typeof p.initialFraction === 'number' && p.initialFraction > 0) ? Math.min(1, p.initialFraction) : 0;
+            layoutContent(startFrac);
             var imgs = els.content ? els.content.querySelectorAll('img') : [];
+            var imgTimer = null;
+            var onImgLoad = function(){
+              if (imgTimer) clearTimeout(imgTimer);
+              imgTimer = setTimeout(function(){ imgTimer = null; layoutContent(currentFraction()); }, 120);
+            };
             for (var i = 0; i < imgs.length; i++) {
               if (!imgs[i].complete) {
-                imgs[i].addEventListener('load', function(){ layoutContent(currentFraction()); }, { once: true });
+                imgs[i].addEventListener('load', onImgLoad, { once: true });
               }
             }
             post({ type: 'ready' });
