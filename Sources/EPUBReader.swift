@@ -946,6 +946,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         }
         .ac-flow div, .ac-flow li, .ac-flow blockquote, .ac-flow dd, .ac-flow dt {
           line-height: var(--ac-line-height) !important;
+          orphans: 1 !important;
+          widows: 1 !important;
         }
         .ac-flow span, .ac-flow a, .ac-flow em, .ac-flow strong,
         .ac-flow b, .ac-flow i, .ac-flow u, .ac-flow mark {
@@ -972,8 +974,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           text-indent: var(--ac-indent) !important;
           text-align: var(--ac-align) !important;
           border: none !important;
-          orphans: 2;
-          widows: 2;
+          orphans: 1 !important;
+          widows: 1 !important;
         }
         html.ac-bold .ac-flow, html.ac-bold .ac-flow p, html.ac-bold .ac-flow li {
           font-weight: 700 !important;
@@ -1459,21 +1461,21 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
               return;
             }
 
-            var vExtra = baseVMargin <= 70 ? 18 : (baseVMargin >= 120 ? 52 : 34);
-            var topY = 56 + vExtra;
-            var botY = 56 + vExtra;
+            var vExtra = baseVMargin <= 70 ? 12 : (baseVMargin >= 120 ? 38 : 24);
+            var topY = 52 + vExtra;
+            var botY = 44 + vExtra;
             if (vw < 740) {
               var safeTop = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-top') || '0', 10) || 0;
               var safeBot = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-bottom') || '0', 10) || 0;
-              var baseBand = Math.max(safeTop, safeBot, 48);
-              topY = baseBand + vExtra;
-              botY = baseBand + vExtra;
+              var topPad = baseVMargin <= 70 ? 6 : (baseVMargin >= 120 ? 34 : 18);
+              topY = Math.max(58, safeTop + topPad);
+              botY = Math.max(44, safeBot + topPad + 8);
               if (els.topTitle) {
-                els.topTitle.style.top = Math.max(12, Math.round(topY - 26)) + 'px';
+                els.topTitle.style.top = Math.max(12, Math.round(topY - 22)) + 'px';
                 els.topTitle.style.padding = '0 24px';
               }
               if (els.numLeft) {
-                els.numLeft.style.bottom = Math.max(12, Math.round(botY - 26)) + 'px';
+                els.numLeft.style.bottom = Math.max(14, Math.round(botY * 0.42)) + 'px';
               }
             } else if (els.topTitle) {
               els.topTitle.style.padding = '0 160px';

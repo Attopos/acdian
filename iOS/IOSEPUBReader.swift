@@ -573,7 +573,6 @@ struct IOSEPUBReaderScreen: View {
 
     private var effectivePrefs: EPUBPreferences {
         var p = prefs
-        p.theme = .auto
         if isPhone {
             p.layout = .single
         }
@@ -581,7 +580,12 @@ struct IOSEPUBReaderScreen: View {
     }
 
     private var readerBackground: Color {
-        scheme == .dark ? Color(red:0.090,green:0.086,blue:0.078) : Color(red:0.980,green:0.973,blue:0.953)
+        switch prefs.theme {
+        case .paper: return Color(red:0.937,green:0.890,blue:0.808)
+        case .auto: return scheme == .dark ? Color(red:0.090,green:0.086,blue:0.078) : Color(red:0.980,green:0.973,blue:0.953)
+        case .white: return .white
+        case .night: return Color(red:0.078,green:0.078,blue:0.075)
+        }
     }
 
     private var accentHex: String {
@@ -772,7 +776,7 @@ struct IOSEPUBReaderScreen: View {
     }
 
     private func topOverlay(book: EPUBBook) -> some View {
-        let isDarkTheme = scheme == .dark
+        let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
         let fg: Color = isDarkTheme ? Color(white:0.92) : Color(red:0.18,green:0.15,blue:0.12)
         let stroke: Color = isDarkTheme ? Color.white.opacity(0.14) : Color.black.opacity(0.08)
         return ZStack {
@@ -821,7 +825,7 @@ struct IOSEPUBReaderScreen: View {
     }
 
     private func bottomOverlay(book: EPUBBook) -> some View {
-        let isDarkTheme = scheme == .dark
+        let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
         let fg: Color = isDarkTheme ? Color(white:0.92) : Color(red:0.18,green:0.15,blue:0.12)
         let stroke: Color = isDarkTheme ? Color.white.opacity(0.14) : Color.black.opacity(0.08)
         return ZStack {
@@ -880,7 +884,7 @@ struct IOSEPUBReaderScreen: View {
     }
 
     private func floatingMenuCard(book: EPUBBook) -> some View {
-        let isDarkTheme = scheme == .dark
+        let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
         let fg: Color = isDarkTheme ? Color(white:0.92) : Color(red:0.18,green:0.15,blue:0.12)
         let stroke: Color = isDarkTheme ? Color.white.opacity(0.14) : Color.black.opacity(0.08)
 
@@ -1017,7 +1021,7 @@ struct IOSEPUBReaderScreen: View {
     }
 
     private func highlightsSheet(book: EPUBBook) -> some View {
-        let isDarkTheme = scheme == .dark
+        let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
         return NavigationStack {
             Group {
                 if highlights.isEmpty {
@@ -1085,7 +1089,9 @@ struct IOSEPUBReaderScreen: View {
 
     private var iosReadingSettingsSheet: some View {
         let accent = model.accentColor
-        let pal = iosThemeCardColors(.auto)
+        let pal = iosThemeCardColors(prefs.theme)
+        let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
+        let cardBorder: Color = isDarkTheme ? Color.white.opacity(0.14) : Color.black.opacity(0.12)
         let isCJKBook: Bool = {
             let sample = (book?.title ?? "") + (book?.chapters.prefix(3).map(\.title).joined() ?? "")
             return sample.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
@@ -1141,6 +1147,35 @@ struct IOSEPUBReaderScreen: View {
                 .background(pal.bg)
 
                 Form {
+                    Section(model.localized("纸张主题")) {
+                        HStack(spacing:8) {
+                            ForEach(EPUBThemeMode.allCases) { mode in
+                                let on = prefs.theme == mode
+                                let tPal = iosThemeCardColors(mode)
+                                Button { prefs.theme = mode } label: {
+                                    VStack(spacing:2) {
+                                        Text("Aa")
+                                            .font(fontLoader.swiftUIFont(for:prefs.font,size:15,bold:prefs.boldText))
+                                            .foregroundStyle(tPal.fg)
+                                        Text(model.localized(mode.label))
+                                            .font(.caption2.weight(on ? .semibold : .regular))
+                                            .lineLimit(1)
+                                            .foregroundStyle(tPal.fg.opacity(0.78))
+                                    }
+                                    .frame(maxWidth:.infinity)
+                                    .frame(height:48)
+                                    .background(tPal.bg,in:RoundedRectangle(cornerRadius:10,style:.continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius:10,style:.continuous)
+                                            .strokeBorder(on ? accent : cardBorder,lineWidth:on ? 2 : 0.8)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .listRowInsets(EdgeInsets(top:10,leading:12,bottom:10,trailing:12))
+                    }
+
                     Section(model.localized("文字")) {
                         HStack {
                             Text(model.localized("字号"))
