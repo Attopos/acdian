@@ -956,8 +956,13 @@ $('results').addEventListener('click', event => {
   else if (target.dataset.page) openPage(target.dataset.page, true);
 });
 function openSearch() { app.classList.add('searching'); input.focus(); input.select(); }
-function closeSearch() { input.value = ''; S.query = ''; app.classList.remove('searching'); input.blur(); applyState(); renderResults(); }
-input.addEventListener('input', () => { S.query = input.value; if (S.focus) focus(null); else applyState(); });
+let searchTimer = 0;
+function closeSearch() { clearTimeout(searchTimer); input.value = ''; S.query = ''; app.classList.remove('searching'); input.blur(); applyState(); renderResults(); }
+input.addEventListener('input', () => {
+  S.query = input.value;
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { if (S.focus) focus(null); else applyState(); }, 140);
+});
 input.addEventListener('focus', () => renderResults());
 input.addEventListener('blur', () => { if (!input.value.trim()) app.classList.remove('searching'); });
 input.addEventListener('keydown', event => {

@@ -96,13 +96,32 @@ struct PaneClickWatcher: NSViewRepresentable {
 
 struct SplitPDFView: NSViewRepresentable {
     let url: URL
+    func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> PDFView {
         let view = PDFView(); view.autoScales = true; view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical; view.backgroundColor = NSColor(calibratedWhite:0.09,alpha:1)
-        view.document = PDFDocument(url:url)
+        context.coordinator.view = view
         return view
     }
-    func updateNSView(_ view: PDFView, context: Context) {}
+    func updateNSView(_ view: PDFView, context: Context) {
+        let c = context.coordinator
+        guard c.url != url else { return }
+        c.url = url
+        c.generation &+= 1
+        let gen = c.generation, targetURL = url
+        view.document = nil
+        DispatchQueue.global(qos:.userInitiated).async {
+            let doc = PDFDocument(url:targetURL)
+            DispatchQueue.main.async {
+                guard c.generation == gen, c.url == targetURL, let pdfView = c.view else { return }
+                pdfView.document = doc
+                pdfView.autoScales = true
+            }
+        }
+    }
+    final class Coordinator {
+        var url: URL?; weak var view: PDFView?; var generation = 0
+    }
 }
 
 struct SplitMarkdownEditor: NSViewRepresentable {

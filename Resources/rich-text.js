@@ -70,8 +70,9 @@ function fenceAt(view,dom) {
   for(let node=syntaxTree(view.state).resolveInner(pos,-1);node;node=node.parent)if(node.name==='FencedCode')return node;
   return null;
 }
+let closeLanguageMenu=null;
 function openLanguageMenu(view,button,dom) {
-  document.querySelector('.cm-code-menu')?.remove();
+  closeLanguageMenu?.();
   const menu=document.createElement('div');menu.className='cm-code-menu';
   const search=document.createElement('input');search.type='text';search.placeholder=host.uiText(view.state,'searchLanguage');search.spellcheck=false;
   const list=document.createElement('div');list.className='cm-code-menu-list';
@@ -79,7 +80,8 @@ function openLanguageMenu(view,button,dom) {
   const fence=view.state.doc.lineAt(node.from),match=/^(\s*(?:`{3,}|~{3,}))\s*([^\s`]*)/.exec(fence.text),current=match?match[2]:'';
   const currentLabel=languageLabel(current,view.state);
   const choices=[{label:host.uiText(view.state,'plainText'),value:''},...languageNames().filter(n=>n!=='Text').map(n=>({label:n,value:n.toLowerCase()}))];
-  const close=()=>{menu.remove();window.removeEventListener('mousedown',outside,true);window.removeEventListener('keydown',key,true);};
+  const close=()=>{if(closeLanguageMenu===close)closeLanguageMenu=null;menu.remove();window.removeEventListener('mousedown',outside,true);window.removeEventListener('keydown',key,true);};
+  closeLanguageMenu=close;
   const outside=event=>{if(!menu.contains(event.target)&&event.target!==button)close();};
   const key=event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();}};
   const choose=value=>{
@@ -188,27 +190,49 @@ function loadMermaid() {
   });
 }
 const mermaidTheme=()=>document.documentElement.classList.contains('light')?'default':'dark';
-async function drawMermaid(holder) {
-  const code=holder.dataset.code,theme=mermaidTheme(),key=theme+'\n'+code;
-  try {
-    if(!mermaidImages.has(key)) {
-      const mermaid=await loadMermaid();
-      mermaid.initialize({startOnLoad:false,securityLevel:'strict',theme,fontFamily:'-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif'});
-      const id='acdian-mermaid-'+(++mermaidSerial);
-      try { mermaidImages.set(key,(await mermaid.render(id,code)).svg); }
-      finally { document.getElementById('d'+id)?.remove(); }
-      if(mermaidImages.size>50)mermaidImages.delete(mermaidImages.keys().next().value);
+let mermaidQueue=Promise.resolve(),lastMermaidTheme=mermaidTheme();
+const mermaidObservers=new WeakMap();
+function mermaidObserverFor(view) {
+  if(typeof IntersectionObserver!=='function')return null;
+  const root=view.scrollDOM;
+  if(mermaidObservers.has(root))return mermaidObservers.get(root);
+  const observer=new IntersectionObserver(entries=>{
+    for(const entry of entries) {
+      if(!entry.isIntersecting)continue;
+      observer.unobserve(entry.target);
+      const holder=entry.target.querySelector?.('.cm-mermaid');
+      if(holder&&!holder.dataset.rendered){holder.dataset.rendered='1';drawMermaid(holder);}
     }
-    if(holder.dataset.code!==code)return;
-    holder.classList.remove('cm-mermaid-error');
-    holder.innerHTML=mermaidImages.get(key);
-  } catch(error) {
-    holder.classList.add('cm-mermaid-error');
-    holder.textContent=(error?.message||String(error))+'\n\n'+code;
-  }
-  viewOf(holder)?.requestMeasure();
+  },{root,rootMargin:'300px 0px'});
+  mermaidObservers.set(root,observer);
+  return observer;
 }
-new MutationObserver(()=>{if(!document?.documentElement)return;for(const holder of document.querySelectorAll('.cm-mermaid'))drawMermaid(holder);}).observe(document.documentElement,{attributes:true,attributeFilter:['class']});
+function drawMermaid(holder) {
+  mermaidQueue=mermaidQueue.then(async()=>{
+    if(!holder.isConnected)return;
+    const code=holder.dataset.code,theme=mermaidTheme(),key=theme+'\n'+code;
+    try {
+      if(!mermaidImages.has(key)) {
+        const mermaid=await loadMermaid();
+        mermaid.initialize({startOnLoad:false,securityLevel:'strict',theme,fontFamily:'-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif'});
+        const id='acdian-mermaid-'+(++mermaidSerial);
+        try { mermaidImages.set(key,(await mermaid.render(id,code)).svg); }
+        finally { document.getElementById('d'+id)?.remove(); }
+        if(mermaidImages.size>50)mermaidImages.delete(mermaidImages.keys().next().value);
+      }
+      if(holder.dataset.code!==code||!holder.isConnected)return;
+      holder.classList.remove('cm-mermaid-error');
+      holder.innerHTML=mermaidImages.get(key);
+    } catch(error) {
+      if(!holder.isConnected)return;
+      holder.classList.add('cm-mermaid-error');
+      holder.textContent=(error?.message||String(error))+'\n\n'+code;
+    }
+    viewOf(holder)?.requestMeasure();
+  });
+  return mermaidQueue;
+}
+new MutationObserver(()=>{if(!document?.documentElement)return;const theme=mermaidTheme();if(theme===lastMermaidTheme)return;lastMermaidTheme=theme;for(const holder of document.querySelectorAll('.cm-mermaid'))if(holder.dataset.rendered)drawMermaid(holder);}).observe(document.documentElement,{attributes:true,attributeFilter:['class']});
 export class MermaidWidget extends WidgetType {
   constructor(code,language) { super(); this.code=code; this.language=language; }
   eq(other) { return this.code===other.code&&this.language===other.language; }
@@ -218,8 +242,13 @@ export class MermaidWidget extends WidgetType {
     const holder=document.createElement('div'); holder.className='cm-live-block cm-mermaid'; holder.dataset.code=this.code;
     holder.title=host.uiText(view.state,'doubleClickEdit');
     holder.addEventListener('dblclick',event=>{ if(!view.state.facet(EditorView.editable))return; event.preventDefault(); const pos=view.posAtDOM(wrap); view.dispatch({selection:{anchor:Math.min(view.state.doc.lineAt(pos).to+1,view.state.doc.length)}}); view.focus(); });
-    wrap.append(holder); drawMermaid(holder); return wrap;
+    wrap.append(holder);
+    const observer=mermaidObserverFor(view);
+    if(observer){wrap._mermaidObserver=observer;observer.observe(wrap);}
+    else{holder.dataset.rendered='1';drawMermaid(holder);}
+    return wrap;
   }
+  destroy(dom) { dom._mermaidObserver?.unobserve(dom); }
   ignoreEvent() { return true; }
 }
 
@@ -318,16 +347,14 @@ export const folding=[
   },{decorations:plugin=>plugin.decorations})
 ];
 export function startFolded(state) {
-  const effects=[],doc=state.doc,text=doc.toString();
-  const hasToggle=text.includes(']-'),hasChecked=/\[[xX]\]/.test(text);
-  if(!hasToggle&&!hasChecked)return effects;
+  const effects=[],doc=state.doc;
   for(let n=1;n<=doc.lines;n++) {
-    const line=doc.line(n);
-    if(hasChecked&&/^[ \t]*[-+*]\s+\[[xX]\]/.test(line.text)) {
+    const text=doc.line(n).text;
+    if(text.includes('[')&&/^[ \t]*[-+*]\s+\[[xX]\]/.test(text)) {
       const range=taskFoldRange(doc,n);
       if(range) { effects.push(foldEffect.of(range)); n=doc.lineAt(range.to).number; continue; }
     }
-    if(hasToggle&&/^[ \t]*>\s*\[![\w-]+(?:\|[^\]\n]*)?\]-/.test(line.text)) {
+    if(text.includes(']-')&&/^[ \t]*>\s*\[![\w-]+(?:\|[^\]\n]*)?\]-/.test(text)) {
       const range=calloutFoldRange(doc,n);
       if(range) { effects.push(foldEffect.of(range)); n=doc.lineAt(range.to).number; }
     }
@@ -356,11 +383,13 @@ function removeImage(view,image) {
   const inline=/^!\[\[[^\]]+\]\]|^!\[[^\]]*\]\([^)]+\)/.exec(view.state.sliceDoc(at,line.to));
   if(inline)view.dispatch({changes:{from:at,to:at+inline[0].length},userEvent:'delete'});
 }
+let closeImageMenu=null;
 function openImageMenu(event,image,state) {
   event.preventDefault();event.stopPropagation();
-  document.querySelector('.cm-image-menu')?.dispatchEvent(new Event('close'));
+  closeImageMenu?.();
   const view=viewOf(image),menu=document.createElement('div');menu.className='cm-image-menu';menu.setAttribute('role','menu');
-  const close=()=>{menu.remove();window.removeEventListener('mousedown',outside,true);window.removeEventListener('keydown',key,true);};
+  const close=()=>{if(closeImageMenu===close)closeImageMenu=null;menu.remove();window.removeEventListener('mousedown',outside,true);window.removeEventListener('keydown',key,true);};
+  closeImageMenu=close;
   const outside=down=>{if(!menu.contains(down.target))close();};
   const key=pressed=>{if(pressed.key==='Escape'){pressed.preventDefault();pressed.stopPropagation();close();}};
   const item=(name,run,className='')=>{

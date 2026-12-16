@@ -51,22 +51,32 @@ import UniformTypeIdentifiers
         if UIDevice.current.userInterfaceIdiom == .pad {
             let scrollScript = """
             (function(){
-              var bound=null,raf=0;
+              var bound=null,raf=0,lastTop=-1,lastHeight=-1,observer=null,resizer=null;
               function send(){
                 raf=0;
                 if(!bound)return;
-                window.webkit.messageHandlers.acdian.postMessage({type:'scrollMetrics',top:bound.scrollTop,height:bound.scrollHeight});
+                var top=bound.scrollTop,height=bound.scrollHeight;
+                if(Math.abs(top-lastTop)<0.5&&Math.abs(height-lastHeight)<0.5)return;
+                lastTop=top;lastHeight=height;
+                window.webkit.messageHandlers.acdian.postMessage({type:'scrollMetrics',top:top,height:height});
               }
+              function queue(){ if(!raf)raf=requestAnimationFrame(send); }
               function hook(){
                 var sc=document.querySelector('.cm-scroller');
                 if(sc&&sc!==bound){
                   bound=sc;
-                  sc.addEventListener('scroll',function(){ if(!raf)raf=requestAnimationFrame(send); },{passive:true});
+                  sc.addEventListener('scroll',queue,{passive:true});
+                  if(observer){observer.disconnect();observer=null;}
+                  var content=sc.querySelector('.cm-content');
+                  if(content&&typeof ResizeObserver==='function'){
+                    resizer=new ResizeObserver(queue);
+                    resizer.observe(content);
+                  }
                   send();
                 }
               }
-              new MutationObserver(hook).observe(document.documentElement,{childList:true,subtree:true});
-              setInterval(send,600);
+              observer=new MutationObserver(hook);
+              observer.observe(document.documentElement,{childList:true,subtree:true});
               hook();
             })();
             """
@@ -160,17 +170,21 @@ import UniformTypeIdentifiers
         guard ready, let model, let entry = model.splitEntry, entry.ext == "md", !model.splitLoading else { return }
         let id = model.splitDocumentID
         if documentID != id { documentID = id; documentPath = entry.relativePath; installed = false; lastSent = nil; lastRevision = -1; lastConfig = "" }
-        var payload: [String:Any] = ["currentPath":documentPath,"documentID":id.uuidString,"tabID":id.uuidString,"openTabs":[id.uuidString],"title":entry.name,"draft":true,"fontSize":model.fontSize,
-                                     "editable":!model.isReadOnly(entry.relativePath),"language":model.language.rawValue,"appearance":appearance,"pageTitle":entry.url.deletingPathExtension().lastPathComponent]
+        let editableFlag = !model.isReadOnly(entry.relativePath)
+        let pageTitleStr = entry.url.deletingPathExtension().lastPathComponent
+        let accentHex = ModuleStyle.accentHex(model.moduleColor(for:entry),dark:appearance == "dark")
+        let configKey = "\(documentPath)|\(id.uuidString)|\(entry.name)|\(model.fontSize)|\(editableFlag)|\(model.language.rawValue)|\(appearance)|\(accentHex)|\(pageTitleStr)"
         let sendText = !installed || lastSent.map { !model.splitText.sameBytes($0) } ?? true
+        guard sendText || configKey != lastConfig else { return }
+        var payload: [String:Any] = ["currentPath":documentPath,"documentID":id.uuidString,"tabID":id.uuidString,"openTabs":[id.uuidString],"title":entry.name,"draft":true,"fontSize":model.fontSize,
+                                     "editable":editableFlag,"language":model.language.rawValue,"appearance":appearance,"pageTitle":pageTitleStr]
         if sendText {
             payload["text"] = model.splitText
             if let root = model.index?.root { payload["comments"] = PageComments.read(page:documentPath,root:root) ?? "" }
         }
-        guard let data = try? JSONSerialization.data(withJSONObject:payload,options:[.sortedKeys]), let json = String(data:data,encoding:.utf8), sendText || json != lastConfig else { return }
+        guard let data = try? JSONSerialization.data(withJSONObject:payload,options:[.sortedKeys]), let json = String(data:data,encoding:.utf8) else { return }
         if sendText { lastSent = model.splitText }
-        installed = true; lastConfig = json
-        let accentHex = ModuleStyle.accentHex(model.moduleColor(for:entry),dark:appearance == "dark")
+        installed = true; lastConfig = configKey
         view.evaluateJavaScript("document.documentElement.style.setProperty('--pink','\(accentHex)');window.acdianSetDocument(\(json));") { [weak self] _,error in
             if error != nil { self?.lastConfig = ""; if sendText { self?.installed = false; self?.lastSent = nil } }
         }
@@ -202,8 +216,8 @@ import UniformTypeIdentifiers
         if type == "commentsCollapsed" { UserDefaults.standard.set(value["collapsed"] as? Bool ?? false,forKey:"commentsCollapsed"); return }
         if type == "focus" { focused = value["focused"] as? Bool ?? false; return }
         if type == "scrollMetrics" {
-            if let top = (value["top"] as? NSNumber)?.doubleValue { scrollTop = CGFloat(top) }
-            if let height = (value["height"] as? NSNumber)?.doubleValue { scrollHeight = CGFloat(height) }
+            if let top = (value["top"] as? NSNumber)?.doubleValue, abs(scrollTop - CGFloat(top)) > 0.5 { scrollTop = CGFloat(top) }
+            if let height = (value["height"] as? NSNumber)?.doubleValue, abs(scrollHeight - CGFloat(height)) > 0.5 { scrollHeight = CGFloat(height) }
             return
         }
         if type == "imageMenu", let target = value["target"] as? String { imageMenu = (target,documentPath); return }
@@ -232,7 +246,13 @@ import UniformTypeIdentifiers
         if type == "titleTyped", let title = value["title"] as? String { model.titleTyped(title) }
         if type == "titleEnded", !model.titleEditEnded() { view.evaluateJavaScript("window.acdianRefreshTitle()",completionHandler:nil) }
         if type == "paste" {
-            if let image = UIPasteboard.general.image, let png = image.pngData() { model.insertImage(png,ext:"png") }
+            if let image = UIPasteboard.general.image {
+                let targetModel = model
+                DispatchQueue.global(qos:.userInitiated).async {
+                    guard let png = image.pngData() else { return }
+                    DispatchQueue.main.async { targetModel.insertImage(png,ext:"png") }
+                }
+            }
             else if let text = UIPasteboard.general.string { model.insertText(text) }
         }
         if type == "pickImage" { model.importAttachment(imagesOnly:true) }

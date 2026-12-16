@@ -237,7 +237,6 @@ function themeSVGImages(root=document) {
     if(next!==src)image.setAttribute('src',next);
   }
 }
-new MutationObserver(records=>{if(!document?.documentElement)return;for(const record of records)for(const node of record.addedNodes)if(node.nodeType===1)themeSVGImages(node);}).observe(document.documentElement,{childList:true,subtree:true});
 function navigate(target) {
   if (target.startsWith('#')) { window.acdianScrollTo(target); return; }
   if (/^(?:https?:|mailto:)/i.test(target)) post({type:'external',target,from:metadata.currentPath});
@@ -256,28 +255,30 @@ function textEms(text) {
   if(sourceEms.size>2000)sourceEms.clear();
   sourceEms.set(key,ems);return ems;
 }
-function orderedEms(state,tree,pos) {
+function orderedEms(state,tree,pos,cache) {
   let list=null;
   for(let node=tree.resolveInner(pos,1);node;node=node.parent)if(node.name==='OrderedList'){list=node;break;}
   if(!list)return null;
+  if(cache?.has(list.from))return cache.get(list.from);
   let widest=1.25;
   for(let item=list.firstChild;item;item=item.nextSibling){
     if(item.name!=='ListItem')continue;
     const line=state.doc.lineAt(item.from),number=/^\s*(\d+)[.)]/.exec(line.text);
     if(number)widest=Math.max(widest,textEms(number[1]+'.')+.35);
   }
+  cache?.set(list.from,widest);
   return widest;
 }
-function listMarkerEms(text,state,tree,pos) {
+function listMarkerEms(text,state,tree,pos,cache) {
   const task=/^[-+*]\s+\[[ xX]\]/.exec(text),ordered=/^(\d+)[.)]\s/.exec(text);
-  return task?1.55:ordered?(state&&orderedEms(state,tree,pos))||Math.max(1.25,textEms(ordered[1]+'.')+.35):1.25;
+  return task?1.55:ordered?(state&&orderedEms(state,tree,pos,cache))||Math.max(1.25,textEms(ordered[1]+'.')+.35):1.25;
 }
-function listNesting(state,tree,pos) {
+function listNesting(state,tree,pos,cache) {
   let ems=0;
   for(let node=tree.resolveInner(pos,1);node;node=node.parent){
     if(node.name!=='ListItem'||node.from>=pos)continue;
     const line=state.doc.lineAt(node.from);if(line.from===state.doc.lineAt(pos).from)continue;
-    ems+=listMarkerEms(line.text.slice(node.from-line.from),state,tree,node.from);
+    ems+=listMarkerEms(line.text.slice(node.from-line.from),state,tree,node.from,cache);
   }
   return ems;
 }
@@ -693,7 +694,8 @@ window.addEventListener('message',event=>{
     if(Math.abs(height-frame.offsetHeight)>1){frame.style.height=height+'px';window.acdianEditor?.requestMeasure();}
   }
 });
-new MutationObserver(()=>{if(!document?.documentElement)return;const theme=currentAppearance();themeSVGImages();for(const frame of interactiveFrames())frame.contentWindow?.postMessage({type:'acdian-interactive:theme',theme},'*');}).observe(document.documentElement,{attributes:true,attributeFilter:['class']});
+let lastAppearance=currentAppearance();
+new MutationObserver(()=>{if(!document?.documentElement)return;const theme=currentAppearance();if(theme===lastAppearance)return;lastAppearance=theme;themeSVGImages();for(const frame of interactiveFrames())frame.contentWindow?.postMessage({type:'acdian-interactive:theme',theme},'*');}).observe(document.documentElement,{attributes:true,attributeFilter:['class']});
 
 function htmlBlockEnd(doc,n) {
   const text=doc.line(n).text;
@@ -974,7 +976,7 @@ function showsSource(state,reuse,from,to) {
   return !!reuse.built&&!reuse.has(from+':'+to)&&ranges.some(range=>!range.empty&&range.from<to&&range.to>from);
 }
 function decorations(state,reuse=new Map(),blocks=[]) {
-  const list=[], covered=[],quoteLines=new Set(),calloutLines=new Set(),codeRanges=[],inlineCodeRanges=[],tableRanges=[],frontRanges=[];
+  const list=[], covered=[],quoteLines=new Set(),calloutLines=new Set(),codeRanges=[],inlineCodeRanges=[],tableRanges=[],frontRanges=[],orderedCache=new Map();
   const commentState=state.field(commentsField,false),commentRanges=commentState?commentState.threads.filter(t=>!t.whole&&!t.detached&&!t.solved&&t.to>t.from).map(t=>[t.from,t.to]).sort((a,b)=>a[0]-b[0]):[];
   const ranges=decorationRanges(state),minRangeFrom=ranges[0][0],maxRangeTo=ranges.at(-1)[1];
   const parseLimit=state.doc.lines>400?Math.min(state.doc.length,maxRangeTo):state.doc.length;
@@ -1078,10 +1080,10 @@ function decorations(state,reuse=new Map(),blocks=[]) {
       list.push(Decoration.replace({widget,block:true}).range(line.from,line.to));covered.push([line.from,line.to]);blocks.push({from:line.from,to:line.to,widget});
     } else if(/^\s*\$\$/.test(line.text)) {
       const end=mathBlockEnd(state.doc,n);
-      if(end) {addBlock(line.from,state.doc.line(end).to,'math');n=end;}
+      if(end) {const to=state.doc.line(end).to;if(inRanges(ranges,line.from,to))addBlock(line.from,to,'math');n=end;}
     } else if(/^\s*</.test(line.text)) {
       const end=htmlBlockEnd(state.doc,n);
-      if(end) {addBlock(line.from,state.doc.line(end).to,'html');n=end;}
+      if(end) {const to=state.doc.line(end).to;if(inRanges(ranges,line.from,to))addBlock(line.from,to,'html');n=end;}
     } else if(/^\s*(?:!\[\[[^\]]+\]\]|!\[[^\]]*\]\([^)]+\))\s*$/.test(line.text)) {
       const wikiEmbed=/^\s*!\[\[([^\]]+)\]\]\s*$/.exec(line.text);
       if(wikiEmbed&&!isMediaOrPDFTarget(parseEmbed(wikiEmbed[1]).target)) {
@@ -1183,8 +1185,8 @@ function decorations(state,reuse=new Map(),blocks=[]) {
     const task=!inFront?/^(\s*)[-+*]\s+\[([ xX])\]\s*/.exec(bodyText):null;
     const bullet=!inFront&&!task?/^(\s*)(?:([-+*])\s+|(\d+)[.)]\s+)/.exec(bodyText):null;
     if(task||bullet) {
-      const marker=task?1.55:bullet[3]?(qPrefix?Math.max(1.25,textEms(bullet[3]+'.')+.35):orderedEms(state,tree,line.from+bullet[1].length)||Math.max(1.25,textEms(bullet[3]+'.')+.35)):1.25;
-      const indent=(task||bullet)[1],nested=!qPrefix&&indent?listNesting(state,tree,line.from+indent.length):0,width=nested||textEms(indent);
+      const marker=task?1.55:bullet[3]?(qPrefix?Math.max(1.25,textEms(bullet[3]+'.')+.35):orderedEms(state,tree,line.from+bullet[1].length,orderedCache)||Math.max(1.25,textEms(bullet[3]+'.')+.35)):1.25;
+      const indent=(task||bullet)[1],nested=!qPrefix&&indent?listNesting(state,tree,line.from+indent.length,orderedCache):0,width=nested||textEms(indent);
       if(indent&&(nested||qPrefix))list.push(Decoration.mark({class:'cm-list-indent',attributes:{style:`width:${width.toFixed(3)}em`}}).range(line.from+qOffset,line.from+qOffset+indent.length));
       list.push(Decoration.line({class:qPrefix?'cm-quote-list-line':'cm-list-line',attributes:{style:listLineStyle(width+marker,marker)}}).range(line.from));
     }
@@ -1315,14 +1317,18 @@ function boldDelimiters(state,windows=decorationRanges(state)) {
     const spec={bold:node.name==='StrongEmphasis',boldFrom:node.from,boldTo:node.to,bodyFrom:first.to,bodyTo:last.from};
     add(first.from,first.to,spec);add(last.from,last.to,spec);
   }});
+  let codeIdx=0,inlineIdx=0;
   for(const [windowFrom,windowTo] of windows)for(let n=state.doc.lineAt(windowFrom).number,end=state.doc.lineAt(windowTo).number;n<=end;n++) {
     const line=state.doc.line(n);
-    if(code.some(([a,b])=>line.from>=a&&line.from<b))continue;
+    while(codeIdx<code.length&&code[codeIdx][1]<=line.from)codeIdx++;
+    if(codeIdx<code.length&&line.from>=code[codeIdx][0])continue;
+    while(inlineIdx<inline.length&&inline[inlineIdx][1]<=line.from)inlineIdx++;
+    const inInline=(a,b)=>{for(let i=inlineIdx;i<inline.length&&inline[i][0]<b;i++)if(inline[i][1]>a)return true;return false;};
     const callout=calloutHeader.exec(line.text),quote=/^[ \t]*(?:>[ \t]+)+/.exec(line.text);
     const prefix=callout||quote;if(prefix)add(line.from,line.from+prefix[0].length,{kind:'prefix'});
     const links=/(!?)\[\[([^\]\n]+)\]\]|\[([^\]\n]+)\]\(([^)\n]+)\)/g;let match;
     while((match=links.exec(line.text))) {
-      if(match[1]||inline.some(([a,b])=>line.from+match.index>=a&&line.from+match.index<b))continue;
+      if(match[1]||inInline(line.from+match.index,line.from+match.index+1))continue;
       const raw=match[0],parts=(match[2]||'').split('|'),offset=match[2]!==undefined?(parts.length>1?raw.indexOf('|')+1:2):1;
       const length=match[2]!==undefined?(parts.length>1?parts[1].length:parts[0].length):match[3].length,from=line.from+match.index;
       add(from,from+offset,{kind:'link'});add(from+offset+length,from+raw.length,{kind:'link'});
@@ -1330,10 +1336,10 @@ function boldDelimiters(state,windows=decorationRanges(state)) {
     const highlights=/==([^=\n]+)==/g;
     while((match=highlights.exec(line.text))) {
       const from=line.from+match.index,to=from+match[0].length;
-      if(inline.some(([a,b])=>from>=a&&from<b))continue;
+      if(inInline(from,from+1))continue;
       const spec={boldFrom:from,boldTo:to,bodyFrom:from+2,bodyTo:to-2};add(from,from+2,spec);add(to-2,to,spec);
     }
-    scanInlineHTML(line.text,line.from,(a,b)=>inline.some(([x,y])=>a<y&&b>x),null,(_name,start,closeFrom,closeTo)=>{
+    scanInlineHTML(line.text,line.from,inInline,null,(_name,start,closeFrom,closeTo)=>{
       const spec={boldFrom:start.from,boldTo:closeTo,bodyFrom:start.to,bodyTo:closeFrom};
       add(start.from,start.to,spec);add(closeFrom,closeTo,spec);
     });
@@ -1687,7 +1693,7 @@ function extensions() {return [
   keymap.of([...tableKeymap,{key:'ArrowLeft',run:view=>beforeBlockPrefix(view)||stepCaret(view,false,false),shift:view=>stepCaret(view,false,true)},{key:'ArrowRight',run:view=>stepCaret(view,true,false),shift:view=>stepCaret(view,true,true)},{key:'ArrowUp',run:view=>intoTitle(view)||verticalStep(view,false,false),shift:view=>verticalStep(view,false,true)},{key:'ArrowDown',run:view=>verticalStep(view,true,false),shift:view=>verticalStep(view,true,true)},{key:'Enter',run:view=>simpleListEnter(view)||separatorEnter(view)},{key:'Backspace',run:simpleListBackspace},...markdownKeymap,...defaultKeymap.filter(binding=>binding.key!=='Mod-['&&binding.key!=='Mod-]'),...historyKeymap,indentWithTab]),
   EditorView.updateListener.of(update=>{
     if(update.docChanged||update.viewportChanged||update.geometryChanged||update.transactions.some(tr=>tr.effects.some(e=>e.is(codePrefEffect))))scheduleCodeWidths();
-    if(!applyingExternal&&(update.selectionSet||update.docChanged))requestAnimationFrame(keepCodeCaretVisible);
+    if(!applyingExternal&&(update.selectionSet||update.docChanged))scheduleCodeCaretVisible();
     if(applyingExternal)return;
     if(update.docChanged){for(const tr of update.transactions)if(tr.docChanged){applyRawChanges(tr);revision++;}lastSource=rawSource;const selection=update.state.selection.main;post({type:'change',text:rawSource,currentPath:metadata.currentPath,revision,selectionAnchor:selection.anchor,selectionHead:selection.head});}
   }),
@@ -1698,7 +1704,7 @@ function extensions() {return [
     return false;
   }})
 ];}
-let codeWidthFrame=0;
+let codeWidthFrame=0,codeCaretFrame=0,lastContentWidth=0;
 const view=new EditorView({state:EditorState.create({doc:'',extensions:extensions()}),parent:document.getElementById('editor')});
 function animatePageTurn(){
   for(const el of [titleBlock,view.contentDOM]){
@@ -1753,6 +1759,10 @@ function syncCodeWidths(){
 function scheduleCodeWidths(){
   if(codeWidthFrame)return;
   codeWidthFrame=requestAnimationFrame(()=>{codeWidthFrame=0;syncCodeWidths();});
+}
+function scheduleCodeCaretVisible(){
+  if(codeCaretFrame)return;
+  codeCaretFrame=requestAnimationFrame(()=>{codeCaretFrame=0;keepCodeCaretVisible();});
 }
 function keepCodeCaretVisible(){
   if(!view.hasFocus)return;
@@ -1824,7 +1834,7 @@ view.contentDOM.addEventListener('scroll',event=>{
   if(line.scrollLeft!==left){line.scrollLeft=left;line.cmSyncLeft=line.scrollLeft;}
   for(const el of codeGroupOf(line)){if(el!==line&&el.scrollLeft!==left){el.scrollLeft=left;el.cmSyncLeft=el.scrollLeft;}}
 },true);
-new ResizeObserver(scheduleCodeWidths).observe(view.contentDOM);
+new ResizeObserver(()=>{const w=view.contentDOM.clientWidth;if(w!==lastContentWidth){lastContentWidth=w;scheduleCodeWidths();}}).observe(view.contentDOM);
 document.fonts?.ready?.then(scheduleCodeWidths);
 view.scrollDOM.insertBefore(titleBlock,view.contentDOM);
 view.scrollDOM.insertBefore(dateStamp,view.contentDOM);
@@ -1851,7 +1861,7 @@ const editorSettings=()=>JSON.stringify([metadata.editable,metadata.language]);
 const isDraftPath=path=>!path||path.split('/').pop().startsWith('.');
 function stashSession(tabID,path){
   if(!tabID)return;
-  const entry={state:view.state,path,rawSource,lineBreak,rawSnapshots,scroll:scrollPlace(),settings:editorSettings()};
+  const entry={state:view.state,path,rawSource,lineBreak,rawSnapshots:new Map(),scroll:scrollPlace(),settings:editorSettings()};
   sessions.delete(tabID);
   sessions.set(tabID,entry);
   let total=0;for(const session of sessions.values())total+=session.rawSource.length;

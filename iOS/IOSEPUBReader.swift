@@ -268,8 +268,8 @@ struct IOSEPUBWebView: UIViewRepresentable {
                 guard snapSize.width > 10, snapSize.height > 10 else { return }
                 let cfg = WKSnapshotConfiguration()
                 cfg.afterScreenUpdates = false
-                webView.takeSnapshot(with:cfg) { [weak self] img, _ in
-                    guard let self, !self.parent.showChrome, self.activePan == nil,
+                webView.takeSnapshot(with:cfg) { [weak self, weak curlView] img, _ in
+                    guard let self, let curlView, !self.parent.showChrome, self.activePan == nil,
                           self.lastReportedPage == targetPage, let img else { return }
                     self.precacheQueue.async { [weak self, weak curlView] in
                         guard let curlView, let tex = curlView.makeTexture(from:img) else { return }
@@ -1479,6 +1479,8 @@ struct IOSEPUBReaderScreen: View {
 
 private final class IOSEPUBPreviewSchemeHandler: NSObject, WKURLSchemeHandler {
     var html = ""
+    private var activeTasks = Set<ObjectIdentifier>()
+    private struct PendingTask: @unchecked Sendable { let task: WKURLSchemeTask }
 
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
         guard let reqURL = urlSchemeTask.request.url else {
@@ -1489,18 +1491,37 @@ private final class IOSEPUBPreviewSchemeHandler: NSObject, WKURLSchemeHandler {
         if rel.hasPrefix("/") { rel.removeFirst() }
         if rel.hasPrefix("__acdian_font__/") {
             let key = String(rel.dropFirst("__acdian_font__/".count))
-            if let fam = EPUBFontFamily(rawValue:key),
-               let fontURL = EPUBFontLoader.shared.fontFileURL(for:fam),
-               let fontData = try? Data(contentsOf:fontURL) {
-                let ext = fontURL.pathExtension.lowercased()
-                let mime = ext == "ttc" ? "font/collection" : (ext == "otf" ? "font/otf" : "font/ttf")
-                let resp = URLResponse(url:reqURL,mimeType:mime,expectedContentLength:fontData.count,textEncodingName:nil)
-                urlSchemeTask.didReceive(resp)
-                urlSchemeTask.didReceive(fontData)
-                urlSchemeTask.didFinish()
+            guard let fam = EPUBFontFamily(rawValue:key),
+                  let fontURL = EPUBFontLoader.shared.fontFileURL(for:fam) else {
+                urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
                 return
             }
-            urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
+            let ext = fontURL.pathExtension.lowercased()
+            let mime = ext == "ttc" ? "font/collection" : (ext == "otf" ? "font/otf" : "font/ttf")
+            let taskID = ObjectIdentifier(urlSchemeTask as AnyObject)
+            activeTasks.insert(taskID)
+            let pending = PendingTask(task:urlSchemeTask)
+            let cacheKey = fontURL.path as NSString
+            DispatchQueue.global(qos:.userInitiated).async {
+                let data: Data?
+                if let hit = EPUBSchemeHandler.fontDataCache.object(forKey:cacheKey) {
+                    data = hit as Data
+                } else if let loaded = try? Data(contentsOf:fontURL,options:.mappedIfSafe) {
+                    EPUBSchemeHandler.fontDataCache.setObject(loaded as NSData,forKey:cacheKey,cost:loaded.count)
+                    data = loaded
+                } else {
+                    data = nil
+                }
+                DispatchQueue.main.async {
+                    guard self.activeTasks.remove(taskID) != nil else { return }
+                    guard let fontData = data else { pending.task.didFailWithError(URLError(.fileDoesNotExist)); return }
+                    let headers = ["Content-Type":mime,"Cache-Control":"public, max-age=3600"]
+                    let resp: URLResponse = HTTPURLResponse(url:reqURL,statusCode:200,httpVersion:"HTTP/1.1",headerFields:headers) ?? URLResponse(url:reqURL,mimeType:mime,expectedContentLength:fontData.count,textEncodingName:nil)
+                    pending.task.didReceive(resp)
+                    pending.task.didReceive(fontData)
+                    pending.task.didFinish()
+                }
+            }
             return
         }
         let data = Data(html.utf8)
@@ -1510,7 +1531,9 @@ private final class IOSEPUBPreviewSchemeHandler: NSObject, WKURLSchemeHandler {
         urlSchemeTask.didFinish()
     }
 
-    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
+    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {
+        activeTasks.remove(ObjectIdentifier(urlSchemeTask as AnyObject))
+    }
 }
 
 private struct IOSEPUBPreviewWebView: UIViewRepresentable {

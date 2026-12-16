@@ -754,6 +754,14 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     var initialSafeBot: Int = 0
     var initialChromeVisible: Bool = false
 
+    private var activeTasks = Set<ObjectIdentifier>()
+    private struct PendingTask: @unchecked Sendable { let task: WKURLSchemeTask }
+    static let fontDataCache: NSCache<NSString, NSData> = {
+        let cache = NSCache<NSString, NSData>()
+        cache.totalCostLimit = 96_000_000
+        return cache
+    }()
+
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
         guard let reqURL = urlSchemeTask.request.url, let root = bookRoot else {
             urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
@@ -762,49 +770,85 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         var rel = reqURL.path
         if rel.hasPrefix("/") { rel.removeFirst() }
         rel = rel.removingPercentEncoding ?? rel
+        let taskID = ObjectIdentifier(urlSchemeTask as AnyObject)
+        activeTasks.insert(taskID)
+        let pending = PendingTask(task:urlSchemeTask)
         #if os(iOS)
         if rel.hasPrefix("__acdian_font__/") {
             let key = String(rel.dropFirst("__acdian_font__/".count))
-            if let fam = EPUBFontFamily(rawValue:key),
-               let fontURL = EPUBFontLoader.shared.fontFileURL(for:fam),
-               let fontData = try? Data(contentsOf:fontURL) {
-                let mime = Self.mimeType(for:fontURL.pathExtension.lowercased())
-                let response = URLResponse(url:reqURL,mimeType:mime,expectedContentLength:fontData.count,textEncodingName:nil)
-                urlSchemeTask.didReceive(response)
-                urlSchemeTask.didReceive(fontData)
-                urlSchemeTask.didFinish()
+            guard let fam = EPUBFontFamily(rawValue:key),
+                  let fontURL = EPUBFontLoader.shared.fontFileURL(for:fam) else {
+                activeTasks.remove(taskID)
+                urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
                 return
             }
-            urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
+            let mime = Self.mimeType(for:fontURL.pathExtension.lowercased())
+            let cacheKey = fontURL.path as NSString
+            DispatchQueue.global(qos:.userInitiated).async {
+                let data: Data?
+                if let hit = Self.fontDataCache.object(forKey:cacheKey) {
+                    data = hit as Data
+                } else if let loaded = try? Data(contentsOf:fontURL,options:.mappedIfSafe) {
+                    Self.fontDataCache.setObject(loaded as NSData,forKey:cacheKey,cost:loaded.count)
+                    data = loaded
+                } else {
+                    data = nil
+                }
+                DispatchQueue.main.async {
+                    guard self.activeTasks.remove(taskID) != nil else { return }
+                    guard let fontData = data else { pending.task.didFailWithError(URLError(.fileDoesNotExist)); return }
+                    let headers = ["Content-Type":mime,"Cache-Control":"public, max-age=3600"]
+                    let response: URLResponse = HTTPURLResponse(url:reqURL,statusCode:200,httpVersion:"HTTP/1.1",headerFields:headers) ?? URLResponse(url:reqURL,mimeType:mime,expectedContentLength:fontData.count,textEncodingName:nil)
+                    pending.task.didReceive(response)
+                    pending.task.didReceive(fontData)
+                    pending.task.didFinish()
+                }
+            }
             return
         }
         #endif
         let fileURL = root.appendingPathComponent(rel).standardizedFileURL
         let rootStd = root.standardizedFileURL.path
-        guard fileURL.path.hasPrefix(rootStd + "/") || fileURL.path == rootStd,
-              let rawData = try? Data(contentsOf:fileURL) else {
+        guard fileURL.path.hasPrefix(rootStd + "/") || fileURL.path == rootStd else {
+            activeTasks.remove(taskID)
             urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
             return
         }
         let ext = fileURL.pathExtension.lowercased()
-        if ext == "xhtml" || ext == "html" || ext == "htm" {
-            let html = String(data:rawData,encoding:.utf8) ?? String(decoding:rawData,as:UTF8.self)
-            let injected = injectReaderAssets(into:html)
-            let data = Data(injected.utf8)
-            let response = URLResponse(url:reqURL,mimeType:"text/html",expectedContentLength:data.count,textEncodingName:"utf-8")
-            urlSchemeTask.didReceive(response)
-            urlSchemeTask.didReceive(data)
-            urlSchemeTask.didFinish()
-            return
+        let isHTML = ext == "xhtml" || ext == "html" || ext == "htm"
+        let mime = isHTML ? "text/html" : Self.mimeType(for:ext)
+        DispatchQueue.global(qos:.userInitiated).async {
+            guard let rawData = try? Data(contentsOf:fileURL,options:.mappedIfSafe) else {
+                DispatchQueue.main.async {
+                    guard self.activeTasks.remove(taskID) != nil else { return }
+                    pending.task.didFailWithError(URLError(.fileDoesNotExist))
+                }
+                return
+            }
+            DispatchQueue.main.async {
+                guard self.activeTasks.remove(taskID) != nil else { return }
+                if isHTML {
+                    let html = String(data:rawData,encoding:.utf8) ?? String(decoding:rawData,as:UTF8.self)
+                    let injected = self.injectReaderAssets(into:html)
+                    let data = Data(injected.utf8)
+                    let response = URLResponse(url:reqURL,mimeType:"text/html",expectedContentLength:data.count,textEncodingName:"utf-8")
+                    pending.task.didReceive(response)
+                    pending.task.didReceive(data)
+                    pending.task.didFinish()
+                } else {
+                    let headers = ["Content-Type":mime.hasPrefix("text/") ? "\(mime); charset=utf-8" : mime,"Cache-Control":"public, max-age=3600"]
+                    let response: URLResponse = HTTPURLResponse(url:reqURL,statusCode:200,httpVersion:"HTTP/1.1",headerFields:headers) ?? URLResponse(url:reqURL,mimeType:mime,expectedContentLength:rawData.count,textEncodingName:mime.hasPrefix("text/") ? "utf-8" : nil)
+                    pending.task.didReceive(response)
+                    pending.task.didReceive(rawData)
+                    pending.task.didFinish()
+                }
+            }
         }
-        let mime = Self.mimeType(for:ext)
-        let response = URLResponse(url:reqURL,mimeType:mime,expectedContentLength:rawData.count,textEncodingName:mime.hasPrefix("text/") ? "utf-8" : nil)
-        urlSchemeTask.didReceive(response)
-        urlSchemeTask.didReceive(rawData)
-        urlSchemeTask.didFinish()
     }
 
-    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
+    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {
+        activeTasks.remove(ObjectIdentifier(urlSchemeTask as AnyObject))
+    }
 
     func prefsJSON() -> String {
         let pal = prefs.theme.palette(systemDark:systemDark)
@@ -3032,7 +3076,7 @@ struct EPUBWebView: NSViewRepresentable {
                     return
                 }
                 curlView.prepare(front:curTex,back:curTex,initialProgress:0,angle:0,isSpread:isSpread,isDark:isDark)
-                webView.evaluateJavaScript("window.acdianEpubPreviewSpread && window.acdianEpubPreviewSpread(\(target))") { _, _ in
+                webView.evaluateJavaScript("window.acdianEpubPreviewSpread && window.acdianEpubPreviewSpread(\(target))") { [weak self] _, _ in
                     DispatchQueue.main.asyncAfter(deadline:.now() + 0.018) { [weak self] in
                         guard let self, self.curlSessionID == sid else { return }
                         webView.takeSnapshot(with:nil) { [weak self] destImg, _ in
@@ -3069,7 +3113,7 @@ struct EPUBWebView: NSViewRepresentable {
             webView.takeSnapshot(with:nil) { [weak self] curImg, _ in
                 guard let self, self.curlSessionID == sid, let curImg, let curTex = curlView.makeTexture(from:curImg) else { return }
                 curlView.prepare(front:curTex,back:curTex,initialProgress:0,angle:0,isSpread:isSpread,isDark:isDark)
-                webView.evaluateJavaScript("window.acdianEpubPreviewSpread && window.acdianEpubPreviewSpread(\(target))") { _, _ in
+                webView.evaluateJavaScript("window.acdianEpubPreviewSpread && window.acdianEpubPreviewSpread(\(target))") { [weak self] _, _ in
                     DispatchQueue.main.asyncAfter(deadline:.now() + 0.018) { [weak self] in
                         guard let self, self.curlSessionID == sid else { return }
                         webView.takeSnapshot(with:nil) { [weak self] destImg, _ in
@@ -3104,7 +3148,7 @@ struct EPUBWebView: NSViewRepresentable {
                     curlView.hideAndRelease()
                     webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(target), true)")
                 } else {
-                    webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(origin), false)") { _, _ in
+                    webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(origin), false)") { [weak self] _, _ in
                         DispatchQueue.main.asyncAfter(deadline:.now() + 0.016) { [weak self] in
                             guard let self, self.curlSessionID == sid else { return }
                             curlView.hideAndRelease()
@@ -3408,11 +3452,18 @@ struct EPUBPane: View {
         .task(id:url) {
             loadError = nil
             do {
-                let loaded = try await Task.detached(priority:.userInitiated) { try EPUBParser.openBook(at:url) }.value
-                if let root = model.index?.root {
-                    BookStore.syncProgressFromVault(root:root)
-                    highlights = EPUBHighlightStore.load(bookRelativePath:relativePath,root:root)
-                }
+                let root = model.index?.root
+                let relPath = relativePath
+                let (loaded, loadedHighlights) = try await Task.detached(priority:.userInitiated) {
+                    let parsed = try EPUBParser.openBook(at:url)
+                    var hl: [EPUBHighlight] = []
+                    if let root {
+                        BookStore.syncProgressFromVault(root:root)
+                        hl = EPUBHighlightStore.load(bookRelativePath:relPath,root:root)
+                    }
+                    return (parsed, hl)
+                }.value
+                highlights = loadedHighlights
                 let anchorHL: String? = model.anchor.hasPrefix("hl=") ? String(model.anchor.dropFirst(3)) : nil
                 if anchorHL != nil { model.anchor = "" }
                 let saved = BookStore.progress(for:relativePath)

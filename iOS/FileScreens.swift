@@ -17,21 +17,39 @@ struct PDFScreen: UIViewRepresentable {
         return view
     }
     func updateUIView(_ view: PDFView, context: Context) {
-        if context.coordinator.lastFindSignal != findSignal {
-            context.coordinator.lastFindSignal = findSignal
+        let c = context.coordinator
+        if c.lastFindSignal != findSignal {
+            c.lastFindSignal = findSignal
             view.findInteraction.presentFindNavigator(showingReplace:false)
         }
-        guard context.coordinator.shown != data else { return }
-        context.coordinator.shown = data
-        view.document = PDFDocument(data:data)
-        if fragment.hasPrefix("page="), let n = Int(fragment.dropFirst(5).prefix(while:{ $0.isNumber })), let page = view.document?.page(at:max(0,n-1)) {
-            view.go(to:page)
+        let fp = Self.fingerprint(data)
+        guard c.shownFingerprint != fp else { return }
+        c.shownFingerprint = fp
+        c.generation &+= 1
+        let gen = c.generation, raw = data, frag = fragment
+        c.view = view
+        DispatchQueue.global(qos:.userInitiated).async {
+            let doc = PDFDocument(data:raw)
+            DispatchQueue.main.async {
+                guard c.generation == gen, let pdfView = c.view else { return }
+                pdfView.document = doc
+                if frag.hasPrefix("page="), let n = Int(frag.dropFirst(5).prefix(while:{ $0.isNumber })), let page = doc?.page(at:max(0,n-1)) {
+                    pdfView.go(to:page)
+                }
+            }
         }
+    }
+    private static func fingerprint(_ data: Data) -> String {
+        let head = data.prefix(32).base64EncodedString()
+        let tail = data.suffix(32).base64EncodedString()
+        return "\(data.count)|\(head)|\(tail)"
     }
     func makeCoordinator() -> Coordinator { Coordinator() }
     final class Coordinator {
-        var shown: Data?
+        var shownFingerprint = ""
         var lastFindSignal = 0
+        var generation = 0
+        weak var view: PDFView?
     }
 }
 
@@ -109,6 +127,7 @@ private struct ZoomableImage: UIViewRepresentable {
 
 struct SVGScreen: UIViewRepresentable {
     let data: Data
+    func makeCoordinator() -> Coordinator { Coordinator() }
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = false
@@ -120,6 +139,9 @@ struct SVGScreen: UIViewRepresentable {
         return view
     }
     func updateUIView(_ view: WKWebView, context: Context) {
+        guard context.coordinator.shown != data else { return }
+        context.coordinator.shown = data
         view.load(data,mimeType:"image/svg+xml",characterEncodingName:"utf-8",baseURL:URL(string:"about:blank")!)
     }
+    final class Coordinator { var shown: Data? }
 }

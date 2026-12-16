@@ -1064,18 +1064,21 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         guard text.contains("[") else { return [] }
         return MarkdownKnowledge.links(in:text).compactMap { $0.target.isEmpty ? nil : $0.target }
     }
+    private var searchTask: Task<Void, Never>?
     func rebuildSearch() {
+        searchTask?.cancel()
         let request = UUID(); searchID = request; searchSaves = [:]
         guard let index else { searchCache = [:]; searchFolded = [:]; rawLinksByFile = [:]; searchStamps = [:]; externalSearchRevision &+= 1; return }
         let previous = searchCache, previousStamps = searchStamps, previousLinks = rawLinksByFile
         nonisolated(unsafe) let previousFolded = searchFolded
-        DispatchQueue.global(qos:.utility).async {
+        searchTask = Task.detached(priority:.utility) {
             var cache: [String:String] = [:], folded: [String:NSString] = [:], links: [String:[String]] = [:], stamps: [String:FileStamp] = [:]
             var batch: [String:String] = [:], foldedBatch: [String:NSString] = [:], linksBatch: [String:[String]] = [:]
             func publish(_ texts: [String:String], _ foldedTexts: [String:NSString], _ linkBatch: [String:[String]]) {
+                nonisolated(unsafe) let foldedCopy = foldedTexts
                 DispatchQueue.main.async {
                     guard self.searchID == request else { return }
-                    for (k,v) in foldedTexts where self.searchSaves[k] == nil { self.searchFolded[k] = v }
+                    for (k,v) in foldedCopy where self.searchSaves[k] == nil { self.searchFolded[k] = v }
                     for (k,v) in linkBatch where self.searchSaves[k] == nil { self.rawLinksByFile[k] = v }
                     for (k,v) in texts where self.searchSaves[k] == nil { self.searchCache[k] = v }
                     self.externalSearchRevision &+= 1
@@ -1083,6 +1086,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 }
             }
             for file in index.files where file.ext == "md" && file.size < 2_000_000 {
+                if Task.isCancelled { return }
                 let stamp = FileStamp(file)
                 if let text = previous[file.id], previousStamps[file.id] == stamp {
                     cache[file.id] = text
@@ -1098,15 +1102,18 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 batch[file.id] = value; foldedBatch[file.id] = foldedValue; linksBatch[file.id] = linkTargets
                 if batch.count >= 1000 { publish(batch,foldedBatch,linksBatch); batch = [:]; foldedBatch = [:]; linksBatch = [:] }
             }
+            if Task.isCancelled { return }
+            nonisolated(unsafe) let finalFolded = folded
             DispatchQueue.main.async {
                 guard self.searchID == request else { return }
+                var mergedFolded = finalFolded
                 for (id,text) in self.searchSaves {
                     cache[id] = text
-                    folded[id] = Self.searchFold(text) as NSString
+                    mergedFolded[id] = Self.searchFold(text) as NSString
                     links[id] = Self.extractLinkTargets(text)
                     stamps[id] = nil
                 }
-                self.searchFolded = folded
+                self.searchFolded = mergedFolded
                 self.rawLinksByFile = links
                 self.searchCache = cache; self.searchStamps = stamps; self.searchSaves = [:]
                 self.externalSearchRevision &+= 1
@@ -2177,9 +2184,13 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             return counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map(\.key)
         }
     }
+    private var filteredFilesMemo: (key: String, files: [VaultEntry])?
     var filteredFiles: [VaultEntry] {
-        let base = query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? scopedFiles : matches
-        return base.filter { file in
+        let trimmed = query.trimmingCharacters(in:.whitespacesAndNewlines)
+        let key = "\(trimmed)|\(facetKinds.map(\.rawValue).sorted().joined(separator:","))|\(facetTags.sorted().joined(separator:","))|\(activeModuleID ?? "")|\(indexGeneration)|\(searchRevision)"
+        if let filteredFilesMemo, filteredFilesMemo.key == key { return filteredFilesMemo.files }
+        let base = trimmed.isEmpty ? scopedFiles : matches
+        let result = base.filter { file in
             if !facetKinds.isEmpty { guard let kind = Self.kind(of:file), facetKinds.contains(kind) else { return false } }
             if !facetTags.isEmpty {
                 let fileTags = allTags(of:file)
@@ -2187,6 +2198,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             }
             return true
         }.sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
+        filteredFilesMemo = (key, result)
+        return result
     }
     struct LinkFacts { var incoming = 0; var from: String?; var to: String? }
     private var linkMemo: (key: String, facts: [String:LinkFacts])?
@@ -2240,21 +2253,21 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
         let foldedCandidates = candidateNames.map(Self.searchFold)
         let homes = moduleHomes
-        let canReadFallback = index.files.count <= 250
         var linked: [BacklinkItem] = []
         var unlinked: [BacklinkItem] = []
         for file in index.files where file.ext == "md" && file.relativePath != targetPath && !homes.contains(file.relativePath) {
-            let content: String?
-            if let cached = searchCache[file.id] {
-                content = cached
-            } else if canReadFallback, file.size < 500_000, !CloudFiles.isNotDownloaded(file.url) {
-                content = try? VaultFileIO.readMarkdown(at:file.url,allowedRoot:index.root)
-            } else {
-                content = nil
-            }
-            guard let content, !content.isEmpty else { continue }
+            guard let content = searchCache[file.id], !content.isEmpty else { continue }
             var foundLink: MarkdownKnowledge.LinkOccurrence? = nil
-            if content.contains("[") {
+            if let indexedTargets = rawLinksByFile[file.id] {
+                if indexedTargets.contains(where: { index.resolvedEntry($0,from:file.relativePath)?.relativePath == targetPath }) {
+                    for link in MarkdownKnowledge.links(in:content) where !link.target.isEmpty {
+                        if index.resolvedEntry(link.target,from:file.relativePath)?.relativePath == targetPath {
+                            foundLink = link
+                            break
+                        }
+                    }
+                }
+            } else if content.contains("[") {
                 for link in MarkdownKnowledge.links(in:content) where !link.target.isEmpty {
                     if index.resolvedEntry(link.target,from:file.relativePath)?.relativePath == targetPath {
                         foundLink = link
@@ -3044,6 +3057,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             tabMemory[tab.id,default:TabMemory()].commentsStamp = stamp
         }
     }
+    private static let commentSaveQueue = DispatchQueue(label:"com.acdian.comments.save",qos:.utility)
     func storeComments(_ json: String?, page path: String?) {
         guard let rawPath = path, !rawPath.isEmpty, let root = index?.root else { return }
         var resolved = rawPath
@@ -3053,11 +3067,15 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             resolved = persisted
         }
         guard !isReadOnly(resolved) else { return }
-        do {
-            try PageComments.write(json,page:resolved,root:root)
-            recordCommentsStamp(for:resolved)
+        let targetPath = resolved
+        Self.commentSaveQueue.async {
+            do {
+                try PageComments.write(json,page:targetPath,root:root)
+                DispatchQueue.main.async { self.recordCommentsStamp(for:targetPath) }
+            } catch {
+                DispatchQueue.main.async { self.error = self.localized("评论保存失败：%@",self.localizedError(error)) }
+            }
         }
-        catch { self.error = localized("评论保存失败：%@",localizedError(error)) }
     }
     func restoreEarlierComments() {
         guard let entry = selected, entry.ext == "md", !isDraft, let root = index?.root else { return }

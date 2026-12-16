@@ -90,7 +90,10 @@ struct EditableRoadmap: View {
     var body: some View {
         ComponentCanvas(page:"roadmap",configure: { host in
             let model = model, file = file
-            host.state = { "\(model.indexGeneration)|\(model.roadmapRevision)|\(model.language.rawValue)|\(file.relativePath)|\(file.modified?.timeIntervalSince1970 ?? 0)" }
+            host.state = { [weak model] in
+                guard let model else { return "" }
+                return "\(model.indexGeneration)|\(model.roadmapRevision)|\(model.language.rawValue)|\(file.relativePath)|\(file.modified?.timeIntervalSince1970 ?? 0)"
+            }
             host.payload = { [weak model] appearance in model?.roadmapPayload(file,appearance:appearance,platform:"ios") }
             host.handle = { [weak model] value in model?.roadmapMessage(value,file:file) ?? false }
             host.savedView = { [weak model] in model?.roadmapView(file) }

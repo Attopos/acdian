@@ -65,12 +65,6 @@ struct LiveMarkdownEditor: NSViewRepresentable {
         }
         NotificationCenter.default.addObserver(forName:Notification.Name("acdianStartComment"),object:nil,queue:.main) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.isCurrent else { return }
-                self.view.evaluateJavaScript("window.acdianStartComment&&window.acdianStartComment()",completionHandler:nil)
-            }
-        }
-        NotificationCenter.default.addObserver(forName:Notification.Name("acdianStartComment"),object:nil,queue:.main) { [weak self] _ in
-            MainActor.assumeIsolated {
                 guard let self, self.isCurrent, !(self.model?.splitFocused == true && self.model?.splitEntry?.ext == "md") else { return }
                 self.view.evaluateJavaScript("window.acdianStartComment&&window.acdianStartComment()",completionHandler:nil)
             }
@@ -318,21 +312,38 @@ struct LiveMarkdownEditor: NSViewRepresentable {
         guard let url = index.resolve(path,from:from) else { urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist)); return }
         let taskID = ObjectIdentifier(urlSchemeTask as AnyObject); activeTasks.insert(taskID)
         let pending = PendingTask(task:urlSchemeTask)
+        let mime = UTType(filenameExtension:url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
         DispatchQueue.global(qos:.userInitiated).async {
-            let result = Result { try CloudFiles.coordinatedRead(url,timeout:90) { try Data(contentsOf:$0) } }
+            let stamp = FileStamp(of:url)
+            let cacheKey = "\(url.path)|\(stamp?.size ?? 0)|\(stamp?.modified?.timeIntervalSince1970 ?? 0)" as NSString
+            let result: Result<Data, Error>
+            if let hit = LiveEditorHost.resourceCache.object(forKey:cacheKey) {
+                result = .success(hit as Data)
+            } else {
+                result = Result {
+                    let data = try CloudFiles.coordinatedRead(url,timeout:90) { try Data(contentsOf:$0) }
+                    if data.count <= 16_000_000 { LiveEditorHost.resourceCache.setObject(data as NSData,forKey:cacheKey,cost:data.count) }
+                    return data
+                }
+            }
             DispatchQueue.main.async {
                 let urlSchemeTask = pending.task
                 guard self.activeTasks.remove(taskID) != nil else { return }
                 switch result {
                 case .success(let data):
-                    let mime = UTType(filenameExtension:url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-                    let response = URLResponse(url:request,mimeType:mime,expectedContentLength:data.count,textEncodingName:nil)
+                    let headers = ["Content-Type":mime,"Cache-Control":"public, max-age=300"]
+                    let response: URLResponse = HTTPURLResponse(url:request,statusCode:200,httpVersion:"HTTP/1.1",headerFields:headers) ?? URLResponse(url:request,mimeType:mime,expectedContentLength:data.count,textEncodingName:nil)
                     urlSchemeTask.didReceive(response); urlSchemeTask.didReceive(data); urlSchemeTask.didFinish()
                 case .failure(let error): urlSchemeTask.didFailWithError(error)
                 }
             }
         }
     }
+    private static let resourceCache: NSCache<NSString, NSData> = {
+        let cache = NSCache<NSString, NSData>()
+        cache.totalCostLimit = 64_000_000
+        return cache
+    }()
     func webView(_ webView: WKWebView,stop urlSchemeTask: WKURLSchemeTask) { activeTasks.remove(ObjectIdentifier(urlSchemeTask as AnyObject)) }
     private struct PendingTask: @unchecked Sendable { let task: WKURLSchemeTask }
     private final class MessageRelay: NSObject, WKScriptMessageHandler {
@@ -394,8 +405,25 @@ struct PDFPane: NSViewRepresentable {
     func updateNSView(_ view: PDFView,context: Context) {
         let c = context.coordinator
         if c.url != url {
-            c.url = url; view.document = PDFDocument(url:url); view.autoScales = true
-            DispatchQueue.main.async { model.pdfPageCount = view.document?.pageCount ?? 0; if view.document == nil { model.error = model.localized("无法读取 PDF，文件可能已损坏或受密码保护。") } }
+            c.url = url
+            let targetURL = url
+            c.loadGeneration &+= 1
+            let gen = c.loadGeneration
+            view.document = nil
+            DispatchQueue.global(qos:.userInitiated).async {
+                let doc = PDFDocument(url:targetURL)
+                DispatchQueue.main.async {
+                    guard c.loadGeneration == gen, c.url == targetURL, let pdfView = c.view else { return }
+                    pdfView.document = doc
+                    pdfView.autoScales = true
+                    c.model?.pdfPageCount = doc?.pageCount ?? 0
+                    if let doc, let model = c.model, model.pdfPage > 0, model.pdfPage <= doc.pageCount, let page = doc.page(at:model.pdfPage - 1) {
+                        pdfView.go(to:page)
+                    } else if doc == nil, let model = c.model {
+                        model.error = model.localized("无法读取 PDF，文件可能已损坏或受密码保护。")
+                    }
+                }
+            }
         }
         if let document = view.document, model.pdfPage > 0, model.pdfPage <= document.pageCount, let page = document.page(at:model.pdfPage-1), page != view.currentPage { view.go(to:page) }
         if c.lastZoom != model.pdfZoomAction {
@@ -405,7 +433,7 @@ struct PDFPane: NSViewRepresentable {
         }
     }
     final class Coordinator: NSObject {
-        var url: URL?; weak var view: PDFView?; weak var model: AppModel?; var lastZoom = 0
+        var url: URL?; weak var view: PDFView?; weak var model: AppModel?; var lastZoom = 0; var loadGeneration = 0
         @objc func pageChanged() { guard let view, let page = view.currentPage, let doc = view.document else { return }; let n = doc.index(for:page)+1; DispatchQueue.main.async { self.model?.pdfPage = n; self.model?.pdfPageCount = doc.pageCount } }
         deinit { NotificationCenter.default.removeObserver(self) }
     }

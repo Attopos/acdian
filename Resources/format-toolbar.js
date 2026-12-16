@@ -81,7 +81,7 @@ function cellRanges(line) {
   }
   ranges.push([start,line.to]);return ranges;
 }
-function segments(state,from,to) {
+function segments(state,from,to,limit=0) {
   const first=state.doc.lineAt(from).number,last=state.doc.lineAt(to).number;
   const result=[],math=mathLines(state,first,last);
   for(let n=first;n<=last;n++) {
@@ -106,6 +106,7 @@ function segments(state,from,to) {
         }
       }
       result.push({line,from:a,to:b,spans});
+      if(limit&&result.length>=limit)return result;
     }
   }
   return result;
@@ -128,9 +129,9 @@ function segmentActive(state,segment,kind) {
   }
   return true;
 }
-export function formatActive(state,kind) {
+export function formatActive(state,kind,cachedSegments=null) {
   const range=state.selection.main;if(range.empty)return false;
-  const list=segments(state,range.from,range.to);
+  const list=cachedSegments??segments(state,range.from,range.to);
   return list.length>0&&list.every(segment=>segmentActive(state,segment,kind));
 }
 function codeFence(text) {
@@ -367,8 +368,8 @@ function toolbarVisible(state,value) {
   const range=state.selection.main;
   if(globalThis.acdianTouch===true)return false;
   if(state.readOnly||value.pointer||value.dismissed||!(value.focused||value.mode))return false;
-  if(state.selection.ranges.length!==1||range.empty||!state.sliceDoc(range.from,range.to).trim())return false;
-  return segments(state,range.from,range.to).length>0;
+  if(state.selection.ranges.length!==1||range.empty||!state.sliceDoc(range.from,Math.min(range.to,range.from+4096)).trim()&&!state.sliceDoc(range.from,range.to).trim())return false;
+  return segments(state,range.from,range.to,1).length>0;
 }
 const toolbarState=StateField.define({
   create:()=>({pointer:false,focused:false,dismissed:false,mode:null,show:false,pos:0}),
@@ -470,15 +471,17 @@ function createToolbar(view) {
   const render=()=>{
     const {state}=view,value=state.field(toolbarState),strings=uiMessages(state);
     const range=state.selection.main,block=currentBlock(state,range.from),allowed=blockAllowed(state);
+    const largeSelection=state.doc.lineAt(range.to).number-state.doc.lineAt(range.from).number>200||range.to-range.from>50_000;
+    const cachedSegments=largeSelection?[]:segments(state,range.from,range.to);
     dom.setAttribute('aria-label',strings.formatToolbar);
     blockButton.hidden=separator.hidden=!allowed;
     blockIcon.textContent=blockCommands.find(command=>command.id===block)?.icon||'T';
     blockButton.title=strings.turnInto;blockButton.setAttribute('aria-label',strings.turnInto);blockButton.setAttribute('aria-expanded',String(value.mode==='block'));
-    const link=linkAt(state,range.from,range.to)||linksIn(state,range.from,range.to)[0]||null;
+    const link=largeSelection?null:(linkAt(state,range.from,range.to)||linksIn(state,range.from,range.to)[0]||null);
     for(const [kind,key] of inlineButtons) {
       const element=inline.get(kind),label=kind==='link'&&link?strings.format.unlink:strings.format[kind];
       element.title=label+(label===strings.format.unlink?'':shortcutLabel(key));element.setAttribute('aria-label',label);
-      element.setAttribute('aria-pressed',String(kind==='link'?!!link:formatActive(state,kind)));
+      element.setAttribute('aria-pressed',String(kind==='link'?!!link:(largeSelection?false:formatActive(state,kind,cachedSegments))));
     }
     bar.hidden=value.mode==='link';linkPanel.hidden=value.mode!=='link';menu.hidden=value.mode!=='block';colorPanel.hidden=value.mode!=='color';
     colorButton.title=strings.format.color;colorButton.setAttribute('aria-label',strings.format.color);colorButton.setAttribute('aria-expanded',String(value.mode==='color'));

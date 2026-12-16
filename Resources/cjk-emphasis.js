@@ -2,8 +2,8 @@
   const punctuation=/[\p{P}\p{S}]/u;
   const space=/^$|\s/u;
   const cjk=/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Bopomofo}\u3000-\u303f\u30fb\uff00-\uffef]/u;
-  const lastChar=text=>{const chars=[...(text||'')];return chars.length?chars[chars.length-1]:'';};
-  const firstChar=text=>[...(text||'')][0]||'';
+  const lastChar=text=>{if(!text)return '';const chars=[...text.slice(-2)];return chars[chars.length-1]||'';};
+  const firstChar=text=>text?[...text.slice(0,2)][0]||'':'';
 
   function flags(before,after,mark){
     const sBefore=space.test(before),sAfter=space.test(after);

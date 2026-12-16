@@ -141,10 +141,10 @@ export function anchorComment(text,saved) {
   if(quote.length<4)return null;
   const candidates=[],reach=quote.length*3+64;
   const ends=(start,part,within)=>occurrences(text.slice(start,start+within),part,50).map(at=>start+at);
-  if(prefix.length>=6&&suffix.length>=6)for(const at of occurrences(text,prefix,200)){const start=at+prefix.length;for(const end of ends(start,suffix,reach))candidates.push([start,end]);}
+  if(prefix.length>=6&&suffix.length>=6)for(const at of occurrences(text,prefix,200)){if(candidates.length>=400)break;const start=at+prefix.length;for(const end of ends(start,suffix,reach)){candidates.push([start,end]);if(candidates.length>=400)break;}}
   const edge=Math.max(2,Math.min(12,Math.floor(quote.length/3)));
   const head=quote.slice(0,edge),tail=quote.slice(-edge);
-  for(const start of occurrences(text,head,200))for(const end of ends(start+head.length,tail,reach))candidates.push([start,end+tail.length]);
+  for(const start of occurrences(text,head,200)){if(candidates.length>=400)break;for(const end of ends(start+head.length,tail,reach)){candidates.push([start,end+tail.length]);if(candidates.length>=400)break;}}
   let best=null,score=.45;
   for(const [start,end] of candidates) {
     if(end<=start)continue;
@@ -382,7 +382,7 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
   update(update) {
     const before=update.startState.field(commentsField),after=update.state.field(commentsField);
     const language=update.startState.facet(editorLanguage)!==update.state.facet(editorLanguage);
-    if(before!==after||language)this.render(language||before.active!==after.active);
+    if(before!==after||language)this.render(language);
     const loaded=update.transactions.some(tr=>tr.effects.some(effect=>effect.is(loadThreads)||effect.is(reloadThreads)));
     const path=config.path();
     if(loaded){this.saved=serializeComments(update.state);this.path=path;}
@@ -772,7 +772,10 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     this.lastJumpScroll=dest;
     scroller.scrollTo({top:dest,behavior:'smooth'});
   }
-  schedule() {this.view.requestMeasure({key:this,read:view=>this.measure(view),write:measured=>this.place(measured)});}
+  schedule() {
+    if(!this.cards.size&&!this.layoutKey&&!this.mode&&!this.view.state.field(commentsField).threads.some(t=>t.solved))return;
+    this.view.requestMeasure({key:this,read:view=>this.measure(view),write:measured=>this.place(measured)});
+  }
   measure(view) {
     const scroller=view.scrollDOM,box=scroller.getBoundingClientRect(),scrollTop=scroller.scrollTop,scrollLeft=scroller.scrollLeft;
     const content=view.contentDOM.getBoundingClientRect(),style=getComputedStyle(view.contentDOM);
