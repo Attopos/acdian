@@ -585,11 +585,51 @@ function interactiveInfo(state,node) {
   const height=/^height=(\d+)$/.exec(words.find(word=>/^height=/.test(word))||'');
   return {height:height?Math.max(60,Math.min(1600,Number(height[1]))):0};
 }
-const interactiveHeights=new Map(),frameCode=new WeakMap();
+const interactiveHeights=new Map(),frameCode=new WeakMap(),interactiveObservers=new WeakMap(),mountedInteractive=new Set(),interactiveVisibility=new WeakMap();
+const MAX_MOUNTED_INTERACTIVE=6;
+function trimMountedInteractive() {
+  if(mountedInteractive.size<=MAX_MOUNTED_INTERACTIVE)return;
+  for(const frame of mountedInteractive) {
+    if(mountedInteractive.size<=MAX_MOUNTED_INTERACTIVE)break;
+    if(interactiveVisibility.get(frame))continue;
+    mountedInteractive.delete(frame);
+    delete frame.dataset.mounted;
+    frame.src='about:blank';
+  }
+}
+function interactiveObserverFor(view) {
+  if(typeof IntersectionObserver!=='function')return null;
+  const root=view.scrollDOM;
+  if(interactiveObservers.has(root))return interactiveObservers.get(root);
+  const observer=new IntersectionObserver(entries=>{
+    for(const entry of entries) {
+      const frame=entry.target.querySelector?.('iframe.cm-interactive-frame');
+      if(!frame)continue;
+      interactiveVisibility.set(frame,entry.isIntersecting);
+      if(entry.isIntersecting) {
+        if(!frame.dataset.mounted) {
+          frame.dataset.mounted='1';
+          mountedInteractive.delete(frame);
+          mountedInteractive.add(frame);
+          frame.src=interactiveFrameURL;
+          trimMountedInteractive();
+        } else {
+          mountedInteractive.delete(frame);
+          mountedInteractive.add(frame);
+          frame.contentWindow?.postMessage({type:'acdian-interactive:pause',paused:false},'*');
+        }
+      } else if(frame.dataset.mounted) {
+        frame.contentWindow?.postMessage({type:'acdian-interactive:pause',paused:true},'*');
+      }
+    }
+  },{root,rootMargin:'240px 0px'});
+  interactiveObservers.set(root,observer);
+  return observer;
+}
 class InteractiveWidget extends WidgetType {
   constructor(code,height,language,selected=false) { super(); Object.assign(this,{code,height,language,selected}); }
   eq(other) { return this.code===other.code&&this.height===other.height&&this.language===other.language&&this.selected===other.selected; }
-  get estimatedHeight() { return (this.height||interactiveHeights.get(this.code)||240)+36+16; }
+  get estimatedHeight() { return (this.height||interactiveHeights.get(this.code)||280)+36+16; }
   toDOM(view) {
     const holder=document.createElement('div');holder.className='cm-live-block cm-block-interactive'+(this.selected?' cm-block-selected':'');
     const bar=document.createElement('div');bar.className='cm-interactive-bar';
@@ -598,11 +638,14 @@ class InteractiveWidget extends WidgetType {
     const frame=document.createElement('iframe');frame.className='cm-interactive-frame';
     frame.setAttribute('sandbox','allow-scripts');frame.setAttribute('referrerpolicy','no-referrer');frame.title=uiText(view.state,'interactive');
     if(this.height){frame.dataset.fixedHeight='true';frame.style.height=this.height+'px';}
-    else if(interactiveHeights.has(this.code))frame.style.height=interactiveHeights.get(this.code)+'px';
+    else frame.style.height=(interactiveHeights.get(this.code)||280)+'px';
     frameCode.set(frame,this.code);
-    frame.addEventListener('load',()=>frame.contentWindow?.postMessage({type:'acdian-interactive:run',source:this.code,theme:currentAppearance(),language:metadata.language},'*'));
-    frame.src=interactiveFrameURL;
-    const rerun=button(uiText(view.state,'rerun'),()=>{frame.src='about:blank';requestAnimationFrame(()=>{frame.src=interactiveFrameURL;});});
+    frame.addEventListener('load',()=>{
+      if(!frame.dataset.mounted||frame.src==='about:blank')return;
+      frame.contentWindow?.postMessage({type:'acdian-interactive:run',source:this.code,theme:currentAppearance(),language:metadata.language},'*');
+      if(interactiveVisibility.get(frame)===false)frame.contentWindow?.postMessage({type:'acdian-interactive:pause',paused:true},'*');
+    });
+    const rerun=button(uiText(view.state,'rerun'),()=>{frame.dataset.mounted='1';mountedInteractive.delete(frame);mountedInteractive.add(frame);frame.src='about:blank';requestAnimationFrame(()=>{frame.src=interactiveFrameURL;trimMountedInteractive();});});
     bar.append(label,rerun);
     if(metadata.editable) {
       const del=button(uiText(view.state,'deleteImage'),()=>{
@@ -616,7 +659,27 @@ class InteractiveWidget extends WidgetType {
       bar.append(del);
     }
     holder.append(bar,frame);
-    return spacedBlock(holder);
+    const wrapped=spacedBlock(holder);
+    const observer=interactiveObserverFor(view);
+    if(observer) {
+      wrapped._interactiveObserver=observer;
+      observer.observe(wrapped);
+    } else {
+      frame.dataset.mounted='1';
+      mountedInteractive.add(frame);
+      frame.src=interactiveFrameURL;
+    }
+    return wrapped;
+  }
+  destroy(dom) {
+    dom._interactiveObserver?.unobserve(dom);
+    const frame=dom.querySelector?.('iframe.cm-interactive-frame');
+    if(frame) {
+      mountedInteractive.delete(frame);
+      interactiveVisibility.delete(frame);
+      delete frame.dataset.mounted;
+      frame.src='about:blank';
+    }
   }
   ignoreEvent() { return true; }
 }
@@ -639,7 +702,8 @@ function htmlBlockEnd(doc,n) {
   if(!name)return 0;
   const tag=new RegExp('<(/?)'+name+'\\b[^<>]*>','gi');
   let depth=0;
-  for(let end=n;end<=doc.lines;end++) {
+  const limit=Math.min(doc.lines,n+400);
+  for(let end=n;end<=limit;end++) {
     for(const match of doc.line(end).text.matchAll(tag))depth+=match[1]?-1:1;
     if(depth<=0)return end;
   }
@@ -917,6 +981,18 @@ function decorations(state,reuse=new Map(),blocks=[]) {
   const tree=ensureSyntaxTree(state,parseLimit,40)||syntaxTree(state);
   const interactive=[];
   tree.iterate({enter(node){if(node.name==='FrontMatter'){frontRanges.push([node.from,node.to]);return false;}if(node.name==='FencedCode'||node.name==='CodeBlock'){codeRanges.push([node.from,node.to]);if(node.name==='FencedCode')interactive.push(node.node);return false;}return containerNodes.has(node.name);}});
+  if(tree.length<maxRangeTo) {
+    let fence=null,fenceStart=-1;
+    for(let n=1;n<=state.doc.lines;n++) {
+      const line=state.doc.line(n);
+      if(!fence&&line.from>maxRangeTo)break;
+      const step=nextFenceState(fence,line.text);
+      if(!fence&&step.fence){fence=step.fence;fenceStart=line.from;}
+      else if(fence&&!step.fence){if(line.to>tree.length)codeRanges.push([fenceStart,line.to]);fence=null;fenceStart=-1;}
+    }
+    if(fence&&fenceStart>=0)codeRanges.push([fenceStart,state.doc.length]);
+    codeRanges.sort((a,b)=>a[0]-b[0]);
+  }
   for(const [from,to] of ranges)tree.iterate({from,to,enter(node){if(node.name==='FencedCode'||node.name==='CodeBlock')return false;if(node.name==='InlineCode')inlineCodeRanges.push([node.from,node.to]);}});
   const addBlock=(from,to,kind)=>{
     if(from===to) return false;

@@ -1,8 +1,9 @@
 (() => {
   'use strict';
   document.addEventListener('contextmenu', event => event.preventDefault());
-  let started = false, theme = 'dark', language = 'en', lastHeight = 0;
-  const themeListeners = new Set();
+  let started = false, paused = false, theme = 'dark', language = 'en', lastHeight = 0, nextPausedRAF = 1;
+  const themeListeners = new Set(), pausedRAF = new Map();
+  const rawRAF = window.requestAnimationFrame.bind(window), rawCAF = window.cancelAnimationFrame.bind(window);
   const showError = message => {
     let box = document.getElementById('acdian-error');
     if (!box) { box = document.createElement('pre'); box.id = 'acdian-error'; document.body.append(box); }
@@ -20,9 +21,37 @@
     if (!guarded.has(callback)) guarded.set(callback, function (...args) { try { return callback.apply(this, args); } catch (error) { report(error); } });
     return guarded.get(callback);
   };
-  for (const name of ['setTimeout', 'setInterval', 'requestAnimationFrame', 'queueMicrotask']) {
+  for (const name of ['setTimeout', 'queueMicrotask']) {
     const original = window[name];
     window[name] = function (callback, ...rest) { return original.call(window, guard(callback), ...rest); };
+  }
+  const rawSetInterval = window.setInterval.bind(window);
+  window.setInterval = function (callback, ...rest) {
+    const wrapped = guard(callback);
+    return rawSetInterval((...args) => { if (!paused && typeof wrapped === 'function') wrapped(...args); }, ...rest);
+  };
+  window.requestAnimationFrame = function (callback) {
+    const wrapped = guard(callback);
+    if (paused) {
+      const id = -nextPausedRAF++;
+      pausedRAF.set(id, wrapped);
+      return id;
+    }
+    return rawRAF(wrapped);
+  };
+  window.cancelAnimationFrame = function (id) {
+    if (pausedRAF.has(id)) { pausedRAF.delete(id); return; }
+    rawCAF(id);
+  };
+  function setPaused(value) {
+    const next = !!value;
+    if (next === paused) return;
+    paused = next;
+    if (!paused && pausedRAF.size) {
+      const queued = [...pausedRAF.values()];
+      pausedRAF.clear();
+      for (const callback of queued) rawRAF(callback);
+    }
   }
   const addListener = EventTarget.prototype.addEventListener, removeListener = EventTarget.prototype.removeEventListener;
   EventTarget.prototype.addEventListener = function (type, listener, options) { return addListener.call(this, type, guard(listener), options); };
@@ -59,11 +88,15 @@
     const parsed = new DOMParser().parseFromString(String(source), 'text/html');
     for (const node of [...parsed.head.childNodes]) document.head.append(document.adoptNode(node));
     for (const node of [...parsed.body.childNodes]) document.body.append(document.adoptNode(node));
-    let pending = 0;
-    const schedule = () => { if (!pending) pending = requestAnimationFrame(() => { pending = 0; reportSize(); }); };
-    new MutationObserver(schedule).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+    let sizeTimer = 0;
+    const schedule = () => {
+      if (paused || sizeTimer) return;
+      sizeTimer = setTimeout(() => { sizeTimer = 0; if (!paused) reportSize(); }, 120);
+    };
+    if (typeof ResizeObserver === 'function') {
+      new ResizeObserver(schedule).observe(document.body);
+    }
     window.addEventListener('load', schedule); document.fonts?.ready.then(schedule);
-    setInterval(reportSize, 500);
     for (const old of [...document.querySelectorAll('script')]) {
       if (old.src && /\/frame\.js$/.test(old.src)) continue;
       const script = document.createElement('script');
@@ -86,6 +119,7 @@
   window.addEventListener('message', event => {
     if (event.source !== parent || !event.data || typeof event.data !== 'object') return;
     if (event.data.type === 'acdian-interactive:theme') applyTheme(event.data.theme);
+    if (event.data.type === 'acdian-interactive:pause') { setPaused(event.data.paused); if (!paused) reportSize(); }
     if (event.data.type === 'acdian-interactive:run' && !started) {
       started = true; language = String(event.data.language || 'en');
       document.documentElement.lang = language;

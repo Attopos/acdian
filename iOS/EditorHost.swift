@@ -126,11 +126,19 @@ import UniformTypeIdentifiers
         } else if let path = model.selected?.relativePath, path != documentPath { documentPath = path }
         guard let documentID else { return }
         let effectiveFont = UIDevice.current.userInterfaceIdiom == .phone ? max(18, model.fontSize) : model.fontSize
-        var payload: [String:Any] = ["currentPath":documentPath,"documentID":documentID.uuidString,"tabID":model.activeTabID?.uuidString ?? "","openTabs":model.tabs.map(\.id.uuidString),
-                                     "title":model.isDraft ? model.draftTitle : model.selected?.name ?? "","draft":true,"fontSize":effectiveFont,"widePage":model.widePage,"editable":!model.loading && !model.selectedIsReadOnly,"language":model.language.rawValue,"appearance":appearance,
-                                     "pageTitle":model.isDraft ? "" : (model.selected?.url.deletingPathExtension().lastPathComponent ?? "")]
+        let tabIDStr = model.activeTabID?.uuidString ?? ""
+        let openTabIDs = model.tabs.map(\.id.uuidString)
+        let titleStr = model.isDraft ? model.draftTitle : model.selected?.name ?? ""
+        let editableFlag = !model.loading && !model.selectedIsReadOnly
+        let pageTitleStr = model.isDraft ? "" : (model.selected?.url.deletingPathExtension().lastPathComponent ?? "")
+        let accentHex = model.accentHex(dark:appearance == "dark")
+        let configKey = "\(documentPath)|\(documentID.uuidString)|\(tabIDStr)|\(openTabIDs.joined(separator:","))|\(titleStr)|\(effectiveFont)|\(model.widePage)|\(editableFlag)|\(model.language.rawValue)|\(appearance)|\(accentHex)|\(pageTitleStr)"
         let sendText = !installed || lastSent.map { !model.text.sameBytes($0) } ?? true
         let sendFiles = sentFilesGeneration != model.indexGeneration
+        guard sendText || sendFiles || configKey != lastConfig else { afterRender(); return }
+        var payload: [String:Any] = ["currentPath":documentPath,"documentID":documentID.uuidString,"tabID":tabIDStr,"openTabs":openTabIDs,
+                                     "title":titleStr,"draft":true,"fontSize":effectiveFont,"widePage":model.widePage,"editable":editableFlag,"language":model.language.rawValue,"appearance":appearance,
+                                     "pageTitle":pageTitleStr]
         if sendFiles { payload["files"] = model.index?.files.map(\.relativePath) ?? [] }
         if model.refreshPending { model.refreshPending = false; if sendText && installed { payload["refresh"] = ["base":lastSent ?? ""] } }
         if sendText {
@@ -138,11 +146,10 @@ import UniformTypeIdentifiers
             if payload["refresh"] == nil, let root = model.index?.root { payload["comments"] = PageComments.read(page:documentPath,root:root) ?? "" }
             if let place = model.frontTabView { payload["view"] = ["anchor":place.anchor,"head":place.head,"scroll":["pos":place.scrollPosition,"offset":place.scrollOffset]] }
         }
-        guard let data = try? JSONSerialization.data(withJSONObject:payload,options:[.sortedKeys]), let json = String(data:data,encoding:.utf8), sendText || sendFiles || json != lastConfig else { afterRender(); return }
+        guard let data = try? JSONSerialization.data(withJSONObject:payload,options:[.sortedKeys]), let json = String(data:data,encoding:.utf8) else { afterRender(); return }
         if sendText { lastSent = model.text }
         if sendFiles { sentFilesGeneration = model.indexGeneration }
-        installed = true; lastConfig = json
-        let accentHex = model.accentHex(dark:appearance == "dark")
+        installed = true; lastConfig = configKey
         view.evaluateJavaScript("document.documentElement.style.setProperty('--pink','\(accentHex)');window.acdianSetDocument(\(json));") { [weak self] _,error in
             guard let self, self.isCurrent, self.documentID == documentID else { return }
             if error != nil { self.lastConfig = ""; self.sentFilesGeneration = -1; if sendText { self.installed = false; self.lastSent = nil }; return }
