@@ -548,7 +548,7 @@ struct ContentView: View {
         }.frame(maxWidth:.infinity,maxHeight:.infinity)
         .ignoresSafeArea(.container,edges:.top)
         .overlay(alignment:.leading) {
-            if !model.focusMode {
+            if !model.focusMode && !model.imageViewerOpen {
                 ModuleWheelOverlay()
             }
         }
@@ -666,7 +666,7 @@ struct ContentView: View {
                                     let lead = textLeft >= 312 ? textLeft - 296 : max(48,textLeft - 252)
                                     FloatingOutline(model:model,title:title,onLeft:true,leading:lead,height:geometry.size.height)
                                 }
-                                if !showRefDrawer, !refs.isEmpty {
+                                if !showRefDrawer, !refs.isEmpty, !model.imageViewerOpen {
                                     HStack(spacing:6) {
                                         Spacer()
                                         ForEach(refs) { item in
