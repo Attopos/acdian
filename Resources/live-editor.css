@@ -58,6 +58,8 @@ html.light .cm-editor .cm-date-stamp { mix-blend-mode:multiply; opacity:.66; col
 .cm-editor .cm-hidden-syntax { position:absolute; width:0; height:calc(var(--editor-font-size) * var(--heading-scale,1) * 1.8); }
 .cm-editor .cm-caret-anchor { font-size:calc(var(--editor-font-size) * var(--heading-scale,1)); line-height:normal; color:transparent; }
 .cm-editor .cm-whole-word { white-space:nowrap; }
+.cm-editor .cm-cjk-gap { margin-right:0.18em; }
+.cm-editor .cm-rendered-content .cm-cjk-gap { display:inline-block; width:0.18em; margin-right:0; user-select:none; pointer-events:none; }
 .cm-editor .cm-live-em { font-style:italic; color:var(--em-text); }
 .cm-editor .cm-live-strike { text-decoration:line-through; color:var(--strike); }
 .cm-editor .cm-live-code { font-family:"SFMono-Regular",Menlo,monospace; font-size:.86em; color:var(--code-text); background:var(--code-soft); border-radius:4px; padding:.08em .34em; box-decoration-break:clone; -webkit-box-decoration-break:clone; }

@@ -790,3 +790,31 @@ test('comments render inline and display LaTeX math and allow toggling individua
  assert.ok(r.w.document.querySelector('.cm-comment-card').classList.contains('thread-collapsed'),'whole thread card can toggle collapsed');
  r.close();
 });
+test('CJK-Latin visual spacing adds marks at boundaries while skipping code, math, URLs, punctuation, and already-spaced text',()=>{
+ const md=[
+  '中文123测试与50%的提升以及C++开发。',
+  '已有 123 空格和（AI）标点不加。',
+  '这是**AI**时代与`代码123`和$x中文1$。',
+  '访问https://example.com/path1与[标签1](https://example.com/路径2)和[[Page1|别名2]]。',
+  '```js',
+  'const a = "代码123测试";',
+  '```',
+  '',
+  '> [!note] 提示1标题',
+  '> 正文50%提升与**AI**协作和`code123`。',
+  '',
+  '<div>HTML块50%提升与<strong>AI</strong>协作和<code>code123</code></div>'
+ ].join('\n');
+ const r=setup(md,{editable:false});
+ const lineGaps=(idx)=>[...[...r.w.document.querySelectorAll('.cm-line')][idx].querySelectorAll('.cm-cjk-gap')].map(el=>el.textContent);
+ assert.deepEqual(lineGaps(0),['文','3','与','%','及','+']);
+ assert.equal(lineGaps(1).length,0);
+ assert.deepEqual(lineGaps(2),['是','I']);
+ assert.deepEqual(lineGaps(3),['问','1','签','名']);
+ assert.equal(lineGaps(5).length,0);
+ assert.deepEqual(lineGaps(8),['示','1']);
+ assert.deepEqual(lineGaps(9),['文','%','与','I']);
+ const htmlGaps=r.w.document.querySelectorAll('.cm-rendered-content .cm-cjk-gap');
+ assert.equal(htmlGaps.length,5,'HTML block rendered via fragment() gets visual spacing gaps');
+ r.close();
+});

@@ -14,7 +14,7 @@ import { comments, commentsField, loadComments, reloadComments, commentsTest } f
 import { tableDecorations, tableKeymap, tableSelectionFilter, tableWidthField, tableColumnResize, tableAddControls, tablePaste, tableTest } from './rich-table.js';
 import { blocksOf, moveBlock, moveCurrentBlock, duplicateBlock, duplicateCurrentBlock } from './block-drag.js';
 import { editorExtras, findInPage, findText, ask, invalidatePageCache } from './editor-extras.js';
-import { configureRichText, codeLanguages, codeHighlight, codeHead, codeFolded, codePrefs, codePrefEffect, inlineHTML, scanInlineHTML, safeBlockStyle, MermaidWidget, folding, startFolded, taskToggleEffects, frameImage, parseEmbed, imageWidthless, InlineImageWidget, calloutHeader, TocWidget, keepWords, wordRanges } from './rich-text.js';
+import { configureRichText, codeLanguages, codeHighlight, codeHead, codeFolded, codePrefs, codePrefEffect, inlineHTML, scanInlineHTML, safeBlockStyle, MermaidWidget, folding, startFolded, taskToggleEffects, frameImage, parseEmbed, imageWidthless, InlineImageWidget, calloutHeader, TocWidget, keepWords, wordRanges, applyCjkSpacing, applyCjkSpacingDOM } from './rich-text.js';
 
 const metadata = { currentPath: '', documentID: '', tabID: '', title: '', pageTitle: '', editable: true, resetToken: null, language:'en' };
 const post = message => window.webkit?.messageHandlers?.acdian?.postMessage({...message,documentID:metadata.documentID});
@@ -398,6 +398,7 @@ function fragment(source,state,kind='') {
     const first = quote.querySelector('p');
     if(first) first.innerHTML = first.innerHTML.replace(/^\[!([^\]]+)\][+-]?(?:[ \t]*([^\n]*))?/,(_,kind,title)=>`<strong class="callout-title">✦ ${title||escapeHTML(kind)}</strong>`);
   }
+  applyCjkSpacingDOM(holder);
   return holder;
 }
 function spacedBlock(holder) { const wrap=document.createElement('div'); wrap.className='cm-live-block-wrap'; wrap.append(holder); return wrap; }
@@ -1198,15 +1199,17 @@ function decorations(state,reuse=new Map(),blocks=[]) {
     const inCodeSpan=(from,to)=>overlapsFrom(inlineCodeRanges,icIdx,from,to);
     const inCodeAtPos=pos=>containsAt(inlineCodeRanges,icIdx,pos);
     const links=/(!?)\[\[([^\]\n]+)\]\]|\[([^\]\n]+)\]\(([^)\n]+)\)/g; let match;
-    const linkSpans=[];
+    const linkSpans=[],cjkSkipSpans=[];
     while((match=links.exec(line.text))) {
       const fullFrom=line.from+match.index,fullTo=fullFrom+match[0].length;
       if(inCodeAtPos(fullFrom))continue;
       linkSpans.push([fullFrom,fullTo]);
-      if(match[1])continue;
+      if(match[1]){cjkSkipSpans.push([fullFrom,fullTo]);continue;}
       const parts=(match[2]||'').split('|'),target=match[4]||parts[0];
       const raw=match[0],offset=match[2]!==undefined?(parts.length>1?raw.indexOf('|')+1:2):1;
       const length=match[2]!==undefined?(parts.length>1?parts[1].length:parts[0].length):match[3].length;
+      if(offset>0)cjkSkipSpans.push([fullFrom,fullFrom+offset]);
+      if(fullFrom+offset+length<fullTo)cjkSkipSpans.push([fullFrom+offset+length,fullTo]);
       const broken=isBrokenInternalLink(target);
       if(length)list.push(Decoration.mark({class:'cm-live-link'+(broken?' cm-broken-link':''),attributes:{'data-live-target':target,title:uiText(state,broken?'createPage':'openLink')}}).range(fullFrom+offset,fullFrom+offset+length));
     }
@@ -1235,6 +1238,7 @@ function decorations(state,reuse=new Map(),blocks=[]) {
     for(const embed of line.text.matchAll(/!\[\[([^\]\n]+)\]\]|!\[([^\]\n]*)\]\(([^)\s]+)\)/g)) {
       const from=line.from+embed.index,to=from+embed[0].length,parsed=embed[1]?parseEmbed(embed[1]):{target:embed[3],width:/\|(\d+)$/.exec(embed[2])?.[1]},url=isImageTarget(parsed.target)&&resourceURL(parsed.target);
       if(!url||inCodeSpan(from,to))continue;
+      cjkSkipSpans.push([from,to]);
       list.push(Decoration.replace({widget:new InlineImageWidget(url,parsed.target,parsed.width?Number(parsed.width):null)}).range(from,to));
     }
     if(!(tbIdx<tableRanges.length&&line.from>=tableRanges[tbIdx][0]&&line.from<tableRanges[tbIdx][1]))keepWords(line.text,line.from,skipWord,list);
@@ -1244,9 +1248,14 @@ function decorations(state,reuse=new Map(),blocks=[]) {
       for(const mark of line.text.matchAll(/\[\^([^\]\s]+)\]/g)) {
         const from=line.from+mark.index,to=from+mark[0].length;
         if(inCodeSpan(from,to)||(note&&mark.index===0))continue;
+        cjkSkipSpans.push([from,to]);
         list.push(Decoration.replace({widget:new FootnoteWidget(mark[1])}).range(from,to));
       }
     }
+    const cjkUrlSpans=[];
+    for(const urlMatch of line.text.matchAll(/(?:https?:\/\/|mailto:)[A-Za-z0-9\-._~:/?#@!$&'*+,;=%]+/g))cjkUrlSpans.push([line.from+urlMatch.index,line.from+urlMatch.index+urlMatch[0].length]);
+    for(const tagMatch of line.text.matchAll(/<\/?[A-Za-z][^>\n]*>/g))cjkSkipSpans.push([line.from+tagMatch.index,line.from+tagMatch.index+tagMatch[0].length]);
+    applyCjkSpacing(line.text,line.from,(from,to)=>inCodeSpan(from,to)||mathRanges.some(([a,b])=>from<b&&to>a)||cjkSkipSpans.some(([a,b])=>from<b&&to>a),list,(from,to)=>cjkUrlSpans.some(([a,b])=>from<b&&to>a));
     if(voidLine(line)) {
       const prev=n>1?state.doc.line(n-1).text:'',next=n<state.doc.lines?state.doc.line(n+1).text:'';
       const afterFront=frontRanges.some(([,b])=>state.doc.lineAt(b).number===n-1);

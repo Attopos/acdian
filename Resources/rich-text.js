@@ -599,3 +599,120 @@ const wholeWord=Decoration.mark({class:'cm-whole-word'});
 export function keepWords(text,base,skipped,list) {
   for(const [from,to] of wordRanges(text))if(!skipped(base+from,base+to))list.push(wholeWord.range(base+from,base+to));
 }
+
+const cjkScript=/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const asciiAlnum=/[A-Za-z0-9]/;
+const unitTrail=/[%‰°℃℉]/;
+const plusSharp=/[+#]/;
+const inlineDelim=/[*_~=]/;
+const cjkGapMark=Decoration.mark({class:'cm-cjk-gap'});
+
+function isLatinEnd(text,index) {
+  const ch=text[index];
+  if(asciiAlnum.test(ch))return true;
+  if(unitTrail.test(ch)&&index>0&&/[0-9]/.test(text[index-1]))return true;
+  if(plusSharp.test(ch)&&index>0&&/[A-Za-z+#]/.test(text[index-1]))return true;
+  return false;
+}
+
+function nextVisibleIndex(text,start) {
+  let i=start;
+  while(i<text.length&&inlineDelim.test(text[i]))i++;
+  return i;
+}
+
+export function cjkGapOffsets(text,skipped=()=>false,skipInside=()=>false) {
+  if(!text||!cjkScript.test(text))return [];
+  const offsets=[];
+  for(let i=0;i<text.length-1;i++) {
+    if(skipped(i,i+1))continue;
+    const ch=text[i];
+    const nextIdx=nextVisibleIndex(text,i+1);
+    if(nextIdx>=text.length||skipped(nextIdx,nextIdx+1))continue;
+    if(skipInside(i,i+1)&&skipInside(nextIdx,nextIdx+1))continue;
+    const next=text[nextIdx];
+    if((cjkScript.test(ch)&&asciiAlnum.test(next))||(isLatinEnd(text,i)&&cjkScript.test(next)))offsets.push(i);
+  }
+  return offsets;
+}
+
+export function applyCjkSpacing(text,base,skipped,list,skipInside=()=>false) {
+  for(const offset of cjkGapOffsets(text,pos=>skipped(base+pos,base+pos+1),pos=>skipInside(base+pos,base+pos+1)))list.push(cjkGapMark.range(base+offset,base+offset+1));
+}
+
+const skipDomTag=new Set(['CODE','PRE','KBD','SAMP','VAR','SCRIPT','STYLE','TEXTAREA']);
+const urlPrefix=/^(?:https?:\/\/|mailto:|acdian:\/\/)/i;
+const blockDomTag=new Set(['ADDRESS','ARTICLE','ASIDE','BLOCKQUOTE','DD','DETAILS','DIV','DL','DT','FIGCAPTION','FIGURE','FOOTER','FORM','H1','H2','H3','H4','H5','H6','HEADER','HR','LI','MAIN','NAV','OL','P','PRE','SECTION','SUMMARY','TABLE','TD','TH','TR','UL']);
+
+function closestBlock(node,root) {
+  let cur=node.parentElement;
+  while(cur&&cur!==root){if(blockDomTag.has(cur.tagName))return cur;cur=cur.parentElement;}
+  return root;
+}
+
+function isSkippedDomNode(node,root) {
+  let cur=node.parentElement;
+  while(cur&&cur!==root) {
+    if(skipDomTag.has(cur.tagName)||cur.classList.contains('katex')||cur.classList.contains('cm-cjk-gap'))return true;
+    if(cur.tagName==='A'&&urlPrefix.test((cur.textContent||'').trim()))return true;
+    cur=cur.parentElement;
+  }
+  return false;
+}
+
+function hasSkippedBetween(prevNode,nextNode,root) {
+  let cur=prevNode;
+  while(cur&&cur!==nextNode) {
+    if(cur.nodeType===1&&(skipDomTag.has(cur.tagName)||cur.classList.contains('katex')||cur.tagName==='BR'||cur.tagName==='IMG'||cur.tagName==='HR'))return true;
+    if(cur.firstChild){cur=cur.firstChild;continue;}
+    while(cur&&cur!==root&&!cur.nextSibling)cur=cur.parentNode;
+    if(!cur||cur===root)return true;
+    cur=cur.nextSibling;
+  }
+  return false;
+}
+
+export function applyCjkSpacingDOM(root) {
+  if(!root||!cjkScript.test(root.textContent||''))return;
+  const doc=root.ownerDocument;
+  const walker=doc.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+  const nodes=[];
+  let node;
+  while((node=walker.nextNode()))if(node.nodeValue&&!isSkippedDomNode(node,root))nodes.push(node);
+  let prevBlock=null,prevNode=null,prevTail='';
+  for(const textNode of nodes) {
+    const val=textNode.nodeValue;
+    const block=closestBlock(textNode,root);
+    const trimmedStart=val.replace(/^\s+/,'');
+    if(block===prevBlock&&prevNode&&prevTail&&trimmedStart.length===val.length&&!hasSkippedBetween(prevNode,textNode,block)) {
+      const first=val[0];
+      if((cjkScript.test(prevTail)&&asciiAlnum.test(first))||(asciiAlnum.test(prevTail)&&cjkScript.test(first))) {
+        const gap=doc.createElement('span');
+        gap.className='cm-cjk-gap';
+        gap.setAttribute('aria-hidden','true');
+        textNode.parentNode.insertBefore(gap,textNode);
+      }
+    }
+    const gaps=cjkGapOffsets(val);
+    let lastNode=textNode;
+    if(gaps.length) {
+      const frag=doc.createDocumentFragment();
+      let cursor=0;
+      for(const idx of gaps) {
+        frag.appendChild(doc.createTextNode(val.slice(cursor,idx+1)));
+        const gap=doc.createElement('span');
+        gap.className='cm-cjk-gap';
+        gap.setAttribute('aria-hidden','true');
+        frag.appendChild(gap);
+        cursor=idx+1;
+      }
+      if(cursor<val.length)frag.appendChild(doc.createTextNode(val.slice(cursor)));
+      lastNode=frag.lastChild||textNode;
+      textNode.parentNode.replaceChild(frag,textNode);
+    }
+    prevBlock=block;
+    prevNode=lastNode;
+    const trimmedEnd=val.replace(/\s+$/,'');
+    prevTail=trimmedEnd?trimmedEnd[trimmedEnd.length-1]:'';
+  }
+}
