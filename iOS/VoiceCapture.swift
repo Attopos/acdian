@@ -125,14 +125,14 @@ enum VoiceFeedbackState: Equatable {
 
     func submit(_ rawText: String, model: AppModel) {
         let fmt = DateFormatter(); fmt.locale = Locale(identifier:"en_US_POSIX"); fmt.dateFormat = "yyyy-MM-dd HH-mm-ss"
-        let quote = rawText.replacingOccurrences(of:"\r\n",with:"\n").components(separatedBy:"\n").map { $0.isEmpty ? ">" : "> \($0)" }.joined(separator:"\n")
-        let initial = "> [!info] DeepSeek V4.1 Flash 正在后台整理中…\n\n> [!quote]- 原始语音记录\n\(quote)\n"
+        let cleanRaw = rawText.replacingOccurrences(of:"\r\n",with:"\n").trimmingCharacters(in:.whitespacesAndNewlines)
+        let initial = "\(cleanRaw)\n\n> [!info] DeepSeek 正在整理反馈…\n"
         guard let entry = model.saveVoiceNote(inFolder:"wandering-wondering",title:"Flash Card \(fmt.string(from:Date()))",content:initial) else {
             triggerTransient(.failed,shake:true); return
         }
         let config = model.aiConfig
         guard config.isReady else {
-            let body = "> [!warning] 未配置 DeepSeek API Key，已保留语音原文\n\n> [!quote]- 原始语音记录\n\(quote)\n"
+            let body = "\(cleanRaw)\n\n> [!warning] 未配置 DeepSeek API Key\n"
             _ = model.saveVoiceNote(inFolder:"wandering-wondering",title:nil,content:body,updating:entry)
             triggerTransient(.failed,shake:true); return
         }
@@ -145,16 +145,16 @@ enum VoiceFeedbackState: Equatable {
         Task {
             defer { endBG() }
             do {
-                let res = try await AIService.complete(config:config,system:Self.prompt,user:rawText)
-                let (title, body, feedbackText) = Self.parse(res,fallback:rawText)
+                let res = try await AIService.complete(config:config,system:Self.prompt,user:cleanRaw)
+                let (title, feedbackText) = Self.parse(res,fallback:cleanRaw)
                 let fb = feedbackText.isEmpty ? "" : "\n\n> [!idea] DeepSeek 反馈\n" + feedbackText.components(separatedBy:"\n").map { $0.isEmpty ? ">" : "> \($0)" }.joined(separator:"\n")
-                let final = "\(body)\(fb)\n\n> [!quote]- 原始语音记录\n\(quote)\n"
+                let final = "\(cleanRaw)\(fb)\n"
                 let updated = model.saveVoiceNote(inFolder:"wandering-wondering",title:title,content:final,updating:entry) ?? entry
                 completedEntry = updated
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 triggerTransient(.done,shake:false,duration:2.4)
             } catch {
-                let fail = "> [!warning] 后台整理失败\n> \(error.localizedDescription)\n\n> [!quote]- 原始语音记录\n\(quote)\n"
+                let fail = "\(cleanRaw)\n\n> [!warning] 后台反馈失败\n> \(error.localizedDescription)\n"
                 _ = model.saveVoiceNote(inFolder:"wandering-wondering",title:nil,content:fail,updating:entry)
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
                 triggerTransient(.failed,shake:true)
@@ -194,29 +194,29 @@ enum VoiceFeedbackState: Equatable {
     }
 
     private static let prompt = """
-    你是私人思考整理助手。严格按以下标记输出，不要代码块或寒暄：
+    你是私人思考反馈助手。严禁输出思考过程、寒暄或复述原文，严格按以下两段输出：
     TITLE: <6到18字精炼标题，无标点与斜杠>
-    ---BODY---
-    <纠偏语音错字、去口水话，保留全部核心想法，清晰分段或列要点>
     ---FEEDBACK---
-    <80到180字高密度反馈：直奔核心洞察、潜在盲点与1-2个延伸追问>
+    <80到180字高密度反馈：先用1句话提炼核心要点，再指出潜在盲点或延伸视角，并给1-2个具体追问或下一步>
     """
 
-    private static func parse(_ raw: String, fallback: String) -> (String, String, String) {
+    private static func parse(_ raw: String, fallback: String) -> (String, String) {
         let s = raw.replacingOccurrences(of:"\r\n",with:"\n").trimmingCharacters(in:.whitespacesAndNewlines)
-        var title = "", body = s, feedback = ""
-        if let br = s.range(of:"---BODY---") {
-            title = s[..<br.lowerBound].components(separatedBy:"\n").first { $0.uppercased().contains("TITLE:") }?
+        var title = "", feedback = s
+        if let fr = s.range(of:"---FEEDBACK---") {
+            title = s[..<fr.lowerBound].components(separatedBy:"\n").first { $0.uppercased().contains("TITLE:") }?
                 .replacingOccurrences(of:"TITLE:",with:"",options:.caseInsensitive).trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
-            let rest = String(s[br.upperBound...])
-            if let fr = rest.range(of:"---FEEDBACK---") {
-                body = String(rest[..<fr.lowerBound]).trimmingCharacters(in:.whitespacesAndNewlines)
-                feedback = String(rest[fr.upperBound...]).trimmingCharacters(in:.whitespacesAndNewlines)
-            } else { body = rest.trimmingCharacters(in:.whitespacesAndNewlines) }
+            feedback = String(s[fr.upperBound...]).trimmingCharacters(in:.whitespacesAndNewlines)
+        } else {
+            let lines = s.components(separatedBy:"\n")
+            if let first = lines.first, first.uppercased().hasPrefix("TITLE:") {
+                title = first.replacingOccurrences(of:"TITLE:",with:"",options:.caseInsensitive).trimmingCharacters(in:.whitespacesAndNewlines)
+                feedback = lines.dropFirst().joined(separator:"\n").trimmingCharacters(in:.whitespacesAndNewlines)
+            }
         }
         title = title.trimmingCharacters(in:CharacterSet(charactersIn:"《》\"'「」【】#* "))
         if title.isEmpty { title = String(fallback.prefix(16)).trimmingCharacters(in:.whitespacesAndNewlines) }
-        return (title.isEmpty ? "Flash Card" : title, body.isEmpty ? fallback : body, feedback)
+        return (title.isEmpty ? "Flash Card" : title, feedback)
     }
 }
 

@@ -217,15 +217,25 @@ enum AIService {
         }
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String:Any],
               let choices = json["choices"] as? [[String:Any]],
-              let message = choices.first?["message"] as? [String:Any] else {
+              let message = choices.first?["message"] as? [String:Any],
+              let rawContent = message["content"] as? String else {
             let raw = String(data: data, encoding: .utf8) ?? ""
             throw AIServiceError.httpError(status, String(raw.prefix(200)))
         }
-        let primary = (message["content"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let fallback = (message["reasoning_content"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let cleaned = primary.isEmpty ? fallback : primary
+        let cleaned = stripThinking(rawContent)
         guard !cleaned.isEmpty else { throw AIServiceError.emptyResponse }
         return cleaned
+    }
+
+    private static func stripThinking(_ text: String) -> String {
+        var s = text
+        if let regex = try? NSRegularExpression(pattern: "<think>[\\s\\S]*?</think>", options: [.caseInsensitive]) {
+            s = regex.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "")
+        }
+        if let openRange = s.range(of: "<think>", options: .caseInsensitive) {
+            s = String(s[..<openRange.lowerBound])
+        }
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
