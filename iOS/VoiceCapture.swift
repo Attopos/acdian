@@ -23,14 +23,9 @@ enum VoiceFeedbackState: Equatable {
     private let recognizer = SFSpeechRecognizer(locale:Locale(identifier:"zh-CN")) ?? SFSpeechRecognizer(locale:Locale.current)
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
-    private var startedAt: Date?
     private var finishContinuation: CheckedContinuation<String, Never>?
     private var resetTask: Task<Void, Never>?
     private var token = UUID()
-
-    var elapsed: TimeInterval {
-        startedAt.map { Date().timeIntervalSince($0) } ?? 0
-    }
 
     func start() {
         let mic = AVAudioApplication.shared.recordPermission
@@ -44,7 +39,11 @@ enum VoiceFeedbackState: Equatable {
                     let okSpeech = await withCheckedContinuation { c in
                         SFSpeechRecognizer.requestAuthorization { c.resume(returning:$0 == .authorized) }
                     }
-                    if !(okMic && okSpeech) { triggerTransient(.denied,shake:true) }
+                    if okMic && okSpeech {
+                        start()
+                    } else {
+                        triggerTransient(.denied,shake:true)
+                    }
                 }
             }
             return
@@ -67,7 +66,7 @@ enum VoiceFeedbackState: Equatable {
         request = req
         let input = engine.inputNode
         input.removeTap(onBus:0)
-        input.installTap(onBus:0,bufferSize:1024,format:input.outputFormat(forBus:0)) { [weak self] buf, _ in
+        input.installTap(onBus:0,bufferSize:512,format:input.outputFormat(forBus:0)) { [weak self] buf, _ in
             req.append(buf)
             guard let ptr = buf.floatChannelData?[0], buf.frameLength > 0 else { return }
             let n = Int(buf.frameLength)
@@ -77,12 +76,12 @@ enum VoiceFeedbackState: Equatable {
             let level = CGFloat((db + 50) / 50)
             Task { @MainActor [weak self] in
                 guard let self, self.token == currentToken, self.isRecording else { return }
-                self.audioLevel = self.audioLevel * 0.45 + level * 0.55
+                self.audioLevel = self.audioLevel * 0.4 + level * 0.6
             }
         }
         engine.prepare()
         do { try engine.start() } catch { teardown(); triggerTransient(.failed,shake:true); return }
-        startedAt = Date(); isRecording = true
+        isRecording = true
         task = recognizer.recognitionTask(with:req) { [weak self] res, err in
             let text = res?.bestTranscription.formattedString
             let done = (res?.isFinal ?? false) || err != nil
@@ -104,7 +103,7 @@ enum VoiceFeedbackState: Equatable {
         let text = await withCheckedContinuation { (c: CheckedContinuation<String, Never>) in
             finishContinuation = c
             Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds:300_000_000)
+                try? await Task.sleep(nanoseconds:120_000_000)
                 guard let self, self.token == currentToken else { return }
                 self.resolveFinish()
             }
@@ -123,39 +122,54 @@ enum VoiceFeedbackState: Equatable {
         shakeTrigger &+= 1
     }
 
-    func submit(_ rawText: String, model: AppModel) {
-        let fmt = DateFormatter(); fmt.locale = Locale(identifier:"en_US_POSIX"); fmt.dateFormat = "yyyy-MM-dd HH-mm-ss"
+    func saveRaw(_ rawText: String, model: AppModel) {
         let cleanRaw = rawText.replacingOccurrences(of:"\r\n",with:"\n").trimmingCharacters(in:.whitespacesAndNewlines)
-        let initial = "\(cleanRaw)\n\n> [!info] DeepSeek 正在整理反馈…\n"
-        guard let entry = model.saveVoiceNote(inFolder:"wandering-wondering",title:"Flash Card \(fmt.string(from:Date()))",content:initial) else {
+        guard !cleanRaw.isEmpty else { shakeReject(); return }
+        let fmt = DateFormatter(); fmt.locale = Locale(identifier:"en_US_POSIX"); fmt.dateFormat = "yyyy-MM-dd HH-mm-ss"
+        let title = "Flash Card \(fmt.string(from:Date()))"
+        guard let entry = model.saveVoiceNote(inFolder:"wandering-wondering",title:title,content:cleanRaw + "\n") else {
             triggerTransient(.failed,shake:true); return
         }
+        completedEntry = entry
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        triggerTransient(.done,shake:false,duration:2.6)
+    }
+
+    func analyzeCurrentNote(model: AppModel) {
+        guard let entry = model.selected, entry.ext == "md", !model.selectedIsReadOnly else {
+            shakeReject(); return
+        }
+        let source = model.text.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !source.isEmpty else { shakeReject(); return }
         let config = model.aiConfig
-        guard config.isReady else {
-            let body = "\(cleanRaw)\n\n> [!warning] 未配置 DeepSeek API Key\n"
-            _ = model.saveVoiceNote(inFolder:"wandering-wondering",title:nil,content:body,updating:entry)
-            triggerTransient(.failed,shake:true); return
-        }
+        guard config.isReady else { triggerTransient(.failed,shake:true); return }
         resetTask?.cancel()
         feedback = .busy
         completedEntry = nil
         var bg = UIBackgroundTaskIdentifier.invalid
         func endBG() { if bg != .invalid { UIApplication.shared.endBackgroundTask(bg); bg = .invalid } }
         bg = UIApplication.shared.beginBackgroundTask(withName:"VoiceCaptureAI") { endBG() }
+        let isDefaultFlashTitle = AppModel.editableName(entry).hasPrefix("Flash Card ")
         Task {
             defer { endBG() }
             do {
-                let res = try await AIService.complete(config:config,system:Self.prompt,user:cleanRaw)
-                let (title, feedbackText) = Self.parse(res,fallback:cleanRaw)
-                let fb = feedbackText.isEmpty ? "" : "\n\n> [!idea] DeepSeek 反馈\n" + feedbackText.components(separatedBy:"\n").map { $0.isEmpty ? ">" : "> \($0)" }.joined(separator:"\n")
-                let final = "\(cleanRaw)\(fb)\n"
-                let updated = model.saveVoiceNote(inFolder:"wandering-wondering",title:title,content:final,updating:entry) ?? entry
+                let res = try await AIService.complete(config:config,system:Self.prompt,user:source)
+                let (aiTitle, feedbackText) = Self.parse(res,fallback:source)
+                guard !feedbackText.isEmpty else {
+                    triggerTransient(.failed,shake:true); return
+                }
+                let fb = "> [!idea] DeepSeek 反馈\n" + feedbackText.components(separatedBy:"\n").map { $0.isEmpty ? ">" : "> \($0)" }.joined(separator:"\n")
+                let updatedContent = source + "\n\n" + fb + "\n"
+                let updated = model.saveVoiceNote(
+                    inFolder:"wandering-wondering",
+                    title:isDefaultFlashTitle ? aiTitle : nil,
+                    content:updatedContent,
+                    updating:entry
+                ) ?? entry
                 completedEntry = updated
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
-                triggerTransient(.done,shake:false,duration:2.4)
+                triggerTransient(.done,shake:false,duration:2.2)
             } catch {
-                let fail = "\(cleanRaw)\n\n> [!warning] 后台反馈失败\n> \(error.localizedDescription)\n"
-                _ = model.saveVoiceNote(inFolder:"wandering-wondering",title:nil,content:fail,updating:entry)
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
                 triggerTransient(.failed,shake:true)
             }
@@ -186,7 +200,7 @@ enum VoiceFeedbackState: Equatable {
     }
 
     private func teardown() {
-        token = UUID(); startedAt = nil; audioLevel = 0
+        token = UUID(); audioLevel = 0
         if engine.isRunning { engine.stop() }
         engine.inputNode.removeTap(onBus:0)
         request?.endAudio(); request = nil; task?.cancel(); task = nil
@@ -247,26 +261,48 @@ struct VoiceCaptureOverlay: View {
     @ObservedObject var services: IOSPlatformServices
     @Binding var compactColumn: NavigationSplitViewColumn
     @StateObject private var vc = VoiceCapture()
-    @State private var pressing = false
-    @State private var cancelling = false
     @State private var keyboardVisible = false
     @State private var spinAngle: Double = 0
     @State private var wavePhase: Double = 0
 
+    private var canAnalyzeNote: Bool {
+        guard !vc.isRecording, let entry = model.selected else { return false }
+        return entry.ext == "md" && !model.selectedIsReadOnly
+    }
+
     var body: some View {
         ZStack(alignment:.bottomTrailing) {
             if vc.isRecording {
-                Color.black.opacity(0.28)
+                Color.black.opacity(0.24)
                     .ignoresSafeArea()
                     .transition(.opacity)
+                    .onTapGesture { stopAndSave() }
             }
-            VStack(alignment:.trailing,spacing:16) {
+            VStack(alignment:.trailing,spacing:14) {
                 if vc.isRecording {
                     wechatBubble
-                        .transition(.scale(scale:0.78,anchor:.bottomTrailing).combined(with:.opacity))
+                        .transition(.scale(scale:0.8,anchor:.bottomTrailing).combined(with:.opacity))
                 }
                 if (!services.readerStatusBarHidden && !keyboardVisible) || vc.isRecording {
-                    holdButton
+                    if canAnalyzeNote {
+                        aiAssistButton
+                            .transition(.scale(scale:0.75).combined(with:.opacity))
+                    }
+                    HStack(spacing:14) {
+                        if vc.isRecording {
+                            Button { vc.cancel() } label: {
+                                Image(systemName:"xmark")
+                                    .font(.system(size:20,weight:.semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(width:52,height:52)
+                                    .background(Color.red.opacity(0.92),in:Circle())
+                                    .shadow(color:.black.opacity(0.22),radius:10,y:4)
+                            }
+                            .buttonStyle(.plain)
+                            .transition(.scale(scale:0.6).combined(with:.opacity))
+                        }
+                        recordButton
+                    }
                 }
             }
             .padding(.horizontal,20)
@@ -274,39 +310,31 @@ struct VoiceCaptureOverlay: View {
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottomTrailing)
         .ignoresSafeArea(.keyboard,edges:.bottom)
-        .animation(.spring(response:0.28,dampingFraction:0.78),value:vc.isRecording)
-        .animation(.spring(response:0.24,dampingFraction:0.78),value:cancelling)
-        .animation(.spring(response:0.3,dampingFraction:0.75),value:vc.feedback)
+        .animation(.spring(response:0.24,dampingFraction:0.8),value:vc.isRecording)
+        .animation(.spring(response:0.26,dampingFraction:0.78),value:vc.feedback)
+        .animation(.spring(response:0.26,dampingFraction:0.8),value:canAnalyzeNote)
         .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillShowNotification)) { _ in keyboardVisible = true }
         .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillHideNotification)) { _ in keyboardVisible = false }
     }
 
     private var wechatBubble: some View {
-        let bubbleFill: Color = cancelling ? Color.red : Color.acPink
-        return VStack(alignment:.leading,spacing:12) {
-            if !vc.transcript.isEmpty && !cancelling {
+        VStack(alignment:.leading,spacing:12) {
+            if !vc.transcript.isEmpty {
                 Text(vc.transcript)
                     .font(.editorial(16))
                     .foregroundStyle(Color.white)
-                    .lineLimit(5)
+                    .lineLimit(6)
                     .frame(maxWidth:.infinity,alignment:.leading)
             }
             HStack(spacing:5) {
-                if cancelling {
-                    Image(systemName:"trash.fill")
-                        .font(.system(size:26,weight:.semibold))
-                        .foregroundStyle(.white)
-                        .scaleEffect(cancelling ? 1.08 : 0.85)
-                } else {
-                    ForEach(0..<13,id:\.self) { i in
-                        let center = 1 - abs(CGFloat(i) - 6) / 6 * 0.65
-                        let ripple = CGFloat(0.65 + 0.35 * sin(wavePhase + Double(i) * 0.55))
-                        let h = max(7,min(34,8 + (0.22 + vc.audioLevel * 0.95) * 28 * center * ripple))
-                        Capsule()
-                            .fill(Color.white.opacity(0.95))
-                            .frame(width:4,height:h)
-                            .animation(.easeOut(duration:0.09),value:vc.audioLevel)
-                    }
+                ForEach(0..<13,id:\.self) { i in
+                    let center = 1 - abs(CGFloat(i) - 6) / 6 * 0.65
+                    let ripple = CGFloat(0.65 + 0.35 * sin(wavePhase + Double(i) * 0.55))
+                    let h = max(7,min(34,8 + (0.22 + vc.audioLevel * 0.95) * 28 * center * ripple))
+                    Capsule()
+                        .fill(Color.white.opacity(0.95))
+                        .frame(width:4,height:h)
+                        .animation(.easeOut(duration:0.08),value:vc.audioLevel)
                 }
             }
             .frame(maxWidth:.infinity)
@@ -315,29 +343,60 @@ struct VoiceCaptureOverlay: View {
         .padding(.horizontal,20)
         .padding(.top,18)
         .padding(.bottom,28)
-        .frame(width:cancelling ? 132 : (vc.transcript.isEmpty ? 200 : 284))
-        .background(bubbleFill,in:SpeechBubbleShape())
-        .shadow(color:bubbleFill.opacity(0.36),radius:18,y:8)
-        .scaleEffect(cancelling ? 0.92 : 1.0)
-        .rotationEffect(.degrees(cancelling ? -3 : 0))
+        .frame(width:vc.transcript.isEmpty ? 200 : 292)
+        .background(Color.acPink,in:SpeechBubbleShape())
+        .shadow(color:Color.acPink.opacity(0.36),radius:18,y:8)
         .onAppear {
             wavePhase = 0
             withAnimation(.linear(duration:1.4).repeatForever(autoreverses:false)) { wavePhase = .pi * 2 }
         }
     }
 
-    private var holdButton: some View {
+    private var aiAssistButton: some View {
+        let busy = vc.feedback == .busy
+        return Button {
+            guard !busy else { return }
+            UIImpactFeedbackGenerator(style:.medium).impactOccurred()
+            vc.analyzeCurrentNote(model:model)
+        } label: {
+            ZStack {
+                if busy {
+                    Circle()
+                        .trim(from:0.08,to:0.72)
+                        .stroke(Color.acPink.opacity(0.9),style:StrokeStyle(lineWidth:3,lineCap:.round))
+                        .frame(width:62,height:62)
+                        .rotationEffect(.degrees(spinAngle))
+                        .onAppear {
+                            spinAngle = 0
+                            withAnimation(.linear(duration:0.85).repeatForever(autoreverses:false)) { spinAngle = 360 }
+                        }
+                }
+                Image(systemName:"sparkles")
+                    .font(.system(size:22,weight:.semibold))
+                    .foregroundStyle(Color.acPink)
+                    .frame(width:52,height:52)
+                    .background(.ultraThinMaterial,in:Circle())
+                    .overlay(Circle().strokeBorder(Color.acPink.opacity(0.35),lineWidth:1.2))
+                    .shadow(color:.black.opacity(0.16),radius:10,y:4)
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(busy)
+        .accessibilityIdentifier("aiAssistButton")
+    }
+
+    private var recordButton: some View {
         let active = vc.isRecording
-        let diameter: CGFloat = active ? 86 : 74
+        let diameter: CGFloat = active ? 82 : 74
         let bg: Color = {
-            if active { return cancelling ? .red : .acPink }
+            if active { return .acPink }
             switch vc.feedback {
             case .denied, .failed: return .orange
             case .idle, .busy, .done: return .acPink
             }
         }()
         let symbol: String = {
-            if active { return cancelling ? "xmark" : "waveform" }
+            if active { return "stop.fill" }
             switch vc.feedback {
             case .done: return "checkmark"
             case .denied: return "mic.slash.fill"
@@ -346,66 +405,49 @@ struct VoiceCaptureOverlay: View {
             }
         }()
 
-        return ZStack {
-            if active && !cancelling {
-                Circle()
-                    .stroke(Color.acPink.opacity(0.35),lineWidth:3)
-                    .frame(width:diameter + 14 + vc.audioLevel * 18,height:diameter + 14 + vc.audioLevel * 18)
-                    .animation(.easeOut(duration:0.1),value:vc.audioLevel)
-            }
-            if vc.feedback == .busy && !active {
-                Circle()
-                    .trim(from:0.08,to:0.72)
-                    .stroke(Color.acPink.opacity(0.85),style:StrokeStyle(lineWidth:3.5,lineCap:.round))
-                    .frame(width:diameter + 12,height:diameter + 12)
-                    .rotationEffect(.degrees(spinAngle))
-                    .onAppear {
-                        spinAngle = 0
-                        withAnimation(.linear(duration:0.9).repeatForever(autoreverses:false)) { spinAngle = 360 }
-                    }
-            }
-            Image(systemName:symbol)
-                .font(.system(size:active ? 32 : 29,weight:.semibold))
-                .foregroundStyle(.white)
-                .contentTransition(.symbolEffect(.replace))
-                .frame(width:diameter,height:diameter)
-                .background(bg,in:Circle())
-                .overlay(Circle().strokeBorder(Color.white.opacity(active ? 0.35 : 0.2),lineWidth:1.5))
-                .shadow(color:bg.opacity(active ? 0.45 : 0.32),radius:active ? 20 : 12,y:6)
-        }
-        .modifier(ShakeEffect(animatableData:CGFloat(vc.shakeTrigger)))
-        .animation(.easeInOut(duration:0.36),value:vc.shakeTrigger)
-        .contentShape(Circle())
-        .gesture(DragGesture(minimumDistance:0).onChanged { v in
-            if !pressing {
-                if let doneEntry = vc.consumeCompleted() {
-                    model.open(doneEntry,skipConfirmation:true)
-                    compactColumn = .detail
-                    return
-                }
-                pressing = true; cancelling = false
+        return Button {
+            if active {
+                stopAndSave()
+            } else if let doneEntry = vc.consumeCompleted() {
+                model.open(doneEntry,skipConfirmation:true)
+                compactColumn = .detail
+            } else {
                 UIImpactFeedbackGenerator(style:.medium).impactOccurred()
                 vc.start()
             }
-            guard vc.isRecording else { return }
-            let hit = v.translation.height < -72
-            if hit != cancelling { cancelling = hit; UIImpactFeedbackGenerator(style:.light).impactOccurred() }
-        }.onEnded { _ in
-            guard pressing else { return }
-            pressing = false; let drop = cancelling; cancelling = false
-            guard vc.isRecording else { return }
-            if drop { vc.cancel(); return }
-            let elapsed = vc.elapsed
-            Task {
-                let text = await vc.finish()
-                if text.isEmpty || elapsed < 0.35 {
-                    vc.shakeReject()
-                } else {
-                    UINotificationFeedbackGenerator().notificationOccurred(.success)
-                    vc.submit(text,model:model)
+        } label: {
+            ZStack {
+                if active {
+                    Circle()
+                        .stroke(Color.acPink.opacity(0.35),lineWidth:3)
+                        .frame(width:diameter + 14 + vc.audioLevel * 18,height:diameter + 14 + vc.audioLevel * 18)
+                        .animation(.easeOut(duration:0.08),value:vc.audioLevel)
                 }
+                Image(systemName:symbol)
+                    .font(.system(size:active ? 28 : 29,weight:.semibold))
+                    .foregroundStyle(.white)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width:diameter,height:diameter)
+                    .background(bg,in:Circle())
+                    .overlay(Circle().strokeBorder(Color.white.opacity(active ? 0.35 : 0.2),lineWidth:1.5))
+                    .shadow(color:bg.opacity(active ? 0.45 : 0.32),radius:active ? 20 : 12,y:6)
             }
-        })
+        }
+        .buttonStyle(.plain)
+        .modifier(ShakeEffect(animatableData:CGFloat(vc.shakeTrigger)))
+        .animation(.easeInOut(duration:0.32),value:vc.shakeTrigger)
         .accessibilityIdentifier("voiceCaptureButton")
+    }
+
+    private func stopAndSave() {
+        UIImpactFeedbackGenerator(style:.light).impactOccurred()
+        Task {
+            let text = await vc.finish()
+            if text.isEmpty {
+                vc.shakeReject()
+            } else {
+                vc.saveRaw(text,model:model)
+            }
+        }
     }
 }
