@@ -12,8 +12,8 @@ settings:
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: DC9UKDP974
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "1.9.2"
-    CURRENT_PROJECT_VERSION: "7"
+    MARKETING_VERSION: "1.9.3"
+    CURRENT_PROJECT_VERSION: "2"
 targets:
   ACdian:
     type: application
@@ -52,6 +52,7 @@ targets:
           - "interactive/**"
           - "roadmap/**"
           - "kit/**"
+          - "epub/**"
           - "AppIcon*"
       - path: Resources/vendor
         type: folder
@@ -63,6 +64,9 @@ targets:
         type: folder
         buildPhase: resources
       - path: Resources/interactive
+        type: folder
+        buildPhase: resources
+      - path: Resources/epub
         type: folder
         buildPhase: resources
     settings:
