@@ -527,6 +527,7 @@ private struct IOSCompactWorkspace: View {
     @State private var path: [CompactRoute]
     @State private var syncingFromModel = false
     @State private var searchScope: SearchScope = .all
+    @FocusState private var searchFocused: Bool
 
     init(
         model: AppModel,
@@ -558,57 +559,71 @@ private struct IOSCompactWorkspace: View {
     }
 
     var body: some View {
-        NavigationStack(path:$path) {
-            Group {
-                if !model.query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
-                    compactSearchResults
-                } else {
-                    IOSLauncherView(model:model,sheet:$sheet)
-                }
-            }
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(text:$model.query,isPresented:$searching,placement:.navigationBarDrawer(displayMode:.automatic),prompt:model.localized("搜索"))
-            .searchScopes($searchScope) {
-                Text(model.localized("全部")).tag(SearchScope.all)
-                Text(model.localized("文件名")).tag(SearchScope.title)
-                Text(model.localized("正文提到")).tag(SearchScope.body)
-            }
-            .toolbar {
-                ToolbarItem(placement:.topBarLeading) {
-                    Button { sheet = .blindBox } label: { Image(systemName:"shippingbox") }
-                        .accessibilityIdentifier("blindBox")
-                }
-                ToolbarItem(placement:.topBarTrailing) {
-                    Menu {
-                        Button { model.newPageFromEditor() } label: { Label(model.localized("新建页面"),systemImage:"square.and.pencil") }
-                        Divider()
-                        Button { sheet = .settings } label: { Label(model.localized("设置"),systemImage:"gearshape") }
-                        Button { model.showTrash() } label: { Label(model.localized("垃圾桶"),systemImage:"trash") }
-                    } label: {
-                        Image(systemName:"ellipsis.circle")
+        ZStack(alignment:.top) {
+            NavigationStack(path:$path) {
+                IOSLauncherView(model:model,sheet:$sheet,onPullSearch:{ openGlobalSearch() })
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement:.topBarLeading) {
+                            Button { sheet = .blindBox } label: { Image(systemName:"shippingbox") }
+                                .accessibilityIdentifier("blindBox")
+                        }
+                        ToolbarItem(placement:.topBarTrailing) {
+                            Menu {
+                                Button { openGlobalSearch() } label: { Label(model.localized("搜索"),systemImage:"magnifyingglass") }
+                                Button { model.newPageFromEditor() } label: { Label(model.localized("新建页面"),systemImage:"square.and.pencil") }
+                                Divider()
+                                Button { sheet = .settings } label: { Label(model.localized("设置"),systemImage:"gearshape") }
+                                Button { model.showTrash() } label: { Label(model.localized("垃圾桶"),systemImage:"trash") }
+                            } label: {
+                                Image(systemName:"ellipsis.circle")
+                            }
+                            .accessibilityIdentifier("homeMenu")
+                        }
                     }
-                    .accessibilityIdentifier("homeMenu")
+                    .navigationDestination(for:CompactRoute.self) { route in
+                        switch route {
+                        case .module(let moduleID):
+                            compactModuleDestination(moduleID)
+                        case .page(_):
+                            DetailBody(
+                                model:model,
+                                sheet:$sheet,
+                                showingPhotos:$showingPhotos,
+                                showingFiles:$showingFiles,
+                                showingOutline:$showingOutline
+                            )
+                        case .trash:
+                            TrashList(model:model)
+                                .navigationTitle(model.localized("垃圾桶"))
+                                .navigationBarTitleDisplayMode(.inline)
+                        }
+                    }
+            }
+            .overlay(alignment:.top) {
+                if !searching && !services.readerStatusBarHidden {
+                    Color.clear
+                        .frame(height:44)
+                        .contentShape(Rectangle())
+                        .simultaneousGesture(
+                            DragGesture(minimumDistance:20)
+                                .onEnded { value in
+                                    if value.translation.height > 44 && abs(value.translation.height) > abs(value.translation.width) * 1.4 {
+                                        UIImpactFeedbackGenerator(style:.light).impactOccurred()
+                                        openGlobalSearch()
+                                    }
+                                }
+                        )
                 }
             }
-            .navigationDestination(for:CompactRoute.self) { route in
-                switch route {
-                case .module(let moduleID):
-                    compactModuleDestination(moduleID)
-                case .page(_):
-                    DetailBody(
-                        model:model,
-                        sheet:$sheet,
-                        showingPhotos:$showingPhotos,
-                        showingFiles:$showingFiles,
-                        showingOutline:$showingOutline
-                    )
-                case .trash:
-                    TrashList(model:model)
-                        .navigationTitle(model.localized("垃圾桶"))
-                        .navigationBarTitleDisplayMode(.inline)
-                }
+
+            if searching {
+                globalSearchDropdown
+                    .transition(.move(edge:.top).combined(with:.opacity))
+                    .zIndex(50)
             }
         }
+        .animation(.spring(response:0.28,dampingFraction:0.86),value:searching)
         .onAppear { syncPathFromModel() }
         .onChange(of:model.activeModuleID) { _,_ in syncPathFromModel() }
         .onChange(of:model.selected?.id) { _,_ in syncPathFromModel() }
@@ -626,6 +641,81 @@ private struct IOSCompactWorkspace: View {
                     model.enterModule(modID)
                 }
             }
+        }
+    }
+
+    private func openGlobalSearch() {
+        searching = true
+        DispatchQueue.main.asyncAfter(deadline:.now() + 0.06) { searchFocused = true }
+    }
+
+    private func closeGlobalSearch() {
+        searchFocused = false
+        searching = false
+        model.query = ""
+    }
+
+    private var globalSearchDropdown: some View {
+        ZStack(alignment:.top) {
+            Color.black.opacity(0.32)
+                .ignoresSafeArea()
+                .onTapGesture { closeGlobalSearch() }
+
+            VStack(spacing:0) {
+                HStack(spacing:10) {
+                    HStack(spacing:8) {
+                        Image(systemName:"magnifyingglass")
+                            .font(.system(size:14,weight:.medium))
+                            .foregroundStyle(.secondary)
+                        TextField(model.localized("搜索"),text:$model.query)
+                            .font(.system(size:15))
+                            .foregroundStyle(Color.ink)
+                            .focused($searchFocused)
+                            .submitLabel(.search)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                        if !model.query.isEmpty {
+                            Button { model.query = "" } label: {
+                                Image(systemName:"xmark.circle.fill")
+                                    .font(.system(size:14))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal,12)
+                    .padding(.vertical,9)
+                    .background(Color.wash,in:Capsule())
+                    .overlay(Capsule().strokeBorder(Color.faint,lineWidth:1))
+
+                    Button(model.localized("取消")) { closeGlobalSearch() }
+                        .font(.system(size:15,weight:.medium))
+                        .foregroundStyle(Color.acPink)
+                }
+                .padding(.horizontal,16)
+                .padding(.top,12)
+                .padding(.bottom,10)
+
+                if !model.query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                    Picker("",selection:$searchScope) {
+                        Text(model.localized("全部")).tag(SearchScope.all)
+                        Text(model.localized("文件名")).tag(SearchScope.title)
+                        Text(model.localized("正文提到")).tag(SearchScope.body)
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal,16)
+                    .padding(.bottom,8)
+
+                    compactSearchResults
+                        .frame(maxHeight:420)
+                }
+            }
+            .background(Color.canvas,in:UnevenRoundedRectangle(bottomLeadingRadius:22,bottomTrailingRadius:22,style:.continuous))
+            .overlay(
+                UnevenRoundedRectangle(bottomLeadingRadius:22,bottomTrailingRadius:22,style:.continuous)
+                    .strokeBorder(Color.faint,lineWidth:1)
+            )
+            .shadow(color:.black.opacity(0.22),radius:22,y:10)
         }
     }
 

@@ -4,8 +4,10 @@ import UIKit
 struct IOSLauncherView: View {
     @ObservedObject var model: AppModel
     @Binding var sheet: EditorSheet?
+    var onPullSearch: (() -> Void)? = nil
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var showHidden = false
+    @State private var pullTriggered = false
 
     var body: some View {
         let isCompact = sizeClass == .compact
@@ -18,6 +20,19 @@ struct IOSLauncherView: View {
         ZStack {
             PaperSurface()
             ScrollView {
+                GeometryReader { geo in
+                    Color.clear
+                        .onChange(of:geo.frame(in:.named("launcherScroll")).minY) { _, y in
+                            if y > 64 && !pullTriggered {
+                                pullTriggered = true
+                                UIImpactFeedbackGenerator(style:.light).impactOccurred()
+                                onPullSearch?()
+                            } else if y < 12 && pullTriggered {
+                                pullTriggered = false
+                            }
+                        }
+                }
+                .frame(height:0)
                 VStack(alignment:.leading,spacing:isCompact ? 20 : 26) {
                     Text(model.localized("模块"))
                         .font(.editorial(isCompact ? 28 : 30,weight:.bold))
@@ -58,25 +73,27 @@ struct IOSLauncherView: View {
                             .accessibilityIdentifier("module-" + module.folder)
                         }
 
-                        Button { sheet = .module(nil) } label: {
-                            VStack(spacing:9) {
-                                RoundedRectangle(cornerRadius:tileSize * 0.24,style:.continuous)
-                                    .strokeBorder(Color.secondary.opacity(0.32),style:StrokeStyle(lineWidth:1.4,dash:[5,4]))
-                                    .overlay {
-                                        Image(systemName:"plus")
-                                            .font(.system(size:isCompact ? 22 : 24,weight:.light))
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    .frame(width:(tileSize * 1.3).rounded(),height:tileSize)
-                                Text(model.localized("新建模块"))
-                                    .font(.system(size:12))
-                                    .foregroundStyle(.secondary)
+                        if !isCompact {
+                            Button { sheet = .module(nil) } label: {
+                                VStack(spacing:9) {
+                                    RoundedRectangle(cornerRadius:tileSize * 0.24,style:.continuous)
+                                        .strokeBorder(Color.secondary.opacity(0.32),style:StrokeStyle(lineWidth:1.4,dash:[5,4]))
+                                        .overlay {
+                                            Image(systemName:"plus")
+                                                .font(.system(size:isCompact ? 22 : 24,weight:.light))
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .frame(width:(tileSize * 1.3).rounded(),height:tileSize)
+                                    Text(model.localized("新建模块"))
+                                        .font(.system(size:12))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .frame(maxWidth:.infinity)
+                                .contentShape(Rectangle())
                             }
-                            .frame(maxWidth:.infinity)
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("newModule")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("newModule")
                     }
 
                     if !hidden.isEmpty {
@@ -98,7 +115,7 @@ struct IOSLauncherView: View {
                 .frame(maxWidth:820,alignment:.leading)
                 .frame(maxWidth:.infinity)
             }
-            .refreshable { model.refresh() }
+            .coordinateSpace(name:"launcherScroll")
         }
     }
 }
