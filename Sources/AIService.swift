@@ -263,8 +263,7 @@ enum AIService {
         while cleanBase.hasSuffix("/") { cleanBase.removeLast() }
         let cleanModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
         let targetModel = cleanModel.isEmpty ? defaultGeminiModel : cleanModel
-        let encodedKey = key.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? key
-        guard let url = URL(string: "\(cleanBase)/v1beta/models/\(targetModel):generateContent?key=\(encodedKey)") else {
+        guard let url = URL(string: "\(cleanBase)/v1beta/models/\(targetModel):generateContent") else {
             throw AIServiceError.invalidURL
         }
         let instruction = (prompt?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
@@ -284,6 +283,7 @@ enum AIService {
         request.timeoutInterval = 30
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -313,8 +313,7 @@ enum AIService {
         while cleanBase.hasSuffix("/") { cleanBase.removeLast() }
         let cleanModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
         let targetModel = cleanModel.isEmpty ? defaultGeminiModel : cleanModel
-        let encodedKey = key.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? key
-        guard let url = URL(string: "\(cleanBase)/v1beta/models/\(targetModel):generateContent?key=\(encodedKey)") else {
+        guard let url = URL(string: "\(cleanBase)/v1beta/models/\(targetModel):generateContent") else {
             throw AIServiceError.invalidURL
         }
         let body: [String:Any] = [
@@ -324,6 +323,7 @@ enum AIService {
         request.httpMethod = "POST"
         request.timeoutInterval = 20
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -365,30 +365,32 @@ enum AIProviderKind: String, CaseIterable, Identifiable {
 
 private struct GeminiStarShape: Shape {
     func path(in rect: CGRect) -> Path {
-        let w = rect.width, h = rect.height
-        let cx = rect.midX, cy = rect.midY
+        let sx = rect.width / 24, sy = rect.height / 24
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
+        }
         var p = Path()
-        p.move(to: CGPoint(x: cx, y: rect.minY + h * 0.04))
-        p.addCurve(
-            to: CGPoint(x: rect.maxX - w * 0.04, y: cy),
-            control1: CGPoint(x: cx, y: rect.minY + h * 0.37),
-            control2: CGPoint(x: rect.minX + w * 0.63, y: cy)
-        )
-        p.addCurve(
-            to: CGPoint(x: cx, y: rect.maxY - h * 0.04),
-            control1: CGPoint(x: rect.minX + w * 0.63, y: cy),
-            control2: CGPoint(x: cx, y: rect.minY + h * 0.63)
-        )
-        p.addCurve(
-            to: CGPoint(x: rect.minX + w * 0.04, y: cy),
-            control1: CGPoint(x: cx, y: rect.minY + h * 0.63),
-            control2: CGPoint(x: rect.minX + w * 0.37, y: cy)
-        )
-        p.addCurve(
-            to: CGPoint(x: cx, y: rect.minY + h * 0.04),
-            control1: CGPoint(x: rect.minX + w * 0.37, y: cy),
-            control2: CGPoint(x: cx, y: rect.minY + h * 0.37)
-        )
+        p.move(to: pt(20.616, 10.835))
+        p.addCurve(to: pt(16.166, 7.834), control1: pt(18.955, 10.128), control2: pt(17.444, 9.109))
+        p.addCurve(to: pt(12.488, 1.382), control1: pt(14.386, 6.05), control2: pt(13.116, 3.822))
+        p.addCurve(to: pt(12, 1.003), control1: pt(12.432, 1.16), control2: pt(12.23, 1.003))
+        p.addCurve(to: pt(11.513, 1.382), control1: pt(11.771, 1.003), control2: pt(11.569, 1.16))
+        p.addCurve(to: pt(7.834, 7.834), control1: pt(10.884, 3.822), control2: pt(9.613, 6.05))
+        p.addCurve(to: pt(3.384, 10.835), control1: pt(6.556, 9.109), control2: pt(5.045, 10.128))
+        p.addCurve(to: pt(1.382, 11.513), control1: pt(2.734, 11.115), control2: pt(2.066, 11.34))
+        p.addCurve(to: pt(1, 12.001), control1: pt(1.158, 11.568), control2: pt(1, 11.77))
+        p.addCurve(to: pt(1.382, 12.488), control1: pt(1, 12.231), control2: pt(1.158, 12.433))
+        p.addCurve(to: pt(3.384, 13.165), control1: pt(2.066, 12.66), control2: pt(2.732, 12.885))
+        p.addCurve(to: pt(7.834, 16.166), control1: pt(5.045, 13.872), control2: pt(6.556, 14.891))
+        p.addCurve(to: pt(11.513, 22.619), control1: pt(9.614, 17.95), control2: pt(10.885, 20.178))
+        p.addCurve(to: pt(12, 23.001), control1: pt(11.568, 22.843), control2: pt(11.77, 23.001))
+        p.addCurve(to: pt(12.488, 22.619), control1: pt(12.231, 23.001), control2: pt(12.433, 22.843))
+        p.addCurve(to: pt(13.165, 20.616), control1: pt(12.66, 21.934), control2: pt(12.885, 21.268))
+        p.addCurve(to: pt(16.166, 16.166), control1: pt(13.872, 18.955), control2: pt(14.891, 17.444))
+        p.addCurve(to: pt(22.619, 12.488), control1: pt(17.95, 14.386), control2: pt(20.178, 13.116))
+        p.addCurve(to: pt(22.998, 12), control1: pt(22.841, 12.432), control2: pt(22.998, 12.23))
+        p.addCurve(to: pt(22.619, 11.513), control1: pt(22.998, 11.771), control2: pt(22.841, 11.569))
+        p.addCurve(to: pt(20.616, 10.835), control1: pt(21.934, 11.341), control2: pt(21.265, 11.114))
         p.closeSubpath()
         return p
     }
@@ -401,15 +403,85 @@ private struct DeepSeekWhaleShape: Shape {
             CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
         }
         var p = Path()
-        p.move(to: pt(2.2, 14.2))
-        p.addCurve(to: pt(9.2, 5.6), control1: pt(2.0, 9.2), control2: pt(4.8, 5.6))
-        p.addCurve(to: pt(17.4, 11.4), control1: pt(13.2, 5.6), control2: pt(15.2, 9.0))
-        p.addCurve(to: pt(21.6, 7.2), control1: pt(19.0, 10.6), control2: pt(20.6, 8.6))
-        p.addCurve(to: pt(20.4, 12.6), control1: pt(22.2, 9.2), control2: pt(21.6, 11.2))
-        p.addCurve(to: pt(22.4, 15.2), control1: pt(21.5, 13.0), control2: pt(22.4, 14.0))
-        p.addCurve(to: pt(17.6, 15.0), control1: pt(21.0, 15.8), control2: pt(19.2, 15.6))
-        p.addCurve(to: pt(9.6, 19.2), control1: pt(15.4, 17.6), control2: pt(12.8, 19.2))
-        p.addCurve(to: pt(2.2, 14.2), control1: pt(5.4, 19.2), control2: pt(2.4, 17.2))
+        p.move(to: pt(23.748, 4.482))
+        p.addCurve(to: pt(23.236, 4.716), control1: pt(23.494, 4.358), control2: pt(23.384, 4.595))
+        p.addCurve(to: pt(23.099, 4.852), control1: pt(23.185, 4.755), control2: pt(23.142, 4.806))
+        p.addCurve(to: pt(21.726, 5.478), control1: pt(22.727, 5.249), control2: pt(22.293, 5.509))
+        p.addCurve(to: pt(19.563, 6.326), control1: pt(20.897, 5.432), control2: pt(20.189, 5.692))
+        p.addCurve(to: pt(18.316, 4.778), control1: pt(19.43, 5.544), control2: pt(18.988, 5.078))
+        p.addCurve(to: pt(17.361, 4.128), control1: pt(17.964, 4.622), control2: pt(17.608, 4.467))
+        p.addCurve(to: pt(17.056, 3.354), control1: pt(17.189, 3.887), control2: pt(17.142, 3.618))
+        p.addCurve(to: pt(16.763, 3.004), control1: pt(17.001, 3.194), control2: pt(16.946, 3.031))
+        p.addCurve(to: pt(16.407, 3.28), control1: pt(16.563, 2.973), control2: pt(16.485, 3.14))
+        p.addCurve(to: pt(15.985, 5.12), control1: pt(16.094, 3.852), control2: pt(15.973, 4.482))
+        p.addCurve(to: pt(17.823, 8.513), control1: pt(16.012, 6.556), control2: pt(16.618, 7.7))
+        p.addCurve(to: pt(17.952, 8.836), control1: pt(17.96, 8.606), control2: pt(17.995, 8.7))
+        p.addCurve(to: pt(17.686, 9.669), control1: pt(17.87, 9.116), control2: pt(17.772, 9.388))
+        p.addCurve(to: pt(17.357, 9.809), control1: pt(17.631, 9.848), control2: pt(17.549, 9.886))
+        p.addCurve(to: pt(15.621, 8.629), control1: pt(16.708, 9.53), control2: pt(16.119, 9.13))
+        p.addCurve(to: pt(13.024, 6.171), control1: pt(14.764, 7.801), control2: pt(13.99, 6.887))
+        p.addCurve(to: pt(12.335, 5.7), control1: pt(12.8, 6.006), control2: pt(12.57, 5.849))
+        p.addCurve(to: pt(12.723, 3.864), control1: pt(11.35, 4.743), control2: pt(12.465, 3.957))
+        p.addCurve(to: pt(11.944, 3.436), control1: pt(12.993, 3.766), control2: pt(12.816, 3.432))
+        p.addCurve(to: pt(9.257, 4.12), control1: pt(11.072, 3.44), control2: pt(10.274, 3.731))
+        p.addCurve(to: pt(8.792, 4.257), control1: pt(9.106, 4.178), control2: pt(8.95, 4.224))
+        p.addCurve(to: pt(5.909, 4.155), control1: pt(7.842, 4.078), control2: pt(6.87, 4.044))
+        p.addCurve(to: pt(1.412, 6.778), control1: pt(4.024, 4.365), control2: pt(2.519, 5.257))
+        p.addCurve(to: pt(0.152, 12.85), control1: pt(0.082, 8.606), control2: pt(-0.231, 10.684))
+        p.addCurve(to: pt(3.512, 18.503), control1: pt(0.555, 15.134), control2: pt(1.721, 17.025))
+        p.addCurve(to: pt(9.95, 20.643), control1: pt(5.37, 20.036), control2: pt(7.509, 20.787))
+        p.addCurve(to: pt(14.944, 18.783), control1: pt(11.432, 20.558), control2: pt(13.083, 20.359))
+        p.addCurve(to: pt(16.724, 19.18), control1: pt(15.414, 19.017), control2: pt(15.906, 19.11))
+        p.addCurve(to: pt(18.429, 19.052), control1: pt(17.354, 19.239), control2: pt(17.96, 19.15))
+        p.addCurve(to: pt(18.848, 18.091), control1: pt(19.164, 18.896), control2: pt(19.113, 18.215))
+        p.addCurve(to: pt(16.735, 17.165), control1: pt(16.693, 17.087), control2: pt(17.166, 17.496))
+        p.addCurve(to: pt(20.127, 10.162), control1: pt(17.831, 15.869), control2: pt(19.481, 14.523))
+        p.addCurve(to: pt(20.127, 9.317), control1: pt(20.177, 9.815), control2: pt(20.134, 9.597))
+        p.addCurve(to: pt(20.357, 9.061), control1: pt(20.123, 9.147), control2: pt(20.162, 9.08))
+        p.addCurve(to: pt(21.902, 8.586), control1: pt(20.898, 9.005), control2: pt(21.423, 8.844))
+        p.addCurve(to: pt(23.995, 5.069), control1: pt(23.298, 7.823), control2: pt(23.862, 6.571))
+        p.addCurve(to: pt(23.748, 4.481), control1: pt(24.015, 4.839), control2: pt(23.991, 4.602))
+        p.closeSubpath()
+        p.move(to: pt(11.581, 18))
+        p.addCurve(to: pt(8.061, 15.84), control1: pt(9.492, 16.358), control2: pt(8.479, 15.817))
+        p.addCurve(to: pt(7.826, 16.603), control1: pt(7.669, 15.864), control2: pt(7.74, 16.311))
+        p.addCurve(to: pt(8.197, 17.342), control1: pt(7.916, 16.891), control2: pt(8.033, 17.089))
+        p.addCurve(to: pt(8.084, 17.945), control1: pt(8.311, 17.509), control2: pt(8.389, 17.758))
+        p.addCurve(to: pt(6.187, 17.778), control1: pt(7.411, 18.361), control2: pt(6.242, 17.805))
+        p.addCurve(to: pt(2.886, 14.471), control1: pt(4.826, 16.976), control2: pt(3.687, 15.918))
+        p.addCurve(to: pt(1.588, 9.989), control1: pt(2.112, 13.078), control2: pt(1.662, 11.584))
+        p.addCurve(to: pt(2.065, 9.397), control1: pt(1.568, 9.603), control2: pt(1.681, 9.467))
+        p.addCurve(to: pt(3.594, 9.358), control1: pt(2.569, 9.301), control2: pt(3.086, 9.287))
+        p.addCurve(to: pt(9.062, 12.132), control1: pt(5.726, 9.67), control2: pt(7.54, 10.623))
+        p.addCurve(to: pt(11.264, 15.023), control1: pt(9.93, 12.992), control2: pt(10.587, 14.019))
+        p.addCurve(to: pt(13.744, 17.937), control1: pt(11.984, 16.089), control2: pt(12.758, 17.105))
+        p.addCurve(to: pt(14.635, 18.614), control1: pt(14.092, 18.229), control2: pt(14.369, 18.451))
+        p.addCurve(to: pt(11.581, 18), control1: pt(13.833, 18.704), control2: pt(12.495, 18.724))
+        p.closeSubpath()
+        p.move(to: pt(12.581, 11.56))
+        p.addCurve(to: pt(12.713, 11.307), control1: pt(12.581, 11.459), control2: pt(12.63, 11.365))
+        p.addCurve(to: pt(12.996, 11.273), control1: pt(12.796, 11.25), control2: pt(12.902, 11.237))
+        p.addCurve(to: pt(13.196, 11.561), control1: pt(13.117, 11.316), control2: pt(13.198, 11.432))
+        p.addCurve(to: pt(13.105, 11.779), control1: pt(13.196, 11.643), control2: pt(13.164, 11.722))
+        p.addCurve(to: pt(12.886, 11.868), control1: pt(13.047, 11.837), control2: pt(12.968, 11.869))
+        p.addCurve(to: pt(12.669, 11.778), control1: pt(12.805, 11.868), control2: pt(12.726, 11.836))
+        p.addCurve(to: pt(12.582, 11.56), control1: pt(12.612, 11.72), control2: pt(12.581, 11.641))
+        p.closeSubpath()
+        p.move(to: pt(15.691, 13.156))
+        p.addCurve(to: pt(15.101, 13.316), control1: pt(15.491, 13.237), control2: pt(15.292, 13.307))
+        p.addCurve(to: pt(14.303, 13.062), control1: pt(14.814, 13.326), control2: pt(14.532, 13.236))
+        p.addCurve(to: pt(13.751, 12.304), control1: pt(14.029, 12.832), control2: pt(13.833, 12.704))
+        p.addCurve(to: pt(13.767, 11.716), control1: pt(13.723, 12.109), control2: pt(13.728, 11.91))
+        p.addCurve(to: pt(13.528, 10.989), control1: pt(13.837, 11.389), control2: pt(13.759, 11.179))
+        p.addCurve(to: pt(12.84, 10.79), control1: pt(13.341, 10.833), control2: pt(13.102, 10.79))
+        p.addCurve(to: pt(12.586, 10.712), control1: pt(12.75, 10.785), control2: pt(12.663, 10.758))
+        p.addCurve(to: pt(12.472, 10.354), control1: pt(12.476, 10.658), control2: pt(12.386, 10.522))
+        p.addCurve(to: pt(12.664, 10.144), control1: pt(12.5, 10.3), control2: pt(12.632, 10.168))
+        p.addCurve(to: pt(13.81, 10.16), control1: pt(13.02, 9.942), control2: pt(13.431, 10.008))
+        p.addCurve(to: pt(14.811, 10.942), control1: pt(14.162, 10.304), control2: pt(14.428, 10.568))
+        p.addCurve(to: pt(15.496, 11.856), control1: pt(15.202, 11.393), control2: pt(15.273, 11.518))
+        p.addCurve(to: pt(15.941, 12.704), control1: pt(15.672, 12.121), control2: pt(15.832, 12.393))
+        p.addCurve(to: pt(15.691, 13.156), control1: pt(16.008, 12.899), control2: pt(15.922, 13.058))
         p.closeSubpath()
         return p
     }
@@ -423,26 +495,46 @@ struct AIProviderLogo: View {
         Group {
             switch provider {
             case .deepseek:
-                ZStack {
-                    DeepSeekWhaleShape()
-                        .fill(Color(red: 0.36, green: 0.50, blue: 0.98))
-                    Circle()
-                        .fill(Color.canvas)
-                        .frame(width: size * 0.13, height: size * 0.13)
-                        .offset(x: -size * 0.21, y: -size * 0.02)
-                }
+                DeepSeekWhaleShape()
+                    .fill(Color(red: 77/255, green: 107/255, blue: 254/255))
             case .gemini:
-                GeminiStarShape()
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.38, green: 0.62, blue: 0.98),
-                                Color(red: 0.66, green: 0.52, blue: 0.94)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
+                ZStack {
+                    GeminiStarShape()
+                        .fill(Color(red: 49/255, green: 134/255, blue: 255/255))
+                    GeminiStarShape()
+                        .fill(
+                            LinearGradient(
+                                stops: [
+                                    .init(color: Color(red: 8/255, green: 185/255, blue: 98/255), location: 0),
+                                    .init(color: Color(red: 8/255, green: 185/255, blue: 98/255).opacity(0), location: 1)
+                                ],
+                                startPoint: UnitPoint(x: 7/24, y: 15.5/24),
+                                endPoint: UnitPoint(x: 11/24, y: 12/24)
+                            )
                         )
-                    )
+                    GeminiStarShape()
+                        .fill(
+                            LinearGradient(
+                                stops: [
+                                    .init(color: Color(red: 249/255, green: 69/255, blue: 67/255), location: 0),
+                                    .init(color: Color(red: 249/255, green: 69/255, blue: 67/255).opacity(0), location: 1)
+                                ],
+                                startPoint: UnitPoint(x: 8/24, y: 5.5/24),
+                                endPoint: UnitPoint(x: 11.5/24, y: 11/24)
+                            )
+                        )
+                    GeminiStarShape()
+                        .fill(
+                            LinearGradient(
+                                stops: [
+                                    .init(color: Color(red: 250/255, green: 188/255, blue: 18/255), location: 0),
+                                    .init(color: Color(red: 250/255, green: 188/255, blue: 18/255).opacity(0), location: 0.46)
+                                ],
+                                startPoint: UnitPoint(x: 3.5/24, y: 13.5/24),
+                                endPoint: UnitPoint(x: 17.5/24, y: 12/24)
+                            )
+                        )
+                }
             }
         }
         .frame(width: size, height: size)
