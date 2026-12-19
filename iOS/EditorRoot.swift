@@ -11,7 +11,7 @@ struct EditorRoot: View {
     var body: some View {
         Group {
             if let model = holder.model { EditorWorkspace(model:model,services:model.services as! IOSPlatformServices) }
-            else { ProgressView().frame(maxWidth:.infinity,maxHeight:.infinity).background(Color.canvas) }
+            else { ZStack { PaperSurface(); BookOpeningShimmer() } }
         }.tint(.acPink).task { holder.start() }
     }
 }
@@ -882,6 +882,7 @@ struct DetailBody: View {
     @Binding var showingOutline: Bool
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var shareURL: URL?
+    @State private var copiedImage = false
     @State private var showRefDrawer = false
     @State private var refDrawerKey = "JD"
     @State private var pencilActive = false
@@ -998,13 +999,72 @@ struct DetailBody: View {
             if currentRefs.isEmpty { showRefDrawer = false }
             else if !currentRefs.contains(where: { $0.key == refDrawerKey }), let first = currentRefs.first { refDrawerKey = first.key }
         }
-        .confirmationDialog("",isPresented:Binding(get:{ host.imageMenu != nil },set:{ if !$0 { host.imageMenu = nil } })) {
+        .overlay {
             if let menu = host.imageMenu, let url = model.index?.resolve(menu.target,from:menu.page) {
-                Button(model.localized("拷贝图片")) { model.copyImage(menu.target,from:menu.page) }
-                Button(model.localized("分享…")) { shareURL = url }
-                Button(model.localized("在“文件”中显示")) { if let files = URL(string:"shareddocuments://" + url.path.addingPercentEncoding(withAllowedCharacters:.urlPathAllowed)!) { UIApplication.shared.open(files) } }
+                ZStack(alignment:.bottom) {
+                    Color.black.opacity(0.18)
+                        .ignoresSafeArea()
+                        .onTapGesture { host.imageMenu = nil; copiedImage = false }
+                    HStack(spacing:16) {
+                        Button {
+                            model.copyImage(menu.target,from:menu.page)
+                            UIImpactFeedbackGenerator(style:.light).impactOccurred()
+                            copiedImage = true
+                            DispatchQueue.main.asyncAfter(deadline:.now() + 0.55) {
+                                copiedImage = false
+                                host.imageMenu = nil
+                            }
+                        } label: {
+                            Image(systemName:copiedImage ? "checkmark" : "doc.on.doc")
+                                .font(.system(size:19,weight:.semibold))
+                                .foregroundStyle(copiedImage ? Color.acPink : Color.ink)
+                                .contentTransition(.symbolEffect(.replace))
+                                .frame(width:46,height:46)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+
+                        Rectangle().fill(Color.faint).frame(width:1,height:22)
+
+                        Button {
+                            host.imageMenu = nil
+                            shareURL = url
+                        } label: {
+                            Image(systemName:"square.and.arrow.up")
+                                .font(.system(size:19,weight:.semibold))
+                                .foregroundStyle(Color.ink)
+                                .frame(width:46,height:46)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+
+                        Rectangle().fill(Color.faint).frame(width:1,height:22)
+
+                        Button {
+                            host.imageMenu = nil
+                            if let files = URL(string:"shareddocuments://" + url.path.addingPercentEncoding(withAllowedCharacters:.urlPathAllowed)!) {
+                                UIApplication.shared.open(files)
+                            }
+                        } label: {
+                            Image(systemName:"folder")
+                                .font(.system(size:19,weight:.semibold))
+                                .foregroundStyle(Color.ink)
+                                .frame(width:46,height:46)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal,14)
+                    .padding(.vertical,6)
+                    .background(.ultraThinMaterial,in:Capsule())
+                    .overlay(Capsule().strokeBorder(Color.faint,lineWidth:1))
+                    .shadow(color:.black.opacity(0.2),radius:16,y:6)
+                    .padding(.bottom,44)
+                }
+                .transition(.opacity.combined(with:.scale(scale:0.92)))
             }
         }
+        .animation(.spring(response:0.24,dampingFraction:0.82),value:host.imageMenu != nil)
         .sheet(item:Binding(get:{ shareURL.map(SharedFile.init) },set:{ shareURL = $0?.url })) { ShareSheet(url:$0.url) }
     }
     @ViewBuilder private var content: some View {

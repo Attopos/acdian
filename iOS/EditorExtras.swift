@@ -93,7 +93,12 @@ struct EditableCardIndex: View {
                             }
                         }
                     }.padding(.horizontal,16).padding(.bottom,24)
-                    if shown.isEmpty { Text(model.localized(current == Self.starred && needle.isEmpty ? "还没有收藏。点卡片右上角的星标收藏。" : "没有找到匹配的文件")).font(.footnote).foregroundStyle(.tertiary).padding(.top,40) }
+                    if shown.isEmpty {
+                        Image(systemName:current == Self.starred && needle.isEmpty ? "star" : "magnifyingglass")
+                            .font(.system(size:28,weight:.ultraLight))
+                            .foregroundStyle(Color.acPink.opacity(0.55))
+                            .padding(.top,56)
+                    }
                 }
             }
             .background(Color.canvas)
@@ -278,7 +283,9 @@ struct OutlineList: View {
             }
         }.frame(minWidth:280,minHeight:320).overlay {
             if model.headings.isEmpty {
-                ContentUnavailableView(model.localized("这篇笔记还没有标题"),systemImage:"list.bullet.indent")
+                Image(systemName:"list.bullet.indent")
+                    .font(.system(size:30,weight:.ultraLight))
+                    .foregroundStyle(.secondary.opacity(0.6))
             }
         }
     }

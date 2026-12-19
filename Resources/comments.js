@@ -710,7 +710,7 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     }
     if(this.pendingAI.has(thread.id)) {
       const wait=document.createElement('div');wait.className='cm-comment-reply is-ai cm-comment-thinking';
-      wait.innerHTML=deepseekIcon+'<span>'+(language.startsWith('zh')?'@deepseek 思考中…':'@deepseek thinking…')+'</span>';
+      wait.innerHTML=deepseekIcon+'<span class="cm-ai-dots"><i></i><i></i><i></i></span>';
       items.push(wait);
     }
     card.replies.replaceChildren(...items);

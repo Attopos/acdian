@@ -116,11 +116,12 @@ class CodeHeadWidget extends WidgetType {
     lang.addEventListener('click',()=>{if(view.state.facet(EditorView.editable))openLanguageMenu(view,lang,head);});
     const wrap=button('cm-code-wrapper',codeIcons.wrap,host.uiText(state,this.wrap?'codeUnwrap':'codeWrap'));
     wrap.addEventListener('click',()=>{const node=fenceAt(view,head);if(node)view.dispatch({effects:codePrefEffect.of({pos:view.state.doc.lineAt(node.from).from,pref:{wrap:!this.wrap}})});});
-    const copy=button('cm-code-copy',codeIcons.copy,host.uiText(state,'copy'));
+    const copy=button('cm-code-copy',codeIcons.copy,'');
     copy.addEventListener('click',()=>{
       const node=fenceAt(view,head);if(!node)return;
       const text=node.getChild('CodeText');host.post({type:'copy',text:text?view.state.sliceDoc(text.from,text.to):''});
-      copy.lastChild.textContent=host.uiText(view.state,'copied');setTimeout(()=>{copy.lastChild.textContent=host.uiText(view.state,'copy');},1200);
+      copy.firstChild.innerHTML=codeIcons.check;copy.classList.add('is-copied');
+      setTimeout(()=>{copy.firstChild.innerHTML=codeIcons.copy;copy.classList.remove('is-copied');},1200);
     });
     const sep=()=>{const s=document.createElement('span');s.className='cm-code-sep';return s;};
     const tools=document.createElement('div');tools.className='cm-code-actions';tools.append(lang,sep(),wrap,sep(),copy);
