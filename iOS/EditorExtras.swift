@@ -375,6 +375,7 @@ struct SettingsSheet: View {
                 }
             }
             .navigationTitle(model.localized("设置")).navigationBarTitleDisplayMode(.inline)
+            .onAppear { apiKey = AIKeychain.load(vaultRoot:model.index?.root) }
             .toolbar { ToolbarItem(placement:.confirmationAction) { Button(model.localized("好")) { dismiss() } } }
         }
     }

@@ -125,7 +125,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
 @MainActor final class AppModel: ObservableObject {
     let services: PlatformServices = makePlatformServices()
     let chrome = EditorChromeState()
-    @Published var index: VaultIndex? { didSet { indexGeneration &+= 1; followSplitEntry(); findLeftComments() } }
+    @Published var index: VaultIndex? { didSet { indexGeneration &+= 1; followSplitEntry(); findLeftComments(); aiKeyConfigured = !AIKeychain.load(vaultRoot:index?.root).isEmpty } }
     private(set) var indexGeneration = 0
     @Published var loading = false {
         didSet { if oldValue && !loading { scheduleAutosave() } }
@@ -253,10 +253,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     @Published var aiKeyConfigured: Bool = !AIKeychain.load().isEmpty
     func saveAIKey(_ key: String) {
-        AIKeychain.save(key)
-        aiKeyConfigured = !AIKeychain.load().isEmpty
+        AIKeychain.save(key,vaultRoot:index?.root)
+        aiKeyConfigured = !AIKeychain.load(vaultRoot:index?.root).isEmpty
     }
-    var aiConfig: AIConfig { AIConfig(baseURL:aiBaseURL,model:aiModel,apiKey:AIKeychain.load()) }
+    var aiConfig: AIConfig { AIConfig(baseURL:aiBaseURL,model:aiModel,apiKey:AIKeychain.load(vaultRoot:index?.root)) }
     @Published var aiSummaryTitle: String?
     @Published var aiSummaryBody: String = ""
     @Published var aiSummaryLoading = false

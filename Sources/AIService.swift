@@ -5,21 +5,45 @@ import AppKit
 #endif
 
 enum AIKeychain {
-    private static var fileURL: URL {
+    private static var localFileURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         return base.appendingPathComponent("ACdian", isDirectory: true).appendingPathComponent("ai-key")
     }
 
-    static func load() -> String {
-        guard let data = try? Data(contentsOf: fileURL),
+    private static func cloudFileURL(vaultRoot: URL? = nil) -> URL? {
+        if let root = vaultRoot,
+           root.path.contains("Mobile Documents/iCloud~com~acdian~reader"),
+           root.lastPathComponent == "Documents" {
+            return root.deletingLastPathComponent()
+                .appendingPathComponent("Config", isDirectory: true)
+                .appendingPathComponent("ai-key")
+        }
+        #if os(macOS)
+        let container = URL(fileURLWithPath: NSHomeDirectory())
+            .appendingPathComponent("Library/Mobile Documents/iCloud~com~acdian~reader", isDirectory: true)
+        if FileManager.default.fileExists(atPath: container.path) {
+            return container.appendingPathComponent("Config", isDirectory: true).appendingPathComponent("ai-key")
+        }
+        #endif
+        return nil
+    }
+
+    private static func readKey(at url: URL) -> String {
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: url.path) {
+            let placeholder = url.deletingLastPathComponent().appendingPathComponent("." + url.lastPathComponent + ".icloud")
+            if fm.fileExists(atPath: placeholder.path) {
+                try? fm.startDownloadingUbiquitousItem(at: url)
+            }
+            return ""
+        }
+        guard let data = try? Data(contentsOf: url),
               let text = String(data: data, encoding: .utf8) else { return "" }
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    static func save(_ value: String) {
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        let url = fileURL
+    private static func writeKey(_ trimmed: String, to url: URL) {
         let fm = FileManager.default
         if trimmed.isEmpty {
             try? fm.removeItem(at: url)
@@ -30,6 +54,32 @@ enum AIKeychain {
         if let data = trimmed.data(using: .utf8) {
             try? data.write(to: url, options: .atomic)
             try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        }
+    }
+
+    static func load(vaultRoot: URL? = nil) -> String {
+        let local = readKey(at: localFileURL)
+        if !local.isEmpty {
+            if let cloud = cloudFileURL(vaultRoot: vaultRoot), !FileManager.default.fileExists(atPath: cloud.path) {
+                writeKey(local, to: cloud)
+            }
+            return local
+        }
+        if let cloud = cloudFileURL(vaultRoot: vaultRoot) {
+            let synced = readKey(at: cloud)
+            if !synced.isEmpty {
+                writeKey(synced, to: localFileURL)
+                return synced
+            }
+        }
+        return ""
+    }
+
+    static func save(_ value: String, vaultRoot: URL? = nil) {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        writeKey(trimmed, to: localFileURL)
+        if let cloud = cloudFileURL(vaultRoot: vaultRoot) {
+            writeKey(trimmed, to: cloud)
         }
     }
 }
