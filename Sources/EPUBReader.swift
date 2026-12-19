@@ -3032,8 +3032,8 @@ struct EPUBPane: View {
                     Button { prefs.theme = mode } label: {
                         VStack(spacing:3) {
                             HStack(alignment:.firstTextBaseline,spacing:1) {
-                                Text("大").font(.system(size:19,weight:prefs.boldText ? .semibold : .medium,design:.serif))
-                                Text("小").font(.system(size:12,weight:prefs.boldText ? .semibold : .regular,design:.serif))
+                                Text(model.localized("大")).font(.system(size:19,weight:prefs.boldText ? .semibold : .medium,design:.serif))
+                                Text(model.localized("小")).font(.system(size:12,weight:prefs.boldText ? .semibold : .regular,design:.serif))
                             }
                             .foregroundStyle(pal.fg)
                             Text(model.localized(mode.label))
@@ -3113,8 +3113,8 @@ struct EPUBPane: View {
                     }
 
                     HStack(alignment:.firstTextBaseline,spacing:2) {
-                        Text("大").font(.system(size:26,weight:prefs.boldText ? .bold : .medium,design:.serif))
-                        Text("小").font(.system(size:14,weight:prefs.boldText ? .semibold : .regular,design:.serif))
+                        Text(model.localized("大")).font(.system(size:26,weight:prefs.boldText ? .bold : .medium,design:.serif))
+                        Text(model.localized("小")).font(.system(size:14,weight:prefs.boldText ? .semibold : .regular,design:.serif))
                     }
                     .foregroundStyle(pal.fg)
                     .padding(.top,4)

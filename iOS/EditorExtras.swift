@@ -321,6 +321,30 @@ struct SettingsSheet: View {
         NavigationStack {
             Form {
                 Section {
+                    HStack {
+                        Label(model.localized("外观"),systemImage:"circle.lefthalf.filled")
+                        Spacer()
+                        HStack(spacing:2) {
+                            ForEach(AppAppearance.allCases) { option in
+                                let selected = model.appearance == option
+                                Button {
+                                    withAnimation(.easeInOut(duration:0.18)) { model.appearance = option }
+                                } label: {
+                                    Image(systemName:option.icon)
+                                        .font(.system(size:13,weight:selected ? .semibold : .regular))
+                                        .foregroundStyle(selected ? Color.acPink : .secondary)
+                                        .frame(width:34,height:28)
+                                        .background(selected ? Color.acPink.opacity(0.14) : .clear,in:RoundedRectangle(cornerRadius:7,style:.continuous))
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(model.localized(option.title))
+                            }
+                        }
+                        .padding(2)
+                        .background(Color.wash,in:RoundedRectangle(cornerRadius:9,style:.continuous))
+                    }
+
                     Picker(selection:$model.language) {
                         ForEach(AppLanguage.allCases) { Text($0.name).tag($0) }
                     } label: {
@@ -328,27 +352,45 @@ struct SettingsSheet: View {
                     }
                     .pickerStyle(.menu)
 
-                    Picker(selection:$model.appearance) {
-                        ForEach(AppAppearance.allCases) { Text(model.localized($0.title)).tag($0) }
-                    } label: {
-                        Label(model.localized("外观"),systemImage:"circle.lefthalf.filled")
-                    }
-                    .pickerStyle(.menu)
-
-                    Picker(selection:$icon) {
-                        ForEach(AppIconStyle.allCases) { Text(model.localized($0.title)).tag($0) }
-                    } label: {
+                    HStack {
                         Label(model.localized("图标"),systemImage:"app.badge")
-                    }
-                    .pickerStyle(.menu)
-                    .onChange(of:icon) { _,style in
-                        UIApplication.shared.setAlternateIconName(style == .black ? "AppIconBlack" : nil)
+                        Spacer()
+                        HStack(spacing:8) {
+                            ForEach(AppIconStyle.allCases) { style in
+                                let selected = icon == style
+                                Button {
+                                    icon = style
+                                    UIApplication.shared.setAlternateIconName(style == .black ? "AppIconBlack" : nil)
+                                } label: {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius:5.5,style:.continuous)
+                                            .fill(style == .black ? Color(red:0.10,green:0.10,blue:0.12) : Color.acPink)
+                                            .frame(width:22,height:22)
+                                        Text("A")
+                                            .font(.system(size:12,weight:.semibold,design:.serif))
+                                            .foregroundStyle(style == .black ? Color.acPink : Color.white)
+                                    }
+                                    .padding(2)
+                                    .overlay(RoundedRectangle(cornerRadius:7,style:.continuous).strokeBorder(selected ? Color.acPink : .clear,lineWidth:1.5))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(model.localized(style.title))
+                            }
+                        }
                     }
                 }
 
                 Section("AI") {
                     providerLink(.deepseek,key:$apiKey)
                     providerLink(.gemini,key:$geminiKey)
+                }
+
+                Section(model.localized("提示词")) {
+                    ForEach(AIScenario.allCases) { scenario in
+                        NavigationLink(model.localized(scenario.title)) {
+                            IOSScenarioPromptEditorView(model:model,scenario:scenario)
+                        }
+                    }
                 }
 
                 Section {
@@ -376,7 +418,6 @@ struct SettingsSheet: View {
     }
 
     @ViewBuilder private func providerLink(_ provider: AIProviderKind, key: Binding<String>) -> some View {
-        let configured = !key.wrappedValue.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
         NavigationLink {
             IOSAIProviderDetailView(model:model,provider:provider,apiKey:key)
         } label: {
@@ -384,12 +425,6 @@ struct SettingsSheet: View {
                 AIProviderLogo(provider:provider,size:20)
                 Text(provider.name)
                     .foregroundStyle(Color.ink)
-                Spacer(minLength:8)
-                if configured {
-                    Circle()
-                        .fill(Color.green)
-                        .frame(width:6.5,height:6.5)
-                }
             }
         }
     }
@@ -426,7 +461,6 @@ private struct IOSAIProviderDetailView: View {
     var body: some View {
         let current = modelBinding.wrappedValue.trimmingCharacters(in:.whitespacesAndNewlines)
         let options = provider.presets.contains(current) || current.isEmpty ? provider.presets : [current] + provider.presets
-        let promptsCustomized = provider.scenarios.contains { model.isCustomPrompt(for:$0) }
 
         Form {
             Section {
@@ -470,7 +504,7 @@ private struct IOSAIProviderDetailView: View {
                 }
             }
 
-            Section(model.localized("模型")) {
+            Section {
                 Picker(model.localized("模型"),selection:Binding(
                     get:{ current.isEmpty ? (provider.presets.first ?? "") : current },
                     set:{ modelBinding.wrappedValue = $0 }
@@ -483,19 +517,6 @@ private struct IOSAIProviderDetailView: View {
             }
 
             Section {
-                NavigationLink {
-                    IOSPromptsEditorView(model:model,provider:provider)
-                } label: {
-                    HStack(spacing:6) {
-                        Text("Prompts")
-                        if promptsCustomized {
-                            Circle()
-                                .fill(Color.acPink)
-                                .frame(width:5,height:5)
-                        }
-                    }
-                }
-
                 NavigationLink(model.localized("高级")) {
                     Form {
                         Section("Base URL") {
@@ -556,55 +577,28 @@ private struct IOSAIProviderDetailView: View {
     }
 }
 
-private struct IOSPromptsEditorView: View {
+private struct IOSScenarioPromptEditorView: View {
     @ObservedObject var model: AppModel
-    let provider: AIProviderKind
-    @State private var selectedScenario: AIScenario
-
-    init(model: AppModel, provider: AIProviderKind) {
-        self.model = model
-        self.provider = provider
-        self._selectedScenario = State(initialValue:provider.scenarios.first ?? .comment)
-    }
-
-    private var activeScenario: AIScenario {
-        provider.scenarios.count == 1
-            ? provider.scenarios[0]
-            : (provider.scenarios.contains(selectedScenario) ? selectedScenario : (provider.scenarios.first ?? .comment))
-    }
+    let scenario: AIScenario
 
     var body: some View {
-        VStack(spacing:0) {
-            if provider.scenarios.count > 1 {
-                Picker("",selection:$selectedScenario) {
-                    ForEach(provider.scenarios) { item in
-                        Text(model.localized(item.title)).tag(item)
+        TextEditor(text:model.promptBinding(for:scenario))
+            .font(.system(.body,design:.monospaced))
+            .padding(.horizontal,12)
+            .padding(.vertical,8)
+            .frame(maxWidth:.infinity,maxHeight:.infinity)
+            .background(Color.canvas)
+            .navigationTitle(model.localized(scenario.title))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if model.isCustomPrompt(for:scenario) {
+                    ToolbarItem(placement:.topBarTrailing) {
+                        Button(model.localized("恢复默认")) {
+                            model.resetPrompt(for:scenario)
+                        }
+                        .foregroundStyle(Color.acPink)
                     }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .padding(.horizontal,16)
-                .padding(.vertical,10)
             }
-
-            TextEditor(text:model.promptBinding(for:activeScenario))
-                .font(.system(.body,design:.monospaced))
-                .padding(.horizontal,12)
-                .padding(.vertical,8)
-                .frame(maxWidth:.infinity,maxHeight:.infinity)
-        }
-        .background(Color.canvas)
-        .navigationTitle("Prompts")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if model.isCustomPrompt(for:activeScenario) {
-                ToolbarItem(placement:.topBarTrailing) {
-                    Button(model.localized("恢复默认")) {
-                        model.resetPrompt(for:activeScenario)
-                    }
-                    .foregroundStyle(Color.acPink)
-                }
-            }
-        }
     }
 }

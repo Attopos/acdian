@@ -122,18 +122,18 @@ struct JDReferenceDrawer: View {
                     }
                     .buttonStyle(.borderless)
                     .foregroundStyle(isEditing ? Color.acPink : .secondary)
-                    .help(isEditing ? "完成编辑" : "编辑")
+                    .help(model.localized(isEditing ? "完成编辑" : "编辑"))
                 }
                 if let item = activeItem {
                     Button { openInEditor(item.file) } label: {
                         Image(systemName:"arrow.up.forward.square").font(.system(size:12))
                     }
-                    .buttonStyle(.borderless).foregroundStyle(.secondary).help("在编辑器中打开")
+                    .buttonStyle(.borderless).foregroundStyle(.secondary).help(model.localized("在编辑器中打开"))
                 }
                 Button(action:close) {
                     Image(systemName:"xmark").font(.system(size:11,weight:.semibold))
                 }
-                .buttonStyle(.borderless).foregroundStyle(.secondary).help("收起")
+                .buttonStyle(.borderless).foregroundStyle(.secondary).help(model.localized("收起"))
             }
             .padding(.horizontal,14).padding(.vertical,10)
             .background(Color.wash)

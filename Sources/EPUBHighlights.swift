@@ -111,7 +111,7 @@ enum EPUBHighlightStore {
         root.appendingPathComponent(BookStore.folderPath,isDirectory:true).appendingPathComponent(sidecarName)
     }
 
-    static let notesFolder = "Reader"
+    static let notesFolder = "wandering-wondering/Reader"
 
     static func notesRelativePath(bookTitle: String) -> String {
         let cleaned = bookTitle

@@ -962,7 +962,7 @@ struct SettingsPanel: View {
     @State private var expandedProvider: AIProviderKind? = nil
     @State private var customModelProviders: Set<AIProviderKind> = []
     @State private var baseURLProviders: Set<AIProviderKind> = []
-    @State private var promptSheetProvider: AIProviderKind? = nil
+    @State private var promptSheetScenario: AIScenario? = nil
     @State private var testingAI = false
     @State private var aiTestNote: String?
     @State private var aiTestOK = false
@@ -1035,8 +1035,8 @@ struct SettingsPanel: View {
             apiKey = AIKeychain.load(vaultRoot:model.index?.root)
             geminiKey = AIKeychain.load(named:"gemini-key",vaultRoot:model.index?.root)
         }
-        .sheet(item:$promptSheetProvider) { provider in
-            promptsSheet(for:provider)
+        .sheet(item:$promptSheetScenario) { scenario in
+            promptsSheet(for:scenario)
         }
         .alert(model.localized("移动页面到 iCloud？"),isPresented:$confirmingMove) {
             Button(model.localized("移动")) { model.movePagesToICloud() }
@@ -1067,8 +1067,28 @@ struct SettingsPanel: View {
     @ViewBuilder private var generalSection: some View {
         settingsCard {
             settingsRow(model.localized("外观")) {
-                SettingsSegments(options:AppAppearance.allCases,selection:model.appearance,title:{ model.localized($0.title) }) { model.appearance = $0 }
-                    .frame(width:200)
+                HStack(spacing:2) {
+                    ForEach(AppAppearance.allCases) { option in
+                        let selected = model.appearance == option
+                        Button {
+                            withAnimation(ACMotion.gentle) { model.appearance = option }
+                        } label: {
+                            Image(systemName:option.icon)
+                                .font(.system(size:12.5,weight:selected ? .semibold : .regular))
+                                .foregroundStyle(selected ? Color.acPink : .secondary)
+                                .frame(width:32,height:26)
+                                .background(selected ? Color.acPink.opacity(0.13) : .clear,in:RoundedRectangle(cornerRadius:6,style:.continuous))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(model.localized(option.title))
+                        .accessibilityLabel(model.localized(option.title))
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+                .padding(2)
+                .background(Color.canvas,in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                .overlay(RoundedRectangle(cornerRadius:8,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
             }
             cardDivider
             settingsRow(model.localized("语言")) {
@@ -1090,9 +1110,9 @@ struct SettingsPanel: View {
                     ForEach(AppIconStyle.allCases) { style in
                         let selected = model.iconStyle == style
                         Button { model.iconStyle = style } label: {
-                            BrandMark(size:24,style:style)
+                            BrandMark(size:22,style:style)
                                 .padding(2)
-                                .overlay(RoundedRectangle(cornerRadius:7,style:.continuous).strokeBorder(selected ? Color.acPink : Color.faint,lineWidth:selected ? 1.75 : 1))
+                                .overlay(RoundedRectangle(cornerRadius:7,style:.continuous).strokeBorder(selected ? Color.acPink : .clear,lineWidth:1.5))
                         }
                         .buttonStyle(.plain)
                         .help(model.localized(style.title))
@@ -1108,9 +1128,9 @@ struct SettingsPanel: View {
             settingsRow(model.localized("数据位置")) {
                 HStack(spacing:8) {
                     HStack(spacing:5) {
-                        Circle()
-                            .fill(usingICloud ? Color.green : Color.secondary.opacity(0.45))
-                            .frame(width:6.5,height:6.5)
+                        Image(systemName:usingICloud ? "icloud" : "internaldrive")
+                            .font(.system(size:12))
+                            .foregroundStyle(.secondary)
                         Text(model.localized(usingICloud ? "iCloud 云盘" : "本地"))
                             .font(.system(size:12.5))
                             .foregroundStyle(.secondary)
@@ -1163,8 +1183,7 @@ struct SettingsPanel: View {
         settingsCard {
             macProviderRow(
                 .deepseek,
-                activeModel:model.aiModel.isEmpty ? AIConfig.defaultModel : model.aiModel,
-                configured:!apiKey.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+                activeModel:model.aiModel.isEmpty ? AIConfig.defaultModel : model.aiModel
             ) {
                 macKeyRow(
                     placeholder:"sk-...",
@@ -1178,11 +1197,10 @@ struct SettingsPanel: View {
                 macModelRow(provider:.deepseek,selection:$model.aiModel,placeholder:AIConfig.defaultModel)
                 macProviderFooter(provider:.deepseek,baseURL:$model.aiBaseURL,urlPlaceholder:AIConfig.defaultBaseURL)
             }
-            Rectangle().fill(Color.faint).frame(height:1)
+            cardDivider
             macProviderRow(
                 .gemini,
-                activeModel:model.geminiModel.isEmpty ? AIService.defaultGeminiModel : model.geminiModel,
-                configured:!geminiKey.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+                activeModel:model.geminiModel.isEmpty ? AIService.defaultGeminiModel : model.geminiModel
             ) {
                 macKeyRow(
                     placeholder:"AIza...",
@@ -1197,12 +1215,37 @@ struct SettingsPanel: View {
                 macProviderFooter(provider:.gemini,baseURL:$model.geminiBaseURL,urlPlaceholder:AIService.defaultGeminiBaseURL)
             }
         }
+        VStack(alignment:.leading,spacing:6) {
+            Text(model.localized("提示词"))
+                .font(.system(size:11.5,weight:.medium))
+                .foregroundStyle(.secondary)
+                .padding(.leading,4)
+            settingsCard {
+                ForEach(Array(AIScenario.allCases.enumerated()),id:\.element.id) { idx, scenario in
+                    if idx > 0 { cardDivider }
+                    Button { promptSheetScenario = scenario } label: {
+                        HStack(spacing:10) {
+                            Text(model.localized(scenario.title))
+                                .font(.system(size:13))
+                                .foregroundStyle(Color.ink)
+                            Spacer(minLength:8)
+                            Image(systemName:"chevron.right")
+                                .font(.system(size:10.5,weight:.semibold))
+                                .foregroundStyle(.secondary.opacity(0.75))
+                        }
+                        .padding(.horizontal,14)
+                        .frame(minHeight:38)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
     }
 
     @ViewBuilder private func macProviderRow<Content: View>(
         _ provider: AIProviderKind,
         activeModel: String,
-        configured: Bool,
         @ViewBuilder content: () -> Content
     ) -> some View {
         let isExpanded = expandedProvider == provider
@@ -1219,15 +1262,12 @@ struct SettingsPanel: View {
                         .foregroundStyle(Color.ink)
                     Spacer(minLength:8)
                     Text(activeModel)
-                        .font(.system(size:11.5))
+                        .font(.system(size:12))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                    Circle()
-                        .fill(configured ? Color.green : Color.secondary.opacity(0.28))
-                        .frame(width:6,height:6)
                     Image(systemName:"chevron.right")
                         .font(.system(size:10.5,weight:.semibold))
-                        .foregroundStyle(.secondary.opacity(0.8))
+                        .foregroundStyle(.secondary.opacity(0.75))
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
                 }
                 .padding(.horizontal,14)
@@ -1347,28 +1387,9 @@ struct SettingsPanel: View {
         baseURL: Binding<String>,
         urlPlaceholder: String
     ) -> some View {
-        let customized = provider.scenarios.contains { model.isCustomPrompt(for:$0) }
         let showBaseURL = baseURLProviders.contains(provider)
         VStack(alignment:.leading,spacing:8) {
             HStack(spacing:14) {
-                Button {
-                    if let first = provider.scenarios.first, !provider.scenarios.contains(selectedScenario) {
-                        selectedScenario = first
-                    }
-                    promptSheetProvider = provider
-                } label: {
-                    HStack(spacing:5) {
-                        Text("Prompts…")
-                            .font(.system(size:11.5))
-                            .foregroundStyle(.secondary)
-                        if customized {
-                            Circle().fill(Color.acPink).frame(width:5,height:5)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
                 Button {
                     withAnimation(.easeInOut(duration:0.16)) {
                         if showBaseURL { baseURLProviders.remove(provider) }
@@ -1400,32 +1421,21 @@ struct SettingsPanel: View {
         }
     }
 
-    @ViewBuilder private func promptsSheet(for provider: AIProviderKind) -> some View {
-        let activeScenario: AIScenario = provider.scenarios.count == 1 ? provider.scenarios[0] : (provider.scenarios.contains(selectedScenario) ? selectedScenario : provider.scenarios[0])
+    @ViewBuilder private func promptsSheet(for scenario: AIScenario) -> some View {
         VStack(alignment:.leading,spacing:14) {
             HStack(spacing:8) {
-                AIProviderLogo(provider:provider,size:17)
-                Text("\(provider.name) Prompts")
+                Text(model.localized(scenario.title))
                     .font(.system(size:14,weight:.semibold))
                     .foregroundStyle(Color.ink)
                 Spacer()
-                if model.isCustomPrompt(for:activeScenario) {
-                    Button(model.localized("恢复默认")) { model.resetPrompt(for:activeScenario) }
+                if model.isCustomPrompt(for:scenario) {
+                    Button(model.localized("恢复默认")) { model.resetPrompt(for:scenario) }
                         .buttonStyle(.plain)
                         .font(.system(size:12,weight:.medium))
                         .foregroundStyle(Color.acPink)
                 }
             }
-            if provider.scenarios.count > 1 {
-                Picker("",selection:$selectedScenario) {
-                    ForEach(provider.scenarios) { item in
-                        Text(model.localized(item.title)).tag(item)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-            }
-            TextEditor(text:model.promptBinding(for:activeScenario))
+            TextEditor(text:model.promptBinding(for:scenario))
                 .font(.system(size:12.5))
                 .padding(6)
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -1433,12 +1443,12 @@ struct SettingsPanel: View {
                 .overlay(RoundedRectangle(cornerRadius:8,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
             HStack {
                 Spacer()
-                Button(model.localized("完成")) { promptSheetProvider = nil }
+                Button(model.localized("完成")) { promptSheetScenario = nil }
                     .keyboardShortcut(.defaultAction)
             }
         }
         .padding(18)
-        .frame(width:460,height:340)
+        .frame(width:460,height:320)
         .tint(.acPink)
     }
 

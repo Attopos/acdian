@@ -217,7 +217,7 @@ struct BlindBoxCardView: View {
                         drawOffset += 1
                         draw(excluding:card.entry.relativePath)
                     } label: {
-                        Label("换一张",systemImage:"shuffle")
+                        Label(model.localized("换一张"),systemImage:"shuffle")
                             .font(.system(size:13.5,weight:.medium))
                             .foregroundStyle(Color.ink)
                             .padding(.horizontal,14)
@@ -235,7 +235,7 @@ struct BlindBoxCardView: View {
                         onClose()
                         onOpen(target)
                     } label: {
-                        Text("打开这篇")
+                        Text(model.localized("打开这篇"))
                             .font(.system(size:13.5,weight:.semibold))
                             .foregroundStyle(.white)
                             .padding(.horizontal,18)
@@ -319,7 +319,7 @@ struct BlindBoxButton: View {
         .buttonStyle(.plain)
         .foregroundStyle(hovering || open ? model.accentColor : Color.secondary)
         .onHover { hovering = $0 }
-        .help("旧笔记盲盒")
+        .help(model.localized("旧笔记盲盒"))
         .popover(isPresented:$open,arrowEdge:.bottom) {
             BlindBoxCardView(model:model,onOpen:{ model.open($0) },onClose:{ open = false })
                 .frame(width:360)
