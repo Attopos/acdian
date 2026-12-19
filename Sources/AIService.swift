@@ -137,6 +137,7 @@ enum AIScenario: String, CaseIterable, Identifiable, Codable {
     case pageSummary
     case moduleOverview
     case voiceCapture
+    case voiceTranscribe
 
     var id: String { rawValue }
 
@@ -146,6 +147,7 @@ enum AIScenario: String, CaseIterable, Identifiable, Codable {
         case .pageSummary: return "页面摘要"
         case .moduleOverview: return "模块导览"
         case .voiceCapture: return "语音整理"
+        case .voiceTranscribe: return "语音转写"
         }
     }
 
@@ -155,6 +157,7 @@ enum AIScenario: String, CaseIterable, Identifiable, Codable {
         case .pageSummary: return "单篇笔记核心主旨与要点提炼"
         case .moduleOverview: return "模块知识脉络与重点方向导览"
         case .voiceCapture: return "意图还原、ASR 纠错与自动写注"
+        case .voiceTranscribe: return "原生音频转文字与口语清理"
         }
     }
 
@@ -164,6 +167,7 @@ enum AIScenario: String, CaseIterable, Identifiable, Codable {
         case .pageSummary: return 0.3
         case .moduleOverview: return 0.4
         case .voiceCapture: return 0.25
+        case .voiceTranscribe: return 0.1
         }
     }
 
@@ -184,6 +188,8 @@ enum AIScenario: String, CaseIterable, Identifiable, Codable {
             ---NOTES---
             <以无序列表输出 2-4 条自动写注：指出隐含假设或潜在盲点、补充关键概念或延伸追问，每条简明扼要>
             """
+        case .voiceTranscribe:
+            return "请将这段语音准确转写为干净的文字。要求：去除“呃、那个、就是、然后”等无意义口语词和重复口误，修正中英文混说与专有名词拼写，补全恰当标点，严格忠实原意，绝不扩写、绝不添加任何解释或前缀。"
         }
     }
 }
@@ -342,51 +348,104 @@ enum AIProviderKind: String, CaseIterable, Identifiable {
         }
     }
 
-    var roleSummary: String {
+    var presets: [String] {
         switch self {
-        case .deepseek: return "批注问答 · 摘要 · 反馈"
-        case .gemini: return "原生音频语音转写"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .deepseek: return "brain.head.profile"
-        case .gemini: return "sparkle"
-        }
-    }
-
-    var gradient: [Color] {
-        switch self {
-        case .deepseek:
-            return [Color(red:0.30,green:0.42,blue:1.0),Color(red:0.20,green:0.31,blue:0.88)]
-        case .gemini:
-            return [Color(red:0.26,green:0.52,blue:0.96),Color(red:0.61,green:0.45,blue:0.80)]
+        case .deepseek: return ["deepseek-flash", "deepseek-chat", "deepseek-reasoner"]
+        case .gemini: return ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen"]
         }
     }
 
     var scenarios: [AIScenario] {
         switch self {
-        case .deepseek: return [.comment,.pageSummary,.moduleOverview]
-        case .gemini: return [.voiceCapture]
+        case .deepseek: return [.comment, .pageSummary, .moduleOverview, .voiceCapture]
+        case .gemini: return [.voiceTranscribe]
         }
+    }
+}
+
+private struct GeminiStarShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width, h = rect.height
+        let cx = rect.midX, cy = rect.midY
+        var p = Path()
+        p.move(to: CGPoint(x: cx, y: rect.minY + h * 0.04))
+        p.addCurve(
+            to: CGPoint(x: rect.maxX - w * 0.04, y: cy),
+            control1: CGPoint(x: cx, y: rect.minY + h * 0.37),
+            control2: CGPoint(x: rect.minX + w * 0.63, y: cy)
+        )
+        p.addCurve(
+            to: CGPoint(x: cx, y: rect.maxY - h * 0.04),
+            control1: CGPoint(x: rect.minX + w * 0.63, y: cy),
+            control2: CGPoint(x: cx, y: rect.minY + h * 0.63)
+        )
+        p.addCurve(
+            to: CGPoint(x: rect.minX + w * 0.04, y: cy),
+            control1: CGPoint(x: cx, y: rect.minY + h * 0.63),
+            control2: CGPoint(x: rect.minX + w * 0.37, y: cy)
+        )
+        p.addCurve(
+            to: CGPoint(x: cx, y: rect.minY + h * 0.04),
+            control1: CGPoint(x: rect.minX + w * 0.37, y: cy),
+            control2: CGPoint(x: cx, y: rect.minY + h * 0.37)
+        )
+        p.closeSubpath()
+        return p
+    }
+}
+
+private struct DeepSeekWhaleShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 24, sy = rect.height / 24
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
+        }
+        var p = Path()
+        p.move(to: pt(2.2, 14.2))
+        p.addCurve(to: pt(9.2, 5.6), control1: pt(2.0, 9.2), control2: pt(4.8, 5.6))
+        p.addCurve(to: pt(17.4, 11.4), control1: pt(13.2, 5.6), control2: pt(15.2, 9.0))
+        p.addCurve(to: pt(21.6, 7.2), control1: pt(19.0, 10.6), control2: pt(20.6, 8.6))
+        p.addCurve(to: pt(20.4, 12.6), control1: pt(22.2, 9.2), control2: pt(21.6, 11.2))
+        p.addCurve(to: pt(22.4, 15.2), control1: pt(21.5, 13.0), control2: pt(22.4, 14.0))
+        p.addCurve(to: pt(17.6, 15.0), control1: pt(21.0, 15.8), control2: pt(19.2, 15.6))
+        p.addCurve(to: pt(9.6, 19.2), control1: pt(15.4, 17.6), control2: pt(12.8, 19.2))
+        p.addCurve(to: pt(2.2, 14.2), control1: pt(5.4, 19.2), control2: pt(2.4, 17.2))
+        p.closeSubpath()
+        return p
     }
 }
 
 struct AIProviderLogo: View {
     let provider: AIProviderKind
-    var size: CGFloat = 30
+    var size: CGFloat = 20
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius:size * 0.28,style:.continuous)
-                .fill(LinearGradient(colors:provider.gradient,startPoint:.topLeading,endPoint:.bottomTrailing))
-            Image(systemName:provider.symbol)
-                .font(.system(size:size * 0.48,weight:.semibold))
-                .foregroundStyle(.white)
+        Group {
+            switch provider {
+            case .deepseek:
+                ZStack {
+                    DeepSeekWhaleShape()
+                        .fill(Color(red: 0.36, green: 0.50, blue: 0.98))
+                    Circle()
+                        .fill(Color.canvas)
+                        .frame(width: size * 0.13, height: size * 0.13)
+                        .offset(x: -size * 0.21, y: -size * 0.02)
+                }
+            case .gemini:
+                GeminiStarShape()
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 0.38, green: 0.62, blue: 0.98),
+                                Color(red: 0.66, green: 0.52, blue: 0.94)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+            }
         }
-        .frame(width:size,height:size)
-        .shadow(color:(provider.gradient.first ?? .clear).opacity(0.28),radius:4,y:2)
+        .frame(width: size, height: size)
     }
 }
 

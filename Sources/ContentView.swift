@@ -959,6 +959,8 @@ struct SettingsPanel: View {
     @State private var apiKey = ""
     @State private var geminiKey = ""
     @State private var expandedProvider: AIProviderKind? = nil
+    @State private var expandedPrompts: AIProviderKind? = nil
+    @State private var expandedAdvanced: AIProviderKind? = nil
     @State private var testingAI = false
     @State private var aiTestNote: String?
     @State private var aiTestOK = false
@@ -1088,179 +1090,288 @@ struct SettingsPanel: View {
         }
     }
     @ViewBuilder private var aiSection: some View {
-        VStack(alignment:.leading,spacing:12) {
+        VStack(alignment:.leading,spacing:10) {
             macProviderCard(
                 .deepseek,
-                subtitle:model.aiModel.isEmpty ? AIConfig.defaultModel : model.aiModel,
+                activeModel:model.aiModel.isEmpty ? AIConfig.defaultModel : model.aiModel,
                 configured:!apiKey.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
             ) {
-                settingBlock(title:"API Key") {
-                    HStack(spacing:8) {
-                        SecureField("sk-...",text:$apiKey)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size:12.5))
-                            .onChange(of:apiKey) { _, value in aiTestNote = nil; model.saveAIKey(value) }
-                        if !apiKey.isEmpty {
-                            Button(model.localized(testingAI ? "测试中…" : "测试连接")) { runAITest() }
-                                .buttonStyle(.plain).font(.system(size:12,weight:.medium)).foregroundStyle(Color.acPink).disabled(testingAI)
-                            Button(model.localized("清除")) { apiKey = ""; aiTestNote = nil; model.saveAIKey("") }
-                                .buttonStyle(.plain).font(.system(size:12)).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                HStack(spacing:12) {
-                    settingBlock(title:"模型") {
-                        TextField("deepseek-flash",text:$model.aiModel)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size:12.5))
-                    }
-                    settingBlock(title:"接口地址") {
-                        TextField("https://api.deepseek.com",text:$model.aiBaseURL)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size:12.5))
-                    }
-                }
-                VStack(alignment:.leading,spacing:8) {
-                    Picker("",selection:$selectedScenario) {
-                        ForEach(AIProviderKind.deepseek.scenarios) { item in
-                            Text(model.localized(item.title)).tag(item)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    HStack(spacing:8) {
-                        Text(model.localized(selectedScenario.subtitle))
-                            .font(.system(size:11.5))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        if model.isCustomPrompt(for:selectedScenario) {
-                            Button(model.localized("恢复默认")) { model.resetPrompt(for:selectedScenario) }
-                                .buttonStyle(.plain).font(.system(size:11.5,weight:.medium)).foregroundStyle(Color.acPink)
-                        }
-                    }
-                    TextEditor(text:model.promptBinding(for:selectedScenario))
-                        .font(.system(size:12))
-                        .frame(height:84)
-                        .padding(4)
-                        .background(Color.canvas,in:RoundedRectangle(cornerRadius:6,style:.continuous))
-                        .overlay(RoundedRectangle(cornerRadius:6,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
-                }
-                if let note = aiTestNote {
-                    Text(note).font(.system(size:12)).foregroundStyle(aiTestOK ? Color.green : Color.acPink).fixedSize(horizontal:false,vertical:true)
-                }
+                macKeyRow(
+                    placeholder:"sk-...",
+                    key:$apiKey,
+                    testing:testingAI,
+                    testOK:aiTestOK,
+                    testNote:aiTestNote,
+                    onChange:{ value in aiTestNote = nil; aiTestOK = false; model.saveAIKey(value) },
+                    onTest:{ runAITest() }
+                )
+                macModelRow(provider:.deepseek,selection:$model.aiModel)
+                macPromptsDisclosure(provider:.deepseek)
+                macAdvancedDisclosure(
+                    provider:.deepseek,
+                    modelID:$model.aiModel,
+                    modelPlaceholder:AIConfig.defaultModel,
+                    baseURL:$model.aiBaseURL,
+                    urlPlaceholder:AIConfig.defaultBaseURL
+                )
             }
 
             macProviderCard(
                 .gemini,
-                subtitle:model.geminiModel.isEmpty ? AIService.defaultGeminiModel : model.geminiModel,
+                activeModel:model.geminiModel.isEmpty ? AIService.defaultGeminiModel : model.geminiModel,
                 configured:!geminiKey.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
             ) {
-                settingBlock(title:"API Key") {
-                    HStack(spacing:8) {
-                        SecureField("AIza...",text:$geminiKey)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size:12.5))
-                            .onChange(of:geminiKey) { _, value in geminiTestNote = nil; model.saveGeminiKey(value) }
-                        if !geminiKey.isEmpty {
-                            Button(model.localized(testingGemini ? "测试中…" : "测试连接")) { runGeminiTest() }
-                                .buttonStyle(.plain).font(.system(size:12,weight:.medium)).foregroundStyle(Color.acPink).disabled(testingGemini)
-                            Button(model.localized("清除")) { geminiKey = ""; geminiTestNote = nil; model.saveGeminiKey("") }
-                                .buttonStyle(.plain).font(.system(size:12)).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                HStack(spacing:12) {
-                    settingBlock(title:"模型") {
-                        TextField("gemini-3.8-flash",text:$model.geminiModel)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size:12.5))
-                    }
-                    settingBlock(title:"接口地址") {
-                        TextField("https://generativelanguage.googleapis.com",text:$model.geminiBaseURL)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size:12.5))
-                    }
-                }
-                HStack(spacing:6) {
-                    ForEach(["gemini-3.8-flash","gemini-3.5-flash-lite","gemini-4-hydrogen"],id:\.self) { preset in
-                        Button(preset) { model.geminiModel = preset }
-                            .buttonStyle(.plain)
-                            .font(.system(size:11,weight:.medium))
-                            .padding(.horizontal,8).padding(.vertical,3.5)
-                            .background(model.geminiModel == preset ? Color.acPink.opacity(0.16) : Color.canvas,in:Capsule())
-                            .foregroundStyle(model.geminiModel == preset ? Color.acPink : .secondary)
-                    }
-                }
-                VStack(alignment:.leading,spacing:6) {
-                    HStack {
-                        Text("语音转写 Prompt")
-                            .font(.system(size:11.5))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        if model.isCustomPrompt(for:.voiceCapture) {
-                            Button(model.localized("恢复默认")) { model.resetPrompt(for:.voiceCapture) }
-                                .buttonStyle(.plain).font(.system(size:11.5,weight:.medium)).foregroundStyle(Color.acPink)
-                        }
-                    }
-                    TextEditor(text:model.promptBinding(for:.voiceCapture))
-                        .font(.system(size:12))
-                        .frame(height:76)
-                        .padding(4)
-                        .background(Color.canvas,in:RoundedRectangle(cornerRadius:6,style:.continuous))
-                        .overlay(RoundedRectangle(cornerRadius:6,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
-                }
-                if let note = geminiTestNote {
-                    Text(note).font(.system(size:12)).foregroundStyle(geminiTestOK ? Color.green : Color.acPink).fixedSize(horizontal:false,vertical:true)
-                }
+                macKeyRow(
+                    placeholder:"AIza...",
+                    key:$geminiKey,
+                    testing:testingGemini,
+                    testOK:geminiTestOK,
+                    testNote:geminiTestNote,
+                    onChange:{ value in geminiTestNote = nil; geminiTestOK = false; model.saveGeminiKey(value) },
+                    onTest:{ runGeminiTest() }
+                )
+                macModelRow(provider:.gemini,selection:$model.geminiModel)
+                macPromptsDisclosure(provider:.gemini)
+                macAdvancedDisclosure(
+                    provider:.gemini,
+                    modelID:$model.geminiModel,
+                    modelPlaceholder:AIService.defaultGeminiModel,
+                    baseURL:$model.geminiBaseURL,
+                    urlPlaceholder:AIService.defaultGeminiBaseURL
+                )
             }
         }
     }
 
     @ViewBuilder private func macProviderCard<Content: View>(
         _ provider: AIProviderKind,
-        subtitle: String,
+        activeModel: String,
         configured: Bool,
         @ViewBuilder content: () -> Content
     ) -> some View {
         let isExpanded = expandedProvider == provider
-        VStack(alignment:.leading,spacing:12) {
+        VStack(alignment:.leading,spacing:0) {
             Button {
-                withAnimation(.spring(response:0.25,dampingFraction:0.84)) {
+                withAnimation(.spring(response:0.24,dampingFraction:0.86)) {
                     expandedProvider = isExpanded ? nil : provider
                 }
             } label: {
-                HStack(spacing:12) {
-                    AIProviderLogo(provider:provider,size:28)
-                    VStack(alignment:.leading,spacing:2) {
-                        Text(provider.name)
-                            .font(.system(size:13.5,weight:.semibold))
-                            .foregroundStyle(Color.ink)
-                        Text("\(subtitle) · \(provider.roleSummary)")
-                            .font(.system(size:11.5))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    Spacer()
-                    Circle()
-                        .fill(configured ? Color.green : Color.secondary.opacity(0.3))
-                        .frame(width:6.5,height:6.5)
-                    Image(systemName:"chevron.right")
-                        .font(.system(size:11,weight:.semibold))
+                HStack(spacing:10) {
+                    AIProviderLogo(provider:provider,size:19)
+                    Text(provider.name)
+                        .font(.system(size:13.5,weight:.medium))
+                        .foregroundStyle(Color.ink)
+                    Spacer(minLength:8)
+                    Text(activeModel)
+                        .font(.system(size:11.5))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Circle()
+                        .fill(configured ? Color.green : Color.secondary.opacity(0.28))
+                        .frame(width:6,height:6)
+                    Image(systemName:"chevron.right")
+                        .font(.system(size:10.5,weight:.semibold))
+                        .foregroundStyle(.secondary.opacity(0.8))
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
                 }
+                .padding(.horizontal,13)
+                .padding(.vertical,11)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
             if isExpanded {
                 Rectangle().fill(Color.faint).frame(height:1)
-                content()
+                VStack(alignment:.leading,spacing:12) {
+                    content()
+                }
+                .padding(.horizontal,13)
+                .padding(.vertical,12)
             }
         }
-        .padding(12)
         .background(Color.wash,in:RoundedRectangle(cornerRadius:10,style:.continuous))
         .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
+    }
+
+    @ViewBuilder private func macKeyRow(
+        placeholder: String,
+        key: Binding<String>,
+        testing: Bool,
+        testOK: Bool,
+        testNote: String?,
+        onChange: @escaping (String) -> Void,
+        onTest: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment:.leading,spacing:5) {
+            HStack(spacing:10) {
+                Text("API Key")
+                    .font(.system(size:12))
+                    .foregroundStyle(.secondary)
+                    .frame(width:56,alignment:.leading)
+                SecureField(placeholder,text:key)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size:12))
+                    .onChange(of:key.wrappedValue) { _, value in onChange(value) }
+                if !key.wrappedValue.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                    Button(action:onTest) {
+                        Group {
+                            if testing {
+                                ProgressView().controlSize(.small)
+                            } else if testNote != nil {
+                                Image(systemName:testOK ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                                    .font(.system(size:14))
+                                    .foregroundStyle(testOK ? Color.green : Color.acPink)
+                            } else {
+                                Image(systemName:"bolt.fill")
+                                    .font(.system(size:12))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(width:24,height:24)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(testing)
+                    .help(model.localized("测试连接"))
+                }
+            }
+            if let note = testNote, !testOK {
+                Text(note)
+                    .font(.system(size:11))
+                    .foregroundStyle(Color.acPink)
+                    .padding(.leading,66)
+                    .fixedSize(horizontal:false,vertical:true)
+            }
+        }
+    }
+
+    @ViewBuilder private func macModelRow(provider: AIProviderKind, selection: Binding<String>) -> some View {
+        let current = selection.wrappedValue.trimmingCharacters(in:.whitespacesAndNewlines)
+        let options = provider.presets.contains(current) || current.isEmpty ? provider.presets : [current] + provider.presets
+        HStack(spacing:10) {
+            Text(model.localized("模型"))
+                .font(.system(size:12))
+                .foregroundStyle(.secondary)
+                .frame(width:56,alignment:.leading)
+            Picker("",selection:Binding(
+                get:{ current.isEmpty ? (provider.presets.first ?? "") : current },
+                set:{ selection.wrappedValue = $0 }
+            )) {
+                ForEach(options,id:\.self) { item in
+                    Text(item).tag(item)
+                }
+            }
+            .labelsHidden()
+            .frame(maxWidth:.infinity,alignment:.leading)
+        }
+    }
+
+    @ViewBuilder private func macPromptsDisclosure(provider: AIProviderKind) -> some View {
+        let open = expandedPrompts == provider
+        let customized = provider.scenarios.contains { model.isCustomPrompt(for:$0) }
+        let activeScenario: AIScenario = provider.scenarios.count == 1 ? provider.scenarios[0] : (provider.scenarios.contains(selectedScenario) ? selectedScenario : provider.scenarios[0])
+        VStack(alignment:.leading,spacing:8) {
+            Button {
+                withAnimation(.easeInOut(duration:0.18)) {
+                    expandedPrompts = open ? nil : provider
+                }
+            } label: {
+                HStack(spacing:6) {
+                    Text("Prompts")
+                        .font(.system(size:12))
+                        .foregroundStyle(.secondary)
+                    if customized {
+                        Circle().fill(Color.acPink).frame(width:5,height:5)
+                    }
+                    Spacer()
+                    Image(systemName:"chevron.right")
+                        .font(.system(size:10,weight:.semibold))
+                        .foregroundStyle(.secondary.opacity(0.65))
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                }
+                .padding(.top,2)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if open {
+                if provider.scenarios.count > 1 {
+                    Picker("",selection:$selectedScenario) {
+                        ForEach(provider.scenarios) { item in
+                            Text(model.localized(item.title)).tag(item)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                }
+                TextEditor(text:model.promptBinding(for:activeScenario))
+                    .font(.system(size:11.5))
+                    .frame(height:78)
+                    .padding(4)
+                    .background(Color.canvas,in:RoundedRectangle(cornerRadius:6,style:.continuous))
+                    .overlay(RoundedRectangle(cornerRadius:6,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
+                if model.isCustomPrompt(for:activeScenario) {
+                    HStack {
+                        Spacer()
+                        Button(model.localized("恢复默认")) { model.resetPrompt(for:activeScenario) }
+                            .buttonStyle(.plain)
+                            .font(.system(size:11,weight:.medium))
+                            .foregroundStyle(Color.acPink)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func macAdvancedDisclosure(
+        provider: AIProviderKind,
+        modelID: Binding<String>,
+        modelPlaceholder: String,
+        baseURL: Binding<String>,
+        urlPlaceholder: String
+    ) -> some View {
+        let open = expandedAdvanced == provider
+        VStack(alignment:.leading,spacing:8) {
+            Button {
+                withAnimation(.easeInOut(duration:0.18)) {
+                    expandedAdvanced = open ? nil : provider
+                }
+            } label: {
+                HStack(spacing:6) {
+                    Text(model.localized("高级"))
+                        .font(.system(size:12))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Image(systemName:"chevron.right")
+                        .font(.system(size:10,weight:.semibold))
+                        .foregroundStyle(.secondary.opacity(0.65))
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if open {
+                HStack(spacing:10) {
+                    Text("Base URL")
+                        .font(.system(size:11.5))
+                        .foregroundStyle(.secondary)
+                        .frame(width:56,alignment:.leading)
+                    TextField(urlPlaceholder,text:baseURL)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size:11.5))
+                }
+                HStack(spacing:10) {
+                    Text("Model ID")
+                        .font(.system(size:11.5))
+                        .foregroundStyle(.secondary)
+                        .frame(width:56,alignment:.leading)
+                    TextField(modelPlaceholder,text:modelID)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size:11.5))
+                }
+            }
+        }
     }
 
     private func runGeminiTest() {
