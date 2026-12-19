@@ -73,7 +73,7 @@ struct EditableCardIndex: View {
                     }.pickerStyle(.menu).accessibilityIdentifier("cardGroup")
                     TextField(model.localized("搜索"),text:$query).textFieldStyle(.roundedBorder).frame(maxWidth:260)
                     Spacer()
-                    Stepper(model.localized("每行卡片数") + " " + model.language.number(perRow),value:Binding(get:{ perRow },set:{ change { $0.columns = $1 }(min(max($0,2),6)) }),in:2...6).fixedSize().accessibilityIdentifier("cardColumns")
+                    Stepper(model.language.number(perRow),value:Binding(get:{ perRow },set:{ change { $0.columns = $1 }(min(max($0,2),6)) }),in:2...6).fixedSize().accessibilityIdentifier("cardColumns")
                 }.padding(.horizontal,16).padding(.top,10)
                 ScrollView {
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:10,alignment:.top),count:perRow),spacing:10) {
@@ -127,6 +127,7 @@ struct AttachmentsGrid: View {
     }
     @ObservedObject var model: AppModel
     let module: PageModule
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var usage: [String:[String]] = [:]
     @State private var counted = false
     @State private var filter: Filter = .all
@@ -153,21 +154,29 @@ struct AttachmentsGrid: View {
         let unusedFiles: [VaultEntry] = (counted && model.allPagesSearched)
             ? media.filter { usage[$0.relativePath] == nil && !Self.isProtectedSubfolder($0.relativePath) }
             : []
+        let activeFilter: Filter = (filter == .unused && unusedFiles.isEmpty) ? .all : filter
         let shown: [VaultEntry] = {
-            switch filter {
+            switch activeFilter {
             case .all: return media
             case .images: return media.filter { MediaKinds.images.contains($0.ext) }
             case .videos: return media.filter { MediaKinds.videos.contains($0.ext) }
             case .unused: return unusedFiles
             }
         }()
+        let filterOptions: [(Filter, String)] = [
+            (.all, model.localized("全部")),
+            (.images, model.localized("图片")),
+            (.videos, model.localized("视频"))
+        ] + (unusedFiles.isEmpty ? [] : [(.unused, model.localized("未被引用"))])
         return ZStack {
             PaperSurface()
             VStack(alignment:.leading,spacing:14) {
                 HStack(alignment:.firstTextBaseline,spacing:10) {
-                    Text(module.name)
-                        .font(.editorial(28,weight:.bold))
-                        .foregroundStyle(Color.ink)
+                    if sizeClass != .compact {
+                        Text(module.name)
+                            .font(.editorial(28,weight:.bold))
+                            .foregroundStyle(Color.ink)
+                    }
                     Text(sizeText)
                         .font(.editorial(13))
                         .foregroundStyle(.secondary)
@@ -186,17 +195,27 @@ struct AttachmentsGrid: View {
                     }
                 }
                 .padding(.horizontal,20)
-                .padding(.top,16)
+                .padding(.top,sizeClass == .compact ? 12 : 16)
 
-                Picker("",selection:$filter) {
-                    Text(model.localized("全部")).tag(Filter.all)
-                    Text(model.localized("图片")).tag(Filter.images)
-                    Text(model.localized("视频")).tag(Filter.videos)
-                    Text(model.localized("未被引用")).tag(Filter.unused)
+                ScrollView(.horizontal,showsIndicators:false) {
+                    HStack(spacing:8) {
+                        ForEach(filterOptions,id:\.0) { item in
+                            let selected = activeFilter == item.0
+                            Button {
+                                withAnimation(.easeInOut(duration:0.15)) { filter = item.0 }
+                            } label: {
+                                Text(item.1)
+                                    .font(.system(size:13,weight:selected ? .medium : .regular))
+                                    .foregroundStyle(selected ? Color.acPink : Color.secondary)
+                                    .padding(.horizontal,12)
+                                    .padding(.vertical,6)
+                                    .background(selected ? Color.acPink.opacity(0.14) : Color.wash,in:Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal,20)
                 }
-                .pickerStyle(.segmented)
-                .frame(maxWidth:360)
-                .padding(.horizontal,20)
 
                 ScrollView {
                     LazyVGrid(columns:[GridItem(.adaptive(minimum:145,maximum:200),spacing:14)],spacing:14) {
@@ -297,304 +316,294 @@ struct SettingsSheet: View {
     @State private var icon = UIApplication.shared.alternateIconName == nil ? AppIconStyle.pink : .black
     @State private var apiKey = AIKeychain.load()
     @State private var geminiKey = AIKeychain.load(named:"gemini-key")
-    @State private var expandedProvider: AIProviderKind? = nil
-    @State private var expandedPrompts: AIProviderKind? = nil
-    @State private var expandedAdvanced: AIProviderKind? = nil
-    @State private var selectedScenario: AIScenario = .comment
-    @State private var aiTesting = false
-    @State private var aiTestOK = false
-    @State private var aiTestResult: String?
-    @State private var geminiTesting = false
-    @State private var geminiTestOK = false
-    @State private var geminiTestResult: String?
 
     var body: some View {
         NavigationStack {
             Form {
-                Section(model.localized("语言")) {
-                    Picker(model.localized("语言"),selection:$model.language) { ForEach(AppLanguage.allCases) { Text($0.name).tag($0) } }.pickerStyle(.segmented)
-                }
-                Section(model.localized("外观")) {
-                    Picker(model.localized("外观"),selection:$model.appearance) { ForEach(AppAppearance.allCases) { Text(model.localized($0.title)).tag($0) } }.pickerStyle(.segmented)
-                }
-                Section(model.localized("图标")) {
-                    Picker(model.localized("图标"),selection:$icon) { ForEach(AppIconStyle.allCases) { Text(model.localized($0.title)).tag($0) } }.pickerStyle(.segmented)
-                        .onChange(of:icon) { _,style in UIApplication.shared.setAlternateIconName(style == .black ? "AppIconBlack" : nil) }
-                }
-                Section("AI") {
-                    providerRow(
-                        .deepseek,
-                        activeModel:model.aiModel.isEmpty ? AIConfig.defaultModel : model.aiModel,
-                        configured:!apiKey.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
-                    ) {
-                        iosKeyRow(
-                            placeholder:"API Key (sk-...)",
-                            key:$apiKey,
-                            testing:aiTesting,
-                            testOK:aiTestOK,
-                            result:aiTestResult,
-                            onChange:{ value in aiTestResult = nil; aiTestOK = false; model.saveAIKey(value) },
-                            onTest:{
-                                aiTesting = true; aiTestResult = nil; aiTestOK = false
-                                let config = model.aiConfig
-                                Task {
-                                    do {
-                                        _ = try await AIService.complete(config:config,system:"Reply with OK.",user:"Ping")
-                                        aiTestOK = true; aiTestResult = "OK"
-                                    } catch { aiTestOK = false; aiTestResult = error.localizedDescription }
-                                    aiTesting = false
-                                }
-                            }
-                        )
-                        iosModelRow(provider:.deepseek,selection:$model.aiModel)
-                        iosPromptsRow(provider:.deepseek)
-                        iosAdvancedRow(
-                            provider:.deepseek,
-                            modelID:$model.aiModel,
-                            modelPlaceholder:AIConfig.defaultModel,
-                            baseURL:$model.aiBaseURL,
-                            urlPlaceholder:AIConfig.defaultBaseURL
-                        )
+                Section {
+                    Picker(selection:$model.language) {
+                        ForEach(AppLanguage.allCases) { Text($0.name).tag($0) }
+                    } label: {
+                        Label(model.localized("语言"),systemImage:"globe")
                     }
+                    .pickerStyle(.menu)
 
-                    providerRow(
-                        .gemini,
-                        activeModel:model.geminiModel.isEmpty ? AIService.defaultGeminiModel : model.geminiModel,
-                        configured:!geminiKey.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
-                    ) {
-                        iosKeyRow(
-                            placeholder:"API Key (AIza...)",
-                            key:$geminiKey,
-                            testing:geminiTesting,
-                            testOK:geminiTestOK,
-                            result:geminiTestResult,
-                            onChange:{ value in geminiTestResult = nil; geminiTestOK = false; model.saveGeminiKey(value) },
-                            onTest:{
-                                geminiTesting = true; geminiTestResult = nil; geminiTestOK = false
-                                let key = model.geminiAPIKey, gm = model.geminiModel, base = model.geminiBaseURL
-                                Task {
-                                    do {
-                                        _ = try await AIService.pingGemini(apiKey:key,model:gm,baseURL:base)
-                                        geminiTestOK = true; geminiTestResult = "OK"
-                                    } catch { geminiTestOK = false; geminiTestResult = error.localizedDescription }
-                                    geminiTesting = false
-                                }
-                            }
-                        )
-                        iosModelRow(provider:.gemini,selection:$model.geminiModel)
-                        iosPromptsRow(provider:.gemini)
-                        iosAdvancedRow(
-                            provider:.gemini,
-                            modelID:$model.geminiModel,
-                            modelPlaceholder:AIService.defaultGeminiModel,
-                            baseURL:$model.geminiBaseURL,
-                            urlPlaceholder:AIService.defaultGeminiBaseURL
-                        )
+                    Picker(selection:$model.appearance) {
+                        ForEach(AppAppearance.allCases) { Text(model.localized($0.title)).tag($0) }
+                    } label: {
+                        Label(model.localized("外观"),systemImage:"circle.lefthalf.filled")
+                    }
+                    .pickerStyle(.menu)
+
+                    Picker(selection:$icon) {
+                        ForEach(AppIconStyle.allCases) { Text(model.localized($0.title)).tag($0) }
+                    } label: {
+                        Label(model.localized("图标"),systemImage:"app.badge")
+                    }
+                    .pickerStyle(.menu)
+                    .onChange(of:icon) { _,style in
+                        UIApplication.shared.setAlternateIconName(style == .black ? "AppIconBlack" : nil)
                     }
                 }
-                Section("iCloud") {
-                    let path = model.index?.root.path ?? ""
-                    Label(path.contains("/Mobile Documents/") ? "iCloud Drive › ACdian" : model.localized("iCloud 不可用，正在显示本机文件夹。"),systemImage:path.contains("/Mobile Documents/") ? "icloud" : "icloud.slash")
+
+                Section("AI") {
+                    providerLink(.deepseek,key:$apiKey)
+                    providerLink(.gemini,key:$geminiKey)
+                }
+
+                Section {
+                    let isCloud = (model.index?.root.path ?? "").contains("/Mobile Documents/")
+                    LabeledContent {
+                        Text(isCloud ? "iCloud Drive" : model.localized("本机"))
+                    } label: {
+                        Label("iCloud",systemImage:isCloud ? "icloud" : "icloud.slash")
+                    }
                 }
             }
-            .navigationTitle(model.localized("设置")).navigationBarTitleDisplayMode(.inline)
+            .listStyle(.insetGrouped)
+            .navigationTitle(model.localized("设置"))
+            .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 apiKey = AIKeychain.load(vaultRoot:model.index?.root)
                 geminiKey = AIKeychain.load(named:"gemini-key",vaultRoot:model.index?.root)
             }
-            .toolbar { ToolbarItem(placement:.confirmationAction) { Button(model.localized("好")) { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement:.confirmationAction) {
+                    Button(model.localized("好")) { dismiss() }
+                }
+            }
         }
     }
 
-    @ViewBuilder private func providerRow<Content: View>(
-        _ provider: AIProviderKind,
-        activeModel: String,
-        configured: Bool,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        let isExpanded = expandedProvider == provider
-        VStack(alignment:.leading,spacing:10) {
-            Button {
-                withAnimation(.spring(response:0.24,dampingFraction:0.86)) {
-                    expandedProvider = isExpanded ? nil : provider
-                }
-            } label: {
-                HStack(spacing:10) {
-                    AIProviderLogo(provider:provider,size:20)
-                    Text(provider.name)
-                        .font(.system(size:15,weight:.medium))
-                        .foregroundStyle(Color.ink)
-                    Spacer(minLength:8)
-                    Text(activeModel)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+    @ViewBuilder private func providerLink(_ provider: AIProviderKind, key: Binding<String>) -> some View {
+        let configured = !key.wrappedValue.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+        NavigationLink {
+            IOSAIProviderDetailView(model:model,provider:provider,apiKey:key)
+        } label: {
+            HStack(spacing:10) {
+                AIProviderLogo(provider:provider,size:20)
+                Text(provider.name)
+                    .foregroundStyle(Color.ink)
+                Spacer(minLength:8)
+                if configured {
                     Circle()
-                        .fill(configured ? Color.green : Color.secondary.opacity(0.28))
+                        .fill(Color.green)
                         .frame(width:6.5,height:6.5)
-                    Image(systemName:"chevron.right")
-                        .font(.system(size:11,weight:.semibold))
-                        .foregroundStyle(.secondary.opacity(0.8))
-                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
                 }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            if isExpanded {
-                Divider()
-                content()
-            }
-        }
-        .padding(.vertical,3)
-    }
-
-    @ViewBuilder private func iosKeyRow(
-        placeholder: String,
-        key: Binding<String>,
-        testing: Bool,
-        testOK: Bool,
-        result: String?,
-        onChange: @escaping (String) -> Void,
-        onTest: @escaping () -> Void
-    ) -> some View {
-        VStack(alignment:.leading,spacing:4) {
-            HStack(spacing:8) {
-                SecureField(placeholder,text:key)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .onChange(of:key.wrappedValue) { _, value in onChange(value) }
-                if !key.wrappedValue.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
-                    Button(action:onTest) {
-                        Group {
-                            if testing {
-                                ProgressView().controlSize(.small)
-                            } else if result != nil {
-                                Image(systemName:testOK ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                                    .foregroundStyle(testOK ? Color.green : Color.acPink)
-                            } else {
-                                Image(systemName:"bolt.fill")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .frame(width:28,height:28)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(testing)
-                }
-            }
-            if let result, !testOK {
-                Text(result)
-                    .font(.caption2)
-                    .foregroundStyle(Color.acPink)
-                    .lineLimit(2)
             }
         }
     }
+}
 
-    @ViewBuilder private func iosModelRow(provider: AIProviderKind, selection: Binding<String>) -> some View {
-        let current = selection.wrappedValue.trimmingCharacters(in:.whitespacesAndNewlines)
+private struct IOSAIProviderDetailView: View {
+    @ObservedObject var model: AppModel
+    let provider: AIProviderKind
+    @Binding var apiKey: String
+    @State private var testing = false
+    @State private var testOK = false
+    @State private var testResult: String?
+
+    private var keyPlaceholder: String {
+        provider == .deepseek ? "API Key (sk-...)" : "API Key (AIza...)"
+    }
+
+    private var modelBinding: Binding<String> {
+        provider == .deepseek ? $model.aiModel : $model.geminiModel
+    }
+
+    private var baseURLBinding: Binding<String> {
+        provider == .deepseek ? $model.aiBaseURL : $model.geminiBaseURL
+    }
+
+    private var defaultModel: String {
+        provider == .deepseek ? AIConfig.defaultModel : AIService.defaultGeminiModel
+    }
+
+    private var defaultBaseURL: String {
+        provider == .deepseek ? AIConfig.defaultBaseURL : AIService.defaultGeminiBaseURL
+    }
+
+    var body: some View {
+        let current = modelBinding.wrappedValue.trimmingCharacters(in:.whitespacesAndNewlines)
         let options = provider.presets.contains(current) || current.isEmpty ? provider.presets : [current] + provider.presets
-        Picker(model.localized("模型"),selection:Binding(
-            get:{ current.isEmpty ? (provider.presets.first ?? "") : current },
-            set:{ selection.wrappedValue = $0 }
-        )) {
-            ForEach(options,id:\.self) { item in
-                Text(item).tag(item)
-            }
-        }
-        .font(.subheadline)
-    }
+        let promptsCustomized = provider.scenarios.contains { model.isCustomPrompt(for:$0) }
 
-    @ViewBuilder private func iosPromptsRow(provider: AIProviderKind) -> some View {
-        let open = expandedPrompts == provider
-        let customized = provider.scenarios.contains { model.isCustomPrompt(for:$0) }
-        let activeScenario: AIScenario = provider.scenarios.count == 1 ? provider.scenarios[0] : (provider.scenarios.contains(selectedScenario) ? selectedScenario : provider.scenarios[0])
-        VStack(alignment:.leading,spacing:8) {
-            Button {
-                withAnimation(.easeInOut(duration:0.18)) {
-                    expandedPrompts = open ? nil : provider
-                }
-            } label: {
-                HStack(spacing:6) {
-                    Text("Prompts")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    if customized {
-                        Circle().fill(Color.acPink).frame(width:5,height:5)
+        Form {
+            Section {
+                HStack(spacing:8) {
+                    SecureField(keyPlaceholder,text:$apiKey)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .onChange(of:apiKey) { _, value in
+                            testResult = nil
+                            testOK = false
+                            if provider == .deepseek { model.saveAIKey(value) }
+                            else { model.saveGeminiKey(value) }
+                        }
+                    if !apiKey.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                        Button(action:runTest) {
+                            Group {
+                                if testing {
+                                    ProgressView().controlSize(.small)
+                                } else if testResult != nil {
+                                    Image(systemName:testOK ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                                        .foregroundStyle(testOK ? Color.green : Color.acPink)
+                                } else {
+                                    Image(systemName:"bolt.fill")
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .frame(width:28,height:28)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(testing)
                     }
-                    Spacer()
-                    Image(systemName:"chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary.opacity(0.65))
-                        .rotationEffect(.degrees(open ? 90 : 0))
                 }
-                .contentShape(Rectangle())
+            } header: {
+                Text("API Key")
+            } footer: {
+                if let result = testResult, !testOK {
+                    Text(result)
+                        .foregroundStyle(Color.acPink)
+                }
             }
-            .buttonStyle(.plain)
 
-            if open {
-                if provider.scenarios.count > 1 {
-                    Picker("",selection:$selectedScenario) {
-                        ForEach(provider.scenarios) { item in
-                            Text(model.localized(item.title)).tag(item)
+            Section(model.localized("模型")) {
+                Picker(model.localized("模型"),selection:Binding(
+                    get:{ current.isEmpty ? (provider.presets.first ?? "") : current },
+                    set:{ modelBinding.wrappedValue = $0 }
+                )) {
+                    ForEach(options,id:\.self) { item in
+                        Text(item).tag(item)
+                    }
+                }
+                .pickerStyle(.menu)
+            }
+
+            Section {
+                NavigationLink {
+                    IOSPromptsEditorView(model:model,provider:provider)
+                } label: {
+                    HStack(spacing:6) {
+                        Text("Prompts")
+                        if promptsCustomized {
+                            Circle()
+                                .fill(Color.acPink)
+                                .frame(width:5,height:5)
                         }
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
                 }
-                TextField("Prompt",text:model.promptBinding(for:activeScenario),axis:.vertical)
-                    .font(.footnote)
-                    .lineLimit(3...8)
-                if model.isCustomPrompt(for:activeScenario) {
-                    Button(model.localized("恢复默认")) { model.resetPrompt(for:activeScenario) }
-                        .font(.caption)
-                        .foregroundStyle(Color.acPink)
-                        .buttonStyle(.plain)
+
+                NavigationLink(model.localized("高级")) {
+                    Form {
+                        Section("Base URL") {
+                            TextField(defaultBaseURL,text:baseURLBinding)
+                                .autocorrectionDisabled()
+                                .textInputAutocapitalization(.never)
+                        }
+                        Section("Model ID") {
+                            TextField(defaultModel,text:modelBinding)
+                                .autocorrectionDisabled()
+                                .textInputAutocapitalization(.never)
+                        }
+                    }
+                    .listStyle(.insetGrouped)
+                    .navigationTitle(model.localized("高级"))
+                    .navigationBarTitleDisplayMode(.inline)
                 }
             }
         }
+        .listStyle(.insetGrouped)
+        .navigationTitle(provider.name)
+        .navigationBarTitleDisplayMode(.inline)
     }
 
-    @ViewBuilder private func iosAdvancedRow(
-        provider: AIProviderKind,
-        modelID: Binding<String>,
-        modelPlaceholder: String,
-        baseURL: Binding<String>,
-        urlPlaceholder: String
-    ) -> some View {
-        let open = expandedAdvanced == provider
-        VStack(alignment:.leading,spacing:8) {
-            Button {
-                withAnimation(.easeInOut(duration:0.18)) {
-                    expandedAdvanced = open ? nil : provider
+    private func runTest() {
+        testing = true
+        testResult = nil
+        testOK = false
+        if provider == .deepseek {
+            let config = model.aiConfig
+            Task {
+                do {
+                    _ = try await AIService.complete(config:config,system:"Reply with OK.",user:"Ping")
+                    testOK = true
+                    testResult = "OK"
+                } catch {
+                    testOK = false
+                    testResult = error.localizedDescription
                 }
-            } label: {
-                HStack {
-                    Text(model.localized("高级"))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Image(systemName:"chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary.opacity(0.65))
-                        .rotationEffect(.degrees(open ? 90 : 0))
-                }
-                .contentShape(Rectangle())
+                testing = false
             }
-            .buttonStyle(.plain)
+        } else {
+            let key = model.geminiAPIKey
+            let gm = model.geminiModel
+            let base = model.geminiBaseURL
+            Task {
+                do {
+                    _ = try await AIService.pingGemini(apiKey:key,model:gm,baseURL:base)
+                    testOK = true
+                    testResult = "OK"
+                } catch {
+                    testOK = false
+                    testResult = error.localizedDescription
+                }
+                testing = false
+            }
+        }
+    }
+}
 
-            if open {
-                TextField(urlPlaceholder,text:baseURL)
-                    .font(.footnote)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                TextField(modelPlaceholder,text:modelID)
-                    .font(.footnote)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
+private struct IOSPromptsEditorView: View {
+    @ObservedObject var model: AppModel
+    let provider: AIProviderKind
+    @State private var selectedScenario: AIScenario
+
+    init(model: AppModel, provider: AIProviderKind) {
+        self.model = model
+        self.provider = provider
+        self._selectedScenario = State(initialValue:provider.scenarios.first ?? .comment)
+    }
+
+    private var activeScenario: AIScenario {
+        provider.scenarios.count == 1
+            ? provider.scenarios[0]
+            : (provider.scenarios.contains(selectedScenario) ? selectedScenario : (provider.scenarios.first ?? .comment))
+    }
+
+    var body: some View {
+        VStack(spacing:0) {
+            if provider.scenarios.count > 1 {
+                Picker("",selection:$selectedScenario) {
+                    ForEach(provider.scenarios) { item in
+                        Text(model.localized(item.title)).tag(item)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(.horizontal,16)
+                .padding(.vertical,10)
+            }
+
+            TextEditor(text:model.promptBinding(for:activeScenario))
+                .font(.system(.body,design:.monospaced))
+                .padding(.horizontal,12)
+                .padding(.vertical,8)
+                .frame(maxWidth:.infinity,maxHeight:.infinity)
+        }
+        .background(Color.canvas)
+        .navigationTitle("Prompts")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if model.isCustomPrompt(for:activeScenario) {
+                ToolbarItem(placement:.topBarTrailing) {
+                    Button(model.localized("恢复默认")) {
+                        model.resetPrompt(for:activeScenario)
+                    }
+                    .foregroundStyle(Color.acPink)
+                }
             }
         }
     }

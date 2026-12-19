@@ -302,12 +302,15 @@ struct VaultSearchView: View {
                 } else {
                     let titleHits = hits.filter(\.titleMatch)
                     let bodyHits = hits.filter { !$0.titleMatch }
-                    let sectionOverhead = (titleHits.isEmpty ? 0 : 30) + (bodyHits.isEmpty ? 0 : 30) + (!titleHits.isEmpty && !bodyHits.isEmpty ? 13 : 0)
+                    let showHeaders = !titleHits.isEmpty && !bodyHits.isEmpty
+                    let sectionOverhead = showHeaders ? 73 : 0
                     ScrollViewReader { proxy in
                         BookScrollView(accent:model.accentColor,inset:12,trailing:4) {
                             LazyVStack(alignment:.leading,spacing:0) {
                                 if !titleHits.isEmpty {
-                                    SearchSectionHeader(title:model.localized("标题匹配"),count:titleHits.count,icon:"doc.text.fill",tint:model.accentColor,prominent:true)
+                                    if showHeaders {
+                                        SearchSectionHeader(title:model.localized("标题匹配"),count:titleHits.count,icon:"doc.text.fill",tint:model.accentColor,prominent:true)
+                                    }
                                     ForEach(Array(titleHits.enumerated()),id:\.element.id) { i,hit in
                                         SearchHitRow(hit:hit,query:settledQuery,selected:i == selection,accent:model.accentColor)
                                             .equatable()
@@ -315,11 +318,13 @@ struct VaultSearchView: View {
                                             .onTapGesture { model.openHit(hit.entry,text:text) }
                                     }
                                 }
-                                if !titleHits.isEmpty && !bodyHits.isEmpty {
+                                if showHeaders {
                                     Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,18).padding(.vertical,6)
                                 }
                                 if !bodyHits.isEmpty {
-                                    SearchSectionHeader(title:model.localized("正文提到"),count:bodyHits.count,icon:"text.alignleft",tint:.secondary,prominent:false)
+                                    if showHeaders {
+                                        SearchSectionHeader(title:model.localized("正文提到"),count:bodyHits.count,icon:"text.alignleft",tint:.secondary,prominent:false)
+                                    }
                                     ForEach(Array(bodyHits.enumerated()),id:\.element.id) { i,hit in
                                         let idx = titleHits.count + i
                                         SearchHitRow(hit:hit,query:settledQuery,selected:idx == selection,accent:model.accentColor)

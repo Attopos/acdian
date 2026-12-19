@@ -218,11 +218,11 @@ private struct IOSWorkspaceContent: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").font(.system(size: 26, weight: .light)).foregroundStyle(.secondary)
-            Text(localized("没有匹配的项目")).font(.system(size: 13.5)).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity).padding(.vertical, 48)
+        Image(systemName: "magnifyingglass")
+            .font(.system(size: 28, weight: .ultraLight))
+            .foregroundStyle(.secondary.opacity(0.55))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 48)
     }
 }
 

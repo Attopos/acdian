@@ -284,7 +284,10 @@ struct SidebarList: View {
                         }
                         if model.presentModules.contains(where:\.hidden) {
                             Button { showHidden.toggle() } label: {
-                                Label(showHidden ? model.localized("收起已隐藏的模块") : model.localized("显示已隐藏的模块 (%@)",model.language.number(model.presentModules.filter(\.hidden).count)),systemImage:showHidden ? "eye.slash" : "eye")
+                                Label(
+                                    model.language.number(model.presentModules.filter(\.hidden).count),
+                                    systemImage:showHidden ? "eye.slash" : "eye"
+                                )
                             }
                             .foregroundStyle(.secondary)
                         }
@@ -697,15 +700,6 @@ private struct IOSCompactWorkspace: View {
                 .padding(.bottom,10)
 
                 if !model.query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
-                    Picker("",selection:$searchScope) {
-                        Text(model.localized("全部")).tag(SearchScope.all)
-                        Text(model.localized("文件名")).tag(SearchScope.title)
-                        Text(model.localized("正文提到")).tag(SearchScope.body)
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal,16)
-                    .padding(.bottom,8)
-
                     compactSearchResults
                         .frame(maxHeight:420)
                 }
@@ -1218,7 +1212,15 @@ struct TrashList: View {
                 VStack(alignment:.leading) { Text(entry.name).foregroundStyle(Color.ink); Text(entry.originalRelativePath).font(.caption2).foregroundStyle(.tertiary) }
                 Spacer()
                 Text(model.language.remainingTrashDays(max(1,Int(ceil(entry.expiresAt.timeIntervalSinceNow / 86400))))).font(.caption).foregroundStyle(.secondary)
-                Button(model.localized("恢复")) { model.restoreFromTrash(entry) }.buttonStyle(.bordered).accessibilityIdentifier("restore-" + entry.name)
+                Button { model.restoreFromTrash(entry) } label: {
+                    Image(systemName:"arrow.uturn.backward")
+                        .font(.system(size:14,weight:.medium))
+                        .foregroundStyle(Color.acPink)
+                        .frame(width:32,height:32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("restore-" + entry.name)
             }
             .swipeActions(edge:.leading,allowsFullSwipe:true) {
                 Button { model.restoreFromTrash(entry) } label: {
@@ -1228,11 +1230,9 @@ struct TrashList: View {
             }
         }.overlay {
             if model.trashEntries.isEmpty {
-                ContentUnavailableView(
-                    model.localized("垃圾桶是空的"),
-                    systemImage:"trash",
-                    description:Text(model.localized("删除的文件会保留 15 天，之后自动彻底删除。"))
-                )
+                Image(systemName:"trash")
+                    .font(.system(size:32,weight:.ultraLight))
+                    .foregroundStyle(.secondary.opacity(0.55))
             }
         }
         .toolbar {

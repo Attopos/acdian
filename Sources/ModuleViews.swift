@@ -73,10 +73,7 @@ struct LauncherView: View {
         let hidden = present.filter(\.hidden)
         BookScrollView(accent:model.accentColor,inset:18,trailing:6) {
             VStack(alignment:.leading,spacing:26) {
-                VStack(alignment:.leading,spacing:6) {
-                    Text(model.localized("模块")).font(.system(size:28,weight:.bold))
-                    Text(model.localized("每个模块是一个文件夹，打开后侧栏只显示其中的页面。")).font(.system(size:12)).foregroundStyle(.secondary)
-                }
+                Text(model.localized("模块")).font(.system(size:28,weight:.bold))
                 LazyVGrid(columns:columns,alignment:.leading,spacing:26) {
                     ForEach(present.filter { !$0.hidden || showHidden }) { module in
                         ModuleTile(module:module) { editing = .edit(module) }
@@ -164,10 +161,7 @@ struct ModuleEditor: View {
         VStack(alignment:.leading,spacing:16) {
             HStack(spacing:14) {
                 ModuleTileIcon(icon:icon,color:color,size:52)
-                VStack(alignment:.leading,spacing:4) {
-                    Text(isNew ? model.localized("新建模块") : model.localized("编辑模块")).font(.system(size:17,weight:.semibold))
-                    Text(isNew ? model.localized("会在页面文件夹中新建同名文件夹。") : model.localized("只改模块的显示名称，文件夹不变。")).font(.system(size:11)).foregroundStyle(.secondary)
-                }
+                Text(isNew ? model.localized("新建模块") : model.localized("编辑模块")).font(.system(size:17,weight:.semibold))
             }
             TextField(model.localized("模块名称"),text:$name).textFieldStyle(.roundedBorder).onSubmit(commit)
             Text(model.localized("图标")).font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary)
@@ -268,10 +262,17 @@ struct ModuleHomeView: View {
                         }
                     }
                     if visible.isEmpty {
-                        Text(model.localized("这个模块还没有页面，按 ⌘N 新建。"))
-                            .font(.editorial(14))
-                            .foregroundStyle(.secondary)
-                            .padding(.top,24)
+                        Button { model.newPageFromEditor() } label: {
+                            Image(systemName:"plus")
+                                .font(.system(size:18,weight:.light))
+                                .foregroundStyle(.secondary)
+                                .frame(width:36,height:36)
+                                .background(Color.wash,in:Circle())
+                                .overlay(Circle().strokeBorder(Color.faint,lineWidth:1))
+                        }
+                        .buttonStyle(.plain)
+                        .help(model.localized("新建页面 ⌘N"))
+                        .padding(.top,24)
                     } else {
                         let sections = buildSections(visible,prefix:prefix,activeTop:activeTop,activeSub:activeSub)
                         let filterKey = "\(activeTop ?? "")|\(activeSub ?? "")"
@@ -902,6 +903,15 @@ struct AttachmentCard: View {
                     else { Image(systemName:MediaKinds.videos.contains(file.ext) ? "film" : "photo").font(.system(size:24,weight:.light)).foregroundStyle(.tertiary) }
                 }
                 .overlay { if MediaKinds.videos.contains(file.ext) { Image(systemName:"play.circle.fill").font(.system(size:26)).foregroundStyle(.white.opacity(0.9)).shadow(radius:3) } }
+                .overlay(alignment:.topTrailing) {
+                    if counted && !protected && pages.isEmpty {
+                        Circle()
+                            .fill(model.accentColor)
+                            .frame(width:6.5,height:6.5)
+                            .padding(6)
+                            .help(model.localized("未被引用"))
+                    }
+                }
                 .clipped()
                 .clipShape(RoundedRectangle(cornerRadius:9,style:.continuous))
                 .overlay(RoundedRectangle(cornerRadius:9,style:.continuous).strokeBorder(hovering ? model.accentColor.opacity(0.7) : Color.faint))
@@ -929,12 +939,6 @@ struct AttachmentCard: View {
                     .onTapGesture(count:2) { beginRename() }
                     .onTapGesture(count:1) { model.open(file) }
             }
-
-            Group {
-                if !counted || protected { Text(" ") }
-                else if pages.isEmpty { Text(model.localized("未被引用")).foregroundStyle(model.accentColor) }
-                else { Text(" ") }
-            }.font(.system(size:10))
         }
         .contentShape(Rectangle())
         .help(file.relativePath)

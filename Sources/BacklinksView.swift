@@ -4,18 +4,15 @@ struct BacklinksDrawer: View {
     @EnvironmentObject var model: AppModel
     let path: String
     let close: () -> Void
-    @State private var showUnlinked = true
+    @State private var unlinkedExpanded: Bool?
 
     var body: some View {
         let result = model.backlinks(for:path)
+        let showUnlinked = unlinkedExpanded ?? !result.unlinked.isEmpty
         VStack(spacing:0) {
             HStack(spacing:8) {
                 Image(systemName:"arrow.turn.up.left").font(.system(size:12,weight:.semibold)).foregroundStyle(model.accentColor)
                 Text(model.localized("反向链接")).font(.system(size:13,weight:.semibold))
-                Text("\(result.linked.count)").font(.system(size:11,weight:.semibold).monospacedDigit())
-                    .foregroundStyle(model.accentColor)
-                    .padding(.horizontal,6).padding(.vertical,1.5)
-                    .background(model.accentColor.opacity(0.12),in:Capsule())
                 Spacer()
                 Button(action:close) {
                     Image(systemName:"xmark").font(.system(size:11,weight:.semibold))
@@ -26,57 +23,65 @@ struct BacklinksDrawer: View {
             .background(Color.wash)
             Rectangle().fill(Color.faint).frame(height:1)
 
-            BookScrollView(accent:model.accentColor,inset:12,trailing:3) {
-                LazyVStack(alignment:.leading,spacing:16) {
-                    LazyVStack(alignment:.leading,spacing:8) {
-                        HStack(spacing:6) {
-                            Text(model.localized("已链接提及")).font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary)
-                            Text("\(result.linked.count)").font(.system(size:10.5,weight:.medium).monospacedDigit()).foregroundStyle(.tertiary)
-                            Spacer()
-                        }
-                        if result.linked.isEmpty {
-                            Text(model.localized("暂无其他页面链接到本页")).font(.system(size:12)).foregroundStyle(.tertiary).padding(.vertical,8)
-                        } else {
-                            ForEach(result.linked) { item in
-                                BacklinkCard(item:item,linkAction:nil)
-                            }
-                        }
-                    }
-
-                    Divider()
-
-                    VStack(alignment:.leading,spacing:8) {
-                        Button {
-                            withAnimation(.easeOut(duration:0.15)) { showUnlinked.toggle() }
-                        } label: {
+            if result.linked.isEmpty && result.unlinked.isEmpty {
+                Image(systemName:"link")
+                    .font(.system(size:32,weight:.ultraLight))
+                    .foregroundStyle(.tertiary)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+            } else {
+                BookScrollView(accent:model.accentColor,inset:12,trailing:3) {
+                    LazyVStack(alignment:.leading,spacing:16) {
+                        LazyVStack(alignment:.leading,spacing:8) {
                             HStack(spacing:6) {
-                                Image(systemName:showUnlinked ? "chevron.down" : "chevron.right").font(.system(size:9,weight:.semibold)).foregroundStyle(.tertiary)
-                                Text(model.localized("未链接提及")).font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary)
-                                Text("\(result.unlinked.count)").font(.system(size:10.5,weight:.medium).monospacedDigit()).foregroundStyle(.tertiary)
+                                Text(model.localized("已链接提及")).font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary)
+                                Text("\(result.linked.count)").font(.system(size:10.5,weight:.medium).monospacedDigit()).foregroundStyle(.tertiary)
                                 Spacer()
                             }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-
-                        if showUnlinked {
-                            if result.unlinked.isEmpty {
-                                Text(model.localized("未发现未链接的同名提及")).font(.system(size:12)).foregroundStyle(.tertiary).padding(.vertical,6)
+                            if result.linked.isEmpty {
+                                Text(model.localized("暂无其他页面链接到本页")).font(.system(size:12)).foregroundStyle(.tertiary).padding(.vertical,8)
                             } else {
-                                ForEach(result.unlinked) { item in
-                                    BacklinkCard(item:item) {
-                                        model.linkUnlinkedMention(item,to:path)
+                                ForEach(result.linked) { item in
+                                    BacklinkCard(item:item,linkAction:nil)
+                                }
+                            }
+                        }
+
+                        Divider()
+
+                        VStack(alignment:.leading,spacing:8) {
+                            Button {
+                                withAnimation(.easeOut(duration:0.15)) { unlinkedExpanded = !showUnlinked }
+                            } label: {
+                                HStack(spacing:6) {
+                                    Image(systemName:showUnlinked ? "chevron.down" : "chevron.right").font(.system(size:9,weight:.semibold)).foregroundStyle(.tertiary)
+                                    Text(model.localized("未链接提及")).font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary)
+                                    Text("\(result.unlinked.count)").font(.system(size:10.5,weight:.medium).monospacedDigit()).foregroundStyle(.tertiary)
+                                    Spacer()
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+
+                            if showUnlinked {
+                                if result.unlinked.isEmpty {
+                                    Text(model.localized("未发现未链接的同名提及")).font(.system(size:12)).foregroundStyle(.tertiary).padding(.vertical,6)
+                                } else {
+                                    ForEach(result.unlinked) { item in
+                                        BacklinkCard(item:item) {
+                                            model.linkUnlinkedMention(item,to:path)
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+                    .padding(14)
+                    .frame(maxWidth:.infinity,alignment:.leading)
                 }
-                .padding(14)
-                .frame(maxWidth:.infinity,alignment:.leading)
             }
         }
         .background(Color.canvas)
+        .onChange(of:path) { _, _ in unlinkedExpanded = nil }
     }
 }
 

@@ -45,7 +45,7 @@ import AppKit
         Settings {
             SettingsPanel(onClose:{ NSApp.keyWindow?.close() },showCloseButton:false)
                 .environmentObject(model)
-                .frame(width:680,height:460)
+                .frame(width:520,height:430)
                 .background(PaperSurface())
         }
     }

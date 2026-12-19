@@ -27,9 +27,15 @@ enum VoiceFeedbackState: Equatable {
     private var audioFileURL: URL?
     private var finishContinuation: CheckedContinuation<String, Never>?
     private var resetTask: Task<Void, Never>?
+    private var maxDurationTask: Task<Void, Never>?
     private var token = UUID()
+    private var aiInFlight = false
+    private var lastToggleAt: Date = .distantPast
 
     func start() {
+        let now = Date()
+        guard !isRecording, now.timeIntervalSince(lastToggleAt) >= 0.35 else { return }
+        lastToggleAt = now
         let mic = AVAudioApplication.shared.recordPermission
         let speech = SFSpeechRecognizer.authorizationStatus()
         guard mic == .granted && speech == .authorized else {
@@ -104,6 +110,12 @@ enum VoiceFeedbackState: Equatable {
         engine.prepare()
         do { try engine.start() } catch { teardown(); triggerTransient(.failed,shake:true); return }
         isRecording = true
+        maxDurationTask?.cancel()
+        maxDurationTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 180_000_000_000)
+            guard let self, self.token == currentToken, self.isRecording else { return }
+            self.cancel()
+        }
         task = recognizer.recognitionTask(with:req) { [weak self] res, err in
             let text = res?.bestTranscription.formattedString
             let done = (res?.isFinal ?? false) || err != nil
@@ -117,6 +129,8 @@ enum VoiceFeedbackState: Equatable {
 
     func finish() async -> (text: String, audioURL: URL?) {
         guard isRecording else { return ("", nil) }
+        lastToggleAt = Date()
+        maxDurationTask?.cancel(); maxDurationTask = nil
         isRecording = false; audioLevel = 0
         if engine.isRunning { engine.stop() }
         engine.inputNode.removeTap(onBus:0)
@@ -138,6 +152,8 @@ enum VoiceFeedbackState: Equatable {
     }
 
     func cancel() {
+        lastToggleAt = Date()
+        maxDurationTask?.cancel(); maxDurationTask = nil
         isRecording = false; resolveFinish()
         if let u = audioFileURL { try? FileManager.default.removeItem(at:u) }
         audioFile = nil; audioFileURL = nil
@@ -186,7 +202,7 @@ enum VoiceFeedbackState: Equatable {
             triggerTransient(.failed,shake:true); return
         }
 
-        guard hasAudio, let audioURL, let audioData = try? Data(contentsOf:audioURL), !audioData.isEmpty else {
+        guard hasAudio, !aiInFlight, let audioURL, let audioData = try? Data(contentsOf:audioURL), !audioData.isEmpty else {
             if let audioURL { try? FileManager.default.removeItem(at:audioURL) }
             completedEntry = entry
             UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -196,6 +212,7 @@ enum VoiceFeedbackState: Equatable {
 
         try? FileManager.default.removeItem(at:audioURL)
         resetTask?.cancel()
+        aiInFlight = true
         feedback = .busy
         completedEntry = entry
         let gmModel = model.geminiModel
@@ -205,7 +222,7 @@ enum VoiceFeedbackState: Equatable {
         func endBG() { if bg != .invalid { UIApplication.shared.endBackgroundTask(bg); bg = .invalid } }
         bg = UIApplication.shared.beginBackgroundTask(withName:"VoiceGeminiTranscribe") { endBG() }
         Task {
-            defer { endBG() }
+            defer { aiInFlight = false; endBG() }
             do {
                 let cleaned = try await AIService.transcribeAudioWithGemini(
                     apiKey:geminiKey,
@@ -229,6 +246,7 @@ enum VoiceFeedbackState: Equatable {
     }
 
     func analyzeCurrentNote(model: AppModel) {
+        guard !aiInFlight, feedback != .busy else { return }
         guard let entry = model.selected, entry.ext == "md", !model.selectedIsReadOnly else {
             shakeReject(); return
         }
@@ -239,13 +257,14 @@ enum VoiceFeedbackState: Equatable {
         let config = model.aiConfig
         guard config.isReady else { triggerTransient(.failed,shake:true); return }
         resetTask?.cancel()
+        aiInFlight = true
         feedback = .busy
         completedEntry = nil
         var bg = UIBackgroundTaskIdentifier.invalid
         func endBG() { if bg != .invalid { UIApplication.shared.endBackgroundTask(bg); bg = .invalid } }
         bg = UIApplication.shared.beginBackgroundTask(withName:"VoiceCaptureAI") { endBG() }
         Task {
-            defer { endBG() }
+            defer { aiInFlight = false; endBG() }
             do {
                 let res = try await AIService.complete(config:config,system:Self.prompt,user:source)
                 let (_, feedbackText) = Self.parse(res,fallback:source)

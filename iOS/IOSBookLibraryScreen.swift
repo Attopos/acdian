@@ -29,18 +29,18 @@ struct IOSBookLibraryScreen: View {
                         .frame(maxWidth:.infinity)
                         .padding(.top,80)
                 } else if books.isEmpty {
-                    ContentUnavailableView {
-                        Label(model.localized("书架还是空的"),systemImage:"books.vertical")
-                    } description: {
-                        Text(model.localized("导入 .epub 或 .pdf 书籍，随 iCloud 同步，支持直接阅读。"))
-                    } actions: {
+                    VStack(spacing:16) {
+                        Image(systemName:"books.vertical")
+                            .font(.system(size:34,weight:.ultraLight))
+                            .foregroundStyle(.secondary.opacity(0.55))
                         Button { importing = true } label: {
                             Label(model.localized("导入书籍"),systemImage:"plus")
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(model.accentColor)
                     }
-                    .padding(.top,60)
+                    .frame(maxWidth:.infinity)
+                    .padding(.top,80)
                 } else {
                     LazyVGrid(columns:columns,alignment:.leading,spacing:24) {
                         ForEach(filtered) { book in
@@ -149,20 +149,10 @@ private struct IOSBookCoverTile: View {
                             startPoint:.topLeading,
                             endPoint:.bottomTrailing
                         )
-                        .overlay(alignment:.leading) {
-                            VStack(alignment:.leading,spacing:4) {
-                                Text(book.title)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.white)
-                                    .lineLimit(3)
-                                if !book.author.isEmpty {
-                                    Text(book.author)
-                                        .font(.caption2)
-                                        .foregroundStyle(.white.opacity(0.7))
-                                        .lineLimit(1)
-                                }
-                            }
-                            .padding(10)
+                        .overlay {
+                            Image(systemName:"book.closed")
+                                .font(.system(size:26,weight:.ultraLight))
+                                .foregroundStyle(.white.opacity(0.42))
                         }
                     }
                 }

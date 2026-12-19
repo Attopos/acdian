@@ -865,34 +865,37 @@ struct TrashView: View {
     @ObservedObject var model: AppModel
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
-            HStack(alignment:.firstTextBaseline) {
+            HStack(alignment:.firstTextBaseline,spacing:10) {
                 Text(model.localized("垃圾桶")).font(.system(size:28,weight:.bold))
+                if !model.trashEntries.isEmpty {
+                    Text(model.localized("保留 15 天"))
+                        .font(.system(size:12))
+                        .foregroundStyle(.tertiary)
+                }
                 Spacer()
                 if !model.trashEntries.isEmpty {
                     Button(role:.destructive) { model.confirmEmptyTrash() } label: { Label(model.localized("清空垃圾桶…"),systemImage:"trash.slash") }
                         .buttonStyle(.bordered).accessibilityIdentifier("emptyTrash")
                 }
             }
-            Text(model.localized("删除的文件会保留 15 天，之后自动彻底删除。"))
-                .font(.system(size:12)).foregroundStyle(.secondary)
             if model.trashEntries.isEmpty {
-                VStack(spacing:14) {
-                    Image(systemName:"trash").font(.system(size:38,weight:.ultraLight)).foregroundStyle(.tertiary)
-                    Text(model.localized("垃圾桶是空的")).font(.system(size:13)).foregroundStyle(.secondary)
-                }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                Image(systemName:"trash")
+                    .font(.system(size:38,weight:.ultraLight))
+                    .foregroundStyle(.tertiary)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
             } else {
                 BookScrollView(accent:model.accentColor,inset:16,trailing:6) {
                     LazyVStack(spacing:8) {
                         ForEach(model.trashEntries) { entry in
                             HStack(spacing:13) {
                                 Image(systemName:entry.isDirectory ? "folder" : "doc.text").font(.system(size:21)).foregroundStyle(Color.acPink).frame(width:28)
-                                VStack(alignment:.leading,spacing:5) {
+                                VStack(alignment:.leading,spacing:4) {
                                     Text(entry.name).font(.system(size:13,weight:.medium)).lineLimit(1)
-                                    Text(entry.originalRelativePath).font(.system(size:11)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
-                                    HStack(spacing:12) {
-                                        Text(model.localized("删除于 %@",model.language.modifiedDate(entry.deletedAt)))
-                                        Text(model.language.remainingTrashDays(model.trashDaysRemaining(entry)))
-                                    }.font(.system(size:11)).foregroundStyle(.secondary)
+                                    Text("\(entry.originalRelativePath) · \(model.language.remainingTrashDays(model.trashDaysRemaining(entry)))")
+                                        .font(.system(size:11))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
                                 }
                                 Spacer(minLength:12)
                                 Button(model.localized("恢复")) { model.restoreFromTrash(entry) }.buttonStyle(.bordered)
@@ -932,13 +935,12 @@ struct SettingsButton: View {
 }
 struct SettingsPanel: View {
     enum Section: String, CaseIterable, Identifiable {
-        case general, ai, storage, shortcuts
+        case general, ai, shortcuts
         var id: String { rawValue }
         var icon: String {
             switch self {
             case .general: return "slider.horizontal.3"
             case .ai: return "sparkles"
-            case .storage: return "icloud"
             case .shortcuts: return "command"
             }
         }
@@ -946,7 +948,6 @@ struct SettingsPanel: View {
             switch self {
             case .general: return "通用"
             case .ai: return "AI"
-            case .storage: return "存储与同步"
             case .shortcuts: return "快捷键"
             }
         }
@@ -959,8 +960,9 @@ struct SettingsPanel: View {
     @State private var apiKey = ""
     @State private var geminiKey = ""
     @State private var expandedProvider: AIProviderKind? = nil
-    @State private var expandedPrompts: AIProviderKind? = nil
-    @State private var expandedAdvanced: AIProviderKind? = nil
+    @State private var customModelProviders: Set<AIProviderKind> = []
+    @State private var baseURLProviders: Set<AIProviderKind> = []
+    @State private var promptSheetProvider: AIProviderKind? = nil
     @State private var testingAI = false
     @State private var aiTestNote: String?
     @State private var aiTestOK = false
@@ -968,61 +970,33 @@ struct SettingsPanel: View {
     @State private var geminiTestNote: String?
     @State private var geminiTestOK = false
     @State private var selectedScenario: AIScenario = .comment
+    private let customModelSentinel = "__custom__"
     var body: some View {
-        HStack(spacing:0) {
-            VStack(alignment:.leading,spacing:0) {
-                VStack(alignment:.leading,spacing:4) {
-                    Text("ACDIAN")
-                        .font(.system(size:9,weight:.medium))
-                        .tracking(2.2)
-                        .foregroundStyle(Color.secondary.opacity(0.5))
-                    Text(model.localized("设置"))
-                        .font(.editorial(19,weight:.semibold))
-                        .foregroundStyle(Color.ink)
-                }
-                .padding(.horizontal,18)
-                .padding(.top,22)
-                .padding(.bottom,18)
-                VStack(alignment:.leading,spacing:3) {
+        VStack(spacing:0) {
+            ZStack {
+                HStack(spacing:6) {
                     ForEach(Section.allCases) { item in
                         let active = section == item
                         Button { withAnimation(ACMotion.gentle) { section = item } } label: {
-                            HStack(spacing:9) {
+                            VStack(spacing:3) {
                                 Image(systemName:item.icon)
-                                    .font(.system(size:12,weight:.medium))
-                                    .foregroundStyle(active ? Color.acPink : Color.secondary.opacity(0.75))
-                                    .frame(width:16)
+                                    .font(.system(size:14,weight:.medium))
                                 Text(model.localized(item.label))
-                                    .font(.system(size:13,weight:active ? .medium : .regular))
-                                    .foregroundStyle(active ? Color.ink : Color.secondary)
-                                Spacer(minLength:0)
+                                    .font(.system(size:11,weight:active ? .semibold : .regular))
                             }
+                            .foregroundStyle(active ? Color.acPink : Color.secondary)
+                            .frame(minWidth:64)
                             .padding(.horizontal,10)
-                            .padding(.vertical,7.5)
-                            .background(active ? Color.acPink.opacity(0.10) : .clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                            .padding(.vertical,6)
+                            .background(active ? Color.acPink.opacity(0.11) : .clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal,10)
-                Spacer()
-                Text("ACdian")
-                    .font(.editorial(11.5))
-                    .foregroundStyle(Color.secondary.opacity(0.45))
-                    .padding(.horizontal,20)
-                    .padding(.bottom,16)
-            }
-            .frame(width:176)
-            .background(Color.primary.opacity(0.02))
-            Rectangle().fill(Color.faint).frame(width:1)
-            VStack(alignment:.leading,spacing:0) {
-                HStack {
-                    Text(model.localized(section.label))
-                        .font(.editorial(20,weight:.semibold))
-                        .foregroundStyle(Color.ink)
-                    Spacer()
-                    if showCloseButton {
+                if showCloseButton {
+                    HStack {
+                        Spacer()
                         Button(action:onClose) {
                             Image(systemName:"xmark")
                                 .font(.system(size:11,weight:.semibold))
@@ -1034,64 +1008,160 @@ struct SettingsPanel: View {
                         .buttonStyle(.plain)
                         .help("Esc")
                     }
-                }
-                .padding(.horizontal,26)
-                .padding(.top,20)
-                .padding(.bottom,14)
-                Rectangle().fill(Color.faint).frame(height:1)
-                BookScrollView(accent:.acPink,inset:14,trailing:4) {
-                    VStack(alignment:.leading,spacing:22) {
-                        switch section {
-                        case .general: generalSection
-                        case .ai: aiSection
-                        case .storage: storageSection
-                        case .shortcuts: shortcutsSection
-                        }
-                    }
-                    .padding(26)
-                    .id(section.id)
-                    .transition(.opacity)
-                    .animation(ACMotion.gentle,value:section)
+                    .padding(.trailing,14)
                 }
             }
-            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+            .padding(.vertical,9)
+            .frame(maxWidth:.infinity)
+            .background(Color.primary.opacity(0.02))
+            Rectangle().fill(Color.faint).frame(height:1)
+            BookScrollView(accent:.acPink,inset:12,trailing:4) {
+                VStack(alignment:.leading,spacing:14) {
+                    switch section {
+                    case .general: generalSection
+                    case .ai: aiSection
+                    case .shortcuts: shortcutsSection
+                    }
+                }
+                .padding(20)
+                .id(section.id)
+                .transition(.opacity)
+                .animation(ACMotion.gentle,value:section)
+            }
         }
+        .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
         .tint(.acPink)
         .onAppear {
             apiKey = AIKeychain.load(vaultRoot:model.index?.root)
             geminiKey = AIKeychain.load(named:"gemini-key",vaultRoot:model.index?.root)
+        }
+        .sheet(item:$promptSheetProvider) { provider in
+            promptsSheet(for:provider)
         }
         .alert(model.localized("移动页面到 iCloud？"),isPresented:$confirmingMove) {
             Button(model.localized("移动")) { model.movePagesToICloud() }
             Button(model.localized("取消"),role:.cancel) {}
         } message: { Text(model.localized("把所有页面复制到 iCloud 云盘，校验每个文件后改用 iCloud 里的这份。原文件夹保持不动，作为备份。")) }
     }
+    private func settingsCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment:.leading,spacing:0) {
+            content()
+        }
+        .background(Color.wash,in:RoundedRectangle(cornerRadius:10,style:.continuous))
+        .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
+    }
+    private func settingsRow<Content: View>(_ label: String, @ViewBuilder trailing: () -> Content) -> some View {
+        HStack(spacing:12) {
+            Text(label)
+                .font(.system(size:13))
+                .foregroundStyle(Color.ink)
+            Spacer(minLength:12)
+            trailing()
+        }
+        .padding(.horizontal,14)
+        .frame(minHeight:42)
+    }
+    private var cardDivider: some View {
+        Rectangle().fill(Color.faint).frame(height:1).padding(.leading,14)
+    }
     @ViewBuilder private var generalSection: some View {
-        settingBlock(title:"外观") {
-            SettingsSegments(options:AppAppearance.allCases,selection:model.appearance,title:{ model.localized($0.title) }) { model.appearance = $0 }
-        }
-        settingBlock(title:"语言") {
-            SettingsSegments(options:AppLanguage.allCases,selection:model.language,title:\.name) { AppDelegate.switchLanguage(to:$0,model:model) }
-        }
-        settingBlock(title:"图标") {
-            HStack(spacing:14) {
-                ForEach(AppIconStyle.allCases) { style in
-                    let selected = model.iconStyle == style
-                    Button { model.iconStyle = style } label: {
-                        VStack(spacing:6) {
-                            BrandMark(size:42,style:style).padding(3)
-                                .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(selected ? Color.acPink : Color.faint,lineWidth:selected ? 2 : 1))
-                            Text(model.localized(style.title)).font(.system(size:11)).foregroundStyle(selected ? Color.acPink : .secondary)
+        settingsCard {
+            settingsRow(model.localized("外观")) {
+                SettingsSegments(options:AppAppearance.allCases,selection:model.appearance,title:{ model.localized($0.title) }) { model.appearance = $0 }
+                    .frame(width:200)
+            }
+            cardDivider
+            settingsRow(model.localized("语言")) {
+                Picker("",selection:Binding(
+                    get:{ model.language },
+                    set:{ AppDelegate.switchLanguage(to:$0,model:model) }
+                )) {
+                    ForEach(AppLanguage.allCases) { lang in
+                        Text(lang.name).tag(lang)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
+            }
+            cardDivider
+            settingsRow(model.localized("图标")) {
+                HStack(spacing:8) {
+                    ForEach(AppIconStyle.allCases) { style in
+                        let selected = model.iconStyle == style
+                        Button { model.iconStyle = style } label: {
+                            BrandMark(size:24,style:style)
+                                .padding(2)
+                                .overlay(RoundedRectangle(cornerRadius:7,style:.continuous).strokeBorder(selected ? Color.acPink : Color.faint,lineWidth:selected ? 1.75 : 1))
                         }
-                    }.buttonStyle(.plain)
-                    .accessibilityLabel(model.localized(style.title)).accessibilityAddTraits(selected ? .isSelected : [])
+                        .buttonStyle(.plain)
+                        .help(model.localized(style.title))
+                        .accessibilityLabel(model.localized(style.title))
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+            }
+        }
+        let root = model.index?.root
+        let usingICloud = root.map { VaultIndex.contains($0,in:model.iCloudTarget) || $0.standardizedFileURL.path == model.iCloudTarget.standardizedFileURL.path } ?? false
+        settingsCard {
+            settingsRow(model.localized("数据位置")) {
+                HStack(spacing:8) {
+                    HStack(spacing:5) {
+                        Circle()
+                            .fill(usingICloud ? Color.green : Color.secondary.opacity(0.45))
+                            .frame(width:6.5,height:6.5)
+                        Text(model.localized(usingICloud ? "iCloud 云盘" : "本地"))
+                            .font(.system(size:12.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    if model.movingToICloud {
+                        ProgressView().controlSize(.small)
+                    } else if model.canMoveToICloud {
+                        Button(model.localized("移到 iCloud…")) { confirmingMove = true }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                    }
+                    if let root {
+                        Button { NSWorkspace.shared.activateFileViewerSelecting([root]) } label: {
+                            Image(systemName:"folder")
+                                .font(.system(size:12.5))
+                                .foregroundStyle(.secondary)
+                                .frame(width:24,height:24)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(model.localized("在 Finder 中显示"))
+                    }
+                }
+            }
+            if let backup = model.pagesBackupPath {
+                cardDivider
+                settingsRow(model.localized("原本地备份")) {
+                    HStack(spacing:6) {
+                        Text(backup)
+                            .font(.system(size:11.5))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .frame(maxWidth:220,alignment:.trailing)
+                        Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:backup)]) } label: {
+                            Image(systemName:"folder")
+                                .font(.system(size:12.5))
+                                .foregroundStyle(.secondary)
+                                .frame(width:24,height:24)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(model.localized("在 Finder 中显示"))
+                    }
                 }
             }
         }
     }
     @ViewBuilder private var aiSection: some View {
-        VStack(alignment:.leading,spacing:10) {
-            macProviderCard(
+        settingsCard {
+            macProviderRow(
                 .deepseek,
                 activeModel:model.aiModel.isEmpty ? AIConfig.defaultModel : model.aiModel,
                 configured:!apiKey.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
@@ -1105,18 +1175,11 @@ struct SettingsPanel: View {
                     onChange:{ value in aiTestNote = nil; aiTestOK = false; model.saveAIKey(value) },
                     onTest:{ runAITest() }
                 )
-                macModelRow(provider:.deepseek,selection:$model.aiModel)
-                macPromptsDisclosure(provider:.deepseek)
-                macAdvancedDisclosure(
-                    provider:.deepseek,
-                    modelID:$model.aiModel,
-                    modelPlaceholder:AIConfig.defaultModel,
-                    baseURL:$model.aiBaseURL,
-                    urlPlaceholder:AIConfig.defaultBaseURL
-                )
+                macModelRow(provider:.deepseek,selection:$model.aiModel,placeholder:AIConfig.defaultModel)
+                macProviderFooter(provider:.deepseek,baseURL:$model.aiBaseURL,urlPlaceholder:AIConfig.defaultBaseURL)
             }
-
-            macProviderCard(
+            Rectangle().fill(Color.faint).frame(height:1)
+            macProviderRow(
                 .gemini,
                 activeModel:model.geminiModel.isEmpty ? AIService.defaultGeminiModel : model.geminiModel,
                 configured:!geminiKey.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
@@ -1130,20 +1193,13 @@ struct SettingsPanel: View {
                     onChange:{ value in geminiTestNote = nil; geminiTestOK = false; model.saveGeminiKey(value) },
                     onTest:{ runGeminiTest() }
                 )
-                macModelRow(provider:.gemini,selection:$model.geminiModel)
-                macPromptsDisclosure(provider:.gemini)
-                macAdvancedDisclosure(
-                    provider:.gemini,
-                    modelID:$model.geminiModel,
-                    modelPlaceholder:AIService.defaultGeminiModel,
-                    baseURL:$model.geminiBaseURL,
-                    urlPlaceholder:AIService.defaultGeminiBaseURL
-                )
+                macModelRow(provider:.gemini,selection:$model.geminiModel,placeholder:AIService.defaultGeminiModel)
+                macProviderFooter(provider:.gemini,baseURL:$model.geminiBaseURL,urlPlaceholder:AIService.defaultGeminiBaseURL)
             }
         }
     }
 
-    @ViewBuilder private func macProviderCard<Content: View>(
+    @ViewBuilder private func macProviderRow<Content: View>(
         _ provider: AIProviderKind,
         activeModel: String,
         configured: Bool,
@@ -1159,7 +1215,7 @@ struct SettingsPanel: View {
                 HStack(spacing:10) {
                     AIProviderLogo(provider:provider,size:19)
                     Text(provider.name)
-                        .font(.system(size:13.5,weight:.medium))
+                        .font(.system(size:13,weight:.medium))
                         .foregroundStyle(Color.ink)
                     Spacer(minLength:8)
                     Text(activeModel)
@@ -1174,23 +1230,21 @@ struct SettingsPanel: View {
                         .foregroundStyle(.secondary.opacity(0.8))
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
                 }
-                .padding(.horizontal,13)
-                .padding(.vertical,11)
+                .padding(.horizontal,14)
+                .frame(minHeight:42)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
             if isExpanded {
                 Rectangle().fill(Color.faint).frame(height:1)
-                VStack(alignment:.leading,spacing:12) {
+                VStack(alignment:.leading,spacing:10) {
                     content()
                 }
-                .padding(.horizontal,13)
+                .padding(.horizontal,14)
                 .padding(.vertical,12)
             }
         }
-        .background(Color.wash,in:RoundedRectangle(cornerRadius:10,style:.continuous))
-        .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
     }
 
     @ViewBuilder private func macKeyRow(
@@ -1245,113 +1299,94 @@ struct SettingsPanel: View {
         }
     }
 
-    @ViewBuilder private func macModelRow(provider: AIProviderKind, selection: Binding<String>) -> some View {
+    @ViewBuilder private func macModelRow(provider: AIProviderKind, selection: Binding<String>, placeholder: String) -> some View {
         let current = selection.wrappedValue.trimmingCharacters(in:.whitespacesAndNewlines)
-        let options = provider.presets.contains(current) || current.isEmpty ? provider.presets : [current] + provider.presets
-        HStack(spacing:10) {
-            Text(model.localized("模型"))
-                .font(.system(size:12))
-                .foregroundStyle(.secondary)
-                .frame(width:56,alignment:.leading)
-            Picker("",selection:Binding(
-                get:{ current.isEmpty ? (provider.presets.first ?? "") : current },
-                set:{ selection.wrappedValue = $0 }
-            )) {
-                ForEach(options,id:\.self) { item in
-                    Text(item).tag(item)
-                }
-            }
-            .labelsHidden()
-            .frame(maxWidth:.infinity,alignment:.leading)
-        }
-    }
-
-    @ViewBuilder private func macPromptsDisclosure(provider: AIProviderKind) -> some View {
-        let open = expandedPrompts == provider
-        let customized = provider.scenarios.contains { model.isCustomPrompt(for:$0) }
-        let activeScenario: AIScenario = provider.scenarios.count == 1 ? provider.scenarios[0] : (provider.scenarios.contains(selectedScenario) ? selectedScenario : provider.scenarios[0])
+        let isCustom = customModelProviders.contains(provider) || (!current.isEmpty && !provider.presets.contains(current))
         VStack(alignment:.leading,spacing:8) {
-            Button {
-                withAnimation(.easeInOut(duration:0.18)) {
-                    expandedPrompts = open ? nil : provider
-                }
-            } label: {
-                HStack(spacing:6) {
-                    Text("Prompts")
-                        .font(.system(size:12))
-                        .foregroundStyle(.secondary)
-                    if customized {
-                        Circle().fill(Color.acPink).frame(width:5,height:5)
-                    }
-                    Spacer()
-                    Image(systemName:"chevron.right")
-                        .font(.system(size:10,weight:.semibold))
-                        .foregroundStyle(.secondary.opacity(0.65))
-                        .rotationEffect(.degrees(open ? 90 : 0))
-                }
-                .padding(.top,2)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            if open {
-                if provider.scenarios.count > 1 {
-                    Picker("",selection:$selectedScenario) {
-                        ForEach(provider.scenarios) { item in
-                            Text(model.localized(item.title)).tag(item)
+            HStack(spacing:10) {
+                Text(model.localized("模型"))
+                    .font(.system(size:12))
+                    .foregroundStyle(.secondary)
+                    .frame(width:56,alignment:.leading)
+                Picker("",selection:Binding(
+                    get:{ isCustom ? customModelSentinel : (current.isEmpty ? (provider.presets.first ?? "") : current) },
+                    set:{ chosen in
+                        if chosen == customModelSentinel {
+                            customModelProviders.insert(provider)
+                        } else {
+                            customModelProviders.remove(provider)
+                            selection.wrappedValue = chosen
                         }
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                }
-                TextEditor(text:model.promptBinding(for:activeScenario))
-                    .font(.system(size:11.5))
-                    .frame(height:78)
-                    .padding(4)
-                    .background(Color.canvas,in:RoundedRectangle(cornerRadius:6,style:.continuous))
-                    .overlay(RoundedRectangle(cornerRadius:6,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
-                if model.isCustomPrompt(for:activeScenario) {
-                    HStack {
-                        Spacer()
-                        Button(model.localized("恢复默认")) { model.resetPrompt(for:activeScenario) }
-                            .buttonStyle(.plain)
-                            .font(.system(size:11,weight:.medium))
-                            .foregroundStyle(Color.acPink)
+                )) {
+                    ForEach(provider.presets,id:\.self) { item in
+                        Text(item).tag(item)
                     }
+                    Divider()
+                    Text(model.localized("自定义…")).tag(customModelSentinel)
+                }
+                .labelsHidden()
+                .frame(maxWidth:.infinity,alignment:.leading)
+            }
+            if isCustom {
+                HStack(spacing:10) {
+                    Text("Model ID")
+                        .font(.system(size:11.5))
+                        .foregroundStyle(.secondary)
+                        .frame(width:56,alignment:.leading)
+                    TextField(placeholder,text:selection)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size:11.5))
                 }
             }
         }
     }
 
-    @ViewBuilder private func macAdvancedDisclosure(
+    @ViewBuilder private func macProviderFooter(
         provider: AIProviderKind,
-        modelID: Binding<String>,
-        modelPlaceholder: String,
         baseURL: Binding<String>,
         urlPlaceholder: String
     ) -> some View {
-        let open = expandedAdvanced == provider
+        let customized = provider.scenarios.contains { model.isCustomPrompt(for:$0) }
+        let showBaseURL = baseURLProviders.contains(provider)
         VStack(alignment:.leading,spacing:8) {
-            Button {
-                withAnimation(.easeInOut(duration:0.18)) {
-                    expandedAdvanced = open ? nil : provider
+            HStack(spacing:14) {
+                Button {
+                    if let first = provider.scenarios.first, !provider.scenarios.contains(selectedScenario) {
+                        selectedScenario = first
+                    }
+                    promptSheetProvider = provider
+                } label: {
+                    HStack(spacing:5) {
+                        Text("Prompts…")
+                            .font(.system(size:11.5))
+                            .foregroundStyle(.secondary)
+                        if customized {
+                            Circle().fill(Color.acPink).frame(width:5,height:5)
+                        }
+                    }
+                    .contentShape(Rectangle())
                 }
-            } label: {
-                HStack(spacing:6) {
-                    Text(model.localized("高级"))
-                        .font(.system(size:12))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Image(systemName:"chevron.right")
-                        .font(.system(size:10,weight:.semibold))
-                        .foregroundStyle(.secondary.opacity(0.65))
-                        .rotationEffect(.degrees(open ? 90 : 0))
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+                .buttonStyle(.plain)
 
-            if open {
+                Button {
+                    withAnimation(.easeInOut(duration:0.16)) {
+                        if showBaseURL { baseURLProviders.remove(provider) }
+                        else { baseURLProviders.insert(provider) }
+                    }
+                } label: {
+                    Text("Base URL")
+                        .font(.system(size:11.5))
+                        .foregroundStyle(showBaseURL ? Color.acPink : .secondary)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Spacer()
+            }
+            .padding(.leading,66)
+            .padding(.top,2)
+
+            if showBaseURL {
                 HStack(spacing:10) {
                     Text("Base URL")
                         .font(.system(size:11.5))
@@ -1361,17 +1396,50 @@ struct SettingsPanel: View {
                         .textFieldStyle(.roundedBorder)
                         .font(.system(size:11.5))
                 }
-                HStack(spacing:10) {
-                    Text("Model ID")
-                        .font(.system(size:11.5))
-                        .foregroundStyle(.secondary)
-                        .frame(width:56,alignment:.leading)
-                    TextField(modelPlaceholder,text:modelID)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size:11.5))
-                }
             }
         }
+    }
+
+    @ViewBuilder private func promptsSheet(for provider: AIProviderKind) -> some View {
+        let activeScenario: AIScenario = provider.scenarios.count == 1 ? provider.scenarios[0] : (provider.scenarios.contains(selectedScenario) ? selectedScenario : provider.scenarios[0])
+        VStack(alignment:.leading,spacing:14) {
+            HStack(spacing:8) {
+                AIProviderLogo(provider:provider,size:17)
+                Text("\(provider.name) Prompts")
+                    .font(.system(size:14,weight:.semibold))
+                    .foregroundStyle(Color.ink)
+                Spacer()
+                if model.isCustomPrompt(for:activeScenario) {
+                    Button(model.localized("恢复默认")) { model.resetPrompt(for:activeScenario) }
+                        .buttonStyle(.plain)
+                        .font(.system(size:12,weight:.medium))
+                        .foregroundStyle(Color.acPink)
+                }
+            }
+            if provider.scenarios.count > 1 {
+                Picker("",selection:$selectedScenario) {
+                    ForEach(provider.scenarios) { item in
+                        Text(model.localized(item.title)).tag(item)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+            TextEditor(text:model.promptBinding(for:activeScenario))
+                .font(.system(size:12.5))
+                .padding(6)
+                .frame(maxWidth:.infinity,maxHeight:.infinity)
+                .background(Color.canvas,in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                .overlay(RoundedRectangle(cornerRadius:8,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
+            HStack {
+                Spacer()
+                Button(model.localized("完成")) { promptSheetProvider = nil }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(18)
+        .frame(width:460,height:340)
+        .tint(.acPink)
     }
 
     private func runGeminiTest() {
@@ -1390,63 +1458,30 @@ struct SettingsPanel: View {
             testingGemini = false
         }
     }
-    @ViewBuilder private var storageSection: some View {
-        if model.canMoveToICloud || model.movingToICloud {
-            settingBlock(title:"iCloud") {
-                VStack(alignment:.leading,spacing:10) {
-                    Text(model.localized("把所有页面复制到 iCloud 云盘，校验每个文件后改用 iCloud 里的这份。原文件夹保持不动，作为备份。")).font(.system(size:12.5)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                    if model.movingToICloud { HStack(spacing:6) { ProgressView().controlSize(.small); Text(model.localized("正在复制到 iCloud…")).font(.system(size:12)) } }
-                    else { Button(model.localized("移到 iCloud")) { confirmingMove = true }.buttonStyle(.bordered) }
-                }
-            }
-        }
-        if let backup = model.pagesBackupPath {
-            settingBlock(title:"iCloud") {
-                VStack(alignment:.leading,spacing:6) {
-                    HStack(spacing:6) {
-                        Circle().fill(Color.green).frame(width:6.5,height:6.5)
-                        Text(model.localized("已启用")).font(.system(size:12.5,weight:.medium))
-                    }
-                    Text(model.localized("原文件夹保留在：")).font(.system(size:12)).foregroundStyle(.secondary)
-                    Text(backup).font(.system(size:12,design:.monospaced)).textSelection(.enabled).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                }
-            }
-        }
-    }
     @ViewBuilder private var shortcutsSection: some View {
-        VStack(alignment:.leading,spacing:0) {
-            shortcutRow(model.localized("命令面板与全局搜索"),"⌘ P")
-            shortcutRow(model.localized("新建页面"),"⌘ N")
-            shortcutRow(model.localized("打开设置"),"⌘ ,")
-            shortcutRow(model.localized("添加批注"),"⌘ L")
-            shortcutRow(model.localized("问 DeepSeek"),"⌘ E")
-            shortcutRow(model.localized("沉浸阅读模式"),"⇧ ⌘ \\")
-            shortcutRow(model.localized("反向链接"),"⇧ ⌘ B")
-            shortcutRow(model.localized("行内代码"),"⇧ ⌘ E")
-        }
-    }
-    private func shortcutRow(_ label: String, _ keys: String) -> some View {
-        VStack(spacing:0) {
-            HStack {
-                Text(label).font(.system(size:13)).foregroundStyle(Color.ink.opacity(0.88))
-                Spacer()
-                Text(keys)
-                    .font(.system(size:11.5,weight:.medium,design:.monospaced))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal,8)
-                    .padding(.vertical,3)
-                    .background(Color.wash,in:RoundedRectangle(cornerRadius:5,style:.continuous))
+        let items: [(String, String)] = [
+            (model.localized("跳转到页面…"),"⌘ O"),
+            (model.localized("搜索全部页面"),"⇧ ⌘ F"),
+            (model.localized("新建页面"),"⌘ N"),
+            (model.localized("添加批注"),"⌘ L"),
+            (model.localized("问 DeepSeek"),"⌘ E"),
+            (model.localized("沉浸阅读模式"),"⇧ ⌘ \\"),
+            (model.localized("反向链接"),"⇧ ⌘ B"),
+            (model.localized("打开设置"),"⌘ ,")
+        ]
+        settingsCard {
+            ForEach(Array(items.enumerated()),id:\.offset) { idx, item in
+                if idx > 0 { cardDivider }
+                settingsRow(item.0) {
+                    Text(item.1)
+                        .font(.system(size:11.5,weight:.medium,design:.monospaced))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal,7)
+                        .padding(.vertical,2.5)
+                        .background(Color.canvas,in:RoundedRectangle(cornerRadius:5,style:.continuous))
+                        .overlay(RoundedRectangle(cornerRadius:5,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
+                }
             }
-            .padding(.vertical,8)
-            Rectangle().fill(Color.faint).frame(height:1)
-        }
-    }
-    private func settingBlock<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment:.leading,spacing:8) {
-            Text(model.localized(title))
-                .font(.system(size:12,weight:.medium))
-                .foregroundStyle(.secondary)
-            content()
         }
     }
     private func runAITest() {

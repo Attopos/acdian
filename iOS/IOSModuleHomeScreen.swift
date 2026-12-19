@@ -102,10 +102,10 @@ struct IOSLauncherView: View {
                         Button {
                             withAnimation(.easeInOut(duration:0.16)) { showHidden.toggle() }
                         } label: {
-                            Label(
-                                showHidden ? model.localized("收起已隐藏的模块") : model.localized("显示已隐藏的模块 (%@)",model.language.number(hidden.count)),
-                                systemImage:showHidden ? "eye.slash" : "eye"
-                            )
+                            HStack(spacing:5) {
+                                Image(systemName:showHidden ? "eye.slash" : "eye")
+                                Text(model.language.number(hidden.count))
+                            }
                             .font(.system(size:12))
                             .foregroundStyle(.secondary)
                         }
@@ -222,9 +222,6 @@ struct IOSModuleHomeView: View {
                                         Image(systemName:"book")
                                             .font(.system(size:11,weight:.medium))
                                             .foregroundStyle(accent.opacity(0.85))
-                                        Text(model.localized("继续阅读"))
-                                            .font(.editorial(12.5))
-                                            .foregroundStyle(Color.secondary.opacity(0.75))
                                         Text(AppModel.editableName(resume))
                                             .font(.editorial(13,weight:.medium))
                                             .foregroundStyle(Color.ink.opacity(0.88))
@@ -256,10 +253,11 @@ struct IOSModuleHomeView: View {
                         }
 
                         if visible.isEmpty {
-                            Text(model.localized("没有找到匹配的文件"))
-                                .font(.editorial(14))
-                                .foregroundStyle(.secondary)
-                                .padding(.top,20)
+                            Image(systemName:"magnifyingglass")
+                                .font(.system(size:28,weight:.ultraLight))
+                                .foregroundStyle(.secondary.opacity(0.55))
+                                .frame(maxWidth:.infinity)
+                                .padding(.top,44)
                         } else {
                             let sections = buildSections(visible,prefix:prefix,activeTop:activeTop,activeSub:activeSub)
                             VStack(alignment:.leading,spacing:26) {
@@ -594,7 +592,7 @@ struct IOSBacklinksDrawer: View {
     @ObservedObject var model: AppModel
     let path: String
     let close: () -> Void
-    @State private var showUnlinked = true
+    @State private var showUnlinked = false
 
     var body: some View {
         let result = model.backlinks(for:path)
@@ -607,12 +605,6 @@ struct IOSBacklinksDrawer: View {
                 Text(model.localized("反向链接"))
                     .font(.system(size:13.5,weight:.semibold))
                     .foregroundStyle(Color.ink)
-                Text("\(result.linked.count)")
-                    .font(.system(size:11,weight:.semibold).monospacedDigit())
-                    .foregroundStyle(accent)
-                    .padding(.horizontal,6)
-                    .padding(.vertical,1.5)
-                    .background(accent.opacity(0.12),in:Capsule())
                 Spacer()
                 Button(action:close) {
                     Image(systemName:"xmark")
@@ -629,69 +621,72 @@ struct IOSBacklinksDrawer: View {
 
             Rectangle().fill(Color.faint).frame(height:1)
 
-            ScrollView {
-                LazyVStack(alignment:.leading,spacing:16) {
-                    VStack(alignment:.leading,spacing:8) {
-                        HStack(spacing:6) {
-                            Text(model.localized("已链接提及"))
-                                .font(.system(size:11.5,weight:.semibold))
-                                .foregroundStyle(.secondary)
-                            Text("\(result.linked.count)")
-                                .font(.system(size:11,weight:.medium).monospacedDigit())
-                                .foregroundStyle(.tertiary)
-                            Spacer()
-                        }
-                        if result.linked.isEmpty {
-                            Text(model.localized("暂无其他页面链接到本页"))
-                                .font(.system(size:12.5))
-                                .foregroundStyle(.tertiary)
-                                .padding(.vertical,6)
-                        } else {
-                            ForEach(result.linked) { item in
-                                backlinkCard(item:item,accent:accent,linkAction:nil)
+            if result.linked.isEmpty && result.unlinked.isEmpty {
+                VStack {
+                    Spacer()
+                    Image(systemName:"link")
+                        .font(.system(size:28,weight:.ultraLight))
+                        .foregroundStyle(.secondary.opacity(0.55))
+                    Spacer()
+                }
+                .frame(maxWidth:.infinity,maxHeight:.infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment:.leading,spacing:16) {
+                        if !result.linked.isEmpty {
+                            VStack(alignment:.leading,spacing:8) {
+                                HStack(spacing:6) {
+                                    Text(model.localized("已链接提及"))
+                                        .font(.system(size:11.5,weight:.semibold))
+                                        .foregroundStyle(.secondary)
+                                    Text("\(result.linked.count)")
+                                        .font(.system(size:11,weight:.medium).monospacedDigit())
+                                        .foregroundStyle(.tertiary)
+                                    Spacer()
+                                }
+                                ForEach(result.linked) { item in
+                                    backlinkCard(item:item,accent:accent,linkAction:nil)
+                                }
                             }
                         }
-                    }
 
-                    Divider()
-
-                    VStack(alignment:.leading,spacing:8) {
-                        Button {
-                            withAnimation(.easeOut(duration:0.15)) { showUnlinked.toggle() }
-                        } label: {
-                            HStack(spacing:6) {
-                                Image(systemName:showUnlinked ? "chevron.down" : "chevron.right")
-                                    .font(.system(size:9.5,weight:.semibold))
-                                    .foregroundStyle(.tertiary)
-                                Text(model.localized("未链接提及"))
-                                    .font(.system(size:11.5,weight:.semibold))
-                                    .foregroundStyle(.secondary)
-                                Text("\(result.unlinked.count)")
-                                    .font(.system(size:11,weight:.medium).monospacedDigit())
-                                    .foregroundStyle(.tertiary)
-                                Spacer()
-                            }
-                            .contentShape(Rectangle())
+                        if !result.linked.isEmpty && !result.unlinked.isEmpty {
+                            Divider()
                         }
-                        .buttonStyle(.plain)
 
-                        if showUnlinked {
-                            if result.unlinked.isEmpty {
-                                Text(model.localized("未发现未链接的同名提及"))
-                                    .font(.system(size:12.5))
-                                    .foregroundStyle(.tertiary)
-                                    .padding(.vertical,6)
-                            } else {
-                                ForEach(result.unlinked) { item in
-                                    backlinkCard(item:item,accent:accent) {
-                                        model.linkUnlinkedMention(item,to:path)
+                        if !result.unlinked.isEmpty {
+                            VStack(alignment:.leading,spacing:8) {
+                                Button {
+                                    withAnimation(.easeOut(duration:0.15)) { showUnlinked.toggle() }
+                                } label: {
+                                    HStack(spacing:6) {
+                                        Image(systemName:showUnlinked ? "chevron.down" : "chevron.right")
+                                            .font(.system(size:9.5,weight:.semibold))
+                                            .foregroundStyle(.tertiary)
+                                        Text(model.localized("未链接提及"))
+                                            .font(.system(size:11.5,weight:.semibold))
+                                            .foregroundStyle(.secondary)
+                                        Text("\(result.unlinked.count)")
+                                            .font(.system(size:11,weight:.medium).monospacedDigit())
+                                            .foregroundStyle(.tertiary)
+                                        Spacer()
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+
+                                if showUnlinked {
+                                    ForEach(result.unlinked) { item in
+                                        backlinkCard(item:item,accent:accent) {
+                                            model.linkUnlinkedMention(item,to:path)
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+                    .padding(14)
                 }
-                .padding(14)
             }
         }
         .background(Color.canvas)

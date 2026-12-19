@@ -199,10 +199,7 @@ struct ComponentMarketView: View {
     var body: some View {
         BookScrollView(accent:model.accentColor,inset:18,trailing:6) {
             VStack(alignment:.leading,spacing:22) {
-                VStack(alignment:.leading,spacing:6) {
-                    Text(model.localized("组件")).font(.system(size:28,weight:.bold))
-                    Text(model.localized("组件是 ACdian 自带的界面，像页面一样放进模块里，打开后直接使用，不是可编辑的正文。")).font(.system(size:12)).foregroundStyle(.secondary)
-                }
+                Text(model.localized("组件")).font(.system(size:28,weight:.bold))
                 LazyVGrid(columns:columns,alignment:.leading,spacing:16) {
                     ForEach(ComponentKind.allCases) { kind in
                         VStack(alignment:.leading,spacing:12) {

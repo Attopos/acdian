@@ -5,15 +5,16 @@
 ## 现在
 
 Mac 和 iOS / iPadOS 版 **1.9.4**（TestFlight 最新已上传 **1.9.4 Build 2**）。
-- **双引擎 AI 设置重构**：Mac 与 iOS 设置页改为默认收起的厂商卡片（DeepSeek / Gemini 各自独立渐变 Logo、状态指示点、展开展示 API Key / 模型快捷预设 / Base URL / 测试连接 / 场景 Prompt 编辑器）；`AIKeychain` 泛化为按名称跨端同步 `Config/ai-key` 与 `Config/gemini-key`，Gemini 语音转写默认升级 `gemini-3.8-flash` 并接入自定义语音转写 Prompt。
-- **Flash Card 语音录入、全局下拉搜索与全端动画化**：iOS 点按录/停语音直接以正文作标题、接入 Gemini 原生 `.m4a` 音频转写（离线/无 Key 自动回落 Apple Speech）与按需 `✨` AI 反馈；搜索改为全局下拉呼出；全端去除冗长文字提示改用微信气泡波形、3D 翻牌与脉冲呼吸动画。
-- **EPUB 高亮、字体防闪、单击翻页与 `Reader/` 书摘**：修复触摸合成 `mouseup` 导致的单击连翻两页与动画中断；`buildUniformRects` 排序合并与行间钳位并去多余边框；`@font-face` 改 `font-display: block` + `ac-font-loading` 首帧淡入消除打开字体闪烁；自动书摘直写 `Reader/<书名>.md`（Readwise Reader 风格）。
-- **EPUB 阅读器与微内核架构优化**：改用 `b1:` 内容指纹主键 + 语义锚点（按 `bookID` 独立防抖、`max(local, iCloud)` 合并及旧路径迁移）；`EPUBArchiveIndex` 按需解压 + 三章滑动窗口（`__acdian_reader__.html`）+ 图表抗跳变/尾页校验；双端会话化快速连翻与 Metal 0.03s 预热/未命中瞬切降级；落地 `DocumentKernel` 插件微内核与 `TieredSearchEngine`（热 LRU + 系统 SQLite FTS5 trigram 书内/全库搜索）。
-- **随机旧笔记盲盒**：跨端 [BlindBox.swift](Sources/BlindBox.swift)（14 天冷却去重、3D 翻牌、不跳过无正文短句、去除空正文文字提示）。
+- **全端设置页与信息呈现极简重构**：遵循「从最简出发、每项皆问不加可不可以」原则，Mac 设置重做为 `520×430` 单栏顶栏 3 Tab（`通用`/`AI`/`快捷键`）+ 分组键值卡片，iOS 设置重做为原生 `.insetGrouped` 列表 + `NavigationLink` 推入式 AI / Prompts / 高级子页；统一替换为官方原版 DeepSeek 鲸鱼与 Gemini 四色四角星矢量标，清理双端废纸篓、反链、附件、空模块、搜索与书架里的冗余说明文案与重复标题（完整保留贴纸库、小盲盒、Flash Card、EPUB 阅读器）。
+- **AI 安全与防连点**：Gemini 改走 `x-goog-api-key` 请求头；`AIKeychain` 跨端同步 `Config/ai-key` 与 `Config/gemini-key`；新增语音按钮 0.35s 节流 + 180s 自动停录兜底及全端 AI 请求并发防重入锁。
+- **Flash Card 语音录入、全局下拉搜索与全端动画化**：iOS 点按录/停语音直接以正文作标题、接入 Gemini 原生 `.m4a` 转写与按需 `✨` 反馈；搜索改为全局下拉呼出；全端去除冗长文字提示改用微动效与静默图标。
+- **EPUB 高亮、字体防闪、单击翻页与 `Reader/` 书摘**：修复单击连翻两页与动画中断、`buildUniformRects` 合并去多余边框、`font-display: block` 首帧防闪、自动书摘直写 `Reader/<书名>.md`。
+- **EPUB 阅读器与微内核架构优化**：`b1:` 指纹主键、`EPUBArchiveIndex` 三章滑动窗口、`DocumentKernel` 微内核与 `TieredSearchEngine`（热 LRU + SQLite FTS5 trigram）。
+- **随机旧笔记盲盒**：跨端 [BlindBox.swift](Sources/BlindBox.swift)（14 天冷却去重、3D 翻牌、不跳过无正文短句）。
 
 ## 下一步
 
-- 在设置中填入 Google AI Studio 免费项目 `ACdian` 的 Gemini Key 后，跑完 3 模型语音/改写测评对比。
+- 验收新版 Mac / iPhone 设置页与全端精简后的信息呈现；按需决定是否升版发 TestFlight。
 
 ## 注意
 

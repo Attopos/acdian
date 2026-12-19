@@ -306,7 +306,12 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             temperature:AIScenario.moduleOverview.temperature
         )
     }
+    private var aiCommentInFlight = false
+    private var lastAISummaryAt: Date = .distantPast
     private func runAISummary(title: String, system: String, user: String, temperature: Double = 0.4) {
+        let now = Date()
+        guard !aiSummaryLoading, now.timeIntervalSince(lastAISummaryAt) >= 0.8 else { return }
+        lastAISummaryAt = now
         let config = aiConfig
         aiSummaryTask?.cancel()
         aiSummaryTitle = title; aiSummaryBody = ""; aiSummaryError = nil; aiSummaryLoading = true
@@ -1770,13 +1775,16 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             return true
         }
         if type == "askAIComment" {
+            guard !aiCommentInFlight else { return true }
+            aiCommentInFlight = true
             let quote = (value["quote"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
             let history = (value["history"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
             let context = String((value["context"] as? String ?? text).prefix(12000))
             let customRule = aiPrompt.trimmingCharacters(in:.whitespacesAndNewlines)
             let activeRule = customRule.isEmpty ? AIConfig.defaultCommentPrompt : customRule
             let config = aiConfig
-            Task {
+            Task { [weak self] in
+                defer { Task { @MainActor [weak self] in self?.aiCommentInFlight = false } }
                 do {
                     let system = "你是嵌入在私人阅读器 ACdian 里的思考伙伴。请结合文章上下文解答用户在划选片段处留下的问题，使用简洁中文 Markdown（支持加粗、列表、行内代码与 $...$ / $$...$$ LaTeX 公式）。\n\n回答规范：\n\(activeRule)"
                     let prompt = history.isEmpty

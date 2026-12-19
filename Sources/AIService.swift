@@ -124,7 +124,7 @@ enum AIServiceError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .missingKey: return "请先在左下角「设置」中填写 AI API Key。"
+        case .missingKey: return "请先在设置中填写 API Key。"
         case .invalidURL: return "AI Base URL 格式无效。"
         case .httpError(let code, let detail): return "AI 请求失败（HTTP \(code)）：\(detail)"
         case .emptyResponse: return "AI 未返回有效内容。"
