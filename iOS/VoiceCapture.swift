@@ -23,6 +23,8 @@ enum VoiceFeedbackState: Equatable {
     private let recognizer = SFSpeechRecognizer(locale:Locale(identifier:"zh-CN")) ?? SFSpeechRecognizer(locale:Locale.current)
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
+    private var audioFile: AVAudioFile?
+    private var audioFileURL: URL?
     private var finishContinuation: CheckedContinuation<String, Never>?
     private var resetTask: Task<Void, Never>?
     private var token = UUID()
@@ -72,9 +74,22 @@ enum VoiceFeedbackState: Equatable {
         ]
         request = req
         let input = engine.inputNode
+        let format = input.outputFormat(forBus:0)
+        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("acdian-voice-\(UUID().uuidString).m4a")
+        let aacSettings: [String:Any] = [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: format.sampleRate,
+            AVNumberOfChannelsKey: 1,
+            AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue
+        ]
+        let file = try? AVAudioFile(forWriting:tempURL,settings:aacSettings,commonFormat:format.commonFormat,interleaved:format.isInterleaved)
+        audioFile = file
+        audioFileURL = file != nil ? tempURL : nil
+
         input.removeTap(onBus:0)
-        input.installTap(onBus:0,bufferSize:512,format:input.outputFormat(forBus:0)) { [weak self] buf, _ in
+        input.installTap(onBus:0,bufferSize:512,format:format) { [weak self] buf, _ in
             req.append(buf)
+            try? file?.write(from:buf)
             guard let ptr = buf.floatChannelData?[0], buf.frameLength > 0 else { return }
             let n = Int(buf.frameLength)
             var sum: Float = 0
@@ -100,12 +115,15 @@ enum VoiceFeedbackState: Equatable {
         }
     }
 
-    func finish() async -> String {
-        guard isRecording else { return "" }
+    func finish() async -> (text: String, audioURL: URL?) {
+        guard isRecording else { return ("", nil) }
         isRecording = false; audioLevel = 0
         if engine.isRunning { engine.stop() }
         engine.inputNode.removeTap(onBus:0)
         request?.endAudio()
+        audioFile = nil
+        let capturedURL = audioFileURL
+        audioFileURL = nil
         let currentToken = token
         let text = await withCheckedContinuation { (c: CheckedContinuation<String, Never>) in
             finishContinuation = c
@@ -116,11 +134,14 @@ enum VoiceFeedbackState: Equatable {
             }
         }
         teardown()
-        return text.trimmingCharacters(in:.whitespacesAndNewlines)
+        return (text.trimmingCharacters(in:.whitespacesAndNewlines), capturedURL)
     }
 
     func cancel() {
-        isRecording = false; resolveFinish(); teardown()
+        isRecording = false; resolveFinish()
+        if let u = audioFileURL { try? FileManager.default.removeItem(at:u) }
+        audioFile = nil; audioFileURL = nil
+        teardown()
         UIImpactFeedbackGenerator(style:.soft).impactOccurred()
     }
 
@@ -129,26 +150,80 @@ enum VoiceFeedbackState: Equatable {
         shakeTrigger &+= 1
     }
 
-    func saveRaw(_ rawText: String, model: AppModel) {
+    private static func splitTitleAndBody(_ rawText: String) -> (String, String) {
         let cleanRaw = rawText.replacingOccurrences(of:"\r\n",with:"\n").trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !cleanRaw.isEmpty else { shakeReject(); return }
         let singleLine = cleanRaw.replacingOccurrences(of:"\n",with:" ").trimmingCharacters(in:.whitespacesAndNewlines)
-        let title: String
-        let body: String
         if singleLine.count <= 42 {
-            title = singleLine.trimmingCharacters(in:CharacterSet(charactersIn:"。！？.,!? "))
-            body = ""
-        } else {
-            let cut = String(singleLine.prefix(36)).trimmingCharacters(in:CharacterSet(charactersIn:"。！？，、.,!? "))
-            title = cut.isEmpty ? String(singleLine.prefix(36)) : cut
-            body = cleanRaw + "\n"
+            let t = singleLine.trimmingCharacters(in:CharacterSet(charactersIn:"。！？.,!? "))
+            return (t.isEmpty ? singleLine : t, "")
         }
-        guard let entry = model.saveVoiceNote(inFolder:"wandering-wondering",title:title.isEmpty ? singleLine : title,content:body) else {
+        let cut = String(singleLine.prefix(36)).trimmingCharacters(in:CharacterSet(charactersIn:"。！？，、.,!? "))
+        return (cut.isEmpty ? String(singleLine.prefix(36)) : cut, cleanRaw + "\n")
+    }
+
+    func saveRaw(_ rawText: String, audioURL: URL?, model: AppModel) {
+        let cleanRaw = rawText.replacingOccurrences(of:"\r\n",with:"\n").trimmingCharacters(in:.whitespacesAndNewlines)
+        let geminiKey = model.geminiAPIKey
+        let hasAudio = audioURL != nil && !geminiKey.isEmpty
+
+        guard !cleanRaw.isEmpty || hasAudio else {
+            if let audioURL { try? FileManager.default.removeItem(at:audioURL) }
+            shakeReject(); return
+        }
+
+        let initialTitle: String
+        let initialBody: String
+        if !cleanRaw.isEmpty {
+            (initialTitle, initialBody) = Self.splitTitleAndBody(cleanRaw)
+        } else {
+            let fmt = DateFormatter(); fmt.locale = Locale(identifier:"en_US_POSIX"); fmt.dateFormat = "HH-mm-ss"
+            initialTitle = "语音 \(fmt.string(from:Date()))"
+            initialBody = ""
+        }
+
+        guard let entry = model.saveVoiceNote(inFolder:"wandering-wondering",title:initialTitle,content:initialBody) else {
+            if let audioURL { try? FileManager.default.removeItem(at:audioURL) }
             triggerTransient(.failed,shake:true); return
         }
+
+        guard hasAudio, let audioURL, let audioData = try? Data(contentsOf:audioURL), !audioData.isEmpty else {
+            if let audioURL { try? FileManager.default.removeItem(at:audioURL) }
+            completedEntry = entry
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            triggerTransient(.done,shake:false,duration:2.6)
+            return
+        }
+
+        try? FileManager.default.removeItem(at:audioURL)
+        resetTask?.cancel()
+        feedback = .busy
         completedEntry = entry
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
-        triggerTransient(.done,shake:false,duration:2.6)
+        let gmModel = model.geminiModel
+        let gmBase = model.geminiBaseURL
+        var bg = UIBackgroundTaskIdentifier.invalid
+        func endBG() { if bg != .invalid { UIApplication.shared.endBackgroundTask(bg); bg = .invalid } }
+        bg = UIApplication.shared.beginBackgroundTask(withName:"VoiceGeminiTranscribe") { endBG() }
+        Task {
+            defer { endBG() }
+            do {
+                let cleaned = try await AIService.transcribeAudioWithGemini(
+                    apiKey:geminiKey,
+                    model:gmModel,
+                    baseURL:gmBase,
+                    audioData:audioData,
+                    mimeType:"audio/mp4"
+                )
+                let (newTitle, newBody) = Self.splitTitleAndBody(cleaned)
+                let updated = model.saveVoiceNote(inFolder:"wandering-wondering",title:newTitle,content:newBody,updating:entry) ?? entry
+                completedEntry = updated
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                triggerTransient(.done,shake:false,duration:2.6)
+            } catch {
+                completedEntry = entry
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                triggerTransient(.done,shake:false,duration:2.2)
+            }
+        }
     }
 
     func analyzeCurrentNote(model: AppModel) {
@@ -440,6 +515,17 @@ struct VoiceCaptureOverlay: View {
                         .frame(width:diameter + 14 + vc.audioLevel * 18,height:diameter + 14 + vc.audioLevel * 18)
                         .animation(.easeOut(duration:0.08),value:vc.audioLevel)
                 }
+                if vc.feedback == .busy && !active && !canAnalyzeNote {
+                    Circle()
+                        .trim(from:0.08,to:0.72)
+                        .stroke(Color.acPink.opacity(0.88),style:StrokeStyle(lineWidth:3.5,lineCap:.round))
+                        .frame(width:diameter + 12,height:diameter + 12)
+                        .rotationEffect(.degrees(spinAngle))
+                        .onAppear {
+                            spinAngle = 0
+                            withAnimation(.linear(duration:0.85).repeatForever(autoreverses:false)) { spinAngle = 360 }
+                        }
+                }
                 Image(systemName:symbol)
                     .font(.system(size:active ? 28 : 29,weight:.semibold))
                     .foregroundStyle(.white)
@@ -459,12 +545,8 @@ struct VoiceCaptureOverlay: View {
     private func stopAndSave() {
         UIImpactFeedbackGenerator(style:.light).impactOccurred()
         Task {
-            let text = await vc.finish()
-            if text.isEmpty {
-                vc.shakeReject()
-            } else {
-                vc.saveRaw(text,model:model)
-            }
+            let (text, audioURL) = await vc.finish()
+            vc.saveRaw(text,audioURL:audioURL,model:model)
         }
     }
 }

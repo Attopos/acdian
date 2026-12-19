@@ -201,6 +201,12 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @Published var aiModel: String = UserDefaults.standard.string(forKey:"aiModel") ?? AIConfig.defaultModel {
         didSet { UserDefaults.standard.set(aiModel,forKey:"aiModel") }
     }
+    @Published var geminiBaseURL: String = UserDefaults.standard.string(forKey:"geminiBaseURL") ?? AIService.defaultGeminiBaseURL {
+        didSet { UserDefaults.standard.set(geminiBaseURL,forKey:"geminiBaseURL") }
+    }
+    @Published var geminiModel: String = UserDefaults.standard.string(forKey:"geminiModel") ?? AIService.defaultGeminiModel {
+        didSet { UserDefaults.standard.set(geminiModel,forKey:"geminiModel") }
+    }
     @Published var aiPrompts: [AIScenario:String] = {
         var map: [AIScenario:String] = [:]
         for s in AIScenario.allCases {
@@ -256,6 +262,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         AIKeychain.save(key,vaultRoot:index?.root)
         aiKeyConfigured = !AIKeychain.load(vaultRoot:index?.root).isEmpty
     }
+    func saveGeminiKey(_ key: String) {
+        AIKeychain.save(key,named:"gemini-key",vaultRoot:index?.root)
+    }
+    var geminiAPIKey: String { AIKeychain.load(named:"gemini-key",vaultRoot:index?.root) }
     var aiConfig: AIConfig { AIConfig(baseURL:aiBaseURL,model:aiModel,apiKey:AIKeychain.load(vaultRoot:index?.root)) }
     @Published var aiSummaryTitle: String?
     @Published var aiSummaryBody: String = ""

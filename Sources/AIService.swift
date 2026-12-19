@@ -5,25 +5,25 @@ import AppKit
 #endif
 
 enum AIKeychain {
-    private static var localFileURL: URL {
+    private static func localFileURL(named: String) -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        return base.appendingPathComponent("ACdian", isDirectory: true).appendingPathComponent("ai-key")
+        return base.appendingPathComponent("ACdian", isDirectory: true).appendingPathComponent(named)
     }
 
-    private static func cloudFileURL(vaultRoot: URL? = nil) -> URL? {
+    private static func cloudFileURL(named: String, vaultRoot: URL? = nil) -> URL? {
         if let root = vaultRoot,
            root.path.contains("Mobile Documents/iCloud~com~acdian~reader"),
            root.lastPathComponent == "Documents" {
             return root.deletingLastPathComponent()
                 .appendingPathComponent("Config", isDirectory: true)
-                .appendingPathComponent("ai-key")
+                .appendingPathComponent(named)
         }
         #if os(macOS)
         let container = URL(fileURLWithPath: NSHomeDirectory())
             .appendingPathComponent("Library/Mobile Documents/iCloud~com~acdian~reader", isDirectory: true)
         if FileManager.default.fileExists(atPath: container.path) {
-            return container.appendingPathComponent("Config", isDirectory: true).appendingPathComponent("ai-key")
+            return container.appendingPathComponent("Config", isDirectory: true).appendingPathComponent(named)
         }
         #endif
         return nil
@@ -57,28 +57,29 @@ enum AIKeychain {
         }
     }
 
-    static func load(vaultRoot: URL? = nil) -> String {
-        let local = readKey(at: localFileURL)
+    static func load(named: String = "ai-key", vaultRoot: URL? = nil) -> String {
+        let localURL = localFileURL(named: named)
+        let local = readKey(at: localURL)
         if !local.isEmpty {
-            if let cloud = cloudFileURL(vaultRoot: vaultRoot), !FileManager.default.fileExists(atPath: cloud.path) {
+            if let cloud = cloudFileURL(named: named, vaultRoot: vaultRoot), !FileManager.default.fileExists(atPath: cloud.path) {
                 writeKey(local, to: cloud)
             }
             return local
         }
-        if let cloud = cloudFileURL(vaultRoot: vaultRoot) {
+        if let cloud = cloudFileURL(named: named, vaultRoot: vaultRoot) {
             let synced = readKey(at: cloud)
             if !synced.isEmpty {
-                writeKey(synced, to: localFileURL)
+                writeKey(synced, to: localURL)
                 return synced
             }
         }
         return ""
     }
 
-    static func save(_ value: String, vaultRoot: URL? = nil) {
+    static func save(_ value: String, named: String = "ai-key", vaultRoot: URL? = nil) {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        writeKey(trimmed, to: localFileURL)
-        if let cloud = cloudFileURL(vaultRoot: vaultRoot) {
+        writeKey(trimmed, to: localFileURL(named: named))
+        if let cloud = cloudFileURL(named: named, vaultRoot: vaultRoot) {
             writeKey(trimmed, to: cloud)
         }
     }
@@ -236,6 +237,91 @@ enum AIService {
             s = String(s[..<openRange.lowerBound])
         }
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static let defaultGeminiBaseURL = "https://generativelanguage.googleapis.com"
+    static let defaultGeminiModel = "gemini-2.5-flash"
+
+    static func transcribeAudioWithGemini(
+        apiKey: String,
+        model: String = defaultGeminiModel,
+        baseURL: String = defaultGeminiBaseURL,
+        audioData: Data,
+        mimeType: String = "audio/mp4"
+    ) async throws -> String {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { throw AIServiceError.missingKey }
+        var cleanBase = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleanBase.isEmpty { cleanBase = defaultGeminiBaseURL }
+        while cleanBase.hasSuffix("/") { cleanBase.removeLast() }
+        let cleanModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let targetModel = cleanModel.isEmpty ? defaultGeminiModel : cleanModel
+        let encodedKey = key.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? key
+        guard let url = URL(string: "\(cleanBase)/v1beta/models/\(targetModel):generateContent?key=\(encodedKey)") else {
+            throw AIServiceError.invalidURL
+        }
+        let body: [String:Any] = [
+            "contents": [[
+                "parts": [
+                    ["text": "请将这段语音准确转写为干净的文字。要求：去除“呃、那个、就是、然后”等无意义口语词和重复口误，修正中英文混说与专有名词拼写，补全恰当标点，严格忠实原意，绝不扩写、绝不添加任何解释或前缀。"],
+                    ["inline_data": ["mime_type": mimeType, "data": audioData.base64EncodedString()]]
+                ]
+            ]],
+            "generationConfig": ["temperature": 0.1]
+        ]
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 30
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let text = String(data: data, encoding: .utf8) ?? ""
+            throw AIServiceError.httpError(status, String(text.prefix(240)))
+        }
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String:Any],
+              let candidates = json["candidates"] as? [[String:Any]],
+              let content = candidates.first?["content"] as? [String:Any],
+              let parts = content["parts"] as? [[String:Any]] else {
+            let raw = String(data: data, encoding: .utf8) ?? ""
+            throw AIServiceError.httpError(status, String(raw.prefix(200)))
+        }
+        let joined = parts.compactMap { $0["text"] as? String }.joined()
+        let cleaned = stripThinking(joined)
+        guard !cleaned.isEmpty else { throw AIServiceError.emptyResponse }
+        return cleaned
+    }
+
+    static func pingGemini(apiKey: String, model: String = defaultGeminiModel, baseURL: String = defaultGeminiBaseURL) async throws -> String {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { throw AIServiceError.missingKey }
+        var cleanBase = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleanBase.isEmpty { cleanBase = defaultGeminiBaseURL }
+        while cleanBase.hasSuffix("/") { cleanBase.removeLast() }
+        let cleanModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let targetModel = cleanModel.isEmpty ? defaultGeminiModel : cleanModel
+        let encodedKey = key.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? key
+        guard let url = URL(string: "\(cleanBase)/v1beta/models/\(targetModel):generateContent?key=\(encodedKey)") else {
+            throw AIServiceError.invalidURL
+        }
+        let body: [String:Any] = [
+            "contents": [["parts": [["text": "Reply with OK."]]]]
+        ]
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 20
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let text = String(data: data, encoding: .utf8) ?? ""
+            throw AIServiceError.httpError(status, String(text.prefix(200)))
+        }
+        return "OK"
     }
 }
 

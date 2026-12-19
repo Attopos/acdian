@@ -289,10 +289,13 @@ struct SettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var icon = UIApplication.shared.alternateIconName == nil ? AppIconStyle.pink : .black
     @State private var apiKey = AIKeychain.load()
+    @State private var geminiKey = AIKeychain.load(named:"gemini-key")
     @State private var promptsExpanded = false
     @State private var selectedScenario: AIScenario = .comment
     @State private var aiTesting = false
     @State private var aiTestResult: String?
+    @State private var geminiTesting = false
+    @State private var geminiTestResult: String?
     var body: some View {
         NavigationStack {
             Form {
@@ -369,13 +372,55 @@ struct SettingsSheet: View {
                         }
                     }
                 }
+                Section("语音转写 (Gemini)") {
+                    SecureField("Gemini API Key (AIza...)",text:$geminiKey)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .onChange(of:geminiKey) { _, value in model.saveGeminiKey(value) }
+                    TextField("gemini-2.5-flash",text:$model.geminiModel).autocorrectionDisabled().textInputAutocapitalization(.never)
+                    TextField("https://generativelanguage.googleapis.com",text:$model.geminiBaseURL).autocorrectionDisabled().textInputAutocapitalization(.never)
+                    Button {
+                        geminiTesting = true
+                        geminiTestResult = nil
+                        let key = model.geminiAPIKey
+                        let gm = model.geminiModel
+                        let base = model.geminiBaseURL
+                        Task {
+                            do {
+                                let reply = try await AIService.pingGemini(apiKey:key,model:gm,baseURL:base)
+                                geminiTestResult = "✓ \(reply)"
+                            } catch {
+                                geminiTestResult = error.localizedDescription
+                            }
+                            geminiTesting = false
+                        }
+                    } label: {
+                        HStack {
+                            Text(model.localized("测试连接"))
+                            Spacer()
+                            if geminiTesting {
+                                ProgressView().controlSize(.small)
+                            } else if let result = geminiTestResult {
+                                Text(result)
+                                    .font(.caption)
+                                    .foregroundStyle(result.hasPrefix("✓") ? Color.green : Color.orange)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.trailing)
+                            }
+                        }
+                    }
+                    .disabled(geminiTesting)
+                }
                 Section("iCloud") {
                     let path = model.index?.root.path ?? ""
                     Label(path.contains("/Mobile Documents/") ? "iCloud Drive › ACdian" : model.localized("iCloud 不可用，正在显示本机文件夹。"),systemImage:path.contains("/Mobile Documents/") ? "icloud" : "icloud.slash")
                 }
             }
             .navigationTitle(model.localized("设置")).navigationBarTitleDisplayMode(.inline)
-            .onAppear { apiKey = AIKeychain.load(vaultRoot:model.index?.root) }
+            .onAppear {
+                apiKey = AIKeychain.load(vaultRoot:model.index?.root)
+                geminiKey = AIKeychain.load(named:"gemini-key",vaultRoot:model.index?.root)
+            }
             .toolbar { ToolbarItem(placement:.confirmationAction) { Button(model.localized("好")) { dismiss() } } }
         }
     }
