@@ -1,19 +1,18 @@
 # 状态
 
-更新：2026-12-18
+更新：2026-12-19
 
 ## 现在
 
 Mac 和 iOS / iPadOS 版 **1.9.2**（TestFlight 最新已上传 **1.9.2 Build 6**）。
-- **图片细节展示图层修复**：`rich-text.js` 发送 `imageViewer` 消息补全 `currentPath`（避免被主编辑器路径校验丢弃），打开图片细节展示页时隐藏 Mac 端 `FloatingOutline`、`ModuleWheelOverlay` 与右上角参考浮标，不再覆盖在图片之上。
-- **渲染层中英文/数字视觉间距**：在 `rich-text.js`、`live-editor.js`、`live-editor.css` 中为正文与渲染块的中日韩字符与数字/字母边界自动添加 `0.18em` 视觉间距，不改写原文也不影响光标与复制。
-- **全端防卡死与系统性性能优化**：`acdian-interactive` 与 Mermaid 改为视口懒加载、离屏暂停与 LRU 回收；移除全局 `subtree` `MutationObserver`、修复长文档全选卡顿/0 批注每帧测量/O(N²) 排版与菜单监听泄漏；Swift 侧 PDF 异步解析、EPUB 字体与编辑器资源异步缓存、批注异步落盘与可取消后台索引。
-- **Library 独立模块 & Workspace 自动发现**：`Book Library` 升级为 `PageModule.Kind.books` 一等模块；`WorkspaceDocument` 自动发现未登记 `.md` 并保持对象子目录不平铺。
-- **全端原生组件化升级 & 书刊视觉**：Mac 原生 `Settings`、iOS 原生查找/键盘/缩略图/QuickLook/侧栏、统一暖羊皮纸色板与 iOS Books 120Hz 翻页体验。
+- **iPhone 无侧栏导航对齐 Mac**：`sizeClass == .compact` 改用单层 `NavigationStack`（`IOSCompactWorkspace`），彻底移除旧侧栏文件树和「主页」入口；顶层直接展示 `IOSLauncherView` 与全局搜索，点击任意模块直达模块首页（`IOSModuleHomeView` / `EditableWorkspace` / `IOSBookLibraryScreen`），原生左滑返回逐层回退。
+- **Books 电子书首屏防白屏与加载加速**：`EPUBSchemeHandler` 将 HTML 注入移至后台线程、仅加载当前字体的 `@font-face` 并预热字体缓存；统一 HTML v3 预包布局壳层、非封面图片 `loading="lazy" decoding="async"`、CSS 改用 `text-rendering: auto` 并合并 safe-area/resize/图片加载引起的重复全书重排；`IOSEPUBReaderScreen` 在 WebView 首帧就绪前保留同色纸面加载态并平滑淡入，消除打开白屏与 4–5 秒卡顿。
+- **全端体验优化**：图片细节展示防遮挡、正文渲染层中英文/数字视觉间距、全端防卡死与 `Book Library` 一等模块。
 
 ## 下一步
 
-- 按需对 `Arena` 首页做精简 3 组结构（行尾轻量显示 `岗位 · 日期`）以及后续统一整理各模块文章分类。
+- 按需上传新版 iOS TestFlight 构建并在真机验证 iPhone 导航与 Books 翻页加载表现。
+- 按需对 `Arena` 首页做精简 3 组结构以及后续统一整理各模块文章分类。
 
 ## 注意
 

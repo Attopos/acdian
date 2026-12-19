@@ -100,6 +100,7 @@ struct IOSEPUBWebView: UIViewRepresentable {
     let showChrome: Bool
     let fontRevision: Int
     let findSignal: Int
+    let onReady: () -> Void
     let onMetrics: (Int, Int, Int, Double) -> Void
     let onToggleChrome: () -> Void
     let onInternalJump: (Int, Double) -> Void
@@ -174,12 +175,20 @@ struct IOSEPUBWebView: UIViewRepresentable {
 
         let loaded = c.loadBookIfNeeded(book:book,initialJump:jumpSignal)
         if !loaded {
+            let fontChanged = c.lastPrefs.font != prefs.font
             if c.lastPrefs != prefs || c.lastSystemDark != systemDark || c.lastAccent != accentHex || c.lastUILabels != uiLabels {
                 c.lastPrefs = prefs
                 c.lastSystemDark = systemDark
                 c.lastAccent = accentHex
                 c.lastUILabels = uiLabels
                 c.invalidatePrecache()
+                if fontChanged {
+                    let css = EPUBFontLoader.shared.fontFaceCSS(for:prefs.font)
+                    if let data = try? JSONSerialization.data(withJSONObject:[css]),
+                       let arr = String(data:data,encoding:.utf8) {
+                        host.webView.evaluateJavaScript("window.acdianEpubRefreshFonts && window.acdianEpubRefreshFonts((\(arr))[0])")
+                    }
+                }
                 if let json = c.schemeHandler?.prefsJSON() {
                     host.webView.evaluateJavaScript("window.acdianEpubApplyPrefs && window.acdianEpubApplyPrefs(\(json))")
                 }
@@ -193,7 +202,7 @@ struct IOSEPUBWebView: UIViewRepresentable {
             if c.lastFontRevision != fontRevision {
                 c.lastFontRevision = fontRevision
                 c.invalidatePrecache()
-                let css = EPUBFontLoader.shared.fontFaceCSS()
+                let css = EPUBFontLoader.shared.fontFaceCSS(for:prefs.font)
                 if let data = try? JSONSerialization.data(withJSONObject:[css]),
                    let arr = String(data:data,encoding:.utf8) {
                     host.webView.evaluateJavaScript("window.acdianEpubRefreshFonts && window.acdianEpubRefreshFonts((\(arr))[0])")
@@ -571,6 +580,7 @@ struct IOSEPUBWebView: UIViewRepresentable {
                     pendingJumpAfterReady = nil
                     applyJump(jump)
                 }
+                parent.onReady()
             case "metrics":
                 let pIdx = body["pageIndex"] as? Int ?? 0
                 let pCnt = max(1,body["pageCount"] as? Int ?? 1)
@@ -669,6 +679,7 @@ struct IOSEPUBReaderScreen: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     @State private var book: EPUBBook?
+    @State private var webReady = false
     @State private var loadError: String?
     @State private var chapterIndex = 0
     @State private var pageIndex = 0
@@ -676,6 +687,7 @@ struct IOSEPUBReaderScreen: View {
     @State private var overallFraction: Double = 0
     @State private var jumpSignal: (id: Int, elementID: String?, fraction: Double?, highlightID: String?) = (0, nil, nil, nil)
     @State private var highlights: [EPUBHighlight] = []
+    @State private var highlightsJSON = "[]"
     @State private var showChrome = false
     @State private var showTOC = false
     @State private var showHighlights = false
@@ -722,7 +734,7 @@ struct IOSEPUBReaderScreen: View {
                 IOSEPUBWebView(
                     book:book,
                     jumpSignal:jumpSignal,
-                    highlightsJSON:EPUBHighlightStore.jsonString(for:highlights),
+                    highlightsJSON:highlightsJSON,
                     uiLabels:[
                         "highlight": model.localized("高亮"),
                         "copy": model.localized("复制"),
@@ -736,6 +748,9 @@ struct IOSEPUBReaderScreen: View {
                     showChrome:showChrome,
                     fontRevision:fontLoader.revision,
                     findSignal:findSignal,
+                    onReady:{
+                        withAnimation(.easeOut(duration:0.16)) { webReady = true }
+                    },
                     onMetrics:{ pIdx, pCnt, chIdx, frac in
                         pageIndex = pIdx
                         pageCount = pCnt
@@ -788,6 +803,15 @@ struct IOSEPUBReaderScreen: View {
                     }
                 )
                 .ignoresSafeArea()
+                .opacity(webReady ? 1 : 0)
+
+                if !webReady {
+                    VStack(spacing:12) {
+                        ProgressView()
+                        Text(model.localized("正在打开电子书…")).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    .transition(.opacity)
+                }
 
                 if showChrome {
                     VStack(spacing:0) {
@@ -900,22 +924,20 @@ struct IOSEPUBReaderScreen: View {
                 .presentationDragIndicator(.visible)
         }
         .sensoryFeedback(.selection,trigger:prefs)
+        .onChange(of:highlights) { _, updated in
+            highlightsJSON = EPUBHighlightStore.jsonString(for:updated)
+        }
         .task(id:url) {
             loadError = nil
+            webReady = false
+            fontLoader.ensureFont(prefs.font)
             do {
                 try await ReaderFiles.materialize(url)
                 let root = model.index?.root
                 let relPath = relativePath
-                let (loaded, loadedHighlights) = try await Task.detached(priority:.userInitiated) {
-                    let b = try EPUBParser.openBook(at:url)
-                    var hls: [EPUBHighlight] = []
-                    if let root {
-                        BookStore.syncProgressFromVault(root:root)
-                        hls = EPUBHighlightStore.load(bookRelativePath:relPath,root:root)
-                    }
-                    return (b, hls)
+                let loaded = try await Task.detached(priority:.userInitiated) {
+                    try EPUBParser.openBook(at:url)
                 }.value
-                highlights = loadedHighlights
                 let anchorHL: String? = model.anchor.hasPrefix("hl=") ? String(model.anchor.dropFirst(3)) : nil
                 if anchorHL != nil { model.anchor = "" }
                 let saved = BookStore.progress(for:relativePath)
@@ -927,6 +949,15 @@ struct IOSEPUBReaderScreen: View {
                     jumpSignal = (jumpSignal.id + 1, nil, startFrac > 0.001 ? startFrac : nil, nil)
                 }
                 book = loaded
+                if let root {
+                    Task.detached(priority:.utility) {
+                        BookStore.syncProgressFromVault(root:root)
+                        let hls = EPUBHighlightStore.load(bookRelativePath:relPath,root:root)
+                        await MainActor.run {
+                            if !hls.isEmpty { highlights = hls }
+                        }
+                    }
+                }
             } catch {
                 loadError = error.localizedDescription
             }

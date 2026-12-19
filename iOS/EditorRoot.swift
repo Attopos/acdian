@@ -60,6 +60,7 @@ struct EditorWorkspace: View {
     @ObservedObject var model: AppModel
     @ObservedObject var services: IOSPlatformServices
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var photos: [PhotosPickerItem] = []
     @State private var showingPhotos = false
     @State private var showingFiles = false
@@ -72,34 +73,47 @@ struct EditorWorkspace: View {
     init(model: AppModel, services: IOSPlatformServices) {
         self.model = model
         self.services = services
-        let openDetail = model.showingTrash || model.selected != nil || model.activeModule?.kind == .books || model.activeModule?.kind == .attachments
+        let openDetail = model.showingTrash || model.selected != nil || model.activeModule != nil
         _compactColumn = State(initialValue:openDetail ? .detail : .sidebar)
     }
     var body: some View {
-        NavigationSplitView(columnVisibility:$columns,preferredCompactColumn:$compactColumn) {
-            SidebarList(model:model,sheet:$sheet,searching:$searching,compactColumn:$compactColumn)
-                .navigationSplitViewColumnWidth(min:210,ideal:236,max:268)
-        } detail: { DetailPane(model:model,sheet:$sheet,showingPhotos:$showingPhotos,showingFiles:$showingFiles,showingOutline:$showingOutline) }
-        .onChange(of:model.selected?.id) { _,id in
-            if id != nil { compactColumn = .detail }
+        Group {
+            if sizeClass == .compact {
+                IOSCompactWorkspace(
+                    model:model,
+                    services:services,
+                    sheet:$sheet,
+                    searching:$searching,
+                    showingPhotos:$showingPhotos,
+                    showingFiles:$showingFiles,
+                    showingOutline:$showingOutline
+                )
+            } else {
+                NavigationSplitView(columnVisibility:$columns,preferredCompactColumn:$compactColumn) {
+                    SidebarList(model:model,sheet:$sheet,searching:$searching,compactColumn:$compactColumn)
+                        .navigationSplitViewColumnWidth(min:210,ideal:236,max:268)
+                } detail: { DetailPane(model:model,sheet:$sheet,showingPhotos:$showingPhotos,showingFiles:$showingFiles,showingOutline:$showingOutline) }
+                .onChange(of:model.selected?.id) { _,id in
+                    if id != nil { compactColumn = .detail }
+                }
+                .onChange(of:model.showingTrash) { _,showing in
+                    if showing { compactColumn = .detail }
+                }
+                .onAppear {
+                    if model.showingTrash || model.selected != nil || model.activeModule != nil {
+                        compactColumn = .detail
+                    }
+                }
+                .onChange(of:model.activeModuleID) { _,id in
+                    if id != nil { compactColumn = .detail }
+                }
+            }
+        }
+        .onChange(of:model.selected?.id) { _,_ in
             if model.selected?.ext != "epub" { services.readerStatusBarHidden = false }
         }
         .statusBarHidden(services.readerStatusBarHidden)
         .persistentSystemOverlays(services.readerStatusBarHidden ? .hidden : .automatic)
-        .onChange(of:model.showingTrash) { _,showing in
-            if showing { compactColumn = .detail }
-        }
-        .onAppear {
-            if model.showingTrash || model.selected != nil || model.activeModule?.kind == .books || model.activeModule?.kind == .attachments {
-                compactColumn = .detail
-            }
-        }
-        .onChange(of:model.activeModuleID) { _,_ in
-            if let module = model.activeModule,
-               (module.kind == .attachments || module.kind == .books || (module.home != nil && model.index?.files.contains(where: { $0.relativePath == module.home }) == true)) {
-                compactColumn = .detail
-            }
-        }
         .background { shortcuts }
         .sheet(item:$sheet) { item in
             switch item {
@@ -129,6 +143,9 @@ struct EditorWorkspace: View {
         .onChange(of:scenePhase) { _,phase in
             if phase == .background { saveInBackground() }
             if phase == .active { ModelHolder.refreshWhenLoaded(model) }
+        }
+        .overlay(alignment:.bottom) {
+            VoiceCaptureOverlay(model:model,services:services,compactColumn:$compactColumn)
         }
     }
     private var shortcuts: some View {
@@ -469,7 +486,280 @@ private struct SidebarFooterModifier: ViewModifier {
     }
 }
 
+private enum CompactRoute: Hashable {
+    case module(String)
+    case page(String)
+    case trash
+}
+
+private struct IOSCompactWorkspace: View {
+    private enum SearchScope: String, CaseIterable, Identifiable {
+        case all, title, body
+        var id: String { rawValue }
+    }
+    @ObservedObject var model: AppModel
+    @ObservedObject var services: IOSPlatformServices
+    @Binding var sheet: EditorSheet?
+    @Binding var searching: Bool
+    @Binding var showingPhotos: Bool
+    @Binding var showingFiles: Bool
+    @Binding var showingOutline: Bool
+    @State private var path: [CompactRoute]
+    @State private var syncingFromModel = false
+    @State private var searchScope: SearchScope = .all
+
+    init(
+        model: AppModel,
+        services: IOSPlatformServices,
+        sheet: Binding<EditorSheet?>,
+        searching: Binding<Bool>,
+        showingPhotos: Binding<Bool>,
+        showingFiles: Binding<Bool>,
+        showingOutline: Binding<Bool>
+    ) {
+        self.model = model
+        self.services = services
+        self._sheet = sheet
+        self._searching = searching
+        self._showingPhotos = showingPhotos
+        self._showingFiles = showingFiles
+        self._showingOutline = showingOutline
+        self._path = State(initialValue:Self.routePath(for:model))
+    }
+
+    private static func routePath(for model: AppModel) -> [CompactRoute] {
+        if model.showingTrash { return [.trash] }
+        if let sel = model.selected {
+            if let modID = model.activeModuleID { return [.module(modID),.page(sel.id)] }
+            return [.page(sel.id)]
+        }
+        if let modID = model.activeModuleID { return [.module(modID)] }
+        return []
+    }
+
+    var body: some View {
+        NavigationStack(path:$path) {
+            Group {
+                if !model.query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                    compactSearchResults
+                } else {
+                    IOSLauncherView(model:model,sheet:$sheet)
+                }
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text:$model.query,isPresented:$searching,prompt:model.localized("搜索"))
+            .searchScopes($searchScope) {
+                Text(model.localized("全部")).tag(SearchScope.all)
+                Text(model.localized("文件名")).tag(SearchScope.title)
+                Text(model.localized("正文提到")).tag(SearchScope.body)
+            }
+            .toolbar {
+                ToolbarItemGroup(placement:.topBarLeading) {
+                    Button { sheet = .settings } label: { Image(systemName:"gearshape") }
+                        .accessibilityIdentifier("Settings")
+                    Button { model.showTrash() } label: { Image(systemName:"trash") }
+                        .accessibilityIdentifier("Trash")
+                }
+                ToolbarItem(placement:.topBarTrailing) {
+                    Button { sheet = .module(nil) } label: { Image(systemName:"plus") }
+                        .accessibilityIdentifier("newModule")
+                }
+            }
+            .navigationDestination(for:CompactRoute.self) { route in
+                switch route {
+                case .module(let moduleID):
+                    compactModuleDestination(moduleID)
+                case .page(_):
+                    DetailBody(
+                        model:model,
+                        sheet:$sheet,
+                        showingPhotos:$showingPhotos,
+                        showingFiles:$showingFiles,
+                        showingOutline:$showingOutline
+                    )
+                case .trash:
+                    TrashList(model:model)
+                        .navigationTitle(model.localized("垃圾桶"))
+                        .navigationBarTitleDisplayMode(.inline)
+                }
+            }
+        }
+        .onAppear { syncPathFromModel() }
+        .onChange(of:model.activeModuleID) { _,_ in syncPathFromModel() }
+        .onChange(of:model.selected?.id) { _,_ in syncPathFromModel() }
+        .onChange(of:model.showingTrash) { _,_ in syncPathFromModel() }
+        .onChange(of:path) { _,next in
+            guard !syncingFromModel else { return }
+            if next.isEmpty {
+                if model.selected != nil || model.showingTrash || model.activeModuleID != nil {
+                    model.goHome()
+                }
+            } else if case .module(let modID) = next.last {
+                if model.selected != nil || model.showingTrash {
+                    model.showModuleHome(modID)
+                } else if model.activeModuleID != modID {
+                    model.enterModule(modID)
+                }
+            }
+        }
+    }
+
+    private func syncPathFromModel() {
+        let desired = Self.routePath(for:model)
+        guard path != desired else { return }
+        syncingFromModel = true
+        path = desired
+        DispatchQueue.main.async { syncingFromModel = false }
+    }
+
+    @ViewBuilder private func compactModuleDestination(_ moduleID: String) -> some View {
+        if let module = model.modules.first(where: { $0.id == moduleID }) ?? model.activeModule {
+            Group {
+                if module.kind == .attachments {
+                    AttachmentsGrid(model:model,module:module)
+                        .navigationTitle(module.name)
+                        .navigationBarTitleDisplayMode(.inline)
+                } else if module.kind == .books {
+                    IOSBookLibraryScreen(model:model)
+                } else if let home = module.home,
+                          let file = model.index?.files.first(where: { $0.relativePath == home }),
+                          ComponentStore.read(file.url)?.component == .roadmap {
+                    EditableRoadmap(model:model,file:file).id(file.id)
+                        .navigationBarTitleDisplayMode(.inline)
+                } else if let home = module.home,
+                          let file = model.index?.files.first(where: { $0.relativePath == home }),
+                          ComponentStore.read(file.url)?.component == .workspace {
+                    EditableWorkspace(model:model,file:file).id(file.id)
+                        .navigationBarTitleDisplayMode(.inline)
+                } else {
+                    IOSModuleHomeView(model:model,module:module,sheet:$sheet).id(module.id)
+                        .navigationBarTitleDisplayMode(.inline)
+                }
+            }
+            .toolbar {
+                if module.kind == .pages && !module.readOnly {
+                    ToolbarItem(placement:.topBarTrailing) {
+                        Button { model.newPageFromEditor() } label: { Image(systemName:"square.and.pencil") }
+                            .accessibilityIdentifier("newPage")
+                    }
+                }
+            }
+        } else {
+            PaperSurface()
+        }
+    }
+
+    private var compactSearchResults: some View {
+        let grouped = model.sidebarSearchResults()
+        let hasNames = searchScope != .body && !grouped.names.isEmpty
+        let hasBody = searchScope != .title && !grouped.content.isEmpty
+        return List {
+            if hasNames {
+                Section(model.localized("文件名")) {
+                    ForEach(grouped.names) { item in
+                        let name = AppModel.editableName(item)
+                        let parent = (item.relativePath as NSString).deletingLastPathComponent
+                        Button {
+                            searching = false
+                            model.open(item)
+                        } label: {
+                            VStack(alignment:.leading,spacing:2) {
+                                HStack(spacing:6) {
+                                    Image(systemName:"doc.text")
+                                        .font(.system(size:11.5))
+                                        .foregroundStyle(Color.acPink)
+                                    Text(name)
+                                        .font(.editorial(14.5,weight:.medium))
+                                        .foregroundStyle(Color.ink)
+                                        .lineLimit(1)
+                                    Spacer(minLength:0)
+                                }
+                                if !parent.isEmpty {
+                                    Text(parent)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                        .padding(.leading,18)
+                                }
+                            }
+                            .padding(.vertical,2)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            if hasBody {
+                Section(model.localized("正文提到")) {
+                    ForEach(grouped.content) { hit in
+                        let name = AppModel.editableName(hit.entry)
+                        let topModule = hit.entry.relativePath.split(separator:"/").first.map(String.init) ?? ""
+                        let cleanSnippet = hit.snippet
+                            .replacingOccurrences(of:"`",with:"")
+                            .replacingOccurrences(of:"**",with:"")
+                            .replacingOccurrences(of:"|",with:" ")
+                            .replacingOccurrences(of:"\n",with:" ")
+                        Button {
+                            searching = false
+                            model.openHit(hit.entry,text:model.query)
+                        } label: {
+                            VStack(alignment:.leading,spacing:3) {
+                                HStack(spacing:6) {
+                                    Text(name)
+                                        .font(.editorial(14,weight:.medium))
+                                        .foregroundStyle(Color.ink.opacity(0.9))
+                                        .lineLimit(1)
+                                    Spacer(minLength:4)
+                                    if !topModule.isEmpty {
+                                        Text(topModule)
+                                            .font(.caption2)
+                                            .foregroundStyle(.tertiary)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                if !cleanSnippet.isEmpty {
+                                    Text(cleanSnippet)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                }
+                            }
+                            .padding(.vertical,2)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            if !hasNames && !hasBody {
+                ContentUnavailableView.search(text:model.query)
+                    .listRowBackground(Color.clear)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Color.canvas)
+    }
+}
+
 struct DetailPane: View {
+    @ObservedObject var model: AppModel
+    @Binding var sheet: EditorSheet?
+    @Binding var showingPhotos: Bool
+    @Binding var showingFiles: Bool
+    @Binding var showingOutline: Bool
+    var body: some View {
+        NavigationStack {
+            DetailBody(
+                model:model,
+                sheet:$sheet,
+                showingPhotos:$showingPhotos,
+                showingFiles:$showingFiles,
+                showingOutline:$showingOutline
+            )
+        }
+    }
+}
+
+struct DetailBody: View {
     @ObservedObject var model: AppModel
     @Binding var sheet: EditorSheet?
     @Binding var showingPhotos: Bool
@@ -494,82 +784,80 @@ struct DetailPane: View {
         return RefDocItem.discover(for:page,in:model.index?.files ?? [])
     }
     var body: some View {
-        NavigationStack {
-            VStack(spacing:0) {
-                if sizeClass != .compact, model.tabs.count > 1, !model.showingTrash, model.selected?.ext != "epub" {
-                    TabStrip(model:model)
-                }
-                content.frame(maxWidth:.infinity,maxHeight:.infinity)
+        VStack(spacing:0) {
+            if sizeClass != .compact, model.tabs.count > 1, !model.showingTrash, model.selected?.ext != "epub" {
+                TabStrip(model:model)
             }
-            .background(Color.canvas)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if let selected = model.selected, selected.ext == "md", !model.showingTrash {
-                    ToolbarItemGroup(placement:.topBarTrailing) {
-                        if isTeachingPad {
-                            if pencilActive {
-                                Button { pencilClearSignal += 1 } label: {
-                                    Image(systemName:"trash")
-                                        .foregroundStyle(Color.secondary)
-                                }
-                                .accessibilityLabel(model.localized("清空"))
+            content.frame(maxWidth:.infinity,maxHeight:.infinity)
+        }
+        .background(Color.canvas)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let selected = model.selected, selected.ext == "md", !model.showingTrash {
+                ToolbarItemGroup(placement:.topBarTrailing) {
+                    if isTeachingPad {
+                        if pencilActive {
+                            Button { pencilClearSignal += 1 } label: {
+                                Image(systemName:"trash")
+                                    .foregroundStyle(Color.secondary)
                             }
-                            Button {
-                                if !pencilActive { EditorHost.shared.dismissKeyboard() }
-                                pencilActive.toggle()
-                            } label: {
-                                Image(systemName:pencilActive ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle")
-                                    .foregroundStyle(pencilActive ? Color.acPink : Color.primary)
-                            }
-                            .accessibilityIdentifier("teachingPencil")
+                            .accessibilityLabel(model.localized("清空"))
                         }
-                        if !refs.isEmpty {
-                            Button {
-                                if !refs.contains(where: { $0.key == refDrawerKey }), let first = refs.first { refDrawerKey = first.key }
-                                withAnimation(.easeOut(duration:0.18)) { showRefDrawer.toggle() }
-                            } label: {
-                                Image(systemName:"doc.text.magnifyingglass")
-                                    .foregroundStyle(showRefDrawer ? Color.acPink : Color.primary)
-                            }
-                            .accessibilityIdentifier("refDrawer")
-                        }
-                        let blCount = model.linkedBacklinkCount(for:selected.relativePath)
                         Button {
-                            withAnimation(.easeOut(duration:0.18)) { model.showBacklinks.toggle() }
+                            if !pencilActive { EditorHost.shared.dismissKeyboard() }
+                            pencilActive.toggle()
                         } label: {
-                            HStack(spacing:3) {
-                                Image(systemName:"arrow.turn.up.left")
-                                if blCount > 0 {
-                                    Text("\(blCount)").font(.caption2.monospacedDigit())
-                                }
-                            }
-                            .foregroundStyle(model.showBacklinks ? Color.acPink : Color.primary)
+                            Image(systemName:pencilActive ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle")
+                                .foregroundStyle(pencilActive ? Color.acPink : Color.primary)
                         }
-                        .accessibilityIdentifier("backlinks")
-                        Button { host.presentFind(replace:false) } label: { Image(systemName:"magnifyingglass") }
-                            .accessibilityIdentifier("findInPage")
-                        Button { showingOutline.toggle() } label: { Image(systemName:"list.bullet.indent") }.accessibilityIdentifier("outline")
-                            .popover(isPresented:$showingOutline) { OutlineList(model:model) { showingOutline = false } }
-                        if let index = model.index, RoadmapPayload.place(of:selected,index:index) != nil {
-                            Button { model.showInRoadmap(selected) } label: { Image(systemName:"point.3.connected.trianglepath.dotted") }.accessibilityLabel(model.localized("在路线图中的位置"))
-                        }
-                        if !model.selectedIsReadOnly {
-                            Menu {
-                                Button { showingPhotos = true } label: { Label(model.localized("图片"),systemImage:"photo") }
-                                Button { showingFiles = true } label: { Label(model.localized("文件"),systemImage:"folder") }
-                            } label: { Image(systemName:"paperclip") }
-                            .accessibilityIdentifier("attach")
-                        }
+                        .accessibilityIdentifier("teachingPencil")
                     }
-                } else if let selected = model.selected, selected.ext == "pdf", !model.showingTrash {
-                    ToolbarItem(placement:.topBarTrailing) {
-                        Button { pdfFindSignal += 1 } label: { Image(systemName:"magnifyingglass") }
+                    if !refs.isEmpty {
+                        Button {
+                            if !refs.contains(where: { $0.key == refDrawerKey }), let first = refs.first { refDrawerKey = first.key }
+                            withAnimation(.easeOut(duration:0.18)) { showRefDrawer.toggle() }
+                        } label: {
+                            Image(systemName:"doc.text.magnifyingglass")
+                                .foregroundStyle(showRefDrawer ? Color.acPink : Color.primary)
+                        }
+                        .accessibilityIdentifier("refDrawer")
+                    }
+                    let blCount = model.linkedBacklinkCount(for:selected.relativePath)
+                    Button {
+                        withAnimation(.easeOut(duration:0.18)) { model.showBacklinks.toggle() }
+                    } label: {
+                        HStack(spacing:3) {
+                            Image(systemName:"arrow.turn.up.left")
+                            if blCount > 0 {
+                                Text("\(blCount)").font(.caption2.monospacedDigit())
+                            }
+                        }
+                        .foregroundStyle(model.showBacklinks ? Color.acPink : Color.primary)
+                    }
+                    .accessibilityIdentifier("backlinks")
+                    Button { host.presentFind(replace:false) } label: { Image(systemName:"magnifyingglass") }
+                        .accessibilityIdentifier("findInPage")
+                    Button { showingOutline.toggle() } label: { Image(systemName:"list.bullet.indent") }.accessibilityIdentifier("outline")
+                        .popover(isPresented:$showingOutline) { OutlineList(model:model) { showingOutline = false } }
+                    if let index = model.index, RoadmapPayload.place(of:selected,index:index) != nil {
+                        Button { model.showInRoadmap(selected) } label: { Image(systemName:"point.3.connected.trianglepath.dotted") }.accessibilityLabel(model.localized("在路线图中的位置"))
+                    }
+                    if !model.selectedIsReadOnly {
+                        Menu {
+                            Button { showingPhotos = true } label: { Label(model.localized("图片"),systemImage:"photo") }
+                            Button { showingFiles = true } label: { Label(model.localized("文件"),systemImage:"folder") }
+                        } label: { Image(systemName:"paperclip") }
+                        .accessibilityIdentifier("attach")
                     }
                 }
-                if model.selected?.ext == "md", !model.selectedIsReadOnly, !model.showingTrash {
-                    ToolbarItemGroup(placement:.keyboard) {
-                        FormatBar()
-                    }
+            } else if let selected = model.selected, selected.ext == "pdf", !model.showingTrash {
+                ToolbarItem(placement:.topBarTrailing) {
+                    Button { pdfFindSignal += 1 } label: { Image(systemName:"magnifyingglass") }
+                }
+            }
+            if model.selected?.ext == "md", !model.selectedIsReadOnly, !model.showingTrash {
+                ToolbarItemGroup(placement:.keyboard) {
+                    FormatBar()
                 }
             }
         }

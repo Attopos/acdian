@@ -85,16 +85,24 @@ final class EPUBFontLoader: ObservableObject {
     static let shared = EPUBFontLoader()
     @Published var downloading: Set<EPUBFontFamily> = []
     @Published var revision: Int = 0
+    private let lock = NSLock()
     private var resolvedURLs: [EPUBFontFamily:URL] = [:]
 
     private func resolveLocalURL(for family: EPUBFontFamily) -> URL? {
-        if let cached = resolvedURLs[family] { return cached }
+        lock.lock()
+        if let cached = resolvedURLs[family] {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
         guard let ps = family.iosPostScriptName else { return nil }
         let attrs: [CFString:Any] = [kCTFontNameAttribute: ps]
         let desc = CTFontDescriptorCreateWithAttributes(attrs as CFDictionary)
         if let matched = CTFontDescriptorCreateMatchingFontDescriptor(desc, nil),
            let url = CTFontDescriptorCopyAttribute(matched, kCTFontURLAttribute) as? URL {
+            lock.lock()
             resolvedURLs[family] = url
+            lock.unlock()
             return url
         }
         return nil
@@ -104,9 +112,21 @@ final class EPUBFontLoader: ObservableObject {
         resolveLocalURL(for:family)
     }
 
-    func fontFaceCSS() -> String {
+    func warmFontData(for family: EPUBFontFamily) {
+        DispatchQueue.global(qos:.utility).async { [weak self] in
+            guard let self, let url = self.resolveLocalURL(for:family) else { return }
+            let key = url.path as NSString
+            if EPUBSchemeHandler.fontDataCache.object(forKey:key) != nil { return }
+            if let loaded = try? Data(contentsOf:url,options:.mappedIfSafe) {
+                EPUBSchemeHandler.fontDataCache.setObject(loaded as NSData,forKey:key,cost:loaded.count)
+            }
+        }
+    }
+
+    func fontFaceCSS(for activeFamily: EPUBFontFamily? = nil) -> String {
+        let targets: [EPUBFontFamily] = activeFamily.map { [$0] } ?? EPUBFontFamily.allCases
         var rules: [String] = []
-        for fam in EPUBFontFamily.allCases {
+        for fam in targets {
             guard let face = fam.customFaceName, resolveLocalURL(for:fam) != nil else { continue }
             rules.append("@font-face { font-family: \"\(face)\"; src: url(\"acdian-epub://book/__acdian_font__/\(fam.rawValue)?v=\(revision)\"); font-weight: 100 900; font-style: normal; font-display: swap; }")
         }
@@ -120,7 +140,11 @@ final class EPUBFontLoader: ObservableObject {
 
     func ensureFont(_ family: EPUBFontFamily) {
         guard let ps = family.iosPostScriptName else { return }
-        if isInstalled(family) || downloading.contains(family) { return }
+        if isInstalled(family) {
+            warmFontData(for:family)
+            return
+        }
+        if downloading.contains(family) { return }
         downloading.insert(family)
         let attrs: [CFString:Any] = [kCTFontNameAttribute: ps]
         let desc = CTFontDescriptorCreateWithAttributes(attrs as CFDictionary)
@@ -130,6 +154,7 @@ final class EPUBFontLoader: ObservableObject {
                     guard let self else { return }
                     self.downloading.remove(family)
                     _ = self.resolveLocalURL(for:family)
+                    self.warmFontData(for:family)
                     self.revision += 1
                 }
             } else if state == .didFailWithError {
@@ -344,7 +369,7 @@ enum EPUBParser {
         let key = String(format:"%016llx",h)
         let caches = FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask).first ?? FileManager.default.temporaryDirectory
         let dest = caches.appendingPathComponent("ACdian/epub/\(key)",isDirectory:true)
-        let marker = dest.appendingPathComponent(".acdian-extracted-v2")
+        let marker = dest.appendingPathComponent(".acdian-extracted-v3")
         if !FileManager.default.fileExists(atPath:marker.path) {
             try? FileManager.default.removeItem(at:dest)
             try FileManager.default.createDirectory(at:dest,withIntermediateDirectories:true)
@@ -445,8 +470,10 @@ enum EPUBParser {
     private static let attrURLRegex = try? NSRegularExpression(pattern:#"\b(src|href|xlink:href)\s*=\s*(["'])([^"']+)\2"#,options:[.caseInsensitive])
     private static let idAttrRegex = try? NSRegularExpression(pattern:#"\b(id|name)\s*=\s*(["'])([^"']+)\2"#,options:[.caseInsensitive])
 
+    private static let imgTagRegex = try? NSRegularExpression(pattern:#"<img\b(?![^>]*\bloading\s*=)"#,options:[.caseInsensitive])
+
     private static func buildUnifiedBookHTML(chapters: [EPUBChapter], root: URL, pathToIndex: [String:Int]) -> String {
-        var out = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Book</title></head><body>"
+        var out = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Book</title></head><body><div id=\"ac-epub-viewport\"><div id=\"ac-epub-frame\"><div id=\"ac-epub-content\" class=\"ac-flow\">"
         out.reserveCapacity(256_000)
         for ch in chapters {
             let fileURL = root.appendingPathComponent(ch.relativePath)
@@ -465,10 +492,13 @@ enum EPUBParser {
             let chDir = (ch.relativePath as NSString).deletingLastPathComponent
             body = rewriteChapterAttributes(body,chapterIndex:ch.index,chapterDir:chDir,pathToIndex:pathToIndex)
             let isCover = ch.index == 0 && (ch.relativePath.lowercased().contains("cover") || ch.title.contains("封面"))
+            if !isCover, let imgRegex = imgTagRegex {
+                body = imgRegex.stringByReplacingMatches(in:body,range:NSRange(location:0,length:(body as NSString).length),withTemplate:"<img loading=\"lazy\" decoding=\"async\"")
+            }
             let cls = isCover ? "ac-chapter ac-cover-chapter" : "ac-chapter"
             out += "<section class=\"\(cls)\" id=\"ac-ch-\(ch.index)\" data-chapter=\"\(ch.index)\"><div class=\"ac-ch-anchor\" id=\"ac-anchor-\(ch.index)\"></div>\(body)</section>\n"
         }
-        out += "</body></html>"
+        out += "</div></div></div></body></html>"
         return out
     }
 
@@ -817,6 +847,15 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         let ext = fileURL.pathExtension.lowercased()
         let isHTML = ext == "xhtml" || ext == "html" || ext == "htm"
         let mime = isHTML ? "text/html" : Self.mimeType(for:ext)
+        let snapPrefs = prefs
+        let snapDark = systemDark
+        let snapAccent = accentHex
+        let snapTitle = bookTitle
+        let snapLabels = uiLabels
+        let snapFrac = initialFraction
+        let snapSafeTop = initialSafeTop
+        let snapSafeBot = initialSafeBot
+        let snapChrome = initialChromeVisible
         DispatchQueue.global(qos:.userInitiated).async {
             guard let rawData = try? Data(contentsOf:fileURL,options:.mappedIfSafe) else {
                 DispatchQueue.main.async {
@@ -825,21 +864,37 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
                 }
                 return
             }
+            let payload: Data
+            if isHTML {
+                let html = String(data:rawData,encoding:.utf8) ?? String(decoding:rawData,as:UTF8.self)
+                let injected = Self.injectReaderAssets(
+                    into:html,
+                    prefs:snapPrefs,
+                    systemDark:snapDark,
+                    accentHex:snapAccent,
+                    bookTitle:snapTitle,
+                    uiLabels:snapLabels,
+                    initialFraction:snapFrac,
+                    initialSafeTop:snapSafeTop,
+                    initialSafeBot:snapSafeBot,
+                    initialChromeVisible:snapChrome
+                )
+                payload = Data(injected.utf8)
+            } else {
+                payload = rawData
+            }
             DispatchQueue.main.async {
                 guard self.activeTasks.remove(taskID) != nil else { return }
                 if isHTML {
-                    let html = String(data:rawData,encoding:.utf8) ?? String(decoding:rawData,as:UTF8.self)
-                    let injected = self.injectReaderAssets(into:html)
-                    let data = Data(injected.utf8)
-                    let response = URLResponse(url:reqURL,mimeType:"text/html",expectedContentLength:data.count,textEncodingName:"utf-8")
+                    let response = URLResponse(url:reqURL,mimeType:"text/html",expectedContentLength:payload.count,textEncodingName:"utf-8")
                     pending.task.didReceive(response)
-                    pending.task.didReceive(data)
+                    pending.task.didReceive(payload)
                     pending.task.didFinish()
                 } else {
                     let headers = ["Content-Type":mime.hasPrefix("text/") ? "\(mime); charset=utf-8" : mime,"Cache-Control":"public, max-age=3600"]
-                    let response: URLResponse = HTTPURLResponse(url:reqURL,statusCode:200,httpVersion:"HTTP/1.1",headerFields:headers) ?? URLResponse(url:reqURL,mimeType:mime,expectedContentLength:rawData.count,textEncodingName:mime.hasPrefix("text/") ? "utf-8" : nil)
+                    let response: URLResponse = HTTPURLResponse(url:reqURL,statusCode:200,httpVersion:"HTTP/1.1",headerFields:headers) ?? URLResponse(url:reqURL,mimeType:mime,expectedContentLength:payload.count,textEncodingName:mime.hasPrefix("text/") ? "utf-8" : nil)
                     pending.task.didReceive(response)
-                    pending.task.didReceive(rawData)
+                    pending.task.didReceive(payload)
                     pending.task.didFinish()
                 }
             }
@@ -851,6 +906,30 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     func prefsJSON() -> String {
+        Self.prefsJSON(
+            prefs:prefs,
+            systemDark:systemDark,
+            accentHex:accentHex,
+            bookTitle:bookTitle,
+            uiLabels:uiLabels,
+            initialFraction:initialFraction,
+            initialSafeTop:initialSafeTop,
+            initialSafeBot:initialSafeBot,
+            initialChromeVisible:initialChromeVisible
+        )
+    }
+
+    private static func prefsJSON(
+        prefs: EPUBPreferences,
+        systemDark: Bool,
+        accentHex: String,
+        bookTitle: String,
+        uiLabels: [String:String],
+        initialFraction: Double,
+        initialSafeTop: Int,
+        initialSafeBot: Int,
+        initialChromeVisible: Bool
+    ) -> String {
         let pal = prefs.theme.palette(systemDark:systemDark)
         let obj: [String:Any] = [
             "bg": pal.bg,
@@ -884,10 +963,32 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         return str
     }
 
-    private func injectReaderAssets(into html: String) -> String {
-        let initialJSON = prefsJSON().replacingOccurrences(of:"</",with:"<\\/")
+    private static func injectReaderAssets(
+        into html: String,
+        prefs: EPUBPreferences,
+        systemDark: Bool,
+        accentHex: String,
+        bookTitle: String,
+        uiLabels: [String:String],
+        initialFraction: Double,
+        initialSafeTop: Int,
+        initialSafeBot: Int,
+        initialChromeVisible: Bool
+    ) -> String {
+        let pal = prefs.theme.palette(systemDark:systemDark)
+        let initialJSON = prefsJSON(
+            prefs:prefs,
+            systemDark:systemDark,
+            accentHex:accentHex,
+            bookTitle:bookTitle,
+            uiLabels:uiLabels,
+            initialFraction:initialFraction,
+            initialSafeTop:initialSafeTop,
+            initialSafeBot:initialSafeBot,
+            initialChromeVisible:initialChromeVisible
+        ).replacingOccurrences(of:"</",with:"<\\/")
         #if os(iOS)
-        let fontFaceRules = EPUBFontLoader.shared.fontFaceCSS()
+        let fontFaceRules = EPUBFontLoader.shared.fontFaceCSS(for:prefs.font)
         #else
         let fontFaceRules = ""
         #endif
@@ -896,20 +997,20 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         <style id="acdian-epub-fonts">\(fontFaceRules)</style>
         <style id="acdian-epub-style">
         :root {
-          --ac-bg: #EFE3CE;
-          --ac-ink: #362F29;
-          --ac-heading: #486B83;
-          --ac-muted: #8A7B68;
-          --ac-faint: rgba(54,47,41,0.12);
-          --ac-accent: #d93b86;
-          --ac-font: "Songti SC", "STSong", Georgia, serif;
-          --ac-font-size: 18px;
-          --ac-line-height: 1.92;
-          --ac-letter-spacing: 0.02em;
-          --ac-para-gap: 1.02em;
-          --ac-margin-x: 86px;
-          --ac-indent: 0;
-          --ac-align: justify;
+          --ac-bg: \(pal.bg);
+          --ac-ink: \(pal.ink);
+          --ac-heading: \(pal.heading);
+          --ac-muted: \(pal.muted);
+          --ac-faint: \(pal.faint);
+          --ac-accent: \(accentHex);
+          --ac-font: \(prefs.font.cssStack);
+          --ac-font-size: \(Int(prefs.fontSize))px;
+          --ac-line-height: \(prefs.lineHeight);
+          --ac-letter-spacing: \(prefs.letterSpacing)em;
+          --ac-para-gap: \(prefs.paragraphSpacing)em;
+          --ac-margin-x: \(prefs.margin.horizontalPx)px;
+          --ac-indent: \(prefs.firstLineIndent ? "2em" : "0");
+          --ac-align: \(prefs.justify ? "justify" : "left");
         }
         html, body {
           background-color: var(--ac-bg) !important;
@@ -917,7 +1018,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           margin: 0 !important;
           padding: 0 !important;
           -webkit-font-smoothing: antialiased;
-          text-rendering: optimizeLegibility;
+          text-rendering: auto;
         }
         html.ac-mode-paged, html.ac-mode-paged body {
           width: 100vw !important;
@@ -1379,18 +1480,24 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             if (els.content) return;
             var body = document.body;
             if (!body) return;
-            var content = document.createElement('div');
-            content.id = 'ac-epub-content';
-            content.className = 'ac-flow';
-            while (body.firstChild) content.appendChild(body.firstChild);
+            var viewport = document.getElementById('ac-epub-viewport');
+            var frame = document.getElementById('ac-epub-frame');
+            var content = document.getElementById('ac-epub-content');
+            if (!viewport || !frame || !content) {
+              content = document.createElement('div');
+              content.id = 'ac-epub-content';
+              content.className = 'ac-flow';
+              while (body.firstChild) content.appendChild(body.firstChild);
 
-            var frame = document.createElement('div');
-            frame.id = 'ac-epub-frame';
-            frame.appendChild(content);
+              frame = document.createElement('div');
+              frame.id = 'ac-epub-frame';
+              frame.appendChild(content);
 
-            var viewport = document.createElement('div');
-            viewport.id = 'ac-epub-viewport';
-            viewport.appendChild(frame);
+              viewport = document.createElement('div');
+              viewport.id = 'ac-epub-viewport';
+              viewport.appendChild(frame);
+              body.appendChild(viewport);
+            }
 
             var topTitle = document.createElement('div');
             topTitle.id = 'ac-top-title';
@@ -1422,7 +1529,6 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             var hlPop = document.createElement('div');
             hlPop.id = 'ac-hl-pop';
 
-            body.appendChild(viewport);
             body.appendChild(topTitle);
             body.appendChild(numLeft);
             body.appendChild(numRight);
@@ -1593,6 +1699,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             els.content.style.transform = 'translate3d(0, 0, 0)';
 
             var scrollW = els.content.scrollWidth;
+            state.lastScrollW = scrollW;
             var totalCols = Math.max(1, Math.round((scrollW + gap) / state.colStep));
             state.totalCols = totalCols;
             state.spreadCount = spread ? Math.max(1, Math.ceil(totalCols / 2)) : totalCols;
@@ -2399,7 +2506,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             if (Math.abs(nt - ct) <= 1 && Math.abs(nb - cb) <= 1) return;
             r.setProperty('--ac-safe-top', nt + 'px');
             r.setProperty('--ac-safe-bottom', nb + 'px');
-            layoutContent(currentFraction());
+            if (resizeTimer) clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(function(){ resizeTimer = null; layoutContent(currentFraction()); }, 90);
           };
 
           window.acdianEpubSetChromeVisible = function(visible) {
@@ -2517,14 +2625,20 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             var imgTimer = null;
             var onImgLoad = function(){
               if (imgTimer) clearTimeout(imgTimer);
-              imgTimer = setTimeout(function(){ imgTimer = null; layoutContent(currentFraction()); }, 120);
+              imgTimer = setTimeout(function(){
+                imgTimer = null;
+                if (!els.content) return;
+                if (state.prefs.layout === 'scroll' || Math.abs(els.content.scrollWidth - (state.lastScrollW || 0)) >= 2) {
+                  layoutContent(currentFraction());
+                }
+              }, 350);
             };
             for (var i = 0; i < imgs.length; i++) {
               if (!imgs[i].complete) {
                 imgs[i].addEventListener('load', onImgLoad, { once: true });
               }
             }
-            post({ type: 'ready' });
+            requestAnimationFrame(function(){ post({ type: 'ready' }); });
           }
 
           if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

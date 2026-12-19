@@ -4,27 +4,32 @@ import UIKit
 struct IOSLauncherView: View {
     @ObservedObject var model: AppModel
     @Binding var sheet: EditorSheet?
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var showHidden = false
-    private let columns = [GridItem(.adaptive(minimum:104,maximum:136),spacing:18,alignment:.top)]
 
     var body: some View {
+        let isCompact = sizeClass == .compact
+        let columns = isCompact
+            ? [GridItem(.adaptive(minimum:92,maximum:118),spacing:14,alignment:.top)]
+            : [GridItem(.adaptive(minimum:104,maximum:136),spacing:18,alignment:.top)]
+        let tileSize: CGFloat = isCompact ? 64 : 72
         let present = model.presentModules
         let hidden = present.filter(\.hidden)
         ZStack {
             PaperSurface()
             ScrollView {
-                VStack(alignment:.leading,spacing:26) {
+                VStack(alignment:.leading,spacing:isCompact ? 20 : 26) {
                     Text(model.localized("模块"))
-                        .font(.editorial(30,weight:.bold))
+                        .font(.editorial(isCompact ? 28 : 30,weight:.bold))
                         .foregroundStyle(Color.ink)
 
-                    LazyVGrid(columns:columns,alignment:.leading,spacing:24) {
+                    LazyVGrid(columns:columns,alignment:.leading,spacing:isCompact ? 20 : 24) {
                         ForEach(present.filter { !$0.hidden || showHidden }) { module in
                             Button {
                                 model.enterModule(module.id)
                             } label: {
                                 VStack(spacing:9) {
-                                    ModuleTileIcon(icon:module.icon,color:module.color,size:72)
+                                    ModuleTileIcon(icon:module.icon,color:module.color,size:tileSize)
                                     Text(module.name)
                                         .font(.system(size:12.5,weight:.medium))
                                         .foregroundStyle(Color.ink)
@@ -50,18 +55,19 @@ struct IOSLauncherView: View {
                                     }
                                 }
                             }
+                            .accessibilityIdentifier("module-" + module.folder)
                         }
 
                         Button { sheet = .module(nil) } label: {
                             VStack(spacing:9) {
-                                RoundedRectangle(cornerRadius:72 * 0.24,style:.continuous)
+                                RoundedRectangle(cornerRadius:tileSize * 0.24,style:.continuous)
                                     .strokeBorder(Color.secondary.opacity(0.32),style:StrokeStyle(lineWidth:1.4,dash:[5,4]))
                                     .overlay {
                                         Image(systemName:"plus")
-                                            .font(.system(size:24,weight:.light))
+                                            .font(.system(size:isCompact ? 22 : 24,weight:.light))
                                             .foregroundStyle(.secondary)
                                     }
-                                    .frame(width:94,height:72)
+                                    .frame(width:(tileSize * 1.3).rounded(),height:tileSize)
                                 Text(model.localized("新建模块"))
                                     .font(.system(size:12))
                                     .foregroundStyle(.secondary)
@@ -70,6 +76,7 @@ struct IOSLauncherView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("newModule")
                     }
 
                     if !hidden.isEmpty {
@@ -86,11 +93,12 @@ struct IOSLauncherView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal,32)
-                .padding(.vertical,36)
+                .padding(.horizontal,isCompact ? 20 : 32)
+                .padding(.vertical,isCompact ? 18 : 36)
                 .frame(maxWidth:820,alignment:.leading)
                 .frame(maxWidth:.infinity)
             }
+            .refreshable { model.refresh() }
         }
     }
 }
