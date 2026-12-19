@@ -4,7 +4,7 @@
 
 ## 现在
 
-Mac 和 iOS / iPadOS 版 **1.9.4**（TestFlight 最新已上传 **1.9.4 Build 2**）。
+Mac 和 iOS / iPadOS 版 **1.9.5**（TestFlight 最新已上传 **1.9.5 Build 1**）。
 - **全端设置页与信息呈现极简重构**：遵循「从最简出发、每项皆问不加可不可以」原则，Mac 设置重做为 `520×430` 单栏顶栏 3 Tab（`通用`/`AI`/`快捷键`）+ 分组键值卡片，iOS 设置重做为原生 `.insetGrouped` 列表 + `NavigationLink` 推入式 AI / Prompts / 高级子页；统一替换为官方原版 DeepSeek 鲸鱼与 Gemini 四色四角星矢量标，清理双端废纸篓、反链、附件、空模块、搜索与书架里的冗余说明文案与重复标题（完整保留贴纸库、小盲盒、Flash Card、EPUB 阅读器）。
 - **AI 安全与防连点**：Gemini 改走 `x-goog-api-key` 请求头；`AIKeychain` 跨端同步 `Config/ai-key` 与 `Config/gemini-key`；新增语音按钮 0.35s 节流 + 180s 自动停录兜底及全端 AI 请求并发防重入锁。
 - **Flash Card 语音录入、全局下拉搜索与全端动画化**：iOS 点按录/停语音直接以正文作标题、接入 Gemini 原生 `.m4a` 转写与按需 `✨` 反馈；搜索改为全局下拉呼出；全端去除冗长文字提示改用微动效与静默图标。
