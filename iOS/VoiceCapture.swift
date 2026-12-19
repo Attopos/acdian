@@ -63,6 +63,13 @@ enum VoiceFeedbackState: Equatable {
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
         req.addsPunctuation = true
+        req.taskHint = .dictation
+        req.contextualStrings = [
+            "ACdian", "DeepSeek", "Flash Card", "Obsidian", "TestFlight",
+            "iCloud", "EPUB", "Markdown", "API Key", "Claude", "Gemini",
+            "Kimi", "Prysm", "Kubernetes", "Agent", "Readwise", "Reader",
+            "Prompt", "SwiftUI", "GitHub", "SQLite"
+        ]
         request = req
         let input = engine.inputNode
         input.removeTap(onBus:0)
@@ -125,9 +132,18 @@ enum VoiceFeedbackState: Equatable {
     func saveRaw(_ rawText: String, model: AppModel) {
         let cleanRaw = rawText.replacingOccurrences(of:"\r\n",with:"\n").trimmingCharacters(in:.whitespacesAndNewlines)
         guard !cleanRaw.isEmpty else { shakeReject(); return }
-        let fmt = DateFormatter(); fmt.locale = Locale(identifier:"en_US_POSIX"); fmt.dateFormat = "yyyy-MM-dd HH-mm-ss"
-        let title = "Flash Card \(fmt.string(from:Date()))"
-        guard let entry = model.saveVoiceNote(inFolder:"wandering-wondering",title:title,content:cleanRaw + "\n") else {
+        let singleLine = cleanRaw.replacingOccurrences(of:"\n",with:" ").trimmingCharacters(in:.whitespacesAndNewlines)
+        let title: String
+        let body: String
+        if singleLine.count <= 42 {
+            title = singleLine.trimmingCharacters(in:CharacterSet(charactersIn:"。！？.,!? "))
+            body = ""
+        } else {
+            let cut = String(singleLine.prefix(36)).trimmingCharacters(in:CharacterSet(charactersIn:"。！？，、.,!? "))
+            title = cut.isEmpty ? String(singleLine.prefix(36)) : cut
+            body = cleanRaw + "\n"
+        }
+        guard let entry = model.saveVoiceNote(inFolder:"wandering-wondering",title:title.isEmpty ? singleLine : title,content:body) else {
             triggerTransient(.failed,shake:true); return
         }
         completedEntry = entry
@@ -139,7 +155,9 @@ enum VoiceFeedbackState: Equatable {
         guard let entry = model.selected, entry.ext == "md", !model.selectedIsReadOnly else {
             shakeReject(); return
         }
-        let source = model.text.trimmingCharacters(in:.whitespacesAndNewlines)
+        let bodyText = model.text.trimmingCharacters(in:.whitespacesAndNewlines)
+        let titleText = AppModel.editableName(entry).trimmingCharacters(in:.whitespacesAndNewlines)
+        let source = bodyText.isEmpty ? titleText : bodyText
         guard !source.isEmpty else { shakeReject(); return }
         let config = model.aiConfig
         guard config.isReady else { triggerTransient(.failed,shake:true); return }
@@ -149,20 +167,19 @@ enum VoiceFeedbackState: Equatable {
         var bg = UIBackgroundTaskIdentifier.invalid
         func endBG() { if bg != .invalid { UIApplication.shared.endBackgroundTask(bg); bg = .invalid } }
         bg = UIApplication.shared.beginBackgroundTask(withName:"VoiceCaptureAI") { endBG() }
-        let isDefaultFlashTitle = AppModel.editableName(entry).hasPrefix("Flash Card ")
         Task {
             defer { endBG() }
             do {
                 let res = try await AIService.complete(config:config,system:Self.prompt,user:source)
-                let (aiTitle, feedbackText) = Self.parse(res,fallback:source)
+                let (_, feedbackText) = Self.parse(res,fallback:source)
                 guard !feedbackText.isEmpty else {
                     triggerTransient(.failed,shake:true); return
                 }
                 let fb = "> [!idea] DeepSeek 反馈\n" + feedbackText.components(separatedBy:"\n").map { $0.isEmpty ? ">" : "> \($0)" }.joined(separator:"\n")
-                let updatedContent = source + "\n\n" + fb + "\n"
+                let updatedContent = bodyText.isEmpty ? (fb + "\n") : (bodyText + "\n\n" + fb + "\n")
                 let updated = model.saveVoiceNote(
                     inFolder:"wandering-wondering",
-                    title:isDefaultFlashTitle ? aiTitle : nil,
+                    title:nil,
                     content:updatedContent,
                     updating:entry
                 ) ?? entry

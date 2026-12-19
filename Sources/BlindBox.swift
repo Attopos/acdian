@@ -14,6 +14,15 @@ struct BlindBoxCard: Equatable {
 }
 
 enum BlindBoxPicker {
+    private static let seenKey = "blindBoxSeenTimestamps"
+    private static let cooldownSeconds: TimeInterval = 14 * 86400
+
+    static func markSeen(_ relativePath: String) {
+        var map = (UserDefaults.standard.dictionary(forKey:seenKey) as? [String:Double]) ?? [:]
+        map[relativePath] = Date().timeIntervalSince1970
+        UserDefaults.standard.set(map,forKey:seenKey)
+    }
+
     static func candidates(from index: VaultIndex?, isReadOnly: (String) -> Bool) -> [VaultEntry] {
         guard let files = index?.files else { return [] }
         let eligible = files.filter { file in
@@ -27,10 +36,18 @@ enum BlindBoxPicker {
         guard !eligible.isEmpty else { return [] }
         let now = Date()
         let old90 = eligible.filter { ($0.modified ?? now) <= now.addingTimeInterval(-90 * 86400) }
-        if !old90.isEmpty { return old90 }
-        let old30 = eligible.filter { ($0.modified ?? now) <= now.addingTimeInterval(-30 * 86400) }
-        if !old30.isEmpty { return old30 }
-        return eligible
+        let basePool: [VaultEntry]
+        if !old90.isEmpty { basePool = old90 }
+        else {
+            let old30 = eligible.filter { ($0.modified ?? now) <= now.addingTimeInterval(-30 * 86400) }
+            basePool = old30.isEmpty ? eligible : old30
+        }
+        let cutoff = now.timeIntervalSince1970 - cooldownSeconds
+        let seen = (UserDefaults.standard.dictionary(forKey:seenKey) as? [String:Double]) ?? [:]
+        let fresh = basePool.filter { (seen[$0.relativePath] ?? 0) < cutoff }
+        if !fresh.isEmpty { return fresh }
+        UserDefaults.standard.removeObject(forKey:seenKey)
+        return basePool
     }
 
     static func pick(from pool: [VaultEntry], offset: Int, excluding previousPath: String? = nil) -> VaultEntry? {
@@ -171,17 +188,20 @@ struct BlindBoxCardView: View {
                     Text(card.title)
                         .font(.editorial(20,weight:.semibold))
                         .foregroundStyle(Color.ink)
-                        .lineLimit(2)
+                        .lineLimit(3)
                         .fixedSize(horizontal:false,vertical:true)
 
-                    Text(card.excerpt.isEmpty ? "（这篇笔记正文为空）" : card.excerpt)
-                        .font(.editorial(14.5))
-                        .foregroundStyle(Color.ink.opacity(0.82))
-                        .lineSpacing(6)
-                        .lineLimit(7)
-                        .frame(maxWidth:.infinity,alignment:.leading)
-                        .frame(minHeight:96,alignment:.topLeading)
+                    if !card.excerpt.isEmpty {
+                        Text(card.excerpt)
+                            .font(.editorial(14.5))
+                            .foregroundStyle(Color.ink.opacity(0.82))
+                            .lineSpacing(6)
+                            .lineLimit(7)
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                    }
                 }
+                .frame(maxWidth:.infinity,alignment:.leading)
+                .frame(minHeight:72,alignment:.topLeading)
                 .id(flipID)
                 .transition(.opacity.combined(with:.scale(scale:0.98)))
 
@@ -259,6 +279,7 @@ struct BlindBoxCardView: View {
         let ageLabel = BlindBoxPicker.ageText(for:entry.modified)
         let root = model.index?.root
         let count = pool.count
+        BlindBoxPicker.markSeen(entry.relativePath)
         loading = true
         Task.detached(priority:.userInitiated) {
             let excerpt = BlindBoxPicker.extractExcerpt(from:entry.url,title:title,root:root)
