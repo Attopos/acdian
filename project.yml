@@ -12,8 +12,8 @@ settings:
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: DC9UKDP974
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "1.9.3"
-    CURRENT_PROJECT_VERSION: "4"
+    MARKETING_VERSION: "1.9.4"
+    CURRENT_PROJECT_VERSION: "2"
 targets:
   ACdian:
     type: application
@@ -40,6 +40,8 @@ targets:
       - path: Sources/EPUBHighlights.swift
       - path: Sources/EPUBPageCurlView.swift
       - path: Sources/EPUBReader.swift
+      - path: Sources/DocumentKernel.swift
+      - path: Sources/TieredSearchEngine.swift
       - path: Sources/AIService.swift
       - path: Sources/AppModel.swift
       - path: iOS
@@ -69,6 +71,8 @@ targets:
       - path: Resources/epub
         type: folder
         buildPhase: resources
+    dependencies:
+      - sdk: libsqlite3.tbd
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.acdian.reader
