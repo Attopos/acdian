@@ -8,6 +8,7 @@ struct IOSLauncherView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var showHidden = false
     @State private var pullTriggered = false
+    @State private var pullProgress: CGFloat = 0
 
     var body: some View {
         let isCompact = sizeClass == .compact
@@ -23,6 +24,7 @@ struct IOSLauncherView: View {
                 GeometryReader { geo in
                     Color.clear
                         .onChange(of:geo.frame(in:.named("launcherScroll")).minY) { _, y in
+                            pullProgress = min(1,max(0,y / 64))
                             if y > 64 && !pullTriggered {
                                 pullTriggered = true
                                 UIImpactFeedbackGenerator(style:.light).impactOccurred()
@@ -116,6 +118,20 @@ struct IOSLauncherView: View {
                 .frame(maxWidth:.infinity)
             }
             .coordinateSpace(name:"launcherScroll")
+            .overlay(alignment:.top) {
+                if pullProgress > 0.08 {
+                    Image(systemName:"magnifyingglass")
+                        .font(.system(size:16,weight:.semibold))
+                        .foregroundStyle(Color.acPink)
+                        .frame(width:38,height:38)
+                        .background(.ultraThinMaterial,in:Circle())
+                        .overlay(Circle().strokeBorder(Color.acPink.opacity(0.35),lineWidth:1))
+                        .scaleEffect(0.55 + pullProgress * 0.55)
+                        .opacity(Double(pullProgress))
+                        .padding(.top,8)
+                        .allowsHitTesting(false)
+                }
+            }
         }
     }
 }

@@ -153,6 +153,8 @@ struct BlindBoxCardView: View {
     @State private var drawOffset = 0
     @State private var loading = true
     @State private var flipID = UUID()
+    @State private var flipAngle: Double = 0
+    @State private var emptyRock = false
 
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
@@ -203,10 +205,15 @@ struct BlindBoxCardView: View {
                 .frame(maxWidth:.infinity,alignment:.leading)
                 .frame(minHeight:72,alignment:.topLeading)
                 .id(flipID)
-                .transition(.opacity.combined(with:.scale(scale:0.98)))
+                .rotation3DEffect(.degrees(flipAngle),axis:(x:0,y:1,z:0),perspective:0.55)
+                .transition(.opacity.combined(with:.scale(scale:0.95)))
 
                 HStack(spacing:10) {
                     Button {
+                        #if os(iOS)
+                        UIImpactFeedbackGenerator(style:.light).impactOccurred()
+                        #endif
+                        withAnimation(.easeIn(duration:0.12)) { flipAngle = 14 }
                         drawOffset += 1
                         draw(excluding:card.entry.relativePath)
                     } label: {
@@ -239,16 +246,14 @@ struct BlindBoxCardView: View {
                 }
                 .padding(.top,4)
             } else {
-                VStack(spacing:10) {
-                    Image(systemName:"shippingbox")
-                        .font(.system(size:28,weight:.ultraLight))
-                        .foregroundStyle(.secondary)
-                    Text("还没有可抽取的旧笔记")
-                        .font(.editorial(14))
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth:.infinity)
-                .padding(.vertical,32)
+                Image(systemName:"shippingbox")
+                    .font(.system(size:34,weight:.ultraLight))
+                    .foregroundStyle(.secondary.opacity(0.75))
+                    .rotationEffect(.degrees(emptyRock ? 6 : -6))
+                    .animation(.easeInOut(duration:1.4).repeatForever(autoreverses:true),value:emptyRock)
+                    .onAppear { emptyRock = true }
+                    .frame(maxWidth:.infinity)
+                    .padding(.vertical,38)
             }
         }
         .padding(22)
@@ -285,9 +290,11 @@ struct BlindBoxCardView: View {
             let excerpt = BlindBoxPicker.extractExcerpt(from:entry.url,title:title,root:root)
             let next = BlindBoxCard(entry:entry,title:title,moduleName:moduleName,ageLabel:ageLabel,excerpt:excerpt,totalCandidates:count)
             await MainActor.run {
-                withAnimation(.easeInOut(duration:0.18)) {
+                flipAngle = -14
+                withAnimation(.spring(response:0.32,dampingFraction:0.74)) {
                     card = next
                     flipID = UUID()
+                    flipAngle = 0
                     loading = false
                 }
             }

@@ -345,10 +345,11 @@ struct AISummaryOverlay: View {
                         copied = true
                         DispatchQueue.main.asyncAfter(deadline:.now() + 1.5) { copied = false }
                     } label: {
-                        Text(model.localized(copied ? "已复制" : "复制"))
-                            .font(.system(size:11.5,weight:.medium))
+                        Image(systemName:copied ? "checkmark" : "doc.on.doc")
+                            .font(.system(size:12,weight:.semibold))
                             .foregroundStyle(copied ? model.accentColor : .secondary)
-                            .padding(.horizontal,9).padding(.vertical,4)
+                            .contentTransition(.symbolEffect(.replace))
+                            .frame(width:28,height:24)
                             .background(Color.wash,in:Capsule())
                     }
                     .buttonStyle(.plain)
@@ -366,11 +367,15 @@ struct AISummaryOverlay: View {
             BookScrollView(accent:model.accentColor,inset:12,trailing:4) {
                 VStack(alignment:.leading,spacing:12) {
                     if model.aiSummaryLoading {
-                        HStack(spacing:10) {
-                            ProgressView().controlSize(.small)
-                            Text(model.localized("正在提炼…")).font(.system(size:13)).foregroundStyle(.secondary)
+                        HStack {
+                            Spacer()
+                            Image(systemName:"sparkles")
+                                .font(.system(size:22,weight:.light))
+                                .foregroundStyle(model.accentColor)
+                                .symbolEffect(.pulse)
+                                .padding(.vertical,28)
+                            Spacer()
                         }
-                        .padding(.vertical,24)
                     } else if let error = model.aiSummaryError {
                         Text(error).font(.system(size:13)).foregroundStyle(model.accentColor).textSelection(.enabled)
                     } else if let attributed = try? AttributedString(markdown:model.aiSummaryBody,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) {

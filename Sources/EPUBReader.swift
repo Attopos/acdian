@@ -1485,6 +1485,26 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 }
 
+struct BookOpeningShimmer: View {
+    @State private var breathe = false
+    var body: some View {
+        VStack(alignment:.leading,spacing:14) {
+            Capsule().fill(Color.primary.opacity(0.10)).frame(width:120,height:10)
+                .padding(.bottom,6)
+            ForEach(0..<6,id:\.self) { i in
+                Capsule()
+                    .fill(Color.primary.opacity(0.07))
+                    .frame(maxWidth:i == 5 ? 150 : (i == 2 ? 210 : 250))
+                    .frame(height:8)
+            }
+        }
+        .padding(32)
+        .opacity(breathe ? 0.92 : 0.35)
+        .animation(.easeInOut(duration:0.85).repeatForever(autoreverses:true),value:breathe)
+        .onAppear { breathe = true }
+    }
+}
+
 struct EPUBRibbonSwallowtail: Shape {
     func path(in rect: CGRect) -> Path {
         var p = Path()
@@ -2528,10 +2548,7 @@ struct EPUBPane: View {
                 }
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
             } else {
-                VStack(spacing:12) {
-                    ProgressView().controlSize(.small)
-                    Text(model.localized("正在打开电子书…")).font(.editorial(13)).foregroundStyle(.secondary)
-                }
+                BookOpeningShimmer()
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
             }
         }

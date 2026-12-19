@@ -1083,6 +1083,7 @@ struct IOSEPUBReaderScreen: View {
     @State private var showSearch = false
     @State private var showAppearance = false
     @State private var tappedHighlight: (id: String, text: String)?
+    @State private var copiedHighlight = false
     @State private var tocFilter = ""
     @State private var searchQuery = ""
     @State private var searchHits: [EPUBSearchHit] = []
@@ -1203,11 +1204,8 @@ struct IOSEPUBReaderScreen: View {
                 .opacity(webReady ? 1 : 0)
 
                 if !webReady {
-                    VStack(spacing:12) {
-                        ProgressView()
-                        Text(model.localized("正在打开电子书…")).font(.footnote).foregroundStyle(.secondary)
-                    }
-                    .transition(.opacity)
+                    BookOpeningShimmer()
+                        .transition(.opacity)
                 }
 
                 if showChrome {
@@ -1231,6 +1229,60 @@ struct IOSEPUBReaderScreen: View {
                     }
                     .transition(.move(edge:.bottom).combined(with:.opacity))
                 }
+                if let hl = tappedHighlight {
+                    ZStack(alignment:.bottom) {
+                        Color.black.opacity(0.18)
+                            .ignoresSafeArea()
+                            .onTapGesture { tappedHighlight = nil; copiedHighlight = false }
+                        HStack(spacing:18) {
+                            Button {
+                                if !hl.text.isEmpty { UIPasteboard.general.string = hl.text }
+                                UIImpactFeedbackGenerator(style:.light).impactOccurred()
+                                copiedHighlight = true
+                                DispatchQueue.main.asyncAfter(deadline:.now() + 0.55) {
+                                    copiedHighlight = false
+                                    tappedHighlight = nil
+                                }
+                            } label: {
+                                Image(systemName:copiedHighlight ? "checkmark" : "doc.on.doc")
+                                    .font(.system(size:19,weight:.semibold))
+                                    .foregroundStyle(copiedHighlight ? Color.acPink : Color.ink)
+                                    .contentTransition(.symbolEffect(.replace))
+                                    .frame(width:46,height:46)
+                                    .contentShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+
+                            Rectangle().fill(Color.faint).frame(width:1,height:22)
+
+                            Button {
+                                UIImpactFeedbackGenerator(style:.medium).impactOccurred()
+                                if let root = model.index?.root {
+                                    let res = EPUBHighlightStore.delete(id:hl.id,bookID:book.bookID,bookRelativePath:relativePath,bookTitle:book.title,author:book.author,root:root)
+                                    highlights = res.highlights
+                                    model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
+                                }
+                                tappedHighlight = nil
+                                copiedHighlight = false
+                            } label: {
+                                Image(systemName:"trash")
+                                    .font(.system(size:19,weight:.semibold))
+                                    .foregroundStyle(Color.red)
+                                    .frame(width:46,height:46)
+                                    .contentShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal,14)
+                        .padding(.vertical,6)
+                        .background(.ultraThinMaterial,in:Capsule())
+                        .overlay(Capsule().strokeBorder(Color.faint,lineWidth:1))
+                        .shadow(color:.black.opacity(0.2),radius:16,y:6)
+                        .padding(.bottom,44)
+                    }
+                    .transition(.opacity.combined(with:.scale(scale:0.92)))
+                    .zIndex(40)
+                }
             } else if let loadError {
                 VStack(spacing:14) {
                     Image(systemName:"book.closed").font(.system(size:40,weight:.ultraLight)).foregroundStyle(Color.acPink)
@@ -1238,40 +1290,15 @@ struct IOSEPUBReaderScreen: View {
                 }
                 .padding(24)
             } else {
-                VStack(spacing:12) {
-                    ProgressView()
-                    Text(model.localized("正在打开电子书…")).font(.footnote).foregroundStyle(.secondary)
-                }
+                BookOpeningShimmer()
             }
         }
+        .animation(.spring(response:0.24,dampingFraction:0.82),value:tappedHighlight?.id)
         .toolbar(.hidden,for:.navigationBar)
         .statusBarHidden(!showChrome)
         .persistentSystemOverlays(!showChrome ? .hidden : .automatic)
         .onChange(of:showChrome) { _, visible in
             (model.services as? IOSPlatformServices)?.readerStatusBarHidden = !visible
-        }
-        .confirmationDialog(
-            "",
-            isPresented:Binding(get:{ tappedHighlight != nil },set:{ if !$0 { tappedHighlight = nil } }),
-            titleVisibility:.hidden
-        ) {
-            if let hl = tappedHighlight {
-                Button(model.localized("复制")) {
-                    if !hl.text.isEmpty { UIPasteboard.general.string = hl.text }
-                    tappedHighlight = nil
-                }
-                Button(model.localized("删除高亮"),role:.destructive) {
-                    if let root = model.index?.root, let book {
-                        let res = EPUBHighlightStore.delete(id:hl.id,bookID:book.bookID,bookRelativePath:relativePath,bookTitle:book.title,author:book.author,root:root)
-                        highlights = res.highlights
-                        model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
-                    }
-                    tappedHighlight = nil
-                }
-                Button(model.localized("取消"),role:.cancel) {
-                    tappedHighlight = nil
-                }
-            }
         }
         .onChange(of:prefs) { _, updated in
             updated.save()
