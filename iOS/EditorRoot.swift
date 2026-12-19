@@ -5,6 +5,9 @@ import QuickLook
 
 struct EditorRoot: View {
     @StateObject private var holder = ModelHolder()
+    init() {
+        DocumentKernel.registerPlatformDefaults()
+    }
     var body: some View {
         Group {
             if let model = holder.model { EditorWorkspace(model:model,services:model.services as! IOSPlatformServices) }
@@ -24,11 +27,13 @@ struct EditorRoot: View {
         DispatchQueue.main.asyncAfter(deadline:.now() + 20) { PerfLog.mark("iPad shows \(model.index?.files.count ?? 0) files, page open: \(model.selected?.relativePath ?? "none")") }
     }
     func start() {
+        DocumentKernel.registerPlatformDefaults()
         guard model == nil else { return }
         if UserDefaults.standard.string(forKey:"appLanguage") == nil { UserDefaults.standard.set(AppLanguage.forDevice.rawValue,forKey:"appLanguage") }
         DispatchQueue.global(qos:.userInitiated).async {
             let found = ReaderFiles.pagesRoot()
             DispatchQueue.main.async {
+                DocumentKernel.registerPlatformDefaults()
                 PagesStorage.adopt(found.root)
                 let model = AppModel()
                 model.services.applyAppearance(model.appearance)
@@ -110,7 +115,7 @@ struct EditorWorkspace: View {
             }
         }
         .onChange(of:model.selected?.id) { _,_ in
-            if model.selected?.ext != "epub" { services.readerStatusBarHidden = false }
+            if !DocumentKernel.shared.capabilities(for: model.selected).contains(.hidesTabStrip) { services.readerStatusBarHidden = false }
         }
         .statusBarHidden(services.readerStatusBarHidden)
         .persistentSystemOverlays(services.readerStatusBarHidden ? .hidden : .automatic)
@@ -141,11 +146,21 @@ struct EditorWorkspace: View {
         } message: { Text(services.confirmation?.detail ?? "") }
         .alert(model.localized("好"),isPresented:Binding(get:{ model.error != nil },set:{ if !$0 { model.error = nil } })) { Button(model.localized("好"),role:.cancel) {} } message: { Text(model.error ?? "") }
         .onChange(of:scenePhase) { _,phase in
-            if phase == .background { saveInBackground() }
+            if phase == .inactive {
+                DocumentKernel.shared.notifyAppBackgroundOrTerminate(root: model.index?.root)
+            }
+            if phase == .background {
+                DocumentKernel.shared.notifyAppBackgroundOrTerminate(root: model.index?.root)
+                saveInBackground()
+            }
             if phase == .active { ModelHolder.refreshWhenLoaded(model) }
         }
-        .overlay(alignment:.bottom) {
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
+            DocumentKernel.shared.notifyAppBackgroundOrTerminate(root: model.index?.root)
+        }
+        .overlay {
             VoiceCaptureOverlay(model:model,services:services,compactColumn:$compactColumn)
+                .ignoresSafeArea(.keyboard,edges:.bottom)
         }
     }
     private var shortcuts: some View {
@@ -547,22 +562,23 @@ private struct IOSCompactWorkspace: View {
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text:$model.query,isPresented:$searching,prompt:model.localized("搜索"))
+            .searchable(text:$model.query,isPresented:$searching,placement:.navigationBarDrawer(displayMode:.automatic),prompt:model.localized("搜索"))
             .searchScopes($searchScope) {
                 Text(model.localized("全部")).tag(SearchScope.all)
                 Text(model.localized("文件名")).tag(SearchScope.title)
                 Text(model.localized("正文提到")).tag(SearchScope.body)
             }
             .toolbar {
-                ToolbarItemGroup(placement:.topBarLeading) {
-                    Button { sheet = .settings } label: { Image(systemName:"gearshape") }
-                        .accessibilityIdentifier("Settings")
-                    Button { model.showTrash() } label: { Image(systemName:"trash") }
-                        .accessibilityIdentifier("Trash")
-                }
                 ToolbarItem(placement:.topBarTrailing) {
-                    Button { sheet = .module(nil) } label: { Image(systemName:"plus") }
-                        .accessibilityIdentifier("newModule")
+                    Menu {
+                        Button { model.newPageFromEditor() } label: { Label(model.localized("新建页面"),systemImage:"square.and.pencil") }
+                        Divider()
+                        Button { sheet = .settings } label: { Label(model.localized("设置"),systemImage:"gearshape") }
+                        Button { model.showTrash() } label: { Label(model.localized("垃圾桶"),systemImage:"trash") }
+                    } label: {
+                        Image(systemName:"ellipsis.circle")
+                    }
+                    .accessibilityIdentifier("homeMenu")
                 }
             }
             .navigationDestination(for:CompactRoute.self) { route in
@@ -785,7 +801,7 @@ struct DetailBody: View {
     }
     var body: some View {
         VStack(spacing:0) {
-            if sizeClass != .compact, model.tabs.count > 1, !model.showingTrash, model.selected?.ext != "epub" {
+            if sizeClass != .compact, model.tabs.count > 1, !model.showingTrash, !DocumentKernel.shared.capabilities(for: model.selected).contains(.hidesTabStrip) {
                 TabStrip(model:model)
             }
             content.frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -793,71 +809,74 @@ struct DetailBody: View {
         .background(Color.canvas)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let selected = model.selected, selected.ext == "md", !model.showingTrash {
-                ToolbarItemGroup(placement:.topBarTrailing) {
-                    if isTeachingPad {
-                        if pencilActive {
-                            Button { pencilClearSignal += 1 } label: {
-                                Image(systemName:"trash")
-                                    .foregroundStyle(Color.secondary)
+            if let selected = model.selected, !model.showingTrash {
+                let caps = DocumentKernel.shared.capabilities(for: selected)
+                if caps.contains(.editableText) {
+                    ToolbarItemGroup(placement:.topBarTrailing) {
+                        if isTeachingPad {
+                            if pencilActive {
+                                Button { pencilClearSignal += 1 } label: {
+                                    Image(systemName:"trash")
+                                        .foregroundStyle(Color.secondary)
+                                }
+                                .accessibilityLabel(model.localized("清空"))
                             }
-                            .accessibilityLabel(model.localized("清空"))
-                        }
-                        Button {
-                            if !pencilActive { EditorHost.shared.dismissKeyboard() }
-                            pencilActive.toggle()
-                        } label: {
-                            Image(systemName:pencilActive ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle")
-                                .foregroundStyle(pencilActive ? Color.acPink : Color.primary)
-                        }
-                        .accessibilityIdentifier("teachingPencil")
-                    }
-                    if !refs.isEmpty {
-                        Button {
-                            if !refs.contains(where: { $0.key == refDrawerKey }), let first = refs.first { refDrawerKey = first.key }
-                            withAnimation(.easeOut(duration:0.18)) { showRefDrawer.toggle() }
-                        } label: {
-                            Image(systemName:"doc.text.magnifyingglass")
-                                .foregroundStyle(showRefDrawer ? Color.acPink : Color.primary)
-                        }
-                        .accessibilityIdentifier("refDrawer")
-                    }
-                    let blCount = model.linkedBacklinkCount(for:selected.relativePath)
-                    Button {
-                        withAnimation(.easeOut(duration:0.18)) { model.showBacklinks.toggle() }
-                    } label: {
-                        HStack(spacing:3) {
-                            Image(systemName:"arrow.turn.up.left")
-                            if blCount > 0 {
-                                Text("\(blCount)").font(.caption2.monospacedDigit())
+                            Button {
+                                if !pencilActive { EditorHost.shared.dismissKeyboard() }
+                                pencilActive.toggle()
+                            } label: {
+                                Image(systemName:pencilActive ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle")
+                                    .foregroundStyle(pencilActive ? Color.acPink : Color.primary)
                             }
+                            .accessibilityIdentifier("teachingPencil")
                         }
-                        .foregroundStyle(model.showBacklinks ? Color.acPink : Color.primary)
-                    }
-                    .accessibilityIdentifier("backlinks")
-                    Button { host.presentFind(replace:false) } label: { Image(systemName:"magnifyingglass") }
-                        .accessibilityIdentifier("findInPage")
-                    Button { showingOutline.toggle() } label: { Image(systemName:"list.bullet.indent") }.accessibilityIdentifier("outline")
-                        .popover(isPresented:$showingOutline) { OutlineList(model:model) { showingOutline = false } }
-                    if let index = model.index, RoadmapPayload.place(of:selected,index:index) != nil {
-                        Button { model.showInRoadmap(selected) } label: { Image(systemName:"point.3.connected.trianglepath.dotted") }.accessibilityLabel(model.localized("在路线图中的位置"))
+                        if !refs.isEmpty {
+                            Button {
+                                if !refs.contains(where: { $0.key == refDrawerKey }), let first = refs.first { refDrawerKey = first.key }
+                                withAnimation(.easeOut(duration:0.18)) { showRefDrawer.toggle() }
+                            } label: {
+                                Image(systemName:"doc.text.magnifyingglass")
+                                    .foregroundStyle(showRefDrawer ? Color.acPink : Color.primary)
+                            }
+                            .accessibilityIdentifier("refDrawer")
+                        }
+                        let blCount = model.linkedBacklinkCount(for:selected.relativePath)
+                        Button {
+                            withAnimation(.easeOut(duration:0.18)) { model.showBacklinks.toggle() }
+                        } label: {
+                            HStack(spacing:3) {
+                                Image(systemName:"arrow.turn.up.left")
+                                if blCount > 0 {
+                                    Text("\(blCount)").font(.caption2.monospacedDigit())
+                                }
+                            }
+                            .foregroundStyle(model.showBacklinks ? Color.acPink : Color.primary)
+                        }
+                        .accessibilityIdentifier("backlinks")
+                        Button { host.presentFind(replace:false) } label: { Image(systemName:"magnifyingglass") }
+                            .accessibilityIdentifier("findInPage")
+                        Button { showingOutline.toggle() } label: { Image(systemName:"list.bullet.indent") }.accessibilityIdentifier("outline")
+                            .popover(isPresented:$showingOutline) { OutlineList(model:model) { showingOutline = false } }
+                        if let index = model.index, RoadmapPayload.place(of:selected,index:index) != nil {
+                            Button { model.showInRoadmap(selected) } label: { Image(systemName:"point.3.connected.trianglepath.dotted") }.accessibilityLabel(model.localized("在路线图中的位置"))
+                        }
+                        if !model.selectedIsReadOnly {
+                            Menu {
+                                Button { showingPhotos = true } label: { Label(model.localized("图片"),systemImage:"photo") }
+                                Button { showingFiles = true } label: { Label(model.localized("文件"),systemImage:"folder") }
+                            } label: { Image(systemName:"paperclip") }
+                            .accessibilityIdentifier("attach")
+                        }
                     }
                     if !model.selectedIsReadOnly {
-                        Menu {
-                            Button { showingPhotos = true } label: { Label(model.localized("图片"),systemImage:"photo") }
-                            Button { showingFiles = true } label: { Label(model.localized("文件"),systemImage:"folder") }
-                        } label: { Image(systemName:"paperclip") }
-                        .accessibilityIdentifier("attach")
+                        ToolbarItemGroup(placement:.keyboard) {
+                            FormatBar()
+                        }
                     }
-                }
-            } else if let selected = model.selected, selected.ext == "pdf", !model.showingTrash {
-                ToolbarItem(placement:.topBarTrailing) {
-                    Button { pdfFindSignal += 1 } label: { Image(systemName:"magnifyingglass") }
-                }
-            }
-            if model.selected?.ext == "md", !model.selectedIsReadOnly, !model.showingTrash {
-                ToolbarItemGroup(placement:.keyboard) {
-                    FormatBar()
+                } else if DocumentKernel.shared.plugin(for: selected)?.role == .media, caps.contains(.findInPage) {
+                    ToolbarItem(placement:.topBarTrailing) {
+                        Button { pdfFindSignal += 1 } label: { Image(systemName:"magnifyingglass") }
+                    }
                 }
             }
         }
@@ -891,54 +910,54 @@ struct DetailBody: View {
     }
     @ViewBuilder private var content: some View {
         if model.showingTrash { TrashList(model:model) }
-        else if let file = model.selected, file.ext == "epub" { IOSEPUBReaderScreen(url:file.url,relativePath:file.relativePath,model:model).id(file.id) }
-        else if let file = model.selected, file.ext == "md" {
-            HStack(spacing:0) {
-                ZStack {
-                    PaperSurface()
-                    if let split = model.splitEntry {
-                        SplitPanes(model:model,split:split).ignoresSafeArea(edges:.bottom)
-                    } else {
-                        VStack(spacing:0) {
-                            if model.isDraft { DraftTitleField(model:model) }
-                            ZStack {
-                                EditorWebView(model:model)
-                                if isTeachingPad {
-                                    TeachingPencilOverlayView(
-                                        pagePath:file.relativePath,
-                                        vaultRoot:model.index?.root,
-                                        active:pencilActive,
-                                        clearSignal:pencilClearSignal,
-                                        scrollTop:host.scrollTop,
-                                        scrollHeight:host.scrollHeight,
-                                        onCanvasScroll:{ y in host.setScrollTop(y) }
-                                    )
+        else if let file = model.selected {
+            let caps = DocumentKernel.shared.capabilities(for: file)
+            if caps.contains(.editableText) {
+                HStack(spacing:0) {
+                    ZStack {
+                        PaperSurface()
+                        if let split = model.splitEntry {
+                            SplitPanes(model:model,split:split).ignoresSafeArea(edges:.bottom)
+                        } else {
+                            VStack(spacing:0) {
+                                if model.isDraft { DraftTitleField(model:model) }
+                                ZStack {
+                                    DocumentKernel.shared.primaryView(for: file, model: model, pdfFindSignal: pdfFindSignal)
+                                    if isTeachingPad {
+                                        TeachingPencilOverlayView(
+                                            pagePath:file.relativePath,
+                                            vaultRoot:model.index?.root,
+                                            active:pencilActive,
+                                            clearSignal:pencilClearSignal,
+                                            scrollTop:host.scrollTop,
+                                            scrollHeight:host.scrollHeight,
+                                            onCanvasScroll:{ y in host.setScrollTop(y) }
+                                        )
+                                    }
                                 }
-                            }
-                        }.ignoresSafeArea(edges:.bottom)
+                            }.ignoresSafeArea(edges:.bottom)
+                        }
+                    }
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                    if sizeClass != .compact, caps.contains(.referenceDrawer), showRefDrawer, !refs.isEmpty {
+                        Rectangle().fill(Color.faint).frame(width:1)
+                        JDReferenceDrawer(items:refs,selectedKey:$refDrawerKey,close:{ withAnimation(.easeOut(duration:0.18)) { showRefDrawer = false } }) { target in
+                            model.open(target)
+                        }
+                        .frame(width:340)
+                    }
+                    if sizeClass != .compact, caps.contains(.backlinks), model.showBacklinks {
+                        Rectangle().fill(Color.faint).frame(width:1)
+                        IOSBacklinksDrawer(model:model,path:file.relativePath,close:{
+                            withAnimation(.easeOut(duration:0.18)) { model.showBacklinks = false }
+                        })
+                        .frame(width:310)
                     }
                 }
-                .frame(maxWidth:.infinity,maxHeight:.infinity)
-                if sizeClass != .compact, showRefDrawer, !refs.isEmpty {
-                    Rectangle().fill(Color.faint).frame(width:1)
-                    JDReferenceDrawer(items:refs,selectedKey:$refDrawerKey,close:{ withAnimation(.easeOut(duration:0.18)) { showRefDrawer = false } }) { target in
-                        model.open(target)
-                    }
-                    .frame(width:340)
-                }
-                if sizeClass != .compact, model.showBacklinks {
-                    Rectangle().fill(Color.faint).frame(width:1)
-                    IOSBacklinksDrawer(model:model,path:file.relativePath,close:{
-                        withAnimation(.easeOut(duration:0.18)) { model.showBacklinks = false }
-                    })
-                    .frame(width:310)
-                }
+            } else {
+                DocumentKernel.shared.primaryView(for: file, model: model, pdfFindSignal: pdfFindSignal)
             }
         }
-        else if let file = model.selected, file.ext == ComponentStore.fileExtension, ComponentStore.read(file.url)?.component == .roadmap { EditableRoadmap(model:model,file:file).id(file.id) }
-        else if let file = model.selected, file.ext == ComponentStore.fileExtension, ComponentStore.read(file.url)?.component == .workspace { EditableWorkspace(model:model,file:file).id(file.id) }
-        else if let file = model.selected, file.ext == ComponentStore.fileExtension { EditableCardIndex(model:model,file:file) }
-        else if let file = model.selected { AttachmentPreview(file:file,model:model,pdfFindSignal:pdfFindSignal) }
         else if let module = model.activeModule, module.kind == .attachments { AttachmentsGrid(model:model,module:module) }
         else if let module = model.activeModule, module.kind == .books { IOSBookLibraryScreen(model:model) }
         else if let module = model.activeModule, let home = module.home, let file = model.index?.files.first(where: { $0.relativePath == home }), ComponentStore.read(file.url)?.component == .roadmap { EditableRoadmap(model:model,file:file).id(file.id) }
@@ -1156,7 +1175,7 @@ struct SplitPanes: View {
                 Button { model.swapSplitSides() } label: { Image(systemName:"arrow.left.arrow.right") }.accessibilityIdentifier("swapSplit")
                 Button { model.closeSplit() } label: { Image(systemName:"xmark") }.accessibilityIdentifier("closeSplit")
             }.padding(.horizontal,12).padding(.vertical,6).background(Color.wash)
-            if split.ext == "md" { EditorWebView(model:model,host:.split) } else { AttachmentPreview(file:split,model:model) }
+            DocumentKernel.shared.splitView(for: split, model: model)
         }
     }
 }

@@ -69,17 +69,24 @@ function rowStyle(widths) {
   return `--table-columns:${widths.length};background-image:${edges.map(()=>'linear-gradient(var(--table-line),var(--table-line))').join(',')};`+
     `background-size:1px 100%;background-repeat:no-repeat;background-position:${edges.map(edge=>`calc(${(edge*100).toFixed(3)}% + ${(edge-1).toFixed(3)}px) 0`).join(',')}`;
 }
+function docHasPipe(doc) {
+  const iter=doc.iter();
+  while(!iter.next().done)if(iter.value.includes('|'))return true;
+  return false;
+}
 function tableNodes(tree) {
   if(tree.name==='Table')return [tree];
   const nodes=[];tree.iterate({enter(node){if(node.name==='Table'){nodes.push(node.node);return false;}}});return nodes;
 }
 function models(state) {
+  if(!docHasPipe(state.doc))return [];
   const tree=ensureSyntaxTree(state,state.doc.length,30)||syntaxTree(state),previous=cache.get(state);
   if(previous?.tree===tree)return previous.models;
   const result=tableNodes(tree).map(node=>modelFor(state,node)).filter(Boolean);
   cache.set(state,{tree,models:result});return result;
 }
 function tableAt(state,pos) {
+  if(!docHasPipe(state.doc))return null;
   const clamped=clamp(pos,0,state.doc.length),line=state.doc.lineAt(clamped);
   const tree=ensureSyntaxTree(state,Math.min(state.doc.length,line.to+256),30)||syntaxTree(state);
   for(const side of [1,-1])for(let node=tree.resolveInner(clamped,side);node;node=node.parent)if(node.name==='Table')return modelFor(state,node.node);
@@ -101,6 +108,7 @@ function locate(state,pos,preferredColumn=0) {
 }
 
 export function tableDecorations(state,tree) {
+  if(!docHasPipe(state.doc))return [];
   const result=[];
   const hide=(from,to)=>{if(from<to)result.push(Decoration.mark({class:syntaxClass}).range(from,to));};
   const preview=state.field(tableWidthField,false);

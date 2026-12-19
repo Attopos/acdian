@@ -14,16 +14,10 @@ struct EditableWorkspace: View {
             PaperSurface()
             IOSWorkspaceContent(
                 document: document,
-                fileID: file.id,
-                localized: { model.localized($0) },
+                file: file,
+                model: model,
                 openPath: { raw in
-                    guard let files = model.index?.files else { return }
-                    if let exact = files.first(where: { $0.relativePath == raw }) {
-                        model.open(exact)
-                        return
-                    }
-                    let stem = (raw as NSString).lastPathComponent
-                    if let match = files.first(where: { $0.name == stem || ($0.name as NSString).deletingPathExtension == stem }) {
+                    if let match = WorkspaceDocument.resolveEntry(raw, in: model.index?.files) {
                         model.open(match)
                     }
                 }
@@ -34,9 +28,11 @@ struct EditableWorkspace: View {
 
 private struct IOSWorkspaceContent: View {
     let document: WorkspaceDocument?
-    let fileID: String
-    let localized: (String) -> String
+    let file: VaultEntry
+    @ObservedObject var model: AppModel
     let openPath: (String) -> Void
+    private var fileID: String { file.id }
+    private func localized(_ key: String) -> String { model.localized(key) }
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var query = ""
@@ -46,19 +42,12 @@ private struct IOSWorkspaceContent: View {
 
     private var isCompact: Bool { sizeClass == .compact }
 
-    private struct EntryItem: Identifiable {
-        let id: String
-        let title: String
-        let domain: String
-        let page: String?
-        let date: String
-        let order: Int
-    }
+    private typealias EntryItem = WorkspaceEntryItem
 
     var body: some View {
         if let doc = document {
             let needle = showFindBar ? AppModel.searchFold(query.trimmingCharacters(in: .whitespaces)) : ""
-            let allItems = unifiedItems(doc, needle: needle)
+            let allItems = doc.unifiedItems(for: file, model: model, needle: needle)
             let domains = uniqueDomains(allItems)
             let hasRoot = allItems.contains { $0.domain.isEmpty }
             let showFilterBar = domains.count > 1 || (domains.count == 1 && hasRoot)
@@ -234,43 +223,6 @@ private struct IOSWorkspaceContent: View {
             Text(localized("没有匹配的项目")).font(.system(size: 13.5)).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity).padding(.vertical, 48)
-    }
-
-    private func unifiedItems(_ doc: WorkspaceDocument, needle: String) -> [EntryItem] {
-        var list: [EntryItem] = []
-        var order = 0
-        for group in doc.groups {
-            for card in group.items {
-                order += 1
-                let match = needle.isEmpty
-                    || AppModel.searchFold(card.title).contains(needle)
-                    || AppModel.searchFold(group.title).contains(needle)
-                    || AppModel.searchFold(card.role ?? "").contains(needle)
-                    || AppModel.searchFold(card.summary ?? "").contains(needle)
-                    || (card.tags ?? []).contains { AppModel.searchFold($0).contains(needle) }
-                    || (card.links ?? []).contains { AppModel.searchFold($0.title).contains(needle) }
-                if match {
-                    list.append(EntryItem(id: "g:\(group.id):\(card.id)", title: card.title, domain: group.title, page: card.page, date: card.date ?? "", order: order))
-                }
-            }
-        }
-        for section in doc.sections {
-            for asset in section.items {
-                order += 1
-                let match = needle.isEmpty
-                    || AppModel.searchFold(asset.title).contains(needle)
-                    || AppModel.searchFold(section.title).contains(needle)
-                    || AppModel.searchFold(asset.subtitle ?? "").contains(needle)
-                    || AppModel.searchFold(asset.badge ?? "").contains(needle)
-                if match {
-                    list.append(EntryItem(id: "s:\(section.id):\(asset.id)", title: asset.title, domain: section.title, page: asset.page, date: "", order: order))
-                }
-            }
-        }
-        return list.sorted { a, b in
-            if a.date != b.date { return a.date > b.date }
-            return a.order < b.order
-        }
     }
 }
 

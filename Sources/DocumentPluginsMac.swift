@@ -1,0 +1,277 @@
+#if os(macOS)
+import Foundation
+import SwiftUI
+import AppKit
+
+@MainActor func registerDefaultPlugins(in kernel: DocumentKernel) {
+    kernel.register(MarkdownDocumentPlugin(), priority: 10)
+    kernel.register(ComponentDocumentPlugin(), priority: 10)
+    kernel.register(EPUBDocumentPlugin(), priority: 10)
+    kernel.register(PDFDocumentPlugin(), priority: 10)
+    kernel.register(ImageDocumentPlugin(), priority: 10)
+    kernel.register(VideoDocumentPlugin(), priority: 10)
+    kernel.register(PlainTextDocumentPlugin(), priority: 5)
+}
+
+@MainActor final class MarkdownDocumentPlugin: DocumentFormatPlugin {
+    let id = "acdian.markdown"
+    let supportedExtensions: Set<String> = ["md"]
+    let role: DocumentRole = .editor
+    let capabilities: DocumentCapabilities = [
+        .editableText,
+        .searchableContent,
+        .findInPage,
+        .comments,
+        .backlinks,
+        .referenceDrawer
+    ]
+
+    func makePrimaryView(context: DocumentRenderContext) -> AnyView? {
+        AnyView(MarkdownPrimaryPane(file: context.entry, model: context.model))
+    }
+
+    func makeSplitView(context: DocumentRenderContext) -> AnyView? {
+        AnyView(SplitMarkdownEditor(model: context.model))
+    }
+}
+
+private struct MarkdownPrimaryPane: View {
+    let file: VaultEntry
+    @ObservedObject var model: AppModel
+    @State private var showRefDrawer = false
+    @State private var refDrawerKey = "JD"
+
+    private func refEntries(for entry: VaultEntry) -> [RefDocItem] {
+        model.memo("refs:" + entry.relativePath) {
+            RefDocItem.discover(for: entry, in: model.index?.files ?? [])
+        }
+    }
+
+    var body: some View {
+        let caps = DocumentKernel.shared.capabilities(for: file)
+        let refs = caps.contains(.referenceDrawer) ? refEntries(for: file) : []
+        HStack(spacing: 0) {
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                let shift: CGFloat = (!model.widePage && width >= 1120) ? -56 : 0
+                let layout = ContentView.outlineLayout(width, shift: shift, showOutline: model.showOutline)
+                let title = model.isDraft ? model.draftTitle : file.url.deletingPathExtension().lastPathComponent
+                ZStack(alignment: .topLeading) {
+                    VStack(spacing: 0) {
+                        if model.isDraft {
+                            DraftTitleView(
+                                model: model,
+                                side: ContentView.pageSide(width),
+                                left: ContentView.pageLeft(width, shift: layout.shift, wide: model.widePage)
+                            )
+                            .id(model.editorDocumentID)
+                        }
+                        LiveMarkdownEditor(
+                            model: model,
+                            centerShift: layout.shift,
+                            leftEdge: layout.edge,
+                            topRightInset: (!showRefDrawer && !refs.isEmpty) ? CGFloat(refs.reduce(0) { $0 + $1.key.count * 8 + 40 } + 12) : 0
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    let textLeft = ContentView.pageLeft(width, shift: layout.shift, wide: model.widePage) + ContentView.pageSide(width)
+                    if model.showOutline && !model.imageViewerOpen && textLeft > 84 {
+                        let lead = textLeft >= 312 ? textLeft - 296 : max(48, textLeft - 252)
+                        FloatingOutline(model: model, title: title, onLeft: true, leading: lead, height: geometry.size.height)
+                    }
+                    if !showRefDrawer, !refs.isEmpty, !model.imageViewerOpen {
+                        HStack(spacing: 6) {
+                            Spacer()
+                            ForEach(refs) { item in
+                                Button {
+                                    withAnimation(.easeOut(duration: 0.18)) {
+                                        refDrawerKey = item.key
+                                        showRefDrawer = true
+                                    }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: item.icon).font(.system(size: 10.5, weight: .semibold))
+                                        Text(item.key).font(.system(size: 11.5, weight: .semibold))
+                                    }
+                                    .foregroundStyle(Color.primary)
+                                    .padding(.horizontal, 9).padding(.vertical, 5)
+                                    .background(Color.wash, in: Capsule())
+                                    .overlay(Capsule().strokeBorder(Color.faint, lineWidth: 1))
+                                }
+                                .buttonStyle(.plain)
+                                .help(item.title)
+                            }
+                        }
+                        .padding(.top, 12)
+                        .modifier(CommentAwareTrailingPadding(chrome: model.chrome))
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .id("markdown")
+
+            if caps.contains(.referenceDrawer), showRefDrawer, !refs.isEmpty {
+                Rectangle().fill(Color.faint).frame(width: 1)
+                JDReferenceDrawer(items: refs, selectedKey: $refDrawerKey, close: {
+                    withAnimation(.easeOut(duration: 0.18)) { showRefDrawer = false }
+                }) { target in
+                    model.open(target)
+                }
+                .frame(width: 350)
+            }
+            if caps.contains(.backlinks), model.showBacklinks, let pagePath = model.currentPagePath {
+                Rectangle().fill(Color.faint).frame(width: 1)
+                BacklinksDrawer(path: pagePath) {
+                    withAnimation(.easeOut(duration: 0.18)) { model.showBacklinks = false }
+                }
+                .frame(width: 310)
+            }
+        }
+        .onChange(of: model.selected?.id) { _, _ in
+            if showRefDrawer {
+                let hasRefs = model.selected.map {
+                    DocumentKernel.shared.capabilities(for: $0).contains(.referenceDrawer) && !refEntries(for: $0).isEmpty
+                } ?? false
+                if !hasRefs { showRefDrawer = false }
+            }
+        }
+    }
+}
+
+@MainActor final class ComponentDocumentPlugin: DocumentFormatPlugin {
+    let id = "acdian.component"
+    let supportedExtensions: Set<String> = [ComponentStore.fileExtension]
+    let role: DocumentRole = .component
+    let capabilities: DocumentCapabilities = [.findInPage]
+
+    func makePrimaryView(context: DocumentRenderContext) -> AnyView? {
+        AnyView(ComponentPage(file: context.entry).id(context.entry.id))
+    }
+
+    func makeSplitView(context: DocumentRenderContext) -> AnyView? {
+        AnyView(ComponentPage(file: context.entry).id(context.entry.id))
+    }
+}
+
+@MainActor final class EPUBDocumentPlugin: DocumentFormatPlugin {
+    let id = "acdian.epub"
+    let supportedExtensions: Set<String> = ["epub"]
+    let role: DocumentRole = .reader
+    let capabilities: DocumentCapabilities = [
+        .findInPage,
+        .hidesTabStrip,
+        .persistsReadingSession,
+        .searchableContent
+    ]
+
+    func didClose(relativePath: String, root: URL?, model: AppModel) {
+        let bookID = BookStore.resolvedBookID(for: relativePath, root: root)
+        BookStore.flushPendingProgress(for: bookID, sync: false)
+    }
+
+    func onAppBackgroundOrTerminate(root: URL?) {
+        BookStore.flushPendingProgress(sync: true)
+    }
+
+    func onDelete(relativePath: String, root: URL?) {
+        guard (relativePath as NSString).pathExtension.lowercased() == "epub" else { return }
+        let bookID = BookStore.resolvedBookID(for: relativePath, root: root)
+        TieredSearchEngine.shared.removeBook(bookID: bookID)
+        BookStore.flushPendingProgress(for: bookID, sync: false)
+    }
+
+    func makePrimaryView(context: DocumentRenderContext) -> AnyView? {
+        AnyView(EPUBPane(url: context.entry.url, relativePath: context.entry.relativePath, model: context.model).id(context.entry.id))
+    }
+
+    func makeSplitView(context: DocumentRenderContext) -> AnyView? {
+        AnyView(EPUBPane(url: context.entry.url, relativePath: context.entry.relativePath, model: context.model).id(context.entry.id))
+    }
+}
+
+@MainActor final class PDFDocumentPlugin: DocumentFormatPlugin {
+    let id = "acdian.pdf"
+    let supportedExtensions: Set<String> = ["pdf"]
+    let role: DocumentRole = .media
+    let capabilities: DocumentCapabilities = [.findInPage, .persistsReadingSession]
+
+    func makePrimaryView(context: DocumentRenderContext) -> AnyView? {
+        AnyView(
+            PDFPane(url: context.entry.url, model: context.model)
+                .id(context.entry.id)
+                .overlay(alignment: .bottomTrailing) {
+                    if !context.model.focusMode {
+                        PDFControlsBar(model: context.model, chrome: context.model.chrome)
+                    }
+                }
+        )
+    }
+
+    func makeSplitView(context: DocumentRenderContext) -> AnyView? {
+        AnyView(SplitPDFView(url: context.entry.url).id(context.entry.id))
+    }
+}
+
+@MainActor final class ImageDocumentPlugin: DocumentFormatPlugin {
+    let id = "acdian.image"
+    let supportedExtensions: Set<String> = MediaKinds.images
+    let role: DocumentRole = .media
+    let capabilities: DocumentCapabilities = []
+
+    func makePrimaryView(context: DocumentRenderContext) -> AnyView? {
+        AnyView(ImagePane(url: context.entry.url).id(context.entry.id))
+    }
+
+    func makeSplitView(context: DocumentRenderContext) -> AnyView? {
+        AnyView(ImagePane(url: context.entry.url).id(context.entry.id))
+    }
+}
+
+@MainActor final class VideoDocumentPlugin: DocumentFormatPlugin {
+    let id = "acdian.video"
+    let supportedExtensions: Set<String> = MediaKinds.videos
+    let role: DocumentRole = .media
+    let capabilities: DocumentCapabilities = []
+
+    func makePrimaryView(context: DocumentRenderContext) -> AnyView? {
+        AnyView(VideoPane(url: context.entry.url).id(context.entry.id))
+    }
+
+    func makeSplitView(context: DocumentRenderContext) -> AnyView? {
+        AnyView(VideoPane(url: context.entry.url).id(context.entry.id))
+    }
+}
+
+@MainActor final class PlainTextDocumentPlugin: DocumentFormatPlugin {
+    let id = "acdian.plaintext"
+    let supportedExtensions: Set<String> = AppModel.textExtensions
+    let role: DocumentRole = .plainText
+    let capabilities: DocumentCapabilities = [.searchableContent]
+
+    func makePrimaryView(context: DocumentRenderContext) -> AnyView? {
+        AnyView(
+            BookScrollView(accent: context.model.accentColor, inset: 18, trailing: 6) {
+                Text(context.model.text)
+                    .font(.system(size: 13, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(28)
+            }
+            .id(context.entry.id)
+        )
+    }
+
+    func makeSplitView(context: DocumentRenderContext) -> AnyView? {
+        AnyView(
+            BookScrollView(accent: context.model.accentColor, inset: 18, trailing: 6) {
+                Text(context.model.splitText)
+                    .font(.system(size: 13, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(28)
+            }
+            .id(context.entry.id)
+        )
+    }
+}
+#endif

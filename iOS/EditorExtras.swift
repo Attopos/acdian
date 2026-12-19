@@ -266,12 +266,14 @@ private struct Thumbnail: View {
 
 struct OutlineList: View {
     @ObservedObject var model: AppModel
+    @ObservedObject var chrome: EditorChromeState
     let done: () -> Void
+    init(model: AppModel, done: @escaping () -> Void) { self.model = model; self.chrome = model.chrome; self.done = done }
     var body: some View {
         List {
             ForEach(Array(model.headings.enumerated()),id:\.offset) { index,heading in
                 Button { model.anchor = heading.title; model.activeHeading = index; done() } label: {
-                    Text(heading.title).padding(.leading,CGFloat(max(0,heading.level - 1)) * 14).foregroundStyle(index == model.activeHeading ? Color.acPink : Color.ink)
+                    Text(heading.title).padding(.leading,CGFloat(max(0,heading.level - 1)) * 14).foregroundStyle(index == chrome.activeHeading ? Color.acPink : Color.ink)
                 }
             }
         }.frame(minWidth:280,minHeight:320).overlay {

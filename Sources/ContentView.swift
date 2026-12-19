@@ -532,10 +532,11 @@ struct ContentView: View {
                 } else {
                     VStack(spacing:0) {
                         if !model.focusMode {
-                            TabStrip().frame(height:TabStrip.height)
-                                .opacity(model.chromeOpacity)
-                                .offset(y:(1 - model.chromeOpacity) * -6)
-                            Rectangle().fill(Color.faint).frame(height:1).opacity(model.chromeOpacity)
+                            VStack(spacing:0) {
+                                TabStrip().frame(height:TabStrip.height)
+                                Rectangle().fill(Color.faint).frame(height:1)
+                            }
+                            .modifier(ChromeFadeModifier(chrome:model.chrome,slide:true))
                         }
                         if model.showingTrash { TrashView(model:model).transition(.opacity) }
                         else if model.showingMarket { ComponentMarketView().transition(.opacity) }
@@ -567,10 +568,6 @@ struct ContentView: View {
         }
         .onChange(of:model.selected?.id) { _, newID in
             if newID != nil, model.editingStickers { model.editingStickers = false }
-            if showRefDrawer {
-                let hasRefs = model.selected.map { $0.ext == "md" && !refEntries(for:$0).isEmpty } ?? false
-                if !hasRefs { showRefDrawer = false }
-            }
         }
         .onChange(of:model.activeOverlay) { oldValue, newValue in
             if newValue == .settings {
@@ -580,9 +577,9 @@ struct ContentView: View {
             }
             if oldValue != nil, newValue == nil, stageKey == "page" {
                 DispatchQueue.main.async {
-                    if model.splitFocused, model.splitEntry?.ext == "md" {
+                    if model.splitFocused, DocumentKernel.shared.capabilities(for: model.splitEntry).contains(.editableText) {
                         SplitEditorHost.shared.focusEditor()
-                    } else if !model.splitFocused, model.selected?.ext == "md", !model.isDraft {
+                    } else if !model.splitFocused, DocumentKernel.shared.capabilities(for: model.selected).contains(.editableText), !model.isDraft {
                         model.editorFocus?()
                     }
                 }
@@ -592,16 +589,6 @@ struct ContentView: View {
         .environment(\.locale,model.language.locale)
         .frame(minWidth:max(560,floor((NSScreen.main?.visibleFrame.width ?? 1440) / 2)),minHeight:540)
         .alert("ACdian",isPresented:Binding(get:{model.error != nil},set:{if !$0 { model.error = nil }})) { Button(model.localized("好"),role:.cancel) { model.error = nil } } message: { Text(model.error ?? "") }
-    }
-    private var pdfControls: some View {
-        HStack(spacing:12) {
-            Button { model.pdfPage = max(1,model.pdfPage-1) } label: { Image(systemName:"chevron.left") }.disabled(model.pdfPage <= 1).help(model.localized("上一页"))
-            Text("\(model.language.number(model.pdfPage)) / \(model.language.number(model.pdfPageCount))").font(.system(size:12).monospacedDigit()).frame(minWidth:48)
-            Button { model.pdfPage = min(model.pdfPageCount,model.pdfPage+1) } label: { Image(systemName:"chevron.right") }.disabled(model.pdfPage >= model.pdfPageCount).help(model.localized("下一页"))
-            Divider().frame(height:16)
-            Button { model.pdfZoomAction -= 1 } label:{ Image(systemName:"minus.magnifyingglass") }.help(model.localized("缩小"))
-            Button { model.pdfZoomAction += 1 } label:{ Image(systemName:"plus.magnifyingglass") }.help(model.localized("放大"))
-        }
     }
     private var pageColumns: some View {
         GeometryReader { geometry in
@@ -622,20 +609,22 @@ struct ContentView: View {
     @ViewBuilder private func pageColumn(_ split: VaultEntry?, main: Bool, atWindowEdge: Bool) -> some View {
         VStack(spacing:0) {
             if main {
-                if !model.focusMode && model.selected?.ext != "epub" {
-                    TabStrip(atWindowEdge:atWindowEdge).frame(height:TabStrip.height)
-                        .opacity(model.chromeOpacity)
-                        .offset(y:(1 - model.chromeOpacity) * -6)
-                    Rectangle().fill(Color.faint).frame(height:1).opacity(model.chromeOpacity)
+                if !model.focusMode && !DocumentKernel.shared.capabilities(for: model.selected).contains(.hidesTabStrip) {
+                    VStack(spacing:0) {
+                        TabStrip(atWindowEdge:atWindowEdge).frame(height:TabStrip.height)
+                        Rectangle().fill(Color.faint).frame(height:1)
+                    }
+                    .modifier(ChromeFadeModifier(chrome:model.chrome,slide:true))
                 }
                 documentBody
             }
             else if let split {
                 if !model.focusMode {
-                    SplitTabBar(entry:split,atWindowEdge:atWindowEdge).frame(height:TabStrip.height)
-                        .opacity(model.chromeOpacity)
-                        .offset(y:(1 - model.chromeOpacity) * -6)
-                    Rectangle().fill(Color.faint).frame(height:1).opacity(model.chromeOpacity)
+                    VStack(spacing:0) {
+                        SplitTabBar(entry:split,atWindowEdge:atWindowEdge).frame(height:TabStrip.height)
+                        Rectangle().fill(Color.faint).frame(height:1)
+                    }
+                    .modifier(ChromeFadeModifier(chrome:model.chrome,slide:true))
                 }
                 SplitPane(entry:split)
             }
@@ -643,101 +632,10 @@ struct ContentView: View {
         .frame(maxHeight:.infinity)
         .background(PaneClickWatcher { if model.splitFocused == main { model.splitFocused = !main } })
     }
-    @State private var showRefDrawer = false
-    @State private var refDrawerKey = "JD"
     @ViewBuilder private var documentBody: some View {
         if let file = model.selected {
-            let refs = file.ext == "md" ? refEntries(for:file) : []
-            HStack(spacing:0) {
-                VStack(spacing:0) {
-                    if file.ext == "md" {
-                        GeometryReader { geometry in
-                            let width = geometry.size.width
-                            let shift: CGFloat = (!model.widePage && width >= 1120) ? -56 : 0
-                            let layout = Self.outlineLayout(width,shift:shift,showOutline:model.showOutline)
-                            let title = model.isDraft ? model.draftTitle : file.url.deletingPathExtension().lastPathComponent
-                            ZStack(alignment:.topLeading) {
-                                VStack(spacing:0) {
-                                    if model.isDraft { DraftTitleView(model:model,side:Self.pageSide(width),left:Self.pageLeft(width,shift:layout.shift,wide:model.widePage)).id(model.editorDocumentID) }
-                                    LiveMarkdownEditor(model:model,centerShift:layout.shift,leftEdge:layout.edge,topRightInset:(!showRefDrawer && !refs.isEmpty) ? CGFloat(refs.reduce(0) { $0 + $1.key.count * 8 + 40 } + 12) : 0).frame(maxWidth:.infinity,maxHeight:.infinity)
-                                }
-                                let textLeft = Self.pageLeft(width,shift:layout.shift,wide:model.widePage) + Self.pageSide(width)
-                                if model.showOutline && !model.imageViewerOpen && textLeft > 84 {
-                                    let lead = textLeft >= 312 ? textLeft - 296 : max(48,textLeft - 252)
-                                    FloatingOutline(model:model,title:title,onLeft:true,leading:lead,height:geometry.size.height)
-                                }
-                                if !showRefDrawer, !refs.isEmpty, !model.imageViewerOpen {
-                                    HStack(spacing:6) {
-                                        Spacer()
-                                        ForEach(refs) { item in
-                                            Button {
-                                                withAnimation(.easeOut(duration:0.18)) {
-                                                    refDrawerKey = item.key
-                                                    showRefDrawer = true
-                                                }
-                                            } label: {
-                                                HStack(spacing:4) {
-                                                    Image(systemName:item.icon).font(.system(size:10.5,weight:.semibold))
-                                                    Text(item.key).font(.system(size:11.5,weight:.semibold))
-                                                }
-                                                .foregroundStyle(Color.primary)
-                                                .padding(.horizontal,9).padding(.vertical,5)
-                                                .background(Color.wash,in:Capsule())
-                                                .overlay(Capsule().strokeBorder(Color.faint,lineWidth:1))
-                                            }
-                                            .buttonStyle(.plain)
-                                            .help(item.title)
-                                        }
-                                    }
-                                    .padding(.top,12).padding(.trailing,model.commentTextLeft != nil ? 46 : 18)
-                                }
-                            }
-                        }
-                    } else if file.ext == ComponentStore.fileExtension { ComponentPage(file:file).id(file.id) }
-                    else if file.ext == "epub" { EPUBPane(url:file.url,relativePath:file.relativePath,model:model).id(file.id) }
-                    else if file.ext == "pdf" {
-                        PDFPane(url:file.url,model:model).id(file.id)
-                            .overlay(alignment:.bottomTrailing) {
-                                if !model.focusMode {
-                                    pdfControls
-                                        .font(.system(size:11.5)).foregroundStyle(.secondary).buttonStyle(.plain)
-                                        .padding(.horizontal,12).padding(.vertical,7)
-                                        .background(.ultraThinMaterial,in:Capsule())
-                                        .overlay(Capsule().strokeBorder(Color.faint,lineWidth:1))
-                                        .shadow(color:.black.opacity(0.08),radius:8,y:2)
-                                        .padding(16)
-                                        .opacity(model.chromeOpacity)
-                                }
-                            }
-                    }
-                    else if AppModel.images.contains(file.ext) { ImagePane(url:file.url).id(file.id) }
-                    else if AppModel.videos.contains(file.ext) { VideoPane(url:file.url).id(file.id) }
-                    else if !model.text.isEmpty { BookScrollView(accent:model.accentColor,inset:18,trailing:6) { Text(model.text).font(.system(size:13,design:.monospaced)).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).padding(28) } }
-                    else { unsupported(file) }
-                }
-                .frame(maxWidth:.infinity,maxHeight:.infinity)
-                .id(file.ext == "md" ? "markdown" : file.id)
-
-                if showRefDrawer, !refs.isEmpty {
-                    Rectangle().fill(Color.faint).frame(width:1)
-                    JDReferenceDrawer(items:refs,selectedKey:$refDrawerKey,close:{ withAnimation(.easeOut(duration:0.18)) { showRefDrawer = false } }) { target in
-                        model.open(target)
-                    }
-                    .frame(width:350)
-                }
-                if model.showBacklinks, file.ext == "md", let pagePath = model.currentPagePath {
-                    Rectangle().fill(Color.faint).frame(width:1)
-                    BacklinksDrawer(path:pagePath) {
-                        withAnimation(.easeOut(duration:0.18)) { model.showBacklinks = false }
-                    }
-                    .frame(width:310)
-                }
-            }
-        }
-    }
-    private func refEntries(for file: VaultEntry) -> [RefDocItem] {
-        model.memo("refs:" + file.relativePath) {
-            RefDocItem.discover(for:file,in:model.index?.files ?? [])
+            DocumentKernel.shared.primaryView(for: file, model: model)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
     struct OutlineLayout { var reserve: CGFloat = 0; var shift: CGFloat; var outline: CGFloat?; var edge: CGFloat = 0 }
@@ -750,7 +648,6 @@ struct ContentView: View {
         return max(0,((width - col) / 2 - shift).rounded(.down))
     }
     static func pageSide(_ width: CGFloat) -> CGFloat { width > 700 ? 58 : width > 450 ? 28 : 19 }
-    private func unsupported(_ file: VaultEntry) -> some View { VStack(spacing:18) { Image(systemName:"doc").font(.system(size:48,weight:.ultraLight)).foregroundStyle(Color.acPink); Text(file.name).font(.title2); Text(model.localized("此类文件可在系统默认应用中打开。")).foregroundStyle(.secondary); Button(model.localized("打开文件")) { NSWorkspace.shared.open(file.url) }.buttonStyle(.bordered) }.frame(maxWidth:.infinity,maxHeight:.infinity) }
 }
 
 struct TabStrip: View {
@@ -1367,7 +1264,7 @@ struct FloatingOutline: View {
     var body: some View {
         let railHeight = CGFloat(min(rows,48)) * 10.5 + 18
         let panelHeight = min(max(120,height - 96),CGFloat(rows) * 32 + 14)
-        OutlineFloat(model:model,title:title,onLeft:onLeft,maxHeight:panelHeight,open:$open)
+        OutlineFloat(model:model,chrome:model.chrome,title:title,onLeft:onLeft,maxHeight:panelHeight,open:$open)
             .frame(width:open ? 256 : 36,height:open ? panelHeight : railHeight)
             .padding(onLeft ? .leading : .trailing,onLeft ? leading : 12).padding(.top,58)
             .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:onLeft ? .topLeading : .topTrailing)
@@ -1376,6 +1273,7 @@ struct FloatingOutline: View {
 }
 struct OutlineFloat: View {
     @ObservedObject var model: AppModel
+    @ObservedObject var chrome: EditorChromeState
     let title: String
     let onLeft: Bool
     let maxHeight: CGFloat
@@ -1392,7 +1290,7 @@ struct OutlineFloat: View {
     private var rail: some View {
         VStack(alignment:onLeft ? .leading : .trailing,spacing:8) {
             ForEach(Array(rows.prefix(48).enumerated()),id:\.offset) { _,row in
-                Capsule().fill(row.index == model.activeHeading ? model.accentColor : Color.secondary.opacity(0.45))
+                Capsule().fill(row.index == chrome.activeHeading ? model.accentColor : Color.secondary.opacity(0.45))
                     .frame(width:row.level <= 1 ? 20 : row.level == 2 ? 15 : row.level == 3 ? 11 : 8,height:2.5)
             }
         }
@@ -1403,7 +1301,7 @@ struct OutlineFloat: View {
         BookScrollView(accent:model.accentColor,inset:10,trailing:2) {
             VStack(alignment:.leading,spacing:2) {
                 ForEach(rows,id:\.index) { row in
-                    let active = row.index == model.activeHeading
+                    let active = row.index == chrome.activeHeading
                     Button { model.anchor = row.index < 0 ? "#" : "#heading-index:\(row.index)"; model.activeHeading = row.index } label: {
                         HStack(spacing:10) {
                             Capsule().fill(active ? model.accentColor : Color.secondary.opacity(0.45)).frame(width:active ? 12 : 8,height:1.8)
@@ -1429,68 +1327,42 @@ struct OutlineFloat: View {
         else { closing = Task { @MainActor in try? await Task.sleep(nanoseconds:220_000_000); guard !Task.isCancelled else { return }; withAnimation(.easeIn(duration:0.12)) { open = false; hovered = nil } } }
     }
 }
-struct OutlineRail: View {
+
+private struct ChromeFadeModifier: ViewModifier {
+    @ObservedObject var chrome: EditorChromeState
+    let slide: Bool
+    func body(content: Content) -> some View {
+        content
+            .opacity(chrome.chromeOpacity)
+            .offset(y:slide ? (1 - chrome.chromeOpacity) * -6 : 0)
+    }
+}
+
+struct CommentAwareTrailingPadding: ViewModifier {
+    @ObservedObject var chrome: EditorChromeState
+    func body(content: Content) -> some View {
+        content.padding(.trailing,chrome.commentTextLeft != nil ? 46 : 18)
+    }
+}
+
+struct PDFControlsBar: View {
     @ObservedObject var model: AppModel
-    let title: String
-    let textLeft: CGFloat
-    let top: CGFloat
-    let height: CGFloat
-    var startsOpen = false
-    @State private var open = false
-    @State private var hovered: Int?
-    @State private var closing: Task<Void,Never>?
-    static let railWidth: CGFloat = 20
-    static func railLeft(_ textLeft: CGFloat) -> CGFloat { max(4,textLeft - railWidth - 60) }
-    static let railDrop: CGFloat = 24
-    private struct Row { let index: Int; let title: String; let level: Int }
-    private var rows: [Row] { [Row(index:-1,title:title.isEmpty ? "New Page" : title,level:1)] + model.headings.enumerated().map { Row(index:$0.offset,title:$0.element.title,level:$0.element.level + 1) } }
+    @ObservedObject var chrome: EditorChromeState
     var body: some View {
-        let left = Self.railLeft(textLeft)
-        ZStack(alignment:.topLeading) {
-            rail.padding(.leading,left - 6).padding(.top,top + Self.railDrop - 6)
-            if open {
-                panel.padding(.leading,max(4,left - 14)).padding(.top,max(4,top + Self.railDrop - 14))
-                    .transition(.opacity)
-            }
-        }.onAppear { if startsOpen { open = true } }
-    }
-    private var rail: some View {
-        VStack(alignment:.leading,spacing:8) {
-            ForEach(Array(rows.prefix(48).enumerated()),id:\.offset) { _,row in
-                Capsule().fill(row.index == model.activeHeading ? model.accentColor : Color.secondary.opacity(0.45))
-                    .frame(width:row.level <= 1 ? Self.railWidth : row.level == 2 ? 15 : row.level == 3 ? 11 : 8,height:2.5)
-            }
+        HStack(spacing:12) {
+            Button { model.pdfPage = max(1,chrome.pdfPage-1) } label: { Image(systemName:"chevron.left") }.disabled(chrome.pdfPage <= 1).help(model.localized("上一页"))
+            Text("\(model.language.number(chrome.pdfPage)) / \(model.language.number(chrome.pdfPageCount))").font(.system(size:12).monospacedDigit()).frame(minWidth:48)
+            Button { model.pdfPage = min(chrome.pdfPageCount,chrome.pdfPage+1) } label: { Image(systemName:"chevron.right") }.disabled(chrome.pdfPage >= chrome.pdfPageCount).help(model.localized("下一页"))
+            Divider().frame(height:16)
+            Button { model.pdfZoomAction -= 1 } label:{ Image(systemName:"minus.magnifyingglass") }.help(model.localized("缩小"))
+            Button { model.pdfZoomAction += 1 } label:{ Image(systemName:"plus.magnifyingglass") }.help(model.localized("放大"))
         }
-        .padding(6).contentShape(Rectangle())
-        .onHover(perform:hover)
-        .accessibilityElement(children:.ignore).accessibilityLabel(model.localized("文章目录"))
-    }
-    private var panel: some View {
-        BookScrollView(accent:model.accentColor,inset:10,trailing:2) {
-            VStack(alignment:.leading,spacing:2) {
-                ForEach(rows,id:\.index) { row in
-                    let active = row.index == model.activeHeading
-                    Button { model.anchor = row.index < 0 ? "#" : "#heading-index:\(row.index)"; model.activeHeading = row.index } label: {
-                        HStack(spacing:12) {
-                            Capsule().fill(active ? model.accentColor : Color.secondary.opacity(0.6)).frame(width:14,height:2.5)
-                            Text(row.title).font(.system(size:14,weight:active ? .semibold : .regular)).foregroundStyle(active ? Color.primary : Color.primary.opacity(0.85)).lineLimit(1).truncationMode(.tail)
-                        }
-                        .padding(.leading,8 + CGFloat(max(0,row.level - 2)) * 14).padding(.trailing,12).padding(.vertical,6)
-                        .frame(maxWidth:.infinity,alignment:.leading)
-                        .background(RoundedRectangle(cornerRadius:7).fill(hovered == row.index ? Color.primary.opacity(0.08) : .clear))
-                        .contentShape(Rectangle())
-                    }.buttonStyle(.plain).onHover { hovered = $0 ? row.index : (hovered == row.index ? nil : hovered) }
-                }
-            }.padding(6)
-        }
-        .frame(width:260).frame(maxHeight:max(120,min(height - max(4,top + Self.railDrop - 14) - 12,CGFloat(rows.count) * 32 + 14)))
-        .fixedSize(horizontal:false,vertical:true)
-        .background(RoundedRectangle(cornerRadius:12).fill(Color.rail).overlay(RoundedRectangle(cornerRadius:12).strokeBorder(Color.faint,lineWidth:1)).shadow(color:.black.opacity(0.28),radius:16,y:6))
-        .onHover(perform:hover)
-    }
-    private func hover(_ inside: Bool) {
-        closing?.cancel()
-        if inside { if !open { withAnimation(.easeOut(duration:0.12)) { open = true } } }
-        else { closing = Task { @MainActor in try? await Task.sleep(nanoseconds:220_000_000); guard !Task.isCancelled else { return }; withAnimation(.easeIn(duration:0.12)) { open = false; hovered = nil } } }
+        .font(.system(size:11.5)).foregroundStyle(.secondary).buttonStyle(.plain)
+        .padding(.horizontal,12).padding(.vertical,7)
+        .background(.ultraThinMaterial,in:Capsule())
+        .overlay(Capsule().strokeBorder(Color.faint,lineWidth:1))
+        .shadow(color:.black.opacity(0.08),radius:8,y:2)
+        .padding(16)
+        .opacity(chrome.chromeOpacity)
     }
 }

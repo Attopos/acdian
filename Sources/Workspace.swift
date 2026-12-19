@@ -214,3 +214,45 @@ struct WorkspaceDocument: Codable, Equatable {
         return copy
     }
 }
+
+struct WorkspaceEntryItem: Identifiable {
+    let id: String
+    let title: String
+    let domain: String
+    let page: String?
+    let date: String
+    let order: Int
+    let haystack: String
+}
+
+extension WorkspaceDocument {
+    @MainActor func unifiedItems(for file: VaultEntry, model: AppModel, needle: String) -> [WorkspaceEntryItem] {
+        let base: [WorkspaceEntryItem] = model.memo("wsItems:\(file.relativePath):\(file.modified?.timeIntervalSince1970 ?? 0)") {
+            var list: [WorkspaceEntryItem] = []
+            var order = 0
+            for group in groups {
+                for card in group.items {
+                    order += 1
+                    let parts = [card.title, group.title, card.role ?? "", card.summary ?? ""] + (card.tags ?? []) + (card.links ?? []).map(\.title)
+                    list.append(WorkspaceEntryItem(id:"g:\(group.id):\(card.id)",title:card.title,domain:group.title,page:card.page,date:card.date ?? "",order:order,haystack:AppModel.searchFold(parts.joined(separator:"\n"))))
+                }
+            }
+            for section in sections {
+                for asset in section.items {
+                    order += 1
+                    let parts = [asset.title, section.title, asset.subtitle ?? "", asset.badge ?? ""]
+                    list.append(WorkspaceEntryItem(id:"s:\(section.id):\(asset.id)",title:asset.title,domain:section.title,page:asset.page,date:"",order:order,haystack:AppModel.searchFold(parts.joined(separator:"\n"))))
+                }
+            }
+            return list.sorted { a, b in a.date != b.date ? a.date > b.date : a.order < b.order }
+        }
+        return needle.isEmpty ? base : base.filter { $0.haystack.contains(needle) }
+    }
+
+    static func resolveEntry(_ raw: String, in files: [VaultEntry]?) -> VaultEntry? {
+        guard let files else { return nil }
+        if let exact = files.first(where: { $0.relativePath == raw }) { return exact }
+        let stem = (raw as NSString).lastPathComponent
+        return files.first(where: { $0.name == stem || ($0.name as NSString).deletingPathExtension == stem })
+    }
+}

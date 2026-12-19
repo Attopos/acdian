@@ -30,20 +30,7 @@ struct SplitPane: View {
     var body: some View { content.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color.clear) }
     @ViewBuilder private var content: some View {
         if model.splitLoading { ProgressView().controlSize(.small) }
-        else if entry.ext == "md" { SplitMarkdownEditor(model:model) }
-        else if entry.ext == ComponentStore.fileExtension { ComponentPage(file:entry).id(entry.id) }
-        else if entry.ext == "epub" { EPUBPane(url:entry.url,relativePath:entry.relativePath,model:model).id(entry.id) }
-        else if entry.ext == "pdf" { SplitPDFView(url:entry.url).id(entry.id) }
-        else if AppModel.images.contains(entry.ext) { ImagePane(url:entry.url).id(entry.id) }
-        else if AppModel.videos.contains(entry.ext) { VideoPane(url:entry.url).id(entry.id) }
-        else if AppModel.textExtensions.contains(entry.ext) { BookScrollView(accent:model.accentColor,inset:18,trailing:6) { Text(model.splitText).font(.system(size:13,design:.monospaced)).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).padding(28) } }
-        else {
-            VStack(spacing:14) {
-                Image(systemName:"doc").font(.system(size:40,weight:.ultraLight)).foregroundStyle(Color.acPink)
-                Text(model.localized("此类文件可在系统默认应用中打开。")).foregroundStyle(.secondary)
-                Button(model.localized("打开文件")) { NSWorkspace.shared.open(entry.url) }.buttonStyle(.bordered)
-            }
-        }
+        else { DocumentKernel.shared.splitView(for: entry, model: model) }
     }
 }
 

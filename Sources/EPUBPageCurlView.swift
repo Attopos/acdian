@@ -41,6 +41,8 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
     private var animTo: Float = 1
     private var animStartAngle: Float = -0.10
     private var animCompletion: (() -> Void)?
+    private var animToken: UInt64 = 0
+    private var isReleasing = false
     private var textureLoader: MTKTextureLoader?
 
     private static let shaderSource = """
@@ -320,6 +322,8 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
 
     func animate(to target: Float, duration: CFTimeInterval, completion: @escaping () -> Void) {
         stopAnimation()
+        animToken &+= 1
+        let token = animToken
         animStartTime = CACurrentMediaTime()
         animDuration = max(0.12,duration)
         animFrom = progress
@@ -333,7 +337,8 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
         displayLink = link
         #else
         let timer = Timer(timeInterval:1.0 / 120.0,repeats:true) { [weak self] _ in
-            self?.tickAnimation()
+            guard let self, self.animToken == token else { return }
+            self.tickAnimation(expectedToken:token)
         }
         RunLoop.main.add(timer,forMode:.common)
         animTimer = timer
@@ -342,11 +347,12 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
 
     #if os(iOS)
     @objc private func handleDisplayLink() {
-        tickAnimation()
+        tickAnimation(expectedToken:animToken)
     }
     #endif
 
     func stopAnimation() {
+        animToken &+= 1
         #if os(iOS)
         displayLink?.invalidate()
         displayLink = nil
@@ -358,13 +364,24 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
     }
 
     func hideAndRelease() {
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { [weak self] in
+                self?.hideAndRelease()
+            }
+            return
+        }
+        if isReleasing { return }
+        isReleasing = true
+        defer { isReleasing = false }
         stopAnimation()
         isHidden = true
         frontTexture = nil
         backTexture = nil
+        progress = 0
     }
 
-    private func tickAnimation() {
+    private func tickAnimation(expectedToken: UInt64) {
+        guard animToken == expectedToken else { return }
         let elapsed = CACurrentMediaTime() - animStartTime
         let raw = Float(min(1.0,max(0.0,elapsed / animDuration)))
         let eased: Float = 1.0 - pow(1.0 - raw, 3.0)

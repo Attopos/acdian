@@ -14,9 +14,12 @@ enum EPUBHighlightColor: String, CaseIterable, Codable, Identifiable {
 
 struct EPUBHighlight: Identifiable, Codable, Equatable {
     let id: String
+    let bookID: String?
     let bookRelativePath: String
     let chapterIndex: Int
     let chapterTitle: String
+    let chapterHref: String?
+    let textAnchor: String?
     let pageNumber: Int
     let startOffset: Int
     let endOffset: Int
@@ -28,9 +31,12 @@ struct EPUBHighlight: Identifiable, Codable, Equatable {
 
     init(
         id: String,
+        bookID: String? = nil,
         bookRelativePath: String,
         chapterIndex: Int,
         chapterTitle: String,
+        chapterHref: String? = nil,
+        textAnchor: String? = nil,
         pageNumber: Int,
         startOffset: Int,
         endOffset: Int,
@@ -41,9 +47,12 @@ struct EPUBHighlight: Identifiable, Codable, Equatable {
         createdAt: Date
     ) {
         self.id = id
+        self.bookID = bookID
         self.bookRelativePath = bookRelativePath
         self.chapterIndex = chapterIndex
         self.chapterTitle = chapterTitle
+        self.chapterHref = chapterHref
+        self.textAnchor = textAnchor
         self.pageNumber = pageNumber
         self.startOffset = startOffset
         self.endOffset = endOffset
@@ -57,9 +66,12 @@ struct EPUBHighlight: Identifiable, Codable, Equatable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy:CodingKeys.self)
         id = try c.decode(String.self,forKey:.id)
+        bookID = try c.decodeIfPresent(String.self,forKey:.bookID)
         bookRelativePath = try c.decode(String.self,forKey:.bookRelativePath)
         chapterIndex = try c.decode(Int.self,forKey:.chapterIndex)
         chapterTitle = try c.decode(String.self,forKey:.chapterTitle)
+        chapterHref = try c.decodeIfPresent(String.self,forKey:.chapterHref)
+        textAnchor = try c.decodeIfPresent(String.self,forKey:.textAnchor)
         pageNumber = try c.decode(Int.self,forKey:.pageNumber)
         startOffset = try c.decode(Int.self,forKey:.startOffset)
         endOffset = try c.decode(Int.self,forKey:.endOffset)
@@ -69,14 +81,37 @@ struct EPUBHighlight: Identifiable, Codable, Equatable {
         color = try c.decode(EPUBHighlightColor.self,forKey:.color)
         createdAt = try c.decode(Date.self,forKey:.createdAt)
     }
+
+    fileprivate func withBookID(_ newBookID: String?) -> EPUBHighlight {
+        EPUBHighlight(
+            id:id,
+            bookID:newBookID,
+            bookRelativePath:bookRelativePath,
+            chapterIndex:chapterIndex,
+            chapterTitle:chapterTitle,
+            chapterHref:chapterHref,
+            textAnchor:textAnchor,
+            pageNumber:pageNumber,
+            startOffset:startOffset,
+            endOffset:endOffset,
+            contextPrefix:contextPrefix,
+            text:text,
+            note:note,
+            color:color,
+            createdAt:createdAt
+        )
+    }
 }
 
 enum EPUBHighlightStore {
     private static let sidecarName = ".acdian-highlights.json"
+    private static let ioLock = NSLock()
 
     private static func sidecarURL(root: URL) -> URL {
         root.appendingPathComponent(BookStore.folderPath,isDirectory:true).appendingPathComponent(sidecarName)
     }
+
+    static let notesFolder = "Reader"
 
     static func notesRelativePath(bookTitle: String) -> String {
         let cleaned = bookTitle
@@ -85,16 +120,25 @@ enum EPUBHighlightStore {
             .replacingOccurrences(of:"\\",with:"-")
             .trimmingCharacters(in:.whitespacesAndNewlines)
         let safe = cleaned.isEmpty ? "Book" : cleaned
-        return "\(BookStore.folderPath)/\(safe) · 书摘.md"
+        return "\(notesFolder)/\(safe).md"
     }
 
     static func deepLink(bookRelativePath: String, highlightID: String, label: String) -> String {
         "[[\(bookRelativePath)#hl=\(highlightID)|\(label)]]"
     }
 
+    private static func sortHighlights(_ list: [EPUBHighlight]) -> [EPUBHighlight] {
+        list.sorted { a, b in
+            if a.chapterIndex != b.chapterIndex { return a.chapterIndex < b.chapterIndex }
+            if a.startOffset != b.startOffset { return a.startOffset < b.startOffset }
+            return a.createdAt < b.createdAt
+        }
+    }
+
     private static func loadAll(root: URL) -> [String:[EPUBHighlight]] {
         let url = sidecarURL(root:root)
-        guard let data = try? Data(contentsOf:url),
+        guard !CloudFiles.isNotDownloaded(url),
+              let data = try? Data(contentsOf:url),
               let decoded = try? JSONDecoder().decode([String:[EPUBHighlight]].self,from:data) else {
             return [:]
         }
@@ -107,46 +151,157 @@ enum EPUBHighlightStore {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted,.sortedKeys]
         if let data = try? enc.encode(map) {
-            try? data.write(to:sidecarURL(root:root),options:.atomic)
+            try? FileCoordination.write(data,to:sidecarURL(root:root))
         }
     }
 
+    private static func mergeHighlights(_ primary: [EPUBHighlight], _ secondary: [EPUBHighlight], bookID: String?) -> [EPUBHighlight] {
+        var byID: [String:EPUBHighlight] = [:]
+        var order: [String] = []
+        for item in primary {
+            let normalized = (bookID != nil && item.bookID != bookID) ? item.withBookID(bookID) : item
+            if byID[normalized.id] == nil { order.append(normalized.id) }
+            byID[normalized.id] = normalized
+        }
+        for item in secondary {
+            if byID[item.id] == nil {
+                let normalized = (bookID != nil && item.bookID != bookID) ? item.withBookID(bookID) : item
+                order.append(normalized.id)
+                byID[normalized.id] = normalized
+            }
+        }
+        return sortHighlights(order.compactMap { byID[$0] })
+    }
+
+    static func load(bookID: String, bookRelativePath: String, root: URL) -> [EPUBHighlight] {
+        let resolvedID = bookID.hasPrefix("b1:") ? bookID : BookStore.resolvedBookID(for:bookRelativePath,root:root)
+        ioLock.lock()
+        var all = loadAll(root:root)
+        let primary = all[resolvedID] ?? []
+        let pathKey = "path:" + bookRelativePath
+        let legacy = all[bookRelativePath] ?? []
+        let pathLegacy = all[pathKey] ?? []
+        let altLegacy = (bookID != resolvedID && bookID != bookRelativePath && bookID != pathKey) ? (all[bookID] ?? []) : []
+
+        if resolvedID.hasPrefix("b1:") {
+            let hasLegacyKeys = (resolvedID != bookRelativePath && all[bookRelativePath] != nil)
+                || (resolvedID != pathKey && all[pathKey] != nil)
+                || (bookID != resolvedID && all[bookID] != nil)
+            let merged = mergeHighlights(primary,legacy + pathLegacy + altLegacy,bookID:resolvedID)
+            let needsBookIDPatch = primary.contains { $0.bookID != resolvedID }
+            if hasLegacyKeys || needsBookIDPatch {
+                all[resolvedID] = merged
+                if resolvedID != bookRelativePath { all.removeValue(forKey:bookRelativePath) }
+                if resolvedID != pathKey { all.removeValue(forKey:pathKey) }
+                if bookID != resolvedID { all.removeValue(forKey:bookID) }
+                saveAll(all,root:root)
+            }
+            ioLock.unlock()
+            return merged
+        }
+        ioLock.unlock()
+        return mergeHighlights(primary,legacy + pathLegacy + altLegacy,bookID:nil)
+    }
+
     static func load(bookRelativePath: String, root: URL) -> [EPUBHighlight] {
-        let list = loadAll(root:root)[bookRelativePath] ?? []
-        return list.sorted { a, b in
-            if a.chapterIndex != b.chapterIndex { return a.chapterIndex < b.chapterIndex }
-            if a.startOffset != b.startOffset { return a.startOffset < b.startOffset }
-            return a.createdAt < b.createdAt
+        let id = BookStore.resolvedBookID(for:bookRelativePath,root:root)
+        return load(bookID:id,bookRelativePath:bookRelativePath,root:root)
+    }
+
+    static func migrateLegacyRecords(books: [BookItem], root: URL) {
+        let downloaded = books.filter { $0.bookID.hasPrefix("b1:") }
+        guard !downloaded.isEmpty else { return }
+        let url = sidecarURL(root:root)
+        guard FileManager.default.fileExists(atPath:url.path), !CloudFiles.isNotDownloaded(url) else { return }
+
+        ioLock.lock()
+        defer { ioLock.unlock() }
+        var all = loadAll(root:root)
+        guard !all.isEmpty else { return }
+        var changed = false
+        for book in downloaded {
+            let pathKey = "path:" + book.relativePath
+            let relEntry = all[book.relativePath]
+            let pathEntry = all[pathKey]
+            let existing = all[book.bookID] ?? []
+            let needsBookIDPatch = existing.contains { $0.bookID != book.bookID }
+            if relEntry != nil || pathEntry != nil || needsBookIDPatch {
+                let legacy = (relEntry ?? []) + (pathEntry ?? [])
+                all[book.bookID] = mergeHighlights(existing,legacy,bookID:book.bookID)
+                all.removeValue(forKey:book.relativePath)
+                all.removeValue(forKey:pathKey)
+                changed = true
+            }
+        }
+        if changed {
+            saveAll(all,root:root)
         }
     }
 
     @discardableResult
-    static func upsert(_ highlight: EPUBHighlight, bookTitle: String, author: String, root: URL) -> (highlights: [EPUBHighlight], notesPath: String, markdown: String) {
+    static func upsert(_ highlight: EPUBHighlight, bookID: String? = nil, bookTitle: String, author: String, root: URL) -> (highlights: [EPUBHighlight], notesPath: String, markdown: String) {
+        let rawKey = bookID ?? highlight.bookID ?? highlight.bookRelativePath
+        let key = rawKey.hasPrefix("b1:") ? rawKey : BookStore.resolvedBookID(for:highlight.bookRelativePath,root:root)
+        let targetBookID: String? = key.hasPrefix("b1:") ? key : highlight.bookID
+        let stored = highlight.withBookID(targetBookID)
+
+        ioLock.lock()
         var all = loadAll(root:root)
-        var list = all[highlight.bookRelativePath] ?? []
-        if let idx = list.firstIndex(where: { $0.id == highlight.id }) {
-            list[idx] = highlight
+        var list = all[key] ?? []
+        let pathKey = "path:" + highlight.bookRelativePath
+        if key.hasPrefix("b1:") {
+            var legacyPool: [EPUBHighlight] = []
+            if key != highlight.bookRelativePath, let leg = all.removeValue(forKey:highlight.bookRelativePath) {
+                legacyPool.append(contentsOf:leg)
+            }
+            if key != pathKey, let pLeg = all.removeValue(forKey:pathKey) {
+                legacyPool.append(contentsOf:pLeg)
+            }
+            if !legacyPool.isEmpty {
+                list = mergeHighlights(list,legacyPool,bookID:key)
+            }
+        }
+        if let idx = list.firstIndex(where: { $0.id == stored.id }) {
+            list[idx] = stored
         } else {
-            list.append(highlight)
+            list.append(stored)
         }
-        list.sort { a, b in
-            if a.chapterIndex != b.chapterIndex { return a.chapterIndex < b.chapterIndex }
-            if a.startOffset != b.startOffset { return a.startOffset < b.startOffset }
-            return a.createdAt < b.createdAt
-        }
-        all[highlight.bookRelativePath] = list
+        list = sortHighlights(list)
+        all[key] = list
         saveAll(all,root:root)
+        ioLock.unlock()
+
         let (path, md) = writeMarkdown(highlights:list,bookRelativePath:highlight.bookRelativePath,bookTitle:bookTitle,author:author,root:root)
         return (list,path,md)
     }
 
     @discardableResult
-    static func delete(id: String, bookRelativePath: String, bookTitle: String, author: String, root: URL) -> (highlights: [EPUBHighlight], notesPath: String, markdown: String) {
+    static func delete(id: String, bookID: String? = nil, bookRelativePath: String, bookTitle: String, author: String, root: URL) -> (highlights: [EPUBHighlight], notesPath: String, markdown: String) {
+        let rawKey = bookID ?? bookRelativePath
+        let key = rawKey.hasPrefix("b1:") ? rawKey : BookStore.resolvedBookID(for:bookRelativePath,root:root)
+
+        ioLock.lock()
         var all = loadAll(root:root)
-        var list = all[bookRelativePath] ?? []
+        var list = all[key] ?? []
+        let pathKey = "path:" + bookRelativePath
+        if key.hasPrefix("b1:") {
+            var legacyPool: [EPUBHighlight] = []
+            if key != bookRelativePath, let leg = all.removeValue(forKey:bookRelativePath) {
+                legacyPool.append(contentsOf:leg)
+            }
+            if key != pathKey, let pLeg = all.removeValue(forKey:pathKey) {
+                legacyPool.append(contentsOf:pLeg)
+            }
+            if !legacyPool.isEmpty {
+                list = mergeHighlights(list,legacyPool,bookID:key)
+            }
+        }
         list.removeAll { $0.id == id }
-        all[bookRelativePath] = list
+        list = sortHighlights(list)
+        all[key] = list
         saveAll(all,root:root)
+        ioLock.unlock()
+
         let (path, md) = writeMarkdown(highlights:list,bookRelativePath:bookRelativePath,bookTitle:bookTitle,author:author,root:root)
         return (list,path,md)
     }
@@ -161,13 +316,16 @@ enum EPUBHighlightStore {
         fmt.dateFormat = "yyyy-MM-dd HH:mm"
 
         var lines: [String] = []
-        lines.append("# \(bookTitle) · 书摘")
-        lines.append("")
-        lines.append("- **书籍**：[[\(bookRelativePath)|\(bookTitle)]]")
+        lines.append("---")
         if !author.isEmpty {
-            lines.append("- **作者**：\(author)")
+            let escapedAuthor = author.replacingOccurrences(of:"\"",with:"\\\"")
+            lines.append("author: \"\(escapedAuthor)\"")
         }
-        lines.append("- **高亮**：\(highlights.count)")
+        lines.append("source: epub")
+        lines.append("highlights: \(highlights.count)")
+        lines.append("---")
+        lines.append("")
+        lines.append("[[\(bookRelativePath)|打开原书：\(bookTitle)]]")
         lines.append("")
 
         if highlights.isEmpty {
@@ -178,8 +336,6 @@ enum EPUBHighlightStore {
             for item in highlights {
                 if item.chapterIndex != lastChapter {
                     lastChapter = item.chapterIndex
-                    lines.append("---")
-                    lines.append("")
                     let heading = item.chapterTitle.trimmingCharacters(in:.whitespacesAndNewlines)
                     lines.append("## \(heading.isEmpty ? "正文" : heading)")
                     lines.append("")
@@ -189,17 +345,17 @@ enum EPUBHighlightStore {
                     .split(separator:"\n",omittingEmptySubsequences:false)
                     .map { "> \($0)" }
                     .joined(separator:"\n")
+                let pageLabel = item.pageNumber > 0 ? "第 \(item.pageNumber) 页" : "跳转原文"
+                let link = deepLink(bookRelativePath:bookRelativePath,highlightID:item.id,label:pageLabel)
                 lines.append(quoted)
+                lines.append(">")
+                lines.append("> — \(link) · \(fmt.string(from:item.createdAt))")
                 lines.append("")
                 let trimmedNote = item.note.trimmingCharacters(in:.whitespacesAndNewlines)
                 if !trimmedNote.isEmpty {
-                    lines.append("**批注**：\(trimmedNote)")
+                    lines.append(trimmedNote)
                     lines.append("")
                 }
-                let pageLabel = item.pageNumber > 0 ? "第 \(item.pageNumber) 页 · 跳转原文" : "跳转原文"
-                let link = deepLink(bookRelativePath:bookRelativePath,highlightID:item.id,label:pageLabel)
-                lines.append("\(item.color.badge) \(link) · \(fmt.string(from:item.createdAt))")
-                lines.append("")
             }
         }
 
@@ -214,6 +370,8 @@ enum EPUBHighlightStore {
                 "id": h.id,
                 "chapterIndex": h.chapterIndex,
                 "chapterTitle": h.chapterTitle,
+                "chapterHref": h.chapterHref ?? "",
+                "textAnchor": h.textAnchor ?? "",
                 "pageNumber": h.pageNumber,
                 "startOffset": h.startOffset,
                 "endOffset": h.endOffset,

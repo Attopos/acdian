@@ -4,6 +4,9 @@ import AppKit
 @main struct AcdianApp: App {
     @StateObject private var model = AppModel()
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    init() {
+        DocumentKernel.registerPlatformDefaults()
+    }
     var body: some Scene {
         WindowGroup("ACdian") {
             ContentView().environmentObject(model).onAppear { delegate.model = model; LiveEditorHost.shared.model = model; DispatchQueue.main.async { delegate.configureWindow() } }
@@ -15,7 +18,7 @@ import AppKit
             let focusedEntry = (model.splitFocused && model.splitEntry != nil && model.selected != nil) ? model.splitEntry : model.selected
             let hasAnyMarkdown = model.selected?.ext == "md" || model.splitEntry?.ext == "md"
             let onModuleHomeWithComponent = model.selected == nil && !model.showingTrash && !model.showingMarket && model.activeModule?.home != nil
-            let canFindInPage = focusedEntry?.ext == "md" || focusedEntry?.ext == ComponentStore.fileExtension || onModuleHomeWithComponent
+            let canFindInPage = DocumentKernel.shared.capabilities(for: focusedEntry).contains(.findInPage) || onModuleHomeWithComponent
             CommandGroup(replacing:.saveItem) { Button(model.localized("关闭标签页")) { model.closeCurrentTab() }.keyboardShortcut("w"); Button(model.localized("保存页面")) { model.saveFromEditor() }.keyboardShortcut("s").disabled(!hasAnyMarkdown); Button(model.localized("重新载入文件")) { model.reload() }.disabled(model.persistedPage == nil) }
             CommandGroup(after:.textEditing) { Button(model.localized("在页面中查找")) { model.findInPage(replace:false) }.keyboardShortcut("f").disabled(!canFindInPage); Button(model.localized("查找并替换")) { model.findInPage(replace:true) }.keyboardShortcut("f",modifiers:[.command,.option]).disabled(focusedEntry?.ext != "md"); Button(model.localized("搜索全部页面")) { model.showingJump = false; model.showingSearch = true }.keyboardShortcut("f",modifiers:[.command,.shift]); Button(model.localized("添加批注")) { NotificationCenter.default.post(name:Notification.Name("acdianStartComment"),object:nil) }.keyboardShortcut("l").disabled(focusedEntry?.ext != "md"); Button(model.localized("问 DeepSeek")) { NotificationCenter.default.post(name:Notification.Name("acdianAskAI"),object:nil) }.keyboardShortcut("e").disabled(focusedEntry?.ext != "md"); Button(model.localized("插入附件…")) { model.importAttachment() }.keyboardShortcut("i",modifiers:[.command,.shift]).disabled(model.selected?.ext != "md" || model.selectedIsReadOnly) }
             CommandMenu(model.localized("视图")) {
@@ -74,6 +77,12 @@ import AppKit
         NSApp.terminate(nil)
     }
     func applicationDidBecomeActive(_ notification: Notification) { model?.refreshTrash() }
+    func applicationWillResignActive(_ notification: Notification) {
+        DocumentKernel.shared.notifyAppBackgroundOrTerminate(root: model?.index?.root)
+    }
+    func applicationWillTerminate(_ notification: Notification) {
+        DocumentKernel.shared.notifyAppBackgroundOrTerminate(root: model?.index?.root)
+    }
     func configureWindow() {
         for window in NSApp.windows where window.canBecomeMain && window.identifier?.rawValue.localizedCaseInsensitiveContains("settings") != true {
             window.delegate = self; window.title = "ACdian"; window.titleVisibility = .hidden
@@ -127,8 +136,15 @@ import AppKit
         return false
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if lastWindowCloseApproved { lastWindowCloseApproved = false; return .terminateNow }
-        guard let model else { return .terminateNow }
+        if lastWindowCloseApproved {
+            lastWindowCloseApproved = false
+            DocumentKernel.shared.notifyAppBackgroundOrTerminate(root: model?.index?.root)
+            return .terminateNow
+        }
+        guard let model else {
+            DocumentKernel.shared.notifyAppBackgroundOrTerminate(root: nil)
+            return .terminateNow
+        }
         guard !terminationPending, !closePending else { return .terminateCancel }
         terminationPending = true
         DispatchQueue.main.async { [weak self] in
@@ -136,6 +152,9 @@ import AppKit
             model.withEditorSnapshot({
                 self.terminationPending = false
                 let saved = model.leavePage() && model.saveSplit() && model.splitTitleEditEnded()
+                if saved {
+                    DocumentKernel.shared.notifyAppBackgroundOrTerminate(root: model.index?.root)
+                }
                 NSApp.reply(toApplicationShouldTerminate:saved)
             },onFailure:{
                 self.terminationPending = false

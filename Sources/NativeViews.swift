@@ -339,7 +339,7 @@ struct LiveMarkdownEditor: NSViewRepresentable {
             }
         }
     }
-    private static let resourceCache: NSCache<NSString, NSData> = {
+    private nonisolated(unsafe) static let resourceCache: NSCache<NSString, NSData> = {
         let cache = NSCache<NSString, NSData>()
         cache.totalCostLimit = 64_000_000
         return cache
@@ -394,6 +394,8 @@ final class MenuFreePDFView: PDFView { override func menu(for event: NSEvent) ->
 struct PDFPane: NSViewRepresentable {
     let url: URL
     @ObservedObject var model: AppModel
+    @ObservedObject var chrome: EditorChromeState
+    init(url: URL, model: AppModel) { self.url = url; self.model = model; self.chrome = model.chrome }
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> PDFView {
         let view = MenuFreePDFView(); view.autoScales = true; view.displayMode = .singlePageContinuous

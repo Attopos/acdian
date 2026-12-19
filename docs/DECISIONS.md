@@ -372,3 +372,24 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - 背景：批注问答、单页摘要、模块导览、语音整理四类 AI 唤起职责差异大，原架构仅批注问答可改 Prompt，其余硬编码且语音整理缺少 ASR 纠错与自动写注分工。
 - 决定：在 `AIService.swift` 引入 `AIScenario` 统一托管四类场景的默认 Prompt 与温度，Mac 与 iOS 设置页 AI 区用默认折叠的 `DisclosureGroup` 收纳分场景 Prompt 编辑与独立恢复默认，保持设置界面简洁。
+
+## 2026-12-19 全端零砍功能架构瘦身与高频渲染隔离
+
+- 背景：`AppModel` 69 个 `@Published` 广播给 81 个视图导致滚动与翻页全量重算，`EPUBReader.swift` 内嵌 1,777 行 JS/CSS 拖慢编译，双端 `Workspace` 重复实现且 iOS 缺缓存，`rich-table.js` 在无表格文档中仍扫描全树。
+- 决定：抽出 `EditorChromeState` 隔离高频滚动/布局/PDF 状态并清理死代码 `OutlineRail`；EPUB JS/CSS 外置缓存至 `Resources/epub/`；`WorkspaceDocument` 索引与解析下沉共享并双端 memo；`rich-table.js` 加 `docHasPipe` 零分配快路径。
+
+## 2026-12-19 EPUB 稳健持久化：b1 指纹主键与语义锚点合并
+- 背景：全局单防抖槽互相取消且未比对 iCloud 时间戳，`relativePath` 主键与单浮点进度在改名或改排版后失效。
+- 决定：改用分段 SHA-256（`b1:`）主键与 per-`bookID` 防抖及前后台强制落盘，双向取 `max(local.lastReadAt, iCloud.lastReadAt)`，并以语义锚点替代单浮点同时兼容迁移旧记录。
+
+## 2026-12-19 EPUB 三层按需加载、三章滑动窗口与排版抗跳变
+- 背景：整书拼成单份 HTML 导致首开慢、内存高，异步图/字体加载与 `100vw`/宽表易引发生页跳变和尾页空白。
+- 决定：`EPUBArchiveIndex` 按需解压单章与资源，`reader.js` 仅挂载 `[active-1, active, active+1]` 三章窗口；回流前捕获语义锚点并限宽宽元素、校验末列占空以消除空白尾页。
+
+## 2026-12-19 双端 EPUB 快速连翻会话化与 Metal 未命中降级
+- 背景：裸 `state.flipping` 锁在切后台、缩放、截图超时或连续手势时易死锁吞手势，iOS 纹理未命中造成首帧卡顿。
+- 决定：JS 采用带 900ms 看门狗与 `flipTargetSpread` 的会话状态机；iOS 提前至 0.03s 预热缓存、放开手势拦截并加 80ms 脱手兜底，未命中或连翻直接降级瞬时翻页（macOS 同步补齐预热与 500ms 超时）。
+
+## 2026-12-19 DocumentKernel 微内核插件化与 SQLite FTS5 分层搜索
+- 背景：主界面多处硬编码文档类型分支，三章按需挂载后全书搜索无法再依赖全量 DOM。
+- 决定：引入 `DocumentKernel` 与双端插件注册表解耦文档渲染与生命周期；新增 `TieredSearchEngine`（热 LRU 遮蔽系统 `SQLite3` FTS5 trigram + `<3` 字符 `LIKE`）后台流式建索引。

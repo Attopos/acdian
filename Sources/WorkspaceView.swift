@@ -17,21 +17,13 @@ struct WorkspaceView: View {
         }
     }
 
-    private struct EntryItem: Identifiable {
-        let id: String
-        let title: String
-        let domain: String
-        let page: String?
-        let date: String
-        let order: Int
-        let haystack: String
-    }
+    private typealias EntryItem = WorkspaceEntryItem
 
     var body: some View {
         if let doc = document {
             let needle = showFindBar ? AppModel.searchFold(query.trimmingCharacters(in:.whitespaces)) : ""
             let accent = ModuleStyle.accentColor(model.moduleColor(for:file))
-            let allItems = unifiedItems(doc,needle:needle)
+            let allItems = doc.unifiedItems(for:file,model:model,needle:needle)
             let groups = buildDomainGroups(allItems)
             let hasRoot = allItems.contains { $0.domain.isEmpty }
             let hasRail = groups.count > 1 || (groups.count == 1 && hasRoot)
@@ -274,35 +266,6 @@ struct WorkspaceView: View {
         .frame(maxWidth:.infinity).padding(.vertical,48)
     }
 
-    private func unifiedItems(_ doc: WorkspaceDocument, needle: String) -> [EntryItem] {
-        let base: [EntryItem] = model.memo("wsItems:\(file.relativePath):\(file.modified?.timeIntervalSince1970 ?? 0)") {
-            var list: [EntryItem] = []
-            var order = 0
-            for group in doc.groups {
-                for card in group.items {
-                    order += 1
-                    let parts = [card.title, group.title, card.role ?? "", card.summary ?? ""] + (card.tags ?? []) + (card.links ?? []).map(\.title)
-                    let hay = AppModel.searchFold(parts.joined(separator:"\n"))
-                    list.append(EntryItem(id:"g:\(group.id):\(card.id)",title:card.title,domain:group.title,page:card.page,date:card.date ?? "",order:order,haystack:hay))
-                }
-            }
-            for section in doc.sections {
-                for asset in section.items {
-                    order += 1
-                    let parts = [asset.title, section.title, asset.subtitle ?? "", asset.badge ?? ""]
-                    let hay = AppModel.searchFold(parts.joined(separator:"\n"))
-                    list.append(EntryItem(id:"s:\(section.id):\(asset.id)",title:asset.title,domain:section.title,page:asset.page,date:"",order:order,haystack:hay))
-                }
-            }
-            return list.sorted { a, b in
-                if a.date != b.date { return a.date > b.date }
-                return a.order < b.order
-            }
-        }
-        guard !needle.isEmpty else { return base }
-        return base.filter { $0.haystack.contains(needle) }
-    }
-
     private func buildDomainGroups(_ items: [EntryItem]) -> [SubtagGroup] {
         var order: [String] = []
         var counts: [String:Int] = [:]
@@ -314,10 +277,7 @@ struct WorkspaceView: View {
     }
 
     private func resolveEntry(_ raw: String) -> VaultEntry? {
-        guard let files = model.index?.files else { return nil }
-        if let exact = files.first(where: { $0.relativePath == raw }) { return exact }
-        let stem = (raw as NSString).lastPathComponent
-        return files.first(where: { $0.name == stem || ($0.name as NSString).deletingPathExtension == stem })
+        WorkspaceDocument.resolveEntry(raw,in:model.index?.files)
     }
 
     private func openPath(_ raw: String) {

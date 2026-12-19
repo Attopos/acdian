@@ -3,49 +3,63 @@ import AVFoundation
 import Speech
 import UIKit
 
+enum VoiceFeedbackState: Equatable {
+    case idle
+    case busy
+    case done
+    case denied
+    case failed
+}
+
 @MainActor final class VoiceCapture: ObservableObject {
     @Published var isRecording = false
     @Published var transcript = ""
     @Published var audioLevel: CGFloat = 0
-    @Published var duration: TimeInterval = 0
-    @Published var statusText: String?
-    @Published var statusEntry: VaultEntry?
-    @Published var statusBusy = false
+    @Published var feedback: VoiceFeedbackState = .idle
+    @Published var shakeTrigger = 0
+    @Published var completedEntry: VaultEntry?
 
     private let engine = AVAudioEngine()
     private let recognizer = SFSpeechRecognizer(locale:Locale(identifier:"zh-CN")) ?? SFSpeechRecognizer(locale:Locale.current)
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
-    private var timer: Timer?
     private var startedAt: Date?
     private var finishContinuation: CheckedContinuation<String, Never>?
-    private var dismissTask: Task<Void, Never>?
+    private var resetTask: Task<Void, Never>?
     private var token = UUID()
+
+    var elapsed: TimeInterval {
+        startedAt.map { Date().timeIntervalSince($0) } ?? 0
+    }
 
     func start() {
         let mic = AVAudioApplication.shared.recordPermission
         let speech = SFSpeechRecognizer.authorizationStatus()
         guard mic == .granted && speech == .authorized else {
             if mic == .denied || speech == .denied || speech == .restricted {
-                showStatus("请在系统设置中开启麦克风和语音识别权限",seconds:4)
+                triggerTransient(.denied,shake:true)
             } else {
                 Task {
                     let okMic = await AVAudioApplication.requestRecordPermission()
-                    let okSpeech = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning:$0 == .authorized) } }
-                    showStatus(okMic && okSpeech ? "权限已开启，现在可以按住说话了" : "请先允许麦克风和语音识别权限",seconds:3.5)
+                    let okSpeech = await withCheckedContinuation { c in
+                        SFSpeechRecognizer.requestAuthorization { c.resume(returning:$0 == .authorized) }
+                    }
+                    if !(okMic && okSpeech) { triggerTransient(.denied,shake:true) }
                 }
             }
             return
         }
-        guard let recognizer, recognizer.isAvailable else { showStatus("语音识别暂不可用",seconds:3); return }
+        guard let recognizer, recognizer.isAvailable else { triggerTransient(.failed,shake:true); return }
         teardown()
+        resetTask?.cancel()
+        if feedback != .busy { feedback = .idle; completedEntry = nil }
         let currentToken = UUID()
-        token = currentToken; transcript = ""; audioLevel = 0; duration = 0
+        token = currentToken; transcript = ""; audioLevel = 0
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.record,mode:.measurement,options:.duckOthers)
             try session.setActive(true,options:.notifyOthersOnDeactivation)
-        } catch { showStatus("无法启动麦克风",seconds:3); return }
+        } catch { triggerTransient(.failed,shake:true); return }
 
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
@@ -67,14 +81,8 @@ import UIKit
             }
         }
         engine.prepare()
-        do { try engine.start() } catch { teardown(); showStatus("录音启动失败",seconds:3); return }
+        do { try engine.start() } catch { teardown(); triggerTransient(.failed,shake:true); return }
         startedAt = Date(); isRecording = true
-        timer = Timer.scheduledTimer(withTimeInterval:0.1,repeats:true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, let start = self.startedAt, self.isRecording else { return }
-                self.duration = Date().timeIntervalSince(start)
-            }
-        }
         task = recognizer.recognitionTask(with:req) { [weak self] res, err in
             let text = res?.bestTranscription.formattedString
             let done = (res?.isFinal ?? false) || err != nil
@@ -88,7 +96,7 @@ import UIKit
 
     func finish() async -> String {
         guard isRecording else { return "" }
-        isRecording = false; timer?.invalidate(); timer = nil; audioLevel = 0
+        isRecording = false; audioLevel = 0
         if engine.isRunning { engine.stop() }
         engine.inputNode.removeTap(onBus:0)
         request?.endAudio()
@@ -107,58 +115,69 @@ import UIKit
 
     func cancel() {
         isRecording = false; resolveFinish(); teardown()
-        showStatus("已取消录音",seconds:2)
+        UIImpactFeedbackGenerator(style:.soft).impactOccurred()
+    }
+
+    func shakeReject() {
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        shakeTrigger &+= 1
     }
 
     func submit(_ rawText: String, model: AppModel) {
         let fmt = DateFormatter(); fmt.locale = Locale(identifier:"en_US_POSIX"); fmt.dateFormat = "yyyy-MM-dd HH-mm-ss"
         let quote = rawText.replacingOccurrences(of:"\r\n",with:"\n").components(separatedBy:"\n").map { $0.isEmpty ? ">" : "> \($0)" }.joined(separator:"\n")
-        let initial = "# 语音闪念\n\n> [!info] DeepSeek V4.1 Flash 正在后台整理中…\n\n> [!quote]- 原始语音记录\n\(quote)\n"
+        let initial = "> [!info] DeepSeek V4.1 Flash 正在后台整理中…\n\n> [!quote]- 原始语音记录\n\(quote)\n"
         guard let entry = model.saveVoiceNote(inFolder:"wandering-wondering",title:"语音闪念 \(fmt.string(from:Date()))",content:initial) else {
-            showStatus("无法保存语音笔记",seconds:3); return
+            triggerTransient(.failed,shake:true); return
         }
         let config = model.aiConfig
         guard config.isReady else {
-            let body = "# 语音闪念\n\n> [!warning] 未配置 DeepSeek API Key，已保留语音原文\n\n> [!quote]- 原始语音记录\n\(quote)\n"
+            let body = "> [!warning] 未配置 DeepSeek API Key，已保留语音原文\n\n> [!quote]- 原始语音记录\n\(quote)\n"
             _ = model.saveVoiceNote(inFolder:"wandering-wondering",title:nil,content:body,updating:entry)
-            showStatus("原文已保存，请先在设置中填写 API Key",seconds:4); return
+            triggerTransient(.failed,shake:true); return
         }
-        showStatus("DeepSeek 正在后台整理…",busy:true,seconds:nil)
+        resetTask?.cancel()
+        feedback = .busy
+        completedEntry = nil
         var bg = UIBackgroundTaskIdentifier.invalid
         func endBG() { if bg != .invalid { UIApplication.shared.endBackgroundTask(bg); bg = .invalid } }
         bg = UIApplication.shared.beginBackgroundTask(withName:"VoiceCaptureAI") { endBG() }
-        let voiceSystem = model.prompt(for:.voiceCapture)
         Task {
             defer { endBG() }
             do {
-                let res = try await AIService.complete(config:config,system:voiceSystem,user:rawText,temperature:AIScenario.voiceCapture.temperature)
-                let (title, body, notes) = Self.parse(res,fallback:rawText)
-                let noteBlock = notes.isEmpty ? "" : "\n\n> [!idea] 自动写注\n" + notes.components(separatedBy:"\n").map { $0.isEmpty ? ">" : "> \($0)" }.joined(separator:"\n")
-                let final = "# \(title)\n\n\(body)\(noteBlock)\n\n> [!quote]- 原始语音记录\n\(quote)\n"
+                let res = try await AIService.complete(config:config,system:Self.prompt,user:rawText)
+                let (title, body, feedbackText) = Self.parse(res,fallback:rawText)
+                let fb = feedbackText.isEmpty ? "" : "\n\n> [!idea] DeepSeek 反馈\n" + feedbackText.components(separatedBy:"\n").map { $0.isEmpty ? ">" : "> \($0)" }.joined(separator:"\n")
+                let final = "\(body)\(fb)\n\n> [!quote]- 原始语音记录\n\(quote)\n"
                 let updated = model.saveVoiceNote(inFolder:"wandering-wondering",title:title,content:final,updating:entry) ?? entry
-                showStatus("已整理：\(title)",entry:updated,seconds:6)
+                completedEntry = updated
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                triggerTransient(.done,shake:false,duration:2.4)
             } catch {
-                let fail = "# 语音闪念\n\n> [!warning] 后台整理失败\n> \(error.localizedDescription)\n\n> [!quote]- 原始语音记录\n\(quote)\n"
+                let fail = "> [!warning] 后台整理失败\n> \(error.localizedDescription)\n\n> [!quote]- 原始语音记录\n\(quote)\n"
                 _ = model.saveVoiceNote(inFolder:"wandering-wondering",title:nil,content:fail,updating:entry)
-                showStatus("原文已保存，整理失败",seconds:4)
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+                triggerTransient(.failed,shake:true)
             }
         }
     }
 
-    func showStatus(_ text: String, entry: VaultEntry? = nil, busy: Bool = false, seconds: Double?) {
-        dismissTask?.cancel()
-        statusText = text; statusEntry = entry; statusBusy = busy
-        guard let seconds else { return }
-        dismissTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds:UInt64(seconds * 1_000_000_000))
-            guard let self, !Task.isCancelled else { return }
-            self.clearStatus()
-        }
+    func consumeCompleted() -> VaultEntry? {
+        guard feedback == .done, let entry = completedEntry else { return nil }
+        resetTask?.cancel(); feedback = .idle; completedEntry = nil
+        return entry
     }
 
-    func clearStatus() {
-        dismissTask?.cancel(); dismissTask = nil
-        statusText = nil; statusEntry = nil; statusBusy = false
+    private func triggerTransient(_ state: VoiceFeedbackState, shake: Bool, duration: Double = 1.6) {
+        resetTask?.cancel()
+        feedback = state
+        if shake { shakeReject() }
+        resetTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds:UInt64(duration * 1_000_000_000))
+            guard let self, !Task.isCancelled, self.feedback == state else { return }
+            self.feedback = .idle
+            self.completedEntry = nil
+        }
     }
 
     private func resolveFinish() {
@@ -167,28 +186,59 @@ import UIKit
     }
 
     private func teardown() {
-        token = UUID(); timer?.invalidate(); timer = nil; startedAt = nil; audioLevel = 0
+        token = UUID(); startedAt = nil; audioLevel = 0
         if engine.isRunning { engine.stop() }
         engine.inputNode.removeTap(onBus:0)
         request?.endAudio(); request = nil; task?.cancel(); task = nil
         try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
     }
 
+    private static let prompt = """
+    你是私人思考整理助手。严格按以下标记输出，不要代码块或寒暄：
+    TITLE: <6到18字精炼标题，无标点与斜杠>
+    ---BODY---
+    <纠偏语音错字、去口水话，保留全部核心想法，清晰分段或列要点>
+    ---FEEDBACK---
+    <80到180字高密度反馈：直奔核心洞察、潜在盲点与1-2个延伸追问>
+    """
+
     private static func parse(_ raw: String, fallback: String) -> (String, String, String) {
         let s = raw.replacingOccurrences(of:"\r\n",with:"\n").trimmingCharacters(in:.whitespacesAndNewlines)
-        var title = "", body = s, notes = ""
+        var title = "", body = s, feedback = ""
         if let br = s.range(of:"---BODY---") {
             title = s[..<br.lowerBound].components(separatedBy:"\n").first { $0.uppercased().contains("TITLE:") }?
                 .replacingOccurrences(of:"TITLE:",with:"",options:.caseInsensitive).trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
             let rest = String(s[br.upperBound...])
-            if let nr = rest.range(of:"---NOTES---") ?? rest.range(of:"---FEEDBACK---") {
-                body = String(rest[..<nr.lowerBound]).trimmingCharacters(in:.whitespacesAndNewlines)
-                notes = String(rest[nr.upperBound...]).trimmingCharacters(in:.whitespacesAndNewlines)
+            if let fr = rest.range(of:"---FEEDBACK---") {
+                body = String(rest[..<fr.lowerBound]).trimmingCharacters(in:.whitespacesAndNewlines)
+                feedback = String(rest[fr.upperBound...]).trimmingCharacters(in:.whitespacesAndNewlines)
             } else { body = rest.trimmingCharacters(in:.whitespacesAndNewlines) }
         }
         title = title.trimmingCharacters(in:CharacterSet(charactersIn:"《》\"'「」【】#* "))
         if title.isEmpty { title = String(fallback.prefix(16)).trimmingCharacters(in:.whitespacesAndNewlines) }
-        return (title.isEmpty ? "语音闪念" : title, body.isEmpty ? fallback : body, notes)
+        return (title.isEmpty ? "语音闪念" : title, body.isEmpty ? fallback : body, feedback)
+    }
+}
+
+private struct SpeechBubbleShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let r: CGFloat = 22
+        let tailH: CGFloat = 10
+        let bodyRect = CGRect(x:rect.minX,y:rect.minY,width:rect.width,height:rect.height - tailH)
+        var p = Path(roundedRect:bodyRect,cornerRadius:r,style:.continuous)
+        let tx = bodyRect.maxX - 34
+        p.move(to:CGPoint(x:tx - 10,y:bodyRect.maxY - 1))
+        p.addQuadCurve(to:CGPoint(x:tx + 4,y:rect.maxY),control:CGPoint(x:tx - 2,y:rect.maxY))
+        p.addQuadCurve(to:CGPoint(x:tx + 10,y:bodyRect.maxY - 1),control:CGPoint(x:tx + 8,y:bodyRect.maxY + 2))
+        p.closeSubpath()
+        return p
+    }
+}
+
+private struct ShakeEffect: GeometryEffect {
+    var animatableData: CGFloat
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX:sin(animatableData * .pi * 5) * 9,y:0))
     }
 }
 
@@ -200,61 +250,139 @@ struct VoiceCaptureOverlay: View {
     @State private var pressing = false
     @State private var cancelling = false
     @State private var keyboardVisible = false
+    @State private var spinAngle: Double = 0
+    @State private var wavePhase: Double = 0
 
     var body: some View {
-        ZStack(alignment:.bottom) {
-            if vc.isRecording { Color.black.opacity(0.3).ignoresSafeArea().transition(.opacity) }
-            VStack(spacing:12) {
-                if vc.isRecording { recordingHUD }
-                else if let text = vc.statusText { statusBar(text) }
-                if (!services.readerStatusBarHidden && !keyboardVisible) || vc.isRecording { holdButton }
+        ZStack(alignment:.bottomTrailing) {
+            if vc.isRecording {
+                Color.black.opacity(0.28)
+                    .ignoresSafeArea()
+                    .transition(.opacity)
             }
-            .padding(.horizontal,20).padding(.bottom,14)
+            VStack(alignment:.trailing,spacing:16) {
+                if vc.isRecording {
+                    wechatBubble
+                        .transition(.scale(scale:0.78,anchor:.bottomTrailing).combined(with:.opacity))
+                }
+                if (!services.readerStatusBarHidden && !keyboardVisible) || vc.isRecording {
+                    holdButton
+                }
+            }
+            .padding(.horizontal,20)
+            .padding(.bottom,22)
         }
-        .animation(ACMotion.gentle,value:vc.isRecording)
-        .animation(ACMotion.gentle,value:cancelling)
-        .animation(ACMotion.gentle,value:vc.statusText)
+        .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottomTrailing)
+        .ignoresSafeArea(.keyboard,edges:.bottom)
+        .animation(.spring(response:0.28,dampingFraction:0.78),value:vc.isRecording)
+        .animation(.spring(response:0.24,dampingFraction:0.78),value:cancelling)
+        .animation(.spring(response:0.3,dampingFraction:0.75),value:vc.feedback)
         .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillShowNotification)) { _ in keyboardVisible = true }
         .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillHideNotification)) { _ in keyboardVisible = false }
     }
 
-    private var recordingHUD: some View {
-        let secs = max(0,Int(vc.duration))
-        return VStack(spacing:10) {
-            HStack {
-                Text(cancelling ? "松手取消" : "正在聆听…").font(.system(size:13.5,weight:.semibold)).foregroundStyle(cancelling ? Color.red : Color.ink)
-                Spacer()
-                Text(String(format:"%d:%02d",secs / 60,secs % 60)).font(.system(size:13,weight:.medium,design:.monospaced)).foregroundStyle(.secondary)
+    private var wechatBubble: some View {
+        let bubbleFill: Color = cancelling ? Color.red : Color.acPink
+        return VStack(alignment:.leading,spacing:12) {
+            if !vc.transcript.isEmpty && !cancelling {
+                Text(vc.transcript)
+                    .font(.editorial(16))
+                    .foregroundStyle(Color.white)
+                    .lineLimit(5)
+                    .frame(maxWidth:.infinity,alignment:.leading)
             }
             HStack(spacing:5) {
-                ForEach(0..<11,id:\.self) { i in
-                    let w = max(0.25,1 - abs(CGFloat(i) - 5) / 5 * 0.7)
-                    Capsule().fill(cancelling ? Color.red.opacity(0.75) : Color.acPink).frame(width:4,height:max(6,min(32,6 + vc.audioLevel * 30 * w)))
+                if cancelling {
+                    Image(systemName:"trash.fill")
+                        .font(.system(size:26,weight:.semibold))
+                        .foregroundStyle(.white)
+                        .scaleEffect(cancelling ? 1.08 : 0.85)
+                } else {
+                    ForEach(0..<13,id:\.self) { i in
+                        let center = 1 - abs(CGFloat(i) - 6) / 6 * 0.65
+                        let ripple = CGFloat(0.65 + 0.35 * sin(wavePhase + Double(i) * 0.55))
+                        let h = max(7,min(34,8 + (0.22 + vc.audioLevel * 0.95) * 28 * center * ripple))
+                        Capsule()
+                            .fill(Color.white.opacity(0.95))
+                            .frame(width:4,height:h)
+                            .animation(.easeOut(duration:0.09),value:vc.audioLevel)
+                    }
                 }
-            }.frame(height:32)
-            Text(vc.transcript.isEmpty ? "说出你的想法，松手即交由 DeepSeek 整理…" : vc.transcript)
-                .font(.editorial(15)).foregroundStyle(vc.transcript.isEmpty ? .secondary : Color.ink)
-                .lineLimit(5).frame(maxWidth:.infinity,minHeight:42,alignment:.topLeading)
-            Text(cancelling ? "松开手指即可放弃" : "↑ 上滑取消 · 松手发送").font(.system(size:12,weight:.medium)).foregroundStyle(cancelling ? Color.red : .secondary)
+            }
+            .frame(maxWidth:.infinity)
+            .frame(height:34)
         }
-        .padding(16).frame(maxWidth:420)
-        .background(.ultraThinMaterial,in:RoundedRectangle(cornerRadius:20,style:.continuous))
-        .overlay(RoundedRectangle(cornerRadius:20,style:.continuous).strokeBorder((cancelling ? Color.red : Color.acPink).opacity(0.38),lineWidth:1))
+        .padding(.horizontal,20)
+        .padding(.top,18)
+        .padding(.bottom,28)
+        .frame(width:cancelling ? 132 : (vc.transcript.isEmpty ? 200 : 284))
+        .background(bubbleFill,in:SpeechBubbleShape())
+        .shadow(color:bubbleFill.opacity(0.36),radius:18,y:8)
+        .scaleEffect(cancelling ? 0.92 : 1.0)
+        .rotationEffect(.degrees(cancelling ? -3 : 0))
+        .onAppear {
+            wavePhase = 0
+            withAnimation(.linear(duration:1.4).repeatForever(autoreverses:false)) { wavePhase = .pi * 2 }
+        }
     }
 
     private var holdButton: some View {
-        let active = vc.isRecording, bg: Color = active && cancelling ? .red : .acPink
-        return HStack(spacing:10) {
-            Image(systemName:active ? (cancelling ? "xmark" : "waveform") : "mic.fill").font(.system(size:22,weight:.semibold))
-            Text(active ? (cancelling ? "松手 取消" : "松手 发送") : "按住 说话").font(.system(size:18,weight:.semibold))
+        let active = vc.isRecording
+        let diameter: CGFloat = active ? 86 : 74
+        let bg: Color = {
+            if active { return cancelling ? .red : .acPink }
+            switch vc.feedback {
+            case .denied, .failed: return .orange
+            case .idle, .busy, .done: return .acPink
+            }
+        }()
+        let symbol: String = {
+            if active { return cancelling ? "xmark" : "waveform" }
+            switch vc.feedback {
+            case .done: return "checkmark"
+            case .denied: return "mic.slash.fill"
+            case .failed: return "exclamationmark"
+            case .idle, .busy: return "mic.fill"
+            }
+        }()
+
+        return ZStack {
+            if active && !cancelling {
+                Circle()
+                    .stroke(Color.acPink.opacity(0.35),lineWidth:3)
+                    .frame(width:diameter + 14 + vc.audioLevel * 18,height:diameter + 14 + vc.audioLevel * 18)
+                    .animation(.easeOut(duration:0.1),value:vc.audioLevel)
+            }
+            if vc.feedback == .busy && !active {
+                Circle()
+                    .trim(from:0.08,to:0.72)
+                    .stroke(Color.acPink.opacity(0.85),style:StrokeStyle(lineWidth:3.5,lineCap:.round))
+                    .frame(width:diameter + 12,height:diameter + 12)
+                    .rotationEffect(.degrees(spinAngle))
+                    .onAppear {
+                        spinAngle = 0
+                        withAnimation(.linear(duration:0.9).repeatForever(autoreverses:false)) { spinAngle = 360 }
+                    }
+            }
+            Image(systemName:symbol)
+                .font(.system(size:active ? 32 : 29,weight:.semibold))
+                .foregroundStyle(.white)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width:diameter,height:diameter)
+                .background(bg,in:Circle())
+                .overlay(Circle().strokeBorder(Color.white.opacity(active ? 0.35 : 0.2),lineWidth:1.5))
+                .shadow(color:bg.opacity(active ? 0.45 : 0.32),radius:active ? 20 : 12,y:6)
         }
-        .foregroundStyle(.white)
-        .frame(width:active ? 252 : 224,height:active ? 68 : 64)
-        .background(bg,in:Capsule())
-        .shadow(color:bg.opacity(active ? 0.45 : 0.3),radius:active ? 18 : 10,y:6)
-        .contentShape(Capsule())
+        .modifier(ShakeEffect(animatableData:CGFloat(vc.shakeTrigger)))
+        .animation(.easeInOut(duration:0.36),value:vc.shakeTrigger)
+        .contentShape(Circle())
         .gesture(DragGesture(minimumDistance:0).onChanged { v in
             if !pressing {
+                if let doneEntry = vc.consumeCompleted() {
+                    model.open(doneEntry,skipConfirmation:true)
+                    compactColumn = .detail
+                    return
+                }
                 pressing = true; cancelling = false
                 UIImpactFeedbackGenerator(style:.medium).impactOccurred()
                 vc.start()
@@ -267,30 +395,17 @@ struct VoiceCaptureOverlay: View {
             pressing = false; let drop = cancelling; cancelling = false
             guard vc.isRecording else { return }
             if drop { vc.cancel(); return }
-            let elapsed = vc.duration
+            let elapsed = vc.elapsed
             Task {
                 let text = await vc.finish()
-                if text.isEmpty { vc.showStatus(elapsed < 0.4 ? "按住时间太短" : "未识别到语音",seconds:2.5) }
-                else { UINotificationFeedbackGenerator().notificationOccurred(.success); vc.submit(text,model:model) }
+                if text.isEmpty || elapsed < 0.35 {
+                    vc.shakeReject()
+                } else {
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    vc.submit(text,model:model)
+                }
             }
         })
         .accessibilityIdentifier("voiceCaptureButton")
-    }
-
-    private func statusBar(_ text: String) -> some View {
-        HStack(spacing:10) {
-            if vc.statusBusy { ProgressView().controlSize(.small).tint(.acPink) }
-            else { Image(systemName:vc.statusEntry != nil ? "checkmark.circle.fill" : "mic.circle.fill").foregroundStyle(Color.acPink) }
-            Text(text).font(.system(size:13,weight:.medium)).foregroundStyle(Color.ink).lineLimit(2)
-            Spacer(minLength:4)
-            if let entry = vc.statusEntry {
-                Button("查看") { model.open(entry,skipConfirmation:true); compactColumn = .detail; vc.clearStatus() }
-                    .font(.system(size:13,weight:.semibold)).foregroundStyle(Color.acPink)
-            } else if !vc.statusBusy {
-                Button { vc.clearStatus() } label: { Image(systemName:"xmark").font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary) }
-            }
-        }
-        .padding(.horizontal,14).padding(.vertical,10).frame(maxWidth:400)
-        .background(.ultraThinMaterial,in:Capsule())
     }
 }

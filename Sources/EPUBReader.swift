@@ -6,6 +6,7 @@ import UIKit
 import CoreText
 #endif
 import WebKit
+import Metal
 
 struct EPUBQuickMetadata {
     let title: String
@@ -20,6 +21,15 @@ struct EPUBChapter: Identifiable, Equatable {
     let id: String
     let relativePath: String
     let title: String
+    let byteSize: Int
+
+    init(index: Int, id: String, relativePath: String, title: String, byteSize: Int = 1) {
+        self.index = index
+        self.id = id
+        self.relativePath = relativePath
+        self.title = title
+        self.byteSize = max(1, byteSize)
+    }
 }
 
 struct EPUBTOCItem: Identifiable, Equatable {
@@ -31,6 +41,10 @@ struct EPUBTOCItem: Identifiable, Equatable {
 }
 
 struct EPUBBook: Equatable {
+    static let readerEntryPath = "__acdian_reader__.html"
+
+    let bookID: String
+    let sourceURL: URL
     let title: String
     let author: String
     let publisher: String
@@ -38,7 +52,52 @@ struct EPUBBook: Equatable {
     let opfDirectory: String
     let chapters: [EPUBChapter]
     let toc: [EPUBTOCItem]
-    let unifiedHTMLPath: String
+    let totalByteWeight: Int
+    let spineWeights: [Double]
+    let stamp: String
+
+    var unifiedHTMLPath: String { Self.readerEntryPath }
+
+    func chapterAndFraction(for overallFraction: Double) -> (chapterIndex: Int, chapterFraction: Double) {
+        guard !chapters.isEmpty else { return (0, 0) }
+        let f = overallFraction.isFinite ? min(1, max(0, overallFraction)) : 0
+        var lo = 0
+        var hi = spineWeights.count - 1
+        var ans = 0
+        while lo <= hi {
+            let mid = (lo + hi) >> 1
+            if spineWeights[mid] <= f {
+                ans = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        let startW = spineWeights[ans]
+        let nextW = (ans + 1 < spineWeights.count) ? spineWeights[ans + 1] : 1.0
+        let span = max(1e-9, nextW - startW)
+        let localFrac = min(1, max(0, (f - startW) / span))
+        return (ans, localFrac)
+    }
+
+    func chapterIndex(forHref href: String) -> Int? {
+        let clean = EPUBParser.splitFragment(href).0.lowercased()
+        guard !clean.isEmpty else { return nil }
+        return chapters.first(where: { $0.relativePath.lowercased() == clean })?.index
+    }
+
+    func tieredSearchInput() -> TieredBookInput {
+        let url = sourceURL
+        let chapterList = chapters
+        let inputs = chapterList.map {
+            TieredChapterInput(index: $0.index, href: $0.relativePath, title: $0.title)
+        }
+        return TieredBookInput(bookID: bookID, stamp: stamp, chapters: inputs) { idx in
+            guard idx >= 0, idx < chapterList.count,
+                  let archive = try? EPUBArchiveIndex.cached(for: url) else { return nil }
+            return archive.data(for: chapterList[idx].relativePath)
+        }
+    }
 }
 
 enum EPUBFontFamily: String, CaseIterable, Codable, Identifiable {
@@ -128,7 +187,7 @@ final class EPUBFontLoader: ObservableObject {
         var rules: [String] = []
         for fam in targets {
             guard let face = fam.customFaceName, resolveLocalURL(for:fam) != nil else { continue }
-            rules.append("@font-face { font-family: \"\(face)\"; src: url(\"acdian-epub://book/__acdian_font__/\(fam.rawValue)?v=\(revision)\"); font-weight: 100 900; font-style: normal; font-display: swap; }")
+            rules.append("@font-face { font-family: \"\(face)\"; src: url(\"acdian-epub://book/__acdian_font__/\(fam.rawValue)?v=\(revision)\"); font-weight: 100 900; font-style: normal; font-display: block; }")
         }
         return rules.joined(separator:"\n")
     }
@@ -345,13 +404,14 @@ enum EPUBParser {
     }
 
     static func quickMetadata(at url: URL) -> EPUBQuickMetadata? {
-        guard let containerData = extractEntryData(epubURL:url,entryPath:"META-INF/container.xml"),
+        guard let archive = try? EPUBArchiveIndex.cached(for:url),
+              let containerData = archive.data(for:"META-INF/container.xml"),
               let opfPath = containerOPFPath(from:containerData),
-              let opfData = extractEntryData(epubURL:url,entryPath:opfPath) else { return nil }
+              let opfData = archive.data(for:opfPath) else { return nil }
         let opfDir = (opfPath as NSString).deletingLastPathComponent
         let parsed = OPFXMLParser.parse(data:opfData)
         let coverHref = resolveCoverHref(parsed:parsed)
-        let coverEntry = coverHref.map { joinPath(opfDir,$0) }
+        let coverEntry = coverHref.map { normalizePath(joinPath(opfDir,$0)) }
         return EPUBQuickMetadata(
             title:parsed.title,
             author:parsed.author,
@@ -362,27 +422,12 @@ enum EPUBParser {
     }
 
     static func openBook(at url: URL) throws -> EPUBBook {
-        let vals = try? url.resourceValues(forKeys:[.fileSizeKey,.contentModificationDateKey])
-        let stamp = "\(url.path)|\(vals?.fileSize ?? 0)|\(vals?.contentModificationDate?.timeIntervalSinceReferenceDate ?? 0)"
-        var h: UInt64 = 1469598103934665603
-        for b in stamp.utf8 { h = (h ^ UInt64(b)) &* 1099511628211 }
-        let key = String(format:"%016llx",h)
-        let caches = FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask).first ?? FileManager.default.temporaryDirectory
-        let dest = caches.appendingPathComponent("ACdian/epub/\(key)",isDirectory:true)
-        let marker = dest.appendingPathComponent(".acdian-extracted-v3")
-        if !FileManager.default.fileExists(atPath:marker.path) {
-            try? FileManager.default.removeItem(at:dest)
-            try FileManager.default.createDirectory(at:dest,withIntermediateDirectories:true)
-            try EPUBZipArchive.extractAll(at:url,to:dest)
-        }
-
-        let containerURL = dest.appendingPathComponent("META-INF/container.xml")
-        let containerData = try Data(contentsOf:containerURL)
-        guard let opfPath = containerOPFPath(from:containerData) else {
+        let archive = try EPUBArchiveIndex.cached(for:url)
+        guard let containerData = archive.data(for:"META-INF/container.xml"),
+              let opfPath = containerOPFPath(from:containerData),
+              let opfData = archive.data(for:opfPath) else {
             throw NSError(domain:"acdian.epub",code:2,userInfo:[NSLocalizedDescriptionKey:"无效的 EPUB 结构（缺少 OPF 索引）。"])
         }
-        let opfURL = dest.appendingPathComponent(opfPath)
-        let opfData = try Data(contentsOf:opfURL)
         let opfDir = (opfPath as NSString).deletingLastPathComponent
         let parsed = OPFXMLParser.parse(data:opfData)
 
@@ -395,7 +440,8 @@ enum EPUBParser {
             let idx = chapters.count
             pathToIndex[rel.lowercased()] = idx
             let fallback = ((decodedHref as NSString).lastPathComponent as NSString).deletingPathExtension
-            chapters.append(EPUBChapter(index:idx,id:idref,relativePath:rel,title:fallback))
+            let byteSize = max(1, archive.uncompressedSize(for:rel))
+            chapters.append(EPUBChapter(index:idx,id:idref,relativePath:rel,title:fallback,byteSize:byteSize))
         }
 
         var toc: [EPUBTOCItem] = []
@@ -404,7 +450,7 @@ enum EPUBParser {
             let ncxHref = ncxItem.href.removingPercentEncoding ?? ncxItem.href
             let ncxRel = normalizePath(joinPath(opfDir,ncxHref))
             let ncxDir = (ncxRel as NSString).deletingLastPathComponent
-            if let ncxData = try? Data(contentsOf:dest.appendingPathComponent(ncxRel)) {
+            if let ncxData = archive.data(for:ncxRel) {
                 let rawPoints = NCXXMLParser.parse(data:ncxData)
                 for (i, pt) in rawPoints.enumerated() {
                     let (filePart, frag) = splitFragment(pt.src)
@@ -420,7 +466,8 @@ enum EPUBParser {
             let navHref = navItem.href.removingPercentEncoding ?? navItem.href
             let navRel = normalizePath(joinPath(opfDir,navHref))
             let navDir = (navRel as NSString).deletingLastPathComponent
-            if let navText = try? String(contentsOf:dest.appendingPathComponent(navRel),encoding:.utf8) {
+            if let navData = archive.data(for:navRel),
+               let navText = String(data:navData,encoding:.utf8) ?? Optional(String(decoding:navData,as:UTF8.self)) {
                 let rawLinks = parseHTMLNavLinks(navText)
                 for (i, link) in rawLinks.enumerated() {
                     let (filePart, frag) = splitFragment(link.href)
@@ -438,68 +485,277 @@ enum EPUBParser {
             titleByChapter[item.chapterIndex] = item.title
         }
         let titledChapters = chapters.map { ch in
-            EPUBChapter(index:ch.index,id:ch.id,relativePath:ch.relativePath,title:titleByChapter[ch.index] ?? ch.title)
+            EPUBChapter(index:ch.index,id:ch.id,relativePath:ch.relativePath,title:titleByChapter[ch.index] ?? ch.title,byteSize:ch.byteSize)
         }
         if toc.isEmpty {
             toc = titledChapters.map { EPUBTOCItem(id:"ch-\($0.index)",title:$0.title,depth:0,chapterIndex:$0.index,fragment:nil) }
         }
 
-        let unifiedName = "__acdian_book__.html"
-        let unifiedURL = dest.appendingPathComponent(unifiedName)
-        if !FileManager.default.fileExists(atPath:unifiedURL.path) || !FileManager.default.fileExists(atPath:marker.path) {
-            let html = buildUnifiedBookHTML(chapters:titledChapters,root:dest,pathToIndex:pathToIndex)
-            try Data(html.utf8).write(to:unifiedURL,options:.atomic)
-            try? Data("2".utf8).write(to:marker)
+        let totalByteWeight = max(1, titledChapters.reduce(0) { $0 + max(1, $1.byteSize) })
+        var spineWeights: [Double] = []
+        spineWeights.reserveCapacity(titledChapters.count)
+        var accWeight = 0.0
+        for ch in titledChapters {
+            spineWeights.append(accWeight)
+            accWeight += Double(max(1, ch.byteSize)) / Double(totalByteWeight)
         }
 
+        let bookID = BookIdentity.computeBookID(for:url)
         let bookTitle = parsed.title.isEmpty ? BookStore.cleanFilenameTitle(url.deletingPathExtension().lastPathComponent) : parsed.title
         return EPUBBook(
+            bookID:bookID,
+            sourceURL:url,
             title:bookTitle,
             author:parsed.author,
             publisher:parsed.publisher,
-            extractedRoot:dest,
+            extractedRoot:url,
             opfDirectory:opfDir,
             chapters:titledChapters,
             toc:toc,
-            unifiedHTMLPath:unifiedName
+            totalByteWeight:totalByteWeight,
+            spineWeights:spineWeights,
+            stamp:archive.stamp
         )
     }
 
     private static let bodyExtractRegex = try? NSRegularExpression(pattern:#"<body\b[^>]*>([\s\S]*?)</body>"#,options:[.caseInsensitive])
+    private static let headExtractRegex = try? NSRegularExpression(pattern:#"<head\b[^>]*>([\s\S]*?)</head>"#,options:[.caseInsensitive])
+    private static let linkTagRegex = try? NSRegularExpression(pattern:#"<link\b([^>]*)/?>"#,options:[.caseInsensitive])
+    private static let styleTagRegex = try? NSRegularExpression(pattern:#"<style\b[^>]*>([\s\S]*?)</style>"#,options:[.caseInsensitive])
     private static let selfClosingNonVoidRegex = try? NSRegularExpression(pattern:#"<(a|div|span|p|section|h[1-6]|blockquote)\b([^>]*?)/>"#,options:[.caseInsensitive])
-    private static let attrURLRegex = try? NSRegularExpression(pattern:#"\b(src|href|xlink:href)\s*=\s*(["'])([^"']+)\2"#,options:[.caseInsensitive])
+    private static let attrURLRegex = try? NSRegularExpression(pattern:#"\b(src|href|xlink:href|poster)\s*=\s*(["'])([^"']+)\2"#,options:[.caseInsensitive])
     private static let idAttrRegex = try? NSRegularExpression(pattern:#"\b(id|name)\s*=\s*(["'])([^"']+)\2"#,options:[.caseInsensitive])
+    private static let imgTagRegex = try? NSRegularExpression(pattern:#"<img\b(?![^>]*\bdecoding\s*=)"#,options:[.caseInsensitive])
+    private static let cssCommentRegex = try? NSRegularExpression(pattern:#"/\*[\s\S]*?\*/"#,options:[])
+    private static let cssURLRegex = try? NSRegularExpression(pattern:#"url\(\s*(["']?)([^)"']+)\1\s*\)"#,options:[.caseInsensitive])
+    private static let cssViewportDeclRegex = try? NSRegularExpression(pattern:#"(?:min-|max-)?(?:width|height)\s*:\s*[^;{}]*\b\d+(?:\.\d+)?\s*v[wh]\b[^;{}]*;?"#,options:[.caseInsensitive])
+    private static let hrefAttrRegex = try? NSRegularExpression(pattern:#"\bhref\s*=\s*(["'])([^"']+)\1"#,options:[.caseInsensitive])
+    private static let relAttrRegex = try? NSRegularExpression(pattern:#"\brel\s*=\s*(["'])([^"']+)\1"#,options:[.caseInsensitive])
 
-    private static let imgTagRegex = try? NSRegularExpression(pattern:#"<img\b(?![^>]*\bloading\s*=)"#,options:[.caseInsensitive])
+    static func chapterPayloadObject(book: EPUBBook, archive: EPUBArchiveIndex, chapterIndex: Int, pathToIndex: [String:Int]? = nil) -> [String:Any]? {
+        guard chapterIndex >= 0, chapterIndex < book.chapters.count else { return nil }
+        let ch = book.chapters[chapterIndex]
+        guard let rawData = archive.data(for:ch.relativePath) else { return nil }
+        let rawHTML = String(data:rawData,encoding:.utf8) ?? String(decoding:rawData,as:UTF8.self)
+        let nsRaw = rawHTML as NSString
 
-    private static func buildUnifiedBookHTML(chapters: [EPUBChapter], root: URL, pathToIndex: [String:Int]) -> String {
-        var out = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Book</title></head><body><div id=\"ac-epub-viewport\"><div id=\"ac-epub-frame\"><div id=\"ac-epub-content\" class=\"ac-flow\">"
-        out.reserveCapacity(256_000)
-        for ch in chapters {
-            let fileURL = root.appendingPathComponent(ch.relativePath)
-            guard let rawData = try? Data(contentsOf:fileURL) else { continue }
-            let rawHTML = String(data:rawData,encoding:.utf8) ?? String(decoding:rawData,as:UTF8.self)
-            let nsRaw = rawHTML as NSString
-            var body: String
-            if let match = bodyExtractRegex?.firstMatch(in:rawHTML,range:NSRange(location:0,length:nsRaw.length)) {
-                body = nsRaw.substring(with:match.range(at:1))
-            } else {
-                body = rawHTML
+        var pathLookup = pathToIndex ?? [:]
+        if pathLookup.isEmpty {
+            pathLookup.reserveCapacity(book.chapters.count)
+            for item in book.chapters {
+                pathLookup[item.relativePath.lowercased()] = item.index
             }
-            if let scRegex = selfClosingNonVoidRegex {
-                body = scRegex.stringByReplacingMatches(in:body,range:NSRange(location:0,length:(body as NSString).length),withTemplate:"<$1$2></$1>")
-            }
-            let chDir = (ch.relativePath as NSString).deletingLastPathComponent
-            body = rewriteChapterAttributes(body,chapterIndex:ch.index,chapterDir:chDir,pathToIndex:pathToIndex)
-            let isCover = ch.index == 0 && (ch.relativePath.lowercased().contains("cover") || ch.title.contains("封面"))
-            if !isCover, let imgRegex = imgTagRegex {
-                body = imgRegex.stringByReplacingMatches(in:body,range:NSRange(location:0,length:(body as NSString).length),withTemplate:"<img loading=\"lazy\" decoding=\"async\"")
-            }
-            let cls = isCover ? "ac-chapter ac-cover-chapter" : "ac-chapter"
-            out += "<section class=\"\(cls)\" id=\"ac-ch-\(ch.index)\" data-chapter=\"\(ch.index)\"><div class=\"ac-ch-anchor\" id=\"ac-anchor-\(ch.index)\"></div>\(body)</section>\n"
         }
-        out += "</div></div></div></body></html>"
+
+        let chDir = (ch.relativePath as NSString).deletingLastPathComponent
+        var stylesheets: [String] = []
+        var rawCSSChunks: [String] = []
+        if let headMatch = headExtractRegex?.firstMatch(in:rawHTML,range:NSRange(location:0,length:nsRaw.length)) {
+            let headHTML = nsRaw.substring(with:headMatch.range(at:1))
+            let nsHead = headHTML as NSString
+            if let linkRegex = linkTagRegex {
+                for m in linkRegex.matches(in:headHTML,range:NSRange(location:0,length:nsHead.length)) {
+                    let attrs = nsHead.substring(with:m.range(at:1))
+                    let nsAttrs = attrs as NSString
+                    guard let hrefM = hrefAttrRegex?.firstMatch(in:attrs,range:NSRange(location:0,length:nsAttrs.length)) else { continue }
+                    let href = nsAttrs.substring(with:hrefM.range(at:2)).trimmingCharacters(in:.whitespacesAndNewlines)
+                    let relVal = relAttrRegex?.firstMatch(in:attrs,range:NSRange(location:0,length:nsAttrs.length)).map { nsAttrs.substring(with:$0.range(at:2)).lowercased() } ?? ""
+                    guard relVal.contains("stylesheet") || href.lowercased().hasSuffix(".css") else { continue }
+                    let decoded = href.removingPercentEncoding ?? href
+                    let resolved = normalizePath(joinPath(chDir,decoded))
+                    if !resolved.isEmpty {
+                        stylesheets.append("acdian-epub://book/\(encodeEntryPath(resolved))")
+                        if let cssData = archive.data(for:resolved) {
+                            let cssDir = (resolved as NSString).deletingLastPathComponent
+                            let cssText = String(data:cssData,encoding:.utf8) ?? String(decoding:cssData,as:UTF8.self)
+                            rawCSSChunks.append(rewriteCSSURLs(cssText,baseDir:cssDir))
+                        }
+                    }
+                }
+            }
+            if let styleRegex = styleTagRegex {
+                for m in styleRegex.matches(in:headHTML,range:NSRange(location:0,length:nsHead.length)) {
+                    let cssText = nsHead.substring(with:m.range(at:1))
+                    rawCSSChunks.append(rewriteCSSURLs(cssText,baseDir:chDir))
+                }
+            }
+        }
+
+        let scopedCSS = scopeChapterCSS(rawCSSChunks.joined(separator:"\n"),chapterIndex:chapterIndex)
+
+        var body: String
+        if let match = bodyExtractRegex?.firstMatch(in:rawHTML,range:NSRange(location:0,length:nsRaw.length)) {
+            body = nsRaw.substring(with:match.range(at:1))
+        } else {
+            body = rawHTML
+        }
+        if let scRegex = selfClosingNonVoidRegex {
+            body = scRegex.stringByReplacingMatches(in:body,range:NSRange(location:0,length:(body as NSString).length),withTemplate:"<$1$2></$1>")
+        }
+        body = rewriteChapterAttributes(body,chapterIndex:chapterIndex,chapterDir:chDir,pathToIndex:pathLookup)
+        let isCover = chapterIndex == 0 && (ch.relativePath.lowercased().contains("cover") || ch.title.contains("封面"))
+        if let imgRegex = imgTagRegex {
+            body = imgRegex.stringByReplacingMatches(in:body,range:NSRange(location:0,length:(body as NSString).length),withTemplate:"<img decoding=\"async\"")
+        }
+
+        return [
+            "chapterIndex": chapterIndex,
+            "href": ch.relativePath,
+            "title": ch.title,
+            "isCover": isCover,
+            "stylesheets": stylesheets,
+            "scopedCSS": scopedCSS,
+            "html": body
+        ]
+    }
+
+    static func chapterPayloadJSONData(book: EPUBBook, archive: EPUBArchiveIndex, chapterIndex: Int) -> Data? {
+        let cacheKey = "chjson:\(book.bookID):\(chapterIndex)"
+        if let hit = archive.cachedPayload(forKey:cacheKey) {
+            return hit
+        }
+        guard let obj = chapterPayloadObject(book:book,archive:archive,chapterIndex:chapterIndex),
+              let data = try? JSONSerialization.data(withJSONObject:obj) else {
+            return nil
+        }
+        archive.storePayload(data,forKey:cacheKey)
+        return data
+    }
+
+    private static func encodeEntryPath(_ path: String) -> String {
+        path.split(separator:"/")
+            .map { String($0).addingPercentEncoding(withAllowedCharacters:.urlPathAllowed) ?? String($0) }
+            .joined(separator:"/")
+    }
+
+    private static func rewriteCSSURLs(_ css: String, baseDir: String) -> String {
+        guard let regex = cssURLRegex else { return css }
+        let ns = css as NSString
+        let matches = regex.matches(in:css,range:NSRange(location:0,length:ns.length)).reversed()
+        let mutable = NSMutableString(string:css)
+        for m in matches {
+            let raw = ns.substring(with:m.range(at:2)).trimmingCharacters(in:.whitespacesAndNewlines)
+            if raw.isEmpty || raw.hasPrefix("http://") || raw.hasPrefix("https://") || raw.hasPrefix("data:") || raw.hasPrefix("acdian-epub://") {
+                continue
+            }
+            let (filePart, _) = splitFragment(raw)
+            let decoded = filePart.removingPercentEncoding ?? filePart
+            let resolved = normalizePath(joinPath(baseDir,decoded))
+            let encoded = encodeEntryPath(resolved)
+            mutable.replaceCharacters(in:m.range,with:"url(\"acdian-epub://book/\(encoded)\")")
+        }
+        return mutable as String
+    }
+
+    static func scopeChapterCSS(_ rawCSS: String, chapterIndex: Int) -> String {
+        guard !rawCSS.isEmpty else { return "" }
+        var css = rawCSS
+        if let commentRegex = cssCommentRegex {
+            css = commentRegex.stringByReplacingMatches(in:css,range:NSRange(location:0,length:(css as NSString).length),withTemplate:"")
+        }
+        if let vpRegex = cssViewportDeclRegex {
+            css = vpRegex.stringByReplacingMatches(in:css,range:NSRange(location:0,length:(css as NSString).length),withTemplate:"")
+        }
+        let scopePrefix = ".ac-chapter[data-chapter=\"\(chapterIndex)\"]"
+        return scopeCSSBlocks(css,scopePrefix:scopePrefix)
+    }
+
+    private static func scopeCSSBlocks(_ css: String, scopePrefix: String) -> String {
+        var out = ""
+        var i = css.startIndex
+        let end = css.endIndex
+        while i < end {
+            while i < end && (css[i].isWhitespace || css[i] == ";") { i = css.index(after:i) }
+            if i >= end { break }
+            if css[i] == "@" {
+                var headerEnd = i
+                var foundBrace = false
+                while headerEnd < end {
+                    let ch = css[headerEnd]
+                    if ch == "{" { foundBrace = true; break }
+                    if ch == ";" { break }
+                    headerEnd = css.index(after:headerEnd)
+                }
+                let header = String(css[i..<headerEnd]).trimmingCharacters(in:.whitespacesAndNewlines)
+                let lowerHeader = header.lowercased()
+                if !foundBrace {
+                    i = headerEnd < end ? css.index(after:headerEnd) : end
+                    if lowerHeader.hasPrefix("@font-face") {
+                        out += header + ";\n"
+                    }
+                    continue
+                }
+                let blockStart = css.index(after:headerEnd)
+                let blockEnd = matchingBrace(in:css,from:blockStart)
+                let inner = String(css[blockStart..<blockEnd])
+                i = blockEnd < end ? css.index(after:blockEnd) : end
+                if lowerHeader.hasPrefix("@page") {
+                    continue
+                } else if lowerHeader.hasPrefix("@font-face") || lowerHeader.hasPrefix("@keyframes") || lowerHeader.hasPrefix("@-webkit-keyframes") {
+                    out += "\(header) {\(inner)}\n"
+                } else if lowerHeader.hasPrefix("@media") || lowerHeader.hasPrefix("@supports") {
+                    let scopedInner = scopeCSSBlocks(inner,scopePrefix:scopePrefix)
+                    if !scopedInner.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                        out += "\(header) {\n\(scopedInner)}\n"
+                    }
+                }
+                continue
+            }
+
+            guard let braceIdx = css[i..<end].firstIndex(of:"{") else { break }
+            let rawSelector = String(css[i..<braceIdx]).trimmingCharacters(in:.whitespacesAndNewlines)
+            let blockStart = css.index(after:braceIdx)
+            let blockEnd = matchingBrace(in:css,from:blockStart)
+            let body = String(css[blockStart..<blockEnd]).trimmingCharacters(in:.whitespacesAndNewlines)
+            i = blockEnd < end ? css.index(after:blockEnd) : end
+            guard !rawSelector.isEmpty, !body.isEmpty else { continue }
+            let selectors = rawSelector.split(separator:",").compactMap { seg -> String? in
+                let cleaned = scopeSingleSelector(String(seg),scopePrefix:scopePrefix)
+                return cleaned
+            }
+            if !selectors.isEmpty {
+                out += "\(selectors.joined(separator:", ")) { \(body) }\n"
+            }
+        }
         return out
+    }
+
+    private static func matchingBrace(in s: String, from start: String.Index) -> String.Index {
+        var depth = 1
+        var idx = start
+        while idx < s.endIndex {
+            let ch = s[idx]
+            if ch == "{" { depth += 1 }
+            else if ch == "}" {
+                depth -= 1
+                if depth == 0 { return idx }
+            }
+            idx = s.index(after:idx)
+        }
+        return s.endIndex
+    }
+
+    private static func scopeSingleSelector(_ raw: String, scopePrefix: String) -> String? {
+        var sel = raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !sel.isEmpty else { return nil }
+        let stripped = sel.replacingOccurrences(of:#"^(?:html|body|:root)(?:[\s>+~]+(?:html|body|:root))*\b"#,with:"",options:[.regularExpression,.caseInsensitive])
+            .trimmingCharacters(in:.whitespacesAndNewlines)
+        let afterComb = stripped.replacingOccurrences(of:#"^[\s>+~]+"#,with:"",options:.regularExpression)
+            .trimmingCharacters(in:.whitespacesAndNewlines)
+        if stripped != sel {
+            if afterComb.isEmpty {
+                return nil
+            }
+            sel = afterComb
+        }
+        let lower = sel.lowercased()
+        if lower == "html" || lower == "body" || lower == ":root" || lower == "*" {
+            if lower == "*" {
+                return "\(scopePrefix) *"
+            }
+            return nil
+        }
+        return "\(scopePrefix) \(sel)"
     }
 
     private static func rewriteChapterAttributes(_ html: String, chapterIndex: Int, chapterDir: String, pathToIndex: [String:Int]) -> String {
@@ -524,31 +780,32 @@ enum EPUBParser {
                 let attr = ns.substring(with:m.range(at:1))
                 let quote = ns.substring(with:m.range(at:2))
                 let rawVal = ns.substring(with:m.range(at:3)).trimmingCharacters(in:.whitespacesAndNewlines)
-                if rawVal.isEmpty || rawVal.hasPrefix("http://") || rawVal.hasPrefix("https://") || rawVal.hasPrefix("mailto:") || rawVal.hasPrefix("data:") {
+                if rawVal.isEmpty || rawVal.hasPrefix("http://") || rawVal.hasPrefix("https://") || rawVal.hasPrefix("mailto:") || rawVal.hasPrefix("data:") || rawVal.hasPrefix("acdian-epub://") {
                     continue
                 }
                 if attr.lowercased() == "href" {
                     if rawVal.hasPrefix("#") {
                         let frag = String(rawVal.dropFirst())
-                        mutable.replaceCharacters(in:m.range,with:"href=\(quote)#ac-c\(chapterIndex)-\(frag)\(quote)")
+                        mutable.replaceCharacters(in:m.range,with:"href=\(quote)#ac-c\(chapterIndex)-\(frag)\(quote) data-ac-chapter=\(quote)\(chapterIndex)\(quote) data-ac-fragment=\(quote)\(frag)\(quote)")
                     } else {
                         let (filePart, frag) = splitFragment(rawVal)
                         let decoded = filePart.removingPercentEncoding ?? filePart
                         let resolved = normalizePath(joinPath(chapterDir,decoded))
                         if let targetCh = pathToIndex[resolved.lowercased()] {
                             let targetID = frag.map { "ac-c\(targetCh)-\($0)" } ?? "ac-ch-\(targetCh)"
-                            mutable.replaceCharacters(in:m.range,with:"href=\(quote)#\(targetID)\(quote)")
+                            let fragAttr = frag.map { " data-ac-fragment=\(quote)\($0)\(quote)" } ?? ""
+                            mutable.replaceCharacters(in:m.range,with:"href=\(quote)#\(targetID)\(quote) data-ac-chapter=\(quote)\(targetCh)\(quote)\(fragAttr)")
                         } else {
-                            let encoded = resolved.split(separator:"/").map { String($0).addingPercentEncoding(withAllowedCharacters:.urlPathAllowed) ?? String($0) }.joined(separator:"/")
-                            mutable.replaceCharacters(in:m.range,with:"href=\(quote)\(encoded)\(quote)")
+                            let encoded = encodeEntryPath(resolved)
+                            mutable.replaceCharacters(in:m.range,with:"href=\(quote)acdian-epub://book/\(encoded)\(quote)")
                         }
                     }
                 } else {
                     let (filePart, _) = splitFragment(rawVal)
                     let decoded = filePart.removingPercentEncoding ?? filePart
                     let resolved = normalizePath(joinPath(chapterDir,decoded))
-                    let encoded = resolved.split(separator:"/").map { String($0).addingPercentEncoding(withAllowedCharacters:.urlPathAllowed) ?? String($0) }.joined(separator:"/")
-                    mutable.replaceCharacters(in:m.range,with:"\(attr)=\(quote)\(encoded)\(quote)")
+                    let encoded = encodeEntryPath(resolved)
+                    mutable.replaceCharacters(in:m.range,with:"\(attr)=\(quote)acdian-epub://book/\(encoded)\(quote)")
                 }
             }
             current = mutable as String
@@ -773,6 +1030,7 @@ private final class NCXXMLParser: NSObject, XMLParserDelegate {
 }
 
 final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
+    var book: EPUBBook?
     var bookRoot: URL?
     var prefs = EPUBPreferences()
     var systemDark = false
@@ -780,10 +1038,12 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     var bookTitle = ""
     var uiLabels: [String:String] = [:]
     var initialFraction: Double = 0
+    var initialAnchor: SemanticAnchor?
     var initialSafeTop: Int = 0
     var initialSafeBot: Int = 0
     var initialChromeVisible: Bool = false
 
+    private var cachedFallbackBook: EPUBBook?
     private var activeTasks = Set<ObjectIdentifier>()
     private struct PendingTask: @unchecked Sendable { let task: WKURLSchemeTask }
     static let fontDataCache: NSCache<NSString, NSData> = {
@@ -792,17 +1052,48 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         return cache
     }()
 
+    private func resolveBookAndArchive() -> (EPUBBook, EPUBArchiveIndex)? {
+        if let book, let archive = try? EPUBArchiveIndex.cached(for:book.sourceURL) {
+            return (book, archive)
+        }
+        guard let root = bookRoot else { return nil }
+        if let cached = cachedFallbackBook, cached.sourceURL == root,
+           let archive = try? EPUBArchiveIndex.cached(for:root) {
+            return (cached, archive)
+        }
+        if let opened = try? EPUBParser.openBook(at:root),
+           let archive = try? EPUBArchiveIndex.cached(for:opened.sourceURL) {
+            cachedFallbackBook = opened
+            return (opened, archive)
+        }
+        return nil
+    }
+
+    private static func hasPathTraversal(_ url: URL, rawRelative: String) -> Bool {
+        if rawRelative.contains("\\") { return true }
+        let abs = url.absoluteString
+        let decodedAbs = abs.removingPercentEncoding ?? abs
+        let checkStr = decodedAbs.split(separator:"?",maxSplits:1).first.map(String.init) ?? decodedAbs
+        let components = checkStr.split(separator:"/",omittingEmptySubsequences:false).map(String.init)
+        if components.contains("..") { return true }
+        let relComps = rawRelative.split(separator:"/",omittingEmptySubsequences:false).map(String.init)
+        if relComps.contains("..") { return true }
+        return false
+    }
+
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
-        guard let reqURL = urlSchemeTask.request.url, let root = bookRoot else {
+        guard let reqURL = urlSchemeTask.request.url else {
             urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
             return
         }
         var rel = reqURL.path
-        if rel.hasPrefix("/") { rel.removeFirst() }
+        while rel.hasPrefix("/") { rel.removeFirst() }
         rel = rel.removingPercentEncoding ?? rel
+
         let taskID = ObjectIdentifier(urlSchemeTask as AnyObject)
         activeTasks.insert(taskID)
         let pending = PendingTask(task:urlSchemeTask)
+
         #if os(iOS)
         if rel.hasPrefix("__acdian_font__/") {
             let key = String(rel.dropFirst("__acdian_font__/".count))
@@ -837,66 +1128,119 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             return
         }
         #endif
-        let fileURL = root.appendingPathComponent(rel).standardizedFileURL
-        let rootStd = root.standardizedFileURL.path
-        guard fileURL.path.hasPrefix(rootStd + "/") || fileURL.path == rootStd else {
+
+        if Self.hasPathTraversal(reqURL,rawRelative:rel) {
             activeTasks.remove(taskID)
-            urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
+            urlSchemeTask.didFailWithError(URLError(.noPermissionsToReadFile))
             return
         }
-        let ext = fileURL.pathExtension.lowercased()
-        let isHTML = ext == "xhtml" || ext == "html" || ext == "htm"
-        let mime = isHTML ? "text/html" : Self.mimeType(for:ext)
+
         let snapPrefs = prefs
         let snapDark = systemDark
         let snapAccent = accentHex
         let snapTitle = bookTitle
         let snapLabels = uiLabels
         let snapFrac = initialFraction
+        let snapAnchor = initialAnchor
         let snapSafeTop = initialSafeTop
         let snapSafeBot = initialSafeBot
         let snapChrome = initialChromeVisible
+        let snapBook = book
+        let snapRoot = bookRoot
+
         DispatchQueue.global(qos:.userInitiated).async {
-            guard let rawData = try? Data(contentsOf:fileURL,options:.mappedIfSafe) else {
+            let resolvedPair: (EPUBBook, EPUBArchiveIndex)?
+            if let snapBook, let archive = try? EPUBArchiveIndex.cached(for:snapBook.sourceURL) {
+                resolvedPair = (snapBook, archive)
+            } else if let snapRoot,
+                      let opened = try? EPUBParser.openBook(at:snapRoot),
+                      let archive = try? EPUBArchiveIndex.cached(for:opened.sourceURL) {
+                resolvedPair = (opened, archive)
+            } else {
+                resolvedPair = nil
+            }
+
+            guard let (resolvedBook, archive) = resolvedPair else {
                 DispatchQueue.main.async {
                     guard self.activeTasks.remove(taskID) != nil else { return }
                     pending.task.didFailWithError(URLError(.fileDoesNotExist))
                 }
                 return
             }
-            let payload: Data
-            if isHTML {
-                let html = String(data:rawData,encoding:.utf8) ?? String(decoding:rawData,as:UTF8.self)
-                let injected = Self.injectReaderAssets(
-                    into:html,
+
+            if rel == EPUBBook.readerEntryPath || rel.isEmpty {
+                let effectiveTitle = snapTitle.isEmpty ? resolvedBook.title : snapTitle
+                let html = Self.buildReaderShellHTML(
+                    book:resolvedBook,
+                    archive:archive,
                     prefs:snapPrefs,
                     systemDark:snapDark,
                     accentHex:snapAccent,
-                    bookTitle:snapTitle,
+                    bookTitle:effectiveTitle,
                     uiLabels:snapLabels,
                     initialFraction:snapFrac,
+                    initialAnchor:snapAnchor,
                     initialSafeTop:snapSafeTop,
                     initialSafeBot:snapSafeBot,
                     initialChromeVisible:snapChrome
                 )
-                payload = Data(injected.utf8)
-            } else {
-                payload = rawData
-            }
-            DispatchQueue.main.async {
-                guard self.activeTasks.remove(taskID) != nil else { return }
-                if isHTML {
-                    let response = URLResponse(url:reqURL,mimeType:"text/html",expectedContentLength:payload.count,textEncodingName:"utf-8")
-                    pending.task.didReceive(response)
-                    pending.task.didReceive(payload)
-                    pending.task.didFinish()
-                } else {
-                    let headers = ["Content-Type":mime.hasPrefix("text/") ? "\(mime); charset=utf-8" : mime,"Cache-Control":"public, max-age=3600"]
-                    let response: URLResponse = HTTPURLResponse(url:reqURL,statusCode:200,httpVersion:"HTTP/1.1",headerFields:headers) ?? URLResponse(url:reqURL,mimeType:mime,expectedContentLength:payload.count,textEncodingName:mime.hasPrefix("text/") ? "utf-8" : nil)
+                let payload = Data(html.utf8)
+                DispatchQueue.main.async {
+                    guard self.activeTasks.remove(taskID) != nil else { return }
+                    let headers = ["Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"]
+                    let response = HTTPURLResponse(url:reqURL,statusCode:200,httpVersion:"HTTP/1.1",headerFields:headers)
+                        ?? URLResponse(url:reqURL,mimeType:"text/html",expectedContentLength:payload.count,textEncodingName:"utf-8")
                     pending.task.didReceive(response)
                     pending.task.didReceive(payload)
                     pending.task.didFinish()
                 }
+                return
+            }
+
+            if rel.hasPrefix("__acdian_chapter__/") {
+                let idxStr = String(rel.dropFirst("__acdian_chapter__/".count))
+                guard let chIdx = Int(idxStr),
+                      let payload = EPUBParser.chapterPayloadJSONData(book:resolvedBook,archive:archive,chapterIndex:chIdx) else {
+                    DispatchQueue.main.async {
+                        guard self.activeTasks.remove(taskID) != nil else { return }
+                        pending.task.didFailWithError(URLError(.fileDoesNotExist))
+                    }
+                    return
+                }
+                DispatchQueue.main.async {
+                    guard self.activeTasks.remove(taskID) != nil else { return }
+                    let headers = ["Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"]
+                    let response = HTTPURLResponse(url:reqURL,statusCode:200,httpVersion:"HTTP/1.1",headerFields:headers)
+                        ?? URLResponse(url:reqURL,mimeType:"application/json",expectedContentLength:payload.count,textEncodingName:"utf-8")
+                    pending.task.didReceive(response)
+                    pending.task.didReceive(payload)
+                    pending.task.didFinish()
+                }
+                return
+            }
+
+            let normalizedRel = EPUBParser.normalizePath(rel)
+            guard !normalizedRel.isEmpty,
+                  archive.contains(path:normalizedRel),
+                  let rawData = archive.data(for:normalizedRel) else {
+                DispatchQueue.main.async {
+                    guard self.activeTasks.remove(taskID) != nil else { return }
+                    pending.task.didFailWithError(URLError(.fileDoesNotExist))
+                }
+                return
+            }
+
+            let ext = (normalizedRel as NSString).pathExtension.lowercased()
+            let mime = Self.mimeType(for:ext)
+            DispatchQueue.main.async {
+                guard self.activeTasks.remove(taskID) != nil else { return }
+                let contentType = mime.hasPrefix("text/") ? "\(mime); charset=utf-8" : mime
+                let headers = ["Content-Type":contentType,"Cache-Control":"public, max-age=3600"]
+                let response = HTTPURLResponse(url:reqURL,statusCode:200,httpVersion:"HTTP/1.1",headerFields:headers)
+                    ?? URLResponse(url:reqURL,mimeType:mime,expectedContentLength:rawData.count,textEncodingName:mime.hasPrefix("text/") ? "utf-8" : nil)
+                pending.task.didReceive(response)
+                pending.task.didReceive(rawData)
+                pending.task.didFinish()
             }
         }
     }
@@ -906,7 +1250,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     func prefsJSON() -> String {
-        Self.prefsJSON(
+        let obj = Self.prefsDict(
             prefs:prefs,
             systemDark:systemDark,
             accentHex:accentHex,
@@ -917,9 +1261,12 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             initialSafeBot:initialSafeBot,
             initialChromeVisible:initialChromeVisible
         )
+        guard let data = try? JSONSerialization.data(withJSONObject:obj),
+              let str = String(data:data,encoding:.utf8) else { return "{}" }
+        return str
     }
 
-    private static func prefsJSON(
+    private static func prefsDict(
         prefs: EPUBPreferences,
         systemDark: Bool,
         accentHex: String,
@@ -929,9 +1276,9 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         initialSafeTop: Int,
         initialSafeBot: Int,
         initialChromeVisible: Bool
-    ) -> String {
+    ) -> [String:Any] {
         let pal = prefs.theme.palette(systemDark:systemDark)
-        let obj: [String:Any] = [
+        return [
             "bg": pal.bg,
             "ink": pal.ink,
             "heading": pal.heading,
@@ -958,25 +1305,32 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             "safeBot": initialSafeBot,
             "chromeVisible": initialChromeVisible
         ]
-        guard let data = try? JSONSerialization.data(withJSONObject:obj),
-              let str = String(data:data,encoding:.utf8) else { return "{}" }
-        return str
     }
 
-    private static func injectReaderAssets(
-        into html: String,
+    private static let cachedReaderCSS: String = loadReaderAsset("reader",ext:"css")
+    private static let cachedReaderJS: String = loadReaderAsset("reader",ext:"js")
+    private static func loadReaderAsset(_ name: String, ext: String) -> String {
+        guard let url = Bundle.main.url(forResource:name,withExtension:ext,subdirectory:"epub") ?? Bundle.main.url(forResource:name,withExtension:ext),
+              let text = try? String(contentsOf:url,encoding:.utf8) else { return "" }
+        return text
+    }
+
+    private static func buildReaderShellHTML(
+        book: EPUBBook,
+        archive: EPUBArchiveIndex,
         prefs: EPUBPreferences,
         systemDark: Bool,
         accentHex: String,
         bookTitle: String,
         uiLabels: [String:String],
         initialFraction: Double,
+        initialAnchor: SemanticAnchor?,
         initialSafeTop: Int,
         initialSafeBot: Int,
         initialChromeVisible: Bool
     ) -> String {
         let pal = prefs.theme.palette(systemDark:systemDark)
-        let initialJSON = prefsJSON(
+        var initialObj = prefsDict(
             prefs:prefs,
             systemDark:systemDark,
             accentHex:accentHex,
@@ -986,14 +1340,92 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             initialSafeTop:initialSafeTop,
             initialSafeBot:initialSafeBot,
             initialChromeVisible:initialChromeVisible
-        ).replacingOccurrences(of:"</",with:"<\\/")
+        )
+
+        let totalW = Double(max(1, book.totalByteWeight))
+        let spineArray: [[String:Any]] = book.chapters.enumerated().map { idx, ch in
+            let w = Double(max(1, ch.byteSize)) / totalW
+            let sw = idx < book.spineWeights.count ? book.spineWeights[idx] : 0
+            return [
+                "index": ch.index,
+                "href": ch.relativePath,
+                "title": ch.title,
+                "weight": w,
+                "startWeight": sw,
+                "byteSize": ch.byteSize
+            ]
+        }
+
+        let centerIndex: Int
+        if let anchor = initialAnchor {
+            if let byHref = book.chapterIndex(forHref:anchor.chapterHref) {
+                centerIndex = byHref
+            } else {
+                centerIndex = max(0, min(max(0, book.chapters.count - 1), anchor.chapterIndex))
+            }
+        } else if initialFraction > 0 && !book.chapters.isEmpty {
+            centerIndex = book.chapterAndFraction(for:initialFraction).chapterIndex
+        } else {
+            centerIndex = 0
+        }
+
+        var pathLookup: [String:Int] = [:]
+        pathLookup.reserveCapacity(book.chapters.count)
+        for ch in book.chapters {
+            pathLookup[ch.relativePath.lowercased()] = ch.index
+        }
+
+        var initialChapters: [[String:Any]] = []
+        if !book.chapters.isEmpty {
+            let winStart = max(0, centerIndex - 1)
+            let winEnd = min(book.chapters.count - 1, centerIndex + 1)
+            for idx in winStart...winEnd {
+                if let payload = EPUBParser.chapterPayloadObject(book:book,archive:archive,chapterIndex:idx,pathToIndex:pathLookup) {
+                    initialChapters.append(payload)
+                }
+            }
+        }
+
+        initialObj["bookID"] = book.bookID
+        initialObj["spine"] = spineArray
+        initialObj["initialWindow"] = [
+            "centerIndex": centerIndex,
+            "chapters": initialChapters
+        ]
+        if let anchor = initialAnchor {
+            initialObj["initialAnchor"] = [
+                "chapterHref": anchor.chapterHref,
+                "chapterIndex": centerIndex,
+                "cfi": anchor.cfi,
+                "textOffset": anchor.textOffset,
+                "quotePrefix": anchor.quotePrefix,
+                "quoteExact": anchor.quoteExact,
+                "chapterFraction": anchor.chapterFraction
+            ]
+        }
+
+        let initialJSON: String
+        if let data = try? JSONSerialization.data(withJSONObject:initialObj),
+           let str = String(data:data,encoding:.utf8) {
+            initialJSON = str.replacingOccurrences(of:"</",with:"<\\/")
+        } else {
+            initialJSON = "{}"
+        }
+
         #if os(iOS)
         let fontFaceRules = EPUBFontLoader.shared.fontFaceCSS(for:prefs.font)
         #else
         let fontFaceRules = ""
         #endif
-        let assets = """
+
+        let htmlClass = fontFaceRules.isEmpty ? "" : " class=\"ac-font-loading\""
+        return """
+        <!DOCTYPE html>
+        <html\(htmlClass)>
+        <head>
+        <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+        <title>\(escapeHTMLText(bookTitle))</title>
         <style id="acdian-epub-fonts">\(fontFaceRules)</style>
         <style id="acdian-epub-style">
         :root {
@@ -1012,1810 +1444,32 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           --ac-indent: \(prefs.firstLineIndent ? "2em" : "0");
           --ac-align: \(prefs.justify ? "justify" : "left");
         }
-        html, body {
-          background-color: var(--ac-bg) !important;
-          color: var(--ac-ink) !important;
-          margin: 0 !important;
-          padding: 0 !important;
-          -webkit-font-smoothing: antialiased;
-          text-rendering: auto;
-        }
-        html.ac-mode-paged, html.ac-mode-paged body {
-          width: 100vw !important;
-          height: 100vh !important;
-          overflow: hidden !important;
-          user-select: text;
-        }
-        html.ac-mode-scroll body {
-          overflow-y: auto !important;
-          overflow-x: hidden !important;
-          max-width: 760px !important;
-          margin: 0 auto !important;
-          padding: var(--ac-scroll-pad-y, 64px) var(--ac-scroll-pad-x, 48px) !important;
-          box-sizing: border-box !important;
-        }
-        #ac-epub-viewport {
-          position: fixed;
-          inset: 0;
-          overflow: hidden;
-          background: var(--ac-bg);
-        }
-        html.ac-mode-scroll #ac-epub-viewport {
-          position: static;
-          overflow: visible;
-        }
-        #ac-epub-frame {
-          position: absolute;
-          overflow: hidden;
-        }
-        html.ac-mode-scroll #ac-epub-frame {
-          position: static;
-          overflow: visible;
-        }
-        .ac-flow {
-          box-sizing: border-box;
-          font-family: var(--ac-font) !important;
-          font-size: var(--ac-font-size) !important;
-          font-weight: 500;
-          -webkit-text-stroke: 0.16px currentColor;
-          line-height: var(--ac-line-height) !important;
-          letter-spacing: var(--ac-letter-spacing) !important;
-          text-align: var(--ac-align) !important;
-          color: var(--ac-ink) !important;
-          word-break: break-word;
-          overflow-wrap: break-word;
-          hanging-punctuation: allow-end;
-          line-break: strict;
-        }
-        html.ac-mode-paged .ac-flow {
-          column-fill: auto;
-          will-change: transform;
-          transform: translate3d(0, 0, 0);
-        }
-        .ac-chapter {
-          break-before: column;
-          -webkit-column-break-before: always;
-        }
-        .ac-chapter:first-child {
-          break-before: auto;
-          -webkit-column-break-before: auto;
-        }
-        html.ac-mode-scroll .ac-chapter {
-          break-before: auto;
-          padding-bottom: 44px;
-          margin-bottom: 44px;
-          border-bottom: 1px solid var(--ac-faint);
-        }
-        .ac-ch-anchor {
-          height: 0;
-          margin: 0;
-          padding: 0;
-          overflow: hidden;
-          break-after: avoid;
-        }
-        .ac-flow *, .ac-flow p, .ac-flow div, .ac-flow span,
-        .ac-flow li, .ac-flow blockquote, .ac-flow td, .ac-flow th {
-          color: inherit !important;
-          background-color: transparent !important;
-          font-family: inherit !important;
-        }
-        .ac-flow div, .ac-flow li, .ac-flow blockquote, .ac-flow dd, .ac-flow dt {
-          line-height: var(--ac-line-height) !important;
-          orphans: 1 !important;
-          widows: 1 !important;
-        }
-        .ac-flow span, .ac-flow a, .ac-flow em, .ac-flow strong,
-        .ac-flow b, .ac-flow i, .ac-flow u, .ac-flow mark {
-          line-height: inherit !important;
-        }
-        .ac-flow strong, .ac-flow b {
-          font-weight: 700 !important;
-        }
-        .ac-flow sup, .ac-flow sub {
-          line-height: 0 !important;
-          font-size: 0.72em !important;
-        }
-        .ac-flow li, .ac-flow dd, .ac-flow blockquote {
-          font-size: var(--ac-font-size) !important;
-          letter-spacing: var(--ac-letter-spacing) !important;
-        }
-        .ac-flow p {
-          margin: 0 0 var(--ac-para-gap) 0 !important;
-          padding: 0 !important;
-          font-size: var(--ac-font-size) !important;
-          font-weight: 500 !important;
-          line-height: var(--ac-line-height) !important;
-          letter-spacing: var(--ac-letter-spacing) !important;
-          text-indent: var(--ac-indent) !important;
-          text-align: var(--ac-align) !important;
-          border: none !important;
-          orphans: 1 !important;
-          widows: 1 !important;
-          hanging-punctuation: allow-end;
-          line-break: strict;
-        }
-        html.ac-bold .ac-flow, html.ac-bold .ac-flow p, html.ac-bold .ac-flow li {
-          font-weight: 700 !important;
-          -webkit-text-stroke: 0.34px currentColor;
-        }
-        .ac-flow h1, .ac-flow h2, .ac-flow h3, .ac-flow h4, .ac-flow h5, .ac-flow h6 {
-          color: var(--ac-heading) !important;
-          background-color: transparent !important;
-          font-family: inherit !important;
-          font-weight: 700 !important;
-          -webkit-text-stroke: 0;
-          line-height: 1.42 !important;
-          margin: 0.4em 0 1.05em 0 !important;
-          padding: 0 !important;
-          text-indent: 0 !important;
-          text-align: left !important;
-          letter-spacing: 0.01em;
-          break-after: avoid;
-          -webkit-column-break-after: avoid;
-        }
-        .ac-flow h1 { font-size: 1.36em !important; }
-        .ac-flow h2 { font-size: 1.18em !important; }
-        .ac-flow h3 { font-size: 1.08em !important; }
-        .ac-cover-chapter h1 { margin: 0 !important; text-align: center !important; }
-        .ac-flow a {
-          color: var(--ac-heading) !important;
-          text-decoration: none;
-          border-bottom: 1px solid color-mix(in srgb, var(--ac-heading) 35%, transparent);
-        }
-        .ac-flow a.duokan-footnote {
-          border-bottom: none !important;
-        }
-        .ac-flow img, .ac-flow svg {
-          max-width: 100% !important;
-          max-height: calc(100vh - 136px) !important;
-          height: auto !important;
-          width: auto !important;
-          object-fit: contain !important;
-          display: block !important;
-          margin: 12px auto !important;
-          border-radius: 3px;
-          break-inside: avoid;
-          -webkit-column-break-inside: avoid;
-        }
-        .ac-cover-chapter img {
-          max-height: calc(100vh - 116px) !important;
-          margin: 0 auto !important;
-        }
-        .ac-flow a.duokan-footnote img, .ac-flow sup img {
-          display: inline-block !important;
-          width: 0.88em !important;
-          height: 0.88em !important;
-          max-height: none !important;
-          margin: 0 2px !important;
-          vertical-align: super !important;
-        }
-        .ac-flow blockquote {
-          margin: 1.05em 0 !important;
-          padding: 2px 0 2px 16px !important;
-          border-left: 2px solid var(--ac-faint) !important;
-          color: var(--ac-muted) !important;
-          text-indent: 0 !important;
-        }
-        .ac-flow blockquote p { text-indent: 0 !important; }
-        .ac-flow hr {
-          border: none;
-          border-top: 1px solid var(--ac-faint);
-          margin: 1.6em 0;
-        }
-        #ac-top-title {
-          position: fixed;
-          top: 20px;
-          left: 0;
-          right: 0;
-          text-align: center;
-          font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-          font-size: 11.5px;
-          font-weight: 500;
-          letter-spacing: 0.03em;
-          color: var(--ac-muted);
-          pointer-events: none;
-          z-index: 38;
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          padding: 0 160px;
-          transition: opacity 160ms ease;
-        }
-        .ac-page-num {
-          position: fixed;
-          bottom: 22px;
-          transform: translateX(-50%);
-          font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-          font-size: 11px;
-          font-weight: 500;
-          font-variant-numeric: tabular-nums;
-          color: var(--ac-muted);
-          pointer-events: none;
-          z-index: 15;
-          transition: opacity 160ms ease;
-        }
-        html.ac-chrome-shown #ac-top-title,
-        html.ac-chrome-shown .ac-page-num {
-          opacity: 0 !important;
-        }
-        html.ac-mode-scroll #ac-top-title,
-        html.ac-mode-scroll .ac-page-num { display: none !important; }
-
-        #ac-flip-rig {
-          position: fixed;
-          inset: 0;
-          z-index: 35;
-          display: none;
-          perspective: 2400px;
-          perspective-origin: 50% 50%;
-          pointer-events: none;
-        }
-        .ac-rig-under {
-          position: absolute;
-          top: 0;
-          bottom: 0;
-          overflow: hidden;
-          background: var(--ac-bg);
-        }
-        .ac-rig-shadow {
-          position: absolute;
-          inset: 0;
-          pointer-events: none;
-          opacity: 0;
-        }
-        #ac-rig-leaf {
-          position: absolute;
-          top: 0;
-          bottom: 0;
-          transform-origin: left center;
-          transform-style: preserve-3d;
-          -webkit-transform-style: preserve-3d;
-          will-change: transform;
-        }
-        .ac-leaf-face {
-          position: absolute;
-          inset: 0;
-          overflow: hidden;
-          background: var(--ac-bg);
-          backface-visibility: hidden;
-          -webkit-backface-visibility: hidden;
-        }
-        #ac-leaf-back {
-          transform: rotateY(180deg);
-          -webkit-transform: rotateY(180deg);
-        }
-        .ac-face-shade {
-          position: absolute;
-          inset: 0;
-          pointer-events: none;
-          opacity: 0;
-        }
-        .ac-face-title {
-          position: absolute;
-          top: 16px;
-          font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-          font-size: 11.5px;
-          letter-spacing: 0.03em;
-          color: var(--ac-muted);
-          white-space: nowrap;
-          pointer-events: none;
-        }
-        .ac-face-num {
-          position: absolute;
-          bottom: 18px;
-          transform: translateX(-50%);
-          font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-          font-size: 11px;
-          font-variant-numeric: tabular-nums;
-          color: var(--ac-muted);
-          pointer-events: none;
-        }
-        ::selection {
-          background: transparent !important;
-        }
-        #ac-hl-layer {
-          position: fixed;
-          inset: 0;
-          pointer-events: none;
-          z-index: 18;
-        }
-        .ac-hl-rect {
-          position: fixed;
-          border-radius: 3.5px;
-          background: rgba(224, 114, 146, 0.30);
-          mix-blend-mode: multiply;
-          pointer-events: none;
-          transition: box-shadow 220ms ease;
-        }
-        html.ac-dark .ac-hl-rect {
-          background: rgba(218, 108, 140, 0.32);
-          mix-blend-mode: normal;
-        }
-        .ac-hl-rect.ac-hl-flash {
-          box-shadow: 0 0 0 2px rgba(217, 107, 138, 0.72);
-        }
-        #ac-sel-layer {
-          position: fixed;
-          inset: 0;
-          pointer-events: none;
-          z-index: 20;
-        }
-        .ac-sel-rect {
-          position: fixed;
-          border-radius: 3.5px;
-          background: rgba(224, 114, 146, 0.24);
-          mix-blend-mode: multiply;
-          pointer-events: none;
-        }
-        html.ac-dark .ac-sel-rect {
-          background: rgba(218, 108, 140, 0.26);
-          mix-blend-mode: normal;
-        }
-        .ac-flow mark.ac-hl {
-          color: inherit !important;
-          background: transparent !important;
-          padding: 0 !important;
-          margin: 0 !important;
-          border: none !important;
-          cursor: pointer;
-        }
-        #ac-hl-pop {
-          position: fixed;
-          z-index: 60;
-          display: none;
-          flex-direction: column;
-          gap: 8px;
-          padding: 7px 10px;
-          border-radius: 10px;
-          background: rgba(252, 249, 243, 0.96);
-          border: 1px solid rgba(54, 47, 41, 0.12);
-          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
-          backdrop-filter: blur(14px);
-          -webkit-backdrop-filter: blur(14px);
-          font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-          font-size: 12px;
-          color: #2f2924;
-          user-select: none;
-          -webkit-user-select: none;
-        }
-        html.ac-dark #ac-hl-pop {
-          background: rgba(34, 33, 31, 0.96);
-          border-color: rgba(255, 255, 255, 0.14);
-          box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
-          color: #e6e3dc;
-        }
-        .ac-hl-row {
-          display: flex;
-          align-items: center;
-          gap: 7px;
-        }
-        .ac-hl-dot {
-          width: 18px;
-          height: 18px;
-          border-radius: 50%;
-          border: 1.5px solid rgba(0, 0, 0, 0.14);
-          cursor: pointer;
-          padding: 0;
-          transition: transform 110ms ease, box-shadow 110ms ease;
-        }
-        .ac-hl-dot:hover { transform: scale(1.12); }
-        .ac-hl-dot.active { box-shadow: 0 0 0 2px var(--ac-heading); }
-        .ac-hl-dot[data-c="pink"]   { background: #d96b8a; }
-        .ac-hl-sep {
-          width: 1px;
-          height: 15px;
-          background: rgba(128, 120, 110, 0.25);
-          margin: 0 2px;
-        }
-        .ac-hl-btn {
-          border: none;
-          background: transparent;
-          color: inherit;
-          font-size: 11.5px;
-          padding: 3px 7px;
-          border-radius: 6px;
-          cursor: pointer;
-          white-space: nowrap;
-        }
-        .ac-hl-btn:hover { background: rgba(128, 120, 110, 0.14); }
-        .ac-hl-btn.danger { color: #c94545; }
-        .ac-hl-note-wrap {
-          display: flex;
-          align-items: center;
-          gap: 6px;
-        }
-        .ac-hl-note-input {
-          width: 210px;
-          padding: 4px 8px;
-          border-radius: 6px;
-          border: 1px solid rgba(128, 120, 110, 0.28);
-          background: rgba(255, 255, 255, 0.72);
-          color: inherit;
-          font-size: 12px;
-          outline: none;
-        }
-        html.ac-dark .ac-hl-note-input {
-          background: rgba(255, 255, 255, 0.08);
-        }
+        \(cachedReaderCSS)
         </style>
+        </head>
+        <body>
+        <div id="ac-epub-viewport"><div id="ac-epub-frame"><div id="ac-epub-content" class="ac-flow"></div></div></div>
+        <script>window.__ACDIAN_EPUB_INITIAL__ = \(initialJSON);</script>
         <script id="acdian-epub-bridge">
-        (function(){
-          var state = {
-            prefs: \(initialJSON),
-            spreadIndex: 0,
-            spreadCount: 1,
-            totalCols: 1,
-            isSpread: true,
-            padX: 86,
-            topY: 54,
-            botY: 50,
-            gap: 120,
-            colW: 500,
-            colStep: 620,
-            frameW: 1120,
-            frameH: 700,
-            vw: 1280,
-            vh: 800,
-            chapters: [],
-            chStartCol: [],
-            animFrame: 0,
-            flipping: false,
-            wheelLockUntil: 0,
-            wheelAccum: 0,
-            chromeShown: false,
-            chromeVisible: false,
-            prefsRaf: 0,
-            highlights: [],
-            pendingSel: null,
-            activeHlId: null
-          };
-
-          var post = function(msg){
-            window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.acdianEpub && window.webkit.messageHandlers.acdianEpub.postMessage(msg);
-          };
-
-          var els = {};
-
-          function ensureShell() {
-            if (els.content) return;
-            var body = document.body;
-            if (!body) return;
-            var viewport = document.getElementById('ac-epub-viewport');
-            var frame = document.getElementById('ac-epub-frame');
-            var content = document.getElementById('ac-epub-content');
-            if (!viewport || !frame || !content) {
-              content = document.createElement('div');
-              content.id = 'ac-epub-content';
-              content.className = 'ac-flow';
-              while (body.firstChild) content.appendChild(body.firstChild);
-
-              frame = document.createElement('div');
-              frame.id = 'ac-epub-frame';
-              frame.appendChild(content);
-
-              viewport = document.createElement('div');
-              viewport.id = 'ac-epub-viewport';
-              viewport.appendChild(frame);
-              body.appendChild(viewport);
-            }
-
-            var topTitle = document.createElement('div');
-            topTitle.id = 'ac-top-title';
-
-            var numLeft = document.createElement('div');
-            numLeft.id = 'ac-num-left';
-            numLeft.className = 'ac-page-num';
-
-            var numRight = document.createElement('div');
-            numRight.id = 'ac-num-right';
-            numRight.className = 'ac-page-num';
-
-            var rig = document.createElement('div');
-            rig.id = 'ac-flip-rig';
-            rig.innerHTML =
-              '<div id="ac-under-left" class="ac-rig-under"><div class="ac-face-body"></div><div class="ac-rig-shadow" id="ac-sh-left"></div></div>' +
-              '<div id="ac-under-right" class="ac-rig-under"><div class="ac-face-body"></div><div class="ac-rig-shadow" id="ac-sh-right"></div></div>' +
-              '<div id="ac-rig-leaf">' +
-                '<div id="ac-leaf-front" class="ac-leaf-face"><div class="ac-face-body"></div><div class="ac-face-shade" id="ac-sh-front"></div></div>' +
-                '<div id="ac-leaf-back" class="ac-leaf-face"><div class="ac-face-body"></div><div class="ac-face-shade" id="ac-sh-back"></div></div>' +
-              '</div>';
-
-            var hlLayer = document.createElement('div');
-            hlLayer.id = 'ac-hl-layer';
-
-            var selLayer = document.createElement('div');
-            selLayer.id = 'ac-sel-layer';
-
-            var hlPop = document.createElement('div');
-            hlPop.id = 'ac-hl-pop';
-
-            body.appendChild(topTitle);
-            body.appendChild(numLeft);
-            body.appendChild(numRight);
-            body.appendChild(hlLayer);
-            body.appendChild(selLayer);
-            body.appendChild(rig);
-            body.appendChild(hlPop);
-
-            els = {
-              viewport: viewport,
-              frame: frame,
-              content: content,
-              topTitle: topTitle,
-              numLeft: numLeft,
-              numRight: numRight,
-              hlLayer: hlLayer,
-              selLayer: selLayer,
-              rig: rig,
-              hlPop: hlPop,
-              underLeft: document.getElementById('ac-under-left'),
-              underRight: document.getElementById('ac-under-right'),
-              shLeft: document.getElementById('ac-sh-left'),
-              shRight: document.getElementById('ac-sh-right'),
-              leaf: document.getElementById('ac-rig-leaf'),
-              leafFront: document.getElementById('ac-leaf-front'),
-              leafBack: document.getElementById('ac-leaf-back'),
-              shFront: document.getElementById('ac-sh-front'),
-              shBack: document.getElementById('ac-sh-back')
-            };
-            state.chapters = Array.prototype.slice.call(content.querySelectorAll('section.ac-chapter'));
-          }
-
-          function applyCSSVars() {
-            var p = state.prefs;
-            var r = document.documentElement.style;
-            r.setProperty('--ac-bg', p.bg || '#EFE3CE');
-            r.setProperty('--ac-ink', p.ink || '#362F29');
-            r.setProperty('--ac-heading', p.heading || '#486B83');
-            r.setProperty('--ac-muted', p.muted || '#8A7B68');
-            r.setProperty('--ac-faint', p.faint || 'rgba(54,47,41,0.12)');
-            r.setProperty('--ac-accent', p.accent || '#d93b86');
-            r.setProperty('--ac-font', p.font || '"Songti SC", Georgia, serif');
-            r.setProperty('--ac-font-size', (p.fontSize || 18) + 'px');
-            r.setProperty('--ac-line-height', String(p.lineHeight || 1.92));
-            r.setProperty('--ac-letter-spacing', (p.letterSpacing || 0) + 'em');
-            r.setProperty('--ac-para-gap', (p.paragraphSpacing || 1.02) + 'em');
-            r.setProperty('--ac-margin-x', (p.margin || 86) + 'px');
-            r.setProperty('--ac-indent', p.indent ? '2em' : '0');
-            r.setProperty('--ac-align', p.justify ? 'justify' : 'left');
-            document.documentElement.classList.toggle('ac-dark', !!p.dark);
-            document.documentElement.classList.toggle('ac-bold', !!p.bold);
-            if (els.topTitle) els.topTitle.textContent = p.bookTitle || '';
-          }
-
-          function layoutContent(keepFraction) {
-            ensureShell();
-            if (!els.content) return;
-            cancelFlip();
-            var p = state.prefs;
-            var paged = p.layout !== 'scroll';
-            var vw = Math.max(320, window.innerWidth);
-            var vh = Math.max(260, window.innerHeight);
-            state.vw = vw;
-            state.vh = vh;
-            var spread = paged && p.layout === 'spread' && vw >= 980;
-            state.isSpread = spread;
-            document.documentElement.classList.toggle('ac-mode-paged', paged);
-            document.documentElement.classList.toggle('ac-mode-scroll', !paged);
-
-            var baseVMargin = p.verticalMargin || 96;
-            if (!paged) {
-              var scrollMargin = p.margin || 96;
-              var scrollPadX = vw < 740 ? (scrollMargin <= 70 ? 24 : (scrollMargin >= 120 ? 52 : 36)) : Math.max(40, Math.round(scrollMargin * 0.72));
-              var safeTopS = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-top') || '0', 10) || 0;
-              var safeBotS = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-bottom') || '0', 10) || 0;
-              var baseBandS = Math.max(safeTopS, safeBotS, vw < 740 ? 44 : 36);
-              var vExtraS = baseVMargin <= 70 ? 18 : (baseVMargin >= 120 ? 52 : 34);
-              var scrollPadY = baseBandS + vExtraS;
-              document.documentElement.style.setProperty('--ac-scroll-pad-x', scrollPadX + 'px');
-              document.documentElement.style.setProperty('--ac-scroll-pad-y', scrollPadY + 'px');
-              els.frame.removeAttribute('style');
-              els.content.removeAttribute('style');
-              state.spreadIndex = 0;
-              state.spreadCount = 1;
-              state.totalCols = 1;
-              if (typeof keepFraction === 'number' && keepFraction > 0) {
-                var maxY = Math.max(0, document.documentElement.scrollHeight - vh);
-                window.scrollTo(0, Math.round(maxY * keepFraction));
-              }
-              renderHighlightOverlay();
-              reportMetrics();
-              return;
-            }
-
-            var vExtra = baseVMargin <= 70 ? 12 : (baseVMargin >= 120 ? 38 : 24);
-            var topY = 52 + vExtra;
-            var botY = 44 + vExtra;
-            if (vw < 740) {
-              var rawSafeTop = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-top') || '0', 10) || 0;
-              var rawSafeBot = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-bottom') || '0', 10) || 0;
-              var safeTop = rawSafeTop > 0 ? rawSafeTop : (vh >= 780 ? 54 : 20);
-              var safeBot = rawSafeBot > 0 ? rawSafeBot : (vh >= 780 ? 34 : 0);
-              var gapHud = baseVMargin <= 70 ? 8 : (baseVMargin >= 120 ? 36 : 20);
-              topY = safeTop + 42 + gapHud;
-              botY = safeBot + 50 + gapHud;
-              if (els.topTitle) {
-                els.topTitle.style.top = Math.round(safeTop + 15) + 'px';
-                els.topTitle.style.padding = '0 64px';
-              }
-              if (els.numLeft) {
-                els.numLeft.style.bottom = Math.round(safeBot + 18) + 'px';
-              }
-            } else if (els.topTitle) {
-              els.topTitle.style.padding = '0 160px';
-            }
-            var rawFrameH = Math.max(160, vh - topY - botY);
-            var linePx = Math.max(12, (p.fontSize || 18) * (p.lineHeight || 1.92));
-            var linesFit = Math.max(4, Math.floor(rawFrameH / linePx));
-            var frameH = Math.round(linesFit * linePx);
-            var extraSlack = Math.max(0, rawFrameH - frameH);
-            if (extraSlack > 0) {
-              var addTop = Math.floor(extraSlack / 2);
-              topY += addTop;
-              botY += (extraSlack - addTop);
-            }
-            var baseMargin = p.margin || 86;
-            var padX, gap, colW, frameW;
-            if (spread) {
-              padX = Math.round(Math.max(40, Math.min(vw * 0.12, baseMargin * (vw / 1280))));
-              var usable = vw - padX * 2;
-              gap = Math.round(Math.max(68, Math.min(usable * 0.14, padX * 1.42)));
-              if ((usable - gap) % 2 !== 0) gap += 1;
-              colW = Math.max(180, (usable - gap) / 2);
-              frameW = colW * 2 + gap;
-            } else if (vw < 740) {
-              var mobileMargin = baseMargin <= 70 ? 24 : (baseMargin >= 120 ? 52 : 36);
-              padX = mobileMargin;
-              colW = Math.max(180, vw - padX * 2);
-              gap = 40;
-              frameW = colW;
-            } else {
-              var targetCol = Math.min(680, vw - Math.max(64, baseMargin));
-              colW = Math.max(220, Math.round(targetCol));
-              padX = Math.floor((vw - colW) / 2);
-              gap = 80;
-              frameW = colW;
-            }
-
-            state.padX = padX;
-            state.topY = topY;
-            state.botY = botY;
-            state.gap = gap;
-            state.colW = colW;
-            state.colStep = colW + gap;
-            state.frameW = frameW;
-            state.frameH = frameH;
-
-            els.frame.style.left = padX + 'px';
-            els.frame.style.top = topY + 'px';
-            els.frame.style.width = frameW + 'px';
-            els.frame.style.height = frameH + 'px';
-
-            els.content.style.width = frameW + 'px';
-            els.content.style.height = frameH + 'px';
-            els.content.style.columnWidth = colW + 'px';
-            els.content.style.columnGap = gap + 'px';
-            els.content.style.transition = 'none';
-            els.content.style.transform = 'translate3d(0, 0, 0)';
-
-            var scrollW = els.content.scrollWidth;
-            state.lastScrollW = scrollW;
-            var totalCols = Math.max(1, Math.round((scrollW + gap) / state.colStep));
-            state.totalCols = totalCols;
-            state.spreadCount = spread ? Math.max(1, Math.ceil(totalCols / 2)) : totalCols;
-
-            var frameLeft = els.frame.getBoundingClientRect().left;
-            state.chStartCol = state.chapters.map(function(sec){
-              var anchor = sec.firstElementChild || sec;
-              var r = anchor.getBoundingClientRect();
-              return Math.max(0, Math.min(totalCols - 1, Math.round((r.left - frameLeft) / state.colStep)));
-            });
-
-            if (typeof keepFraction === 'number') {
-              var targetColIdx = Math.round(keepFraction * Math.max(0, totalCols - 1));
-              state.spreadIndex = spread ? Math.floor(targetColIdx / 2) : targetColIdx;
-            }
-            state.spreadIndex = Math.max(0, Math.min(state.spreadCount - 1, state.spreadIndex));
-            syncStaticSpread();
-            reportMetrics();
-          }
-
-          function syncStaticSpread() {
-            if (state.prefs.layout === 'scroll' || !els.content) return;
-            clearSelOverlay();
-            var leftCol = state.isSpread ? state.spreadIndex * 2 : state.spreadIndex;
-            var x = -leftCol * state.colStep;
-            els.content.style.transition = 'none';
-            els.content.style.transform = 'translate3d(' + x + 'px, 0, 0)';
-            updatePageNumbers(leftCol);
-            renderHighlightOverlay();
-          }
-
-          function updatePageNumbers(leftCol) {
-            if (!els.numLeft || !els.numRight) return;
-            if (state.isSpread) {
-              els.numLeft.style.left = (state.padX + state.colW / 2) + 'px';
-              els.numLeft.textContent = String(leftCol + 1);
-              els.numLeft.style.display = 'block';
-              var rightCol = leftCol + 1;
-              if (rightCol < state.totalCols) {
-                els.numRight.style.left = (state.vw - state.padX - state.colW / 2) + 'px';
-                els.numRight.textContent = String(rightCol + 1);
-                els.numRight.style.display = 'block';
-              } else {
-                els.numRight.style.display = 'none';
-              }
-            } else {
-              els.numLeft.style.left = (state.vw / 2) + 'px';
-              els.numLeft.textContent = state.vw < 740 ? ((leftCol + 1) + ' / ' + state.totalCols) : String(leftCol + 1);
-              els.numLeft.style.display = 'block';
-              els.numRight.style.display = 'none';
-            }
-          }
-
-          function chapterForCol(col) {
-            var arr = state.chStartCol;
-            if (!arr.length) return 0;
-            var lo = 0, hi = arr.length - 1, ans = 0;
-            while (lo <= hi) {
-              var mid = (lo + hi) >> 1;
-              if (arr[mid] <= col) { ans = mid; lo = mid + 1; }
-              else hi = mid - 1;
-            }
-            return ans;
-          }
-
-          function populateFace(container, colIndex, isLeftHalf) {
-            var holder = container.querySelector('.ac-face-body');
-            if (!holder) return;
-            holder.replaceChildren();
-            if (colIndex < 0 || colIndex >= state.totalCols) return;
-            var chIdx = chapterForCol(colIndex);
-            var sec = state.chapters[chIdx];
-            if (!sec) return;
-            var localCol = Math.max(0, colIndex - state.chStartCol[chIdx]);
-
-            var clip = document.createElement('div');
-            clip.style.position = 'absolute';
-            clip.style.top = state.topY + 'px';
-            clip.style.height = state.frameH + 'px';
-            clip.style.width = state.colW + 'px';
-            clip.style.overflow = 'hidden';
-            if (state.isSpread) {
-              clip.style.left = (isLeftHalf ? state.padX : (state.gap / 2)) + 'px';
-            } else {
-              clip.style.left = state.padX + 'px';
-            }
-
-            var flow = document.createElement('div');
-            flow.className = 'ac-flow';
-            flow.style.width = state.colW + 'px';
-            flow.style.height = state.frameH + 'px';
-            flow.style.columnWidth = state.colW + 'px';
-            flow.style.columnGap = state.gap + 'px';
-            flow.style.columnFill = 'auto';
-            flow.style.transform = 'translate3d(' + (-localCol * state.colStep) + 'px, 0, 0)';
-            var clone = sec.cloneNode(true);
-            clone.style.breakBefore = 'auto';
-            clone.style.webkitColumnBreakBefore = 'auto';
-            flow.appendChild(clone);
-            clip.appendChild(flow);
-            holder.appendChild(clip);
-
-            var num = document.createElement('div');
-            num.className = 'ac-face-num';
-            num.textContent = String(colIndex + 1);
-            if (state.isSpread) {
-              num.style.left = (isLeftHalf ? (state.padX + state.colW / 2) : ((state.gap / 2) + state.colW / 2)) + 'px';
-            } else {
-              num.style.left = (state.vw / 2) + 'px';
-            }
-            holder.appendChild(num);
-          }
-
-          function setupFlipRig(fromSpread, toSpread) {
-            var forward = toSpread > fromSpread;
-            var halfW = state.vw / 2;
-            if (state.isSpread) {
-              els.underLeft.style.display = 'block';
-              els.underLeft.style.left = '0px';
-              els.underLeft.style.width = halfW + 'px';
-              els.underRight.style.left = halfW + 'px';
-              els.underRight.style.width = halfW + 'px';
-              els.leaf.style.left = halfW + 'px';
-              els.leaf.style.width = halfW + 'px';
-              els.leafBack.style.display = 'block';
-
-              if (forward) {
-                var oL = fromSpread * 2, oR = oL + 1;
-                var nL = toSpread * 2, nR = nL + 1;
-                populateFace(els.underLeft, oL, true);
-                populateFace(els.underRight, nR, false);
-                populateFace(els.leafFront, oR, false);
-                populateFace(els.leafBack, nL, true);
-              } else {
-                var curL = fromSpread * 2, curR = curL + 1;
-                var prvL = toSpread * 2, prvR = prvL + 1;
-                populateFace(els.underLeft, prvL, true);
-                populateFace(els.underRight, curR, false);
-                populateFace(els.leafFront, prvR, false);
-                populateFace(els.leafBack, curL, true);
-              }
-            } else {
-              els.underLeft.style.display = 'none';
-              els.underRight.style.left = '0px';
-              els.underRight.style.width = state.vw + 'px';
-              els.leaf.style.left = '0px';
-              els.leaf.style.width = state.vw + 'px';
-              els.leafBack.style.display = 'none';
-
-              if (forward) {
-                populateFace(els.underRight, toSpread, false);
-                populateFace(els.leafFront, fromSpread, false);
-              } else {
-                populateFace(els.underRight, fromSpread, false);
-                populateFace(els.leafFront, toSpread, false);
-              }
-            }
-            els.rig.style.display = 'block';
-          }
-
-          function renderFlipAngle(angleDeg) {
-            var dark = !!state.prefs.dark;
-            if (state.isSpread) {
-              els.leaf.style.transform = 'rotateY(' + angleDeg.toFixed(2) + 'deg)';
-              els.leaf.style.opacity = '1';
-              var rad = Math.abs(angleDeg) * Math.PI / 180;
-              var lift = Math.sin(rad);
-              var cosV = Math.cos(rad);
-              if (cosV >= 0) {
-                var shAlpha = (lift * (dark ? 0.42 : 0.16)).toFixed(3);
-                var reach = Math.round(18 + cosV * 82);
-                els.shRight.style.opacity = '1';
-                els.shRight.style.background = 'linear-gradient(90deg, rgba(0,0,0,' + shAlpha + ') 0%, rgba(0,0,0,0) ' + reach + '%)';
-                els.shLeft.style.opacity = '0';
-              } else {
-                var lAlpha = (lift * (dark ? 0.42 : 0.16)).toFixed(3);
-                var lReach = Math.round(18 + (-cosV) * 82);
-                els.shLeft.style.opacity = '1';
-                els.shLeft.style.background = 'linear-gradient(270deg, rgba(0,0,0,' + lAlpha + ') 0%, rgba(0,0,0,0) ' + lReach + '%)';
-                els.shRight.style.opacity = '0';
-              }
-              var curlShade = (lift * (dark ? 0.28 : 0.11)).toFixed(3);
-              var curlHi = (lift * (dark ? 0.08 : 0.22)).toFixed(3);
-              els.shFront.style.opacity = '1';
-              els.shFront.style.background = 'linear-gradient(90deg, rgba(0,0,0,' + curlShade + ') 0%, rgba(255,255,255,' + curlHi + ') 18%, rgba(0,0,0,0) 55%)';
-              els.shBack.style.opacity = '1';
-              els.shBack.style.background = 'linear-gradient(270deg, rgba(0,0,0,' + curlShade + ') 0%, rgba(255,255,255,' + curlHi + ') 18%, rgba(0,0,0,0) 55%)';
-            } else {
-              var clamped = Math.max(-112, Math.min(0, angleDeg));
-              els.leaf.style.transform = 'rotateY(' + clamped.toFixed(2) + 'deg)';
-              var t = Math.abs(clamped) / 112;
-              els.leaf.style.opacity = String(t > 0.78 ? Math.max(0, 1 - (t - 0.78) / 0.22) : 1);
-              var sAlpha = (Math.sin(t * Math.PI) * (dark ? 0.40 : 0.16)).toFixed(3);
-              els.shRight.style.opacity = '1';
-              els.shRight.style.background = 'linear-gradient(90deg, rgba(0,0,0,' + sAlpha + ') 0%, rgba(0,0,0,0) ' + Math.round(25 + (1 - t) * 70) + '%)';
-            }
-          }
-
-          function cancelFlip() {
-            if (state.animFrame) { cancelAnimationFrame(state.animFrame); state.animFrame = 0; }
-            state.flipping = false;
-            if (els.rig) els.rig.style.display = 'none';
-          }
-
-          function animateFlipAngle(fromDeg, toDeg, durationMs, onDone) {
-            if (state.animFrame) cancelAnimationFrame(state.animFrame);
-            state.flipping = true;
-            var start = performance.now();
-            function ease(t) {
-              return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-            }
-            function step(now) {
-              var p = Math.min(1, Math.max(0, (now - start) / durationMs));
-              var cur = fromDeg + (toDeg - fromDeg) * ease(p);
-              renderFlipAngle(cur);
-              if (p < 1) {
-                state.animFrame = requestAnimationFrame(step);
-              } else {
-                state.animFrame = 0;
-                state.flipping = false;
-                onDone();
-              }
-            }
-            state.animFrame = requestAnimationFrame(step);
-          }
-
-          function turnPage(delta, instant) {
-            if (state.prefs.layout === 'scroll') {
-              window.scrollBy({ top: Math.round(state.vh * 0.86) * (delta > 0 ? 1 : -1), behavior: instant ? 'auto' : 'smooth' });
-              return;
-            }
-            var target = state.spreadIndex + (delta > 0 ? 1 : -1);
-            if (target < 0 || target >= state.spreadCount) return;
-
-            if (instant || state.flipping) {
-              hideHighlightPopover();
-              clearSelOverlay();
-              window.getSelection()?.removeAllRanges();
-              if (state.flipping) {
-                state.flipping = false;
-                post({ type: 'curlCancel' });
-              }
-              state.spreadIndex = target;
-              syncStaticSpread();
-              reportMetrics();
-              return;
-            }
-
-            var anim = state.prefs.animation;
-            if (anim === 'none') {
-              state.spreadIndex = target;
-              syncStaticSpread();
-              reportMetrics();
-              return;
-            }
-            if (anim === 'slide') {
-              state.spreadIndex = target;
-              var leftCol = state.isSpread ? target * 2 : target;
-              els.content.style.transition = 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)';
-              els.content.style.transform = 'translate3d(' + (-leftCol * state.colStep) + 'px, 0, 0)';
-              updatePageNumbers(leftCol);
-              reportMetrics();
-              return;
-            }
-
-            var fromSpread = state.spreadIndex;
-            hideHighlightPopover();
-            clearSelOverlay();
-            window.getSelection()?.removeAllRanges();
-            state.flipping = true;
-            post({
-              type: 'curlTurn',
-              forward: delta > 0,
-              originSpread: fromSpread,
-              targetSpread: target,
-              isSpread: state.isSpread,
-              isDark: !!state.prefs.dark
-            });
-          }
-
-          window.acdianEpubPreviewSpread = function(target) {
-            state.spreadIndex = Math.max(0, Math.min(state.spreadCount - 1, target));
-            syncStaticSpread();
-          };
-
-          window.acdianEpubFinishCurl = function(target, report) {
-            state.flipping = false;
-            state.spreadIndex = Math.max(0, Math.min(state.spreadCount - 1, target));
-            syncStaticSpread();
-            if (report) reportMetrics();
-          };
-
-          function clearSelOverlay() {
-            if (els.selLayer) els.selLayer.replaceChildren();
-          }
-
-          function visibleOverlayBounds() {
-            if (state.prefs.layout !== 'scroll' && els.frame) {
-              return els.frame.getBoundingClientRect();
-            }
-            return { left: -10, top: -10, right: state.vw + 10, bottom: state.vh + 10 };
-          }
-
-          function buildUniformRects(rawRects, fontSize, bounds) {
-            var filtered = [];
-            for (var i = 0; i < rawRects.length; i++) {
-              var r = rawRects[i];
-              if (r.width < 1 || r.height < 1) continue;
-              if (r.right <= bounds.left + 1 || r.left >= bounds.right - 1) continue;
-              if (r.bottom <= bounds.top + 1 || r.top >= bounds.bottom - 1) continue;
-              filtered.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
-            }
-            var merged = [];
-            for (var j = 0; j < filtered.length; j++) {
-              var cur = filtered[j];
-              var prev = merged.length ? merged[merged.length - 1] : null;
-              if (prev && Math.abs(prev.top - cur.top) < 4 && Math.abs((prev.bottom - prev.top) - (cur.bottom - cur.top)) < 6 && cur.left <= prev.right + 3 && cur.left >= prev.left - 2) {
-                prev.left = Math.min(prev.left, cur.left);
-                prev.right = Math.max(prev.right, cur.right);
-                prev.top = Math.min(prev.top, cur.top);
-                prev.bottom = Math.max(prev.bottom, cur.bottom);
-              } else {
-                merged.push(cur);
-              }
-            }
-            var fs = fontSize || state.prefs.fontSize || 18;
-            var pad = 2.5;
-            var out = [];
-            for (var k = 0; k < merged.length; k++) {
-              var m = merged[k];
-              var mh = m.bottom - m.top;
-              var gh = Math.min(mh, fs * 1.04);
-              var midY = mh > fs * 1.06 ? (m.top + mh * 0.52) : ((m.top + m.bottom) * 0.5);
-              out.push({
-                left: m.left - pad,
-                top: midY - gh * 0.5 - pad,
-                width: (m.right - m.left) + pad * 2,
-                height: gh + pad * 2
-              });
-            }
-            return out;
-          }
-
-          function renderHighlightOverlay() {
-            if (!els.hlLayer || !els.content) return;
-            var marks = els.content.querySelectorAll('mark.ac-hl');
-            if (!marks.length) {
-              els.hlLayer.replaceChildren();
-              return;
-            }
-            var bounds = visibleOverlayBounds();
-            var groups = {};
-            var order = [];
-            for (var i = 0; i < marks.length; i++) {
-              var mk = marks[i];
-              var hid = mk.getAttribute('data-hl-id') || ('_' + i);
-              if (!groups[hid]) {
-                var fs = parseFloat(getComputedStyle(mk).fontSize) || state.prefs.fontSize || 18;
-                groups[hid] = { id: hid, fs: fs, rects: [] };
-                order.push(groups[hid]);
-              }
-              var rects = mk.getClientRects();
-              for (var j = 0; j < rects.length; j++) groups[hid].rects.push(rects[j]);
-            }
-            var frag = document.createDocumentFragment();
-            for (var g = 0; g < order.length; g++) {
-              var grp = order[g];
-              var boxes = buildUniformRects(grp.rects, grp.fs, bounds);
-              var isFlash = state.flashHlId && state.flashHlId === grp.id;
-              for (var b = 0; b < boxes.length; b++) {
-                var bx = boxes[b];
-                var div = document.createElement('div');
-                div.className = isFlash ? 'ac-hl-rect ac-hl-flash' : 'ac-hl-rect';
-                div.style.left = bx.left.toFixed(1) + 'px';
-                div.style.top = bx.top.toFixed(1) + 'px';
-                div.style.width = bx.width.toFixed(1) + 'px';
-                div.style.height = bx.height.toFixed(1) + 'px';
-                frag.appendChild(div);
-              }
-            }
-            els.hlLayer.replaceChildren(frag);
-          }
-
-          var touchSelTimer = null;
-          function renderSelOverlay() {
-            if (!els.selLayer) return;
-            var sel = window.getSelection && window.getSelection();
-            if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
-              els.selLayer.replaceChildren();
-              if (touchSelTimer) { clearTimeout(touchSelTimer); touchSelTimer = null; }
-              if (state.pendingSel) hideHighlightPopover();
-              return;
-            }
-            var range = sel.getRangeAt(0);
-            var startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
-            if (!startEl || !startEl.closest || !startEl.closest('#ac-epub-content')) {
-              els.selLayer.replaceChildren();
-              return;
-            }
-            if (state.prefs.layout !== 'scroll' && els.frame) {
-              var rr = range.getBoundingClientRect();
-              var fb = els.frame.getBoundingClientRect();
-              if (rr.width > 0 && rr.height > 0 && (rr.right < fb.left + 2 || rr.left > fb.right - 2)) {
-                var curLeftCol = state.isSpread ? state.spreadIndex * 2 : state.spreadIndex;
-                var deltaCols = Math.floor((rr.left - fb.left + 6) / state.colStep);
-                var targetCol = Math.max(0, Math.min(state.totalCols - 1, curLeftCol + deltaCols));
-                var targetSpread = state.isSpread ? Math.floor(targetCol / 2) : targetCol;
-                if (targetSpread !== state.spreadIndex) {
-                  state.spreadIndex = targetSpread;
-                  var x = -(state.isSpread ? targetSpread * 2 : targetSpread) * state.colStep;
-                  els.content.style.transition = 'none';
-                  els.content.style.transform = 'translate3d(' + x + 'px, 0, 0)';
-                  updatePageNumbers(state.isSpread ? targetSpread * 2 : targetSpread);
-                  renderHighlightOverlay();
-                  reportMetrics();
-                }
-              }
-            }
-            var fs = parseFloat(getComputedStyle(startEl).fontSize) || state.prefs.fontSize || 18;
-            var boxes = buildUniformRects(range.getClientRects(), fs, visibleOverlayBounds());
-            var frag = document.createDocumentFragment();
-            for (var i = 0; i < boxes.length; i++) {
-              var bx = boxes[i];
-              var box = document.createElement('div');
-              box.className = 'ac-sel-rect';
-              box.style.left = bx.left.toFixed(1) + 'px';
-              box.style.top = bx.top.toFixed(1) + 'px';
-              box.style.width = bx.width.toFixed(1) + 'px';
-              box.style.height = bx.height.toFixed(1) + 'px';
-              frag.appendChild(box);
-            }
-            els.selLayer.replaceChildren(frag);
-          }
-
-          window.acdianEpubHighlightSelection = function() {
-            var s = window.getSelection && window.getSelection();
-            if (!s || s.isCollapsed || s.rangeCount === 0) return false;
-            var info = chapterOffsetsForRange(s.getRangeAt(0));
-            if (!info || !info.text.trim().length) return false;
-            s.removeAllRanges();
-            clearSelOverlay();
-            hideHighlightPopover();
-            post({
-              type: 'highlightAdd',
-              chapterIndex: info.chapterIndex,
-              startOffset: info.startOffset,
-              endOffset: info.endOffset,
-              contextPrefix: info.contextPrefix || '',
-              pageNumber: info.pageNumber,
-              text: info.text,
-              color: 'pink',
-              note: ''
-            });
-            return true;
-          };
-
-          document.addEventListener('selectionchange', renderSelOverlay);
-
-          function hideHighlightPopover() {
-            state.pendingSel = null;
-            state.activeHlId = null;
-            if (els.hlPop) els.hlPop.style.display = 'none';
-          }
-
-          function positionPopover(rect) {
-            if (!els.hlPop || !rect) return;
-            els.hlPop.style.display = 'flex';
-            var pw = els.hlPop.offsetWidth || 220;
-            var ph = els.hlPop.offsetHeight || 38;
-            var left = Math.max(14, Math.min(state.vw - pw - 14, rect.left + rect.width / 2 - pw / 2));
-            var top = rect.top - ph - 10;
-            if (top < 14) top = Math.min(state.vh - ph - 14, rect.bottom + 10);
-            els.hlPop.style.left = Math.round(left) + 'px';
-            els.hlPop.style.top = Math.round(top) + 'px';
-          }
-
-          function chapterOffsetsForRange(range) {
-            var startNode = range.startContainer;
-            var el = startNode.nodeType === 1 ? startNode : startNode.parentElement;
-            var sec = el && el.closest ? el.closest('section.ac-chapter') : null;
-            if (!sec) return null;
-            var endEl = range.endContainer.nodeType === 1 ? range.endContainer : range.endContainer.parentElement;
-            var endSec = endEl && endEl.closest ? endEl.closest('section.ac-chapter') : null;
-            if (endSec !== sec) return null;
-            var chIdx = parseInt(sec.getAttribute('data-chapter') || '0', 10);
-            var pre = document.createRange();
-            pre.selectNodeContents(sec);
-            pre.setEnd(range.startContainer, range.startOffset);
-            var preText = pre.toString();
-            var startOff = preText.length;
-            var text = range.toString();
-            var endOff = startOff + text.length;
-            var block = el && el.closest ? el.closest('p, li, blockquote, div') : sec;
-            var prefixRaw = '';
-            if (block && sec.contains(block)) {
-              var pRange = document.createRange();
-              pRange.selectNodeContents(block);
-              pRange.setEnd(range.startContainer, range.startOffset);
-              prefixRaw = pRange.toString();
-            } else {
-              prefixRaw = preText.slice(-16);
-            }
-            prefixRaw = prefixRaw.replace(/[\\r\\n]+/g, ' ').replace(/^\\s+/, '');
-            var lastStop = Math.max(prefixRaw.lastIndexOf('。'), prefixRaw.lastIndexOf('！'), prefixRaw.lastIndexOf('？'), prefixRaw.lastIndexOf('. '), prefixRaw.lastIndexOf('! '), prefixRaw.lastIndexOf('? '));
-            if (lastStop >= 0) prefixRaw = prefixRaw.slice(lastStop + 1).replace(/^\\s+/, '');
-            if (prefixRaw.length > 10) prefixRaw = prefixRaw.slice(-10);
-            var rect = range.getBoundingClientRect();
-            var colIdx = state.isSpread ? state.spreadIndex * 2 : state.spreadIndex;
-            if (state.isSpread && rect && rect.left + rect.width / 2 >= state.vw / 2) {
-              colIdx = Math.min(state.totalCols - 1, colIdx + 1);
-            }
-            return {
-              chapterIndex: chIdx,
-              startOffset: startOff,
-              endOffset: endOff,
-              contextPrefix: prefixRaw,
-              text: text,
-              pageNumber: colIdx + 1,
-              rect: rect
-            };
-          }
-
-          function unwrapAllHighlights() {
-            if (!els.content) return;
-            var marks = els.content.querySelectorAll('mark.ac-hl');
-            for (var i = 0; i < marks.length; i++) {
-              var m = marks[i];
-              var parent = m.parentNode;
-              if (!parent) continue;
-              while (m.firstChild) parent.insertBefore(m.firstChild, m);
-              parent.removeChild(m);
-              parent.normalize();
-            }
-          }
-
-          function wrapRangeInSection(sec, startOff, endOff, hlId, color) {
-            var walker = document.createTreeWalker(sec, NodeFilter.SHOW_TEXT, null);
-            var pos = 0;
-            var segments = [];
-            var node;
-            while ((node = walker.nextNode())) {
-              var len = node.nodeValue ? node.nodeValue.length : 0;
-              var nextPos = pos + len;
-              if (nextPos > startOff && pos < endOff) {
-                segments.push({
-                  node: node,
-                  s: Math.max(0, startOff - pos),
-                  e: Math.min(len, endOff - pos)
-                });
-              }
-              pos = nextPos;
-              if (pos >= endOff) break;
-            }
-            for (var i = segments.length - 1; i >= 0; i--) {
-              var seg = segments[i];
-              var target = seg.node;
-              if (seg.e < target.nodeValue.length) target.splitText(seg.e);
-              if (seg.s > 0) target = target.splitText(seg.s);
-              if (!target.nodeValue) continue;
-              var mark = document.createElement('mark');
-              mark.className = 'ac-hl';
-              mark.setAttribute('data-hl-id', hlId);
-              mark.setAttribute('data-color', 'pink');
-              target.parentNode.insertBefore(mark, target);
-              mark.appendChild(target);
-            }
-          }
-
-          function renderAllHighlights() {
-            unwrapAllHighlights();
-            for (var i = 0; i < state.highlights.length; i++) {
-              var h = state.highlights[i];
-              var sec = document.getElementById('ac-ch-' + h.chapterIndex);
-              if (!sec) continue;
-              wrapRangeInSection(sec, h.startOffset, h.endOffset, h.id, 'pink');
-            }
-            renderHighlightOverlay();
-          }
-
-          window.acdianEpubSetHighlights = function(list) {
-            ensureShell();
-            state.highlights = Array.isArray(list) ? list : [];
-            renderAllHighlights();
-          };
-
-          window.acdianEpubJumpHighlight = function(hlId) {
-            ensureShell();
-            var mark = els.content && els.content.querySelector('mark.ac-hl[data-hl-id="' + hlId + '"]');
-            if (!mark) return;
-            if (state.prefs.layout === 'scroll') {
-              mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            } else {
-              els.content.style.transition = 'none';
-              els.content.style.transform = 'translate3d(0, 0, 0)';
-              var frameLeft = els.frame.getBoundingClientRect().left;
-              var col = Math.max(0, Math.min(state.totalCols - 1, Math.floor((mark.getBoundingClientRect().left - frameLeft + 6) / state.colStep)));
-              state.spreadIndex = state.isSpread ? Math.floor(col / 2) : col;
-              syncStaticSpread();
-              reportMetrics();
-            }
-            state.flashHlId = hlId;
-            renderHighlightOverlay();
-            setTimeout(function(){
-              if (state.flashHlId === hlId) {
-                state.flashHlId = null;
-                renderHighlightOverlay();
-              }
-            }, 1500);
-          };
-
-          function uiLabel(key, fallback) {
-            return (state.prefs.ui && state.prefs.ui[key]) || fallback;
-          }
-
-          function showSelectionPopover(selInfo) {
-            if ('ontouchstart' in window) return;
-            state.pendingSel = selInfo;
-            state.activeHlId = null;
-            var pop = els.hlPop;
-            if (!pop) return;
-            pop.innerHTML =
-              '<div class="ac-hl-row">' +
-                '<button class="ac-hl-btn" data-act="highlight">' + uiLabel('highlight', 'Highlight') + '</button>' +
-                '<span class="ac-hl-sep"></span>' +
-                '<button class="ac-hl-btn" data-act="copy">' + uiLabel('copy', 'Copy') + '</button>' +
-              '</div>';
-            positionPopover(selInfo.rect);
-          }
-
-          function showExistingHighlightPopover(hlId, rect) {
-            var exists = false;
-            for (var i = 0; i < state.highlights.length; i++) {
-              if (state.highlights[i].id === hlId) { exists = true; break; }
-            }
-            if (!exists) return;
-            state.pendingSel = null;
-            state.activeHlId = hlId;
-            var pop = els.hlPop;
-            if (!pop) return;
-            pop.innerHTML =
-              '<div class="ac-hl-row">' +
-                '<button class="ac-hl-btn" data-act="copy">' + uiLabel('copy', 'Copy') + '</button>' +
-                '<span class="ac-hl-sep"></span>' +
-                '<button class="ac-hl-btn danger" data-act="delete">' + uiLabel('delete', 'Delete') + '</button>' +
-              '</div>';
-            positionPopover(rect);
-          }
-
-          function dismissPopoverOutside(e) {
-            if (els.hlPop && els.hlPop.contains(e.target)) {
-              e.stopPropagation();
-              return;
-            }
-            if (els.hlPop && els.hlPop.style.display !== 'none') {
-              hideHighlightPopover();
-            }
-          }
-          document.addEventListener('mousedown', dismissPopoverOutside, true);
-          document.addEventListener('touchstart', dismissPopoverOutside, { capture: true, passive: true });
-
-          document.addEventListener('click', function(e){
-            if (els.hlPop && els.hlPop.contains(e.target)) {
-              var dot = e.target.closest && e.target.closest('.ac-hl-dot');
-              if (dot) {
-                var color = 'pink';
-                if (state.pendingSel) {
-                  var info = state.pendingSel;
-                  window.getSelection()?.removeAllRanges();
-                  hideHighlightPopover();
-                  post({
-                    type: 'highlightAdd',
-                    chapterIndex: info.chapterIndex,
-                    startOffset: info.startOffset,
-                    endOffset: info.endOffset,
-                    contextPrefix: info.contextPrefix || '',
-                    pageNumber: info.pageNumber,
-                    text: info.text,
-                    color: color,
-                    note: ''
-                  });
-                } else if (state.activeHlId) {
-                  var curId = state.activeHlId;
-                  var inp = els.hlPop.querySelector('.ac-hl-note-input');
-                  post({ type: 'highlightUpdate', id: curId, color: color, note: inp ? inp.value : '' });
-                  hideHighlightPopover();
-                }
-                return;
-              }
-              var btn = e.target.closest && e.target.closest('.ac-hl-btn');
-              if (btn) {
-                var act = btn.getAttribute('data-act');
-                if (act === 'highlight' && state.pendingSel) {
-                  var infoH = state.pendingSel;
-                  window.getSelection()?.removeAllRanges();
-                  hideHighlightPopover();
-                  post({
-                    type: 'highlightAdd',
-                    chapterIndex: infoH.chapterIndex,
-                    startOffset: infoH.startOffset,
-                    endOffset: infoH.endOffset,
-                    contextPrefix: infoH.contextPrefix || '',
-                    pageNumber: infoH.pageNumber,
-                    text: infoH.text,
-                    color: 'pink',
-                    note: ''
-                  });
-                } else if (act === 'copy' && state.pendingSel) {
-                  post({ type: 'copyText', text: state.pendingSel.text });
-                  window.getSelection()?.removeAllRanges();
-                  hideHighlightPopover();
-                } else if (act === 'lookup' && state.pendingSel) {
-                  post({ type: 'lookupText', text: state.pendingSel.text });
-                  window.getSelection()?.removeAllRanges();
-                  hideHighlightPopover();
-                } else if (act === 'share' && state.pendingSel) {
-                  post({ type: 'shareText', text: state.pendingSel.text });
-                  window.getSelection()?.removeAllRanges();
-                  hideHighlightPopover();
-                } else if (act === 'copy' && state.activeHlId) {
-                  var foundText = '';
-                  for (var hi = 0; hi < state.highlights.length; hi++) {
-                    if (state.highlights[hi].id === state.activeHlId) { foundText = state.highlights[hi].text || ''; break; }
-                  }
-                  if (foundText) post({ type: 'copyText', text: foundText });
-                  hideHighlightPopover();
-                } else if (act === 'delete' && state.activeHlId) {
-                  post({ type: 'highlightDelete', id: state.activeHlId });
-                  hideHighlightPopover();
-                }
-                return;
-              }
-              return;
-            }
-            var mark = e.target && e.target.closest ? e.target.closest('mark.ac-hl') : null;
-            if (mark) {
-              var sel = window.getSelection && window.getSelection();
-              if (!sel || sel.isCollapsed) {
-                var hid = mark.getAttribute('data-hl-id');
-                if (hid) {
-                  e.stopPropagation();
-                  if ('ontouchstart' in window) {
-                    var hlText = '';
-                    for (var k = 0; k < state.highlights.length; k++) {
-                      if (state.highlights[k].id === hid) { hlText = state.highlights[k].text || ''; break; }
-                    }
-                    post({ type: 'highlightTap', id: hid, text: hlText });
-                  } else {
-                    showExistingHighlightPopover(hid, mark.getBoundingClientRect(), false);
-                  }
-                  return;
-                }
-              }
-            }
-          });
-
-          function currentFraction() {
-            if (state.prefs.layout === 'scroll') {
-              var maxY = Math.max(1, document.documentElement.scrollHeight - state.vh);
-              return Math.min(1, Math.max(0, window.scrollY / maxY));
-            }
-            if (state.totalCols <= 1) return 0;
-            var leftCol = state.isSpread ? state.spreadIndex * 2 : state.spreadIndex;
-            return Math.min(1, Math.max(0, leftCol / Math.max(1, state.totalCols - 1)));
-          }
-
-          function currentChapterIndex() {
-            if (state.prefs.layout === 'scroll') {
-              var y = window.scrollY + 120;
-              var ans = 0;
-              for (var i = 0; i < state.chapters.length; i++) {
-                if (state.chapters[i].offsetTop <= y) ans = i;
-                else break;
-              }
-              return ans;
-            }
-            var leftCol = state.isSpread ? state.spreadIndex * 2 : state.spreadIndex;
-            return chapterForCol(leftCol);
-          }
-
-          function reportMetrics() {
-            var leftCol = state.isSpread ? state.spreadIndex * 2 : state.spreadIndex;
-            post({
-              type: 'metrics',
-              pageIndex: leftCol,
-              pageCount: state.totalCols,
-              chapterIndex: currentChapterIndex(),
-              fraction: currentFraction()
-            });
-          }
-
-          window.acdianEpubTurn = function(delta, instant) { turnPage(delta, !!instant); };
-
-          window.acdianEpubSetTitleCenterY = function(centerY) {
-            if (!els.topTitle || typeof centerY !== 'number' || centerY <= 0) return;
-            els.topTitle.style.top = Math.round(centerY - 7) + 'px';
-          };
-
-          window.acdianEpubSetSafeArea = function(topPx, botPx) {
-            var r = document.documentElement.style;
-            var nt = Math.round(topPx || 0);
-            var nb = Math.round(botPx || 0);
-            var ct = parseInt(r.getPropertyValue('--ac-safe-top') || '0', 10) || 0;
-            var cb = parseInt(r.getPropertyValue('--ac-safe-bottom') || '0', 10) || 0;
-            if (Math.abs(nt - ct) <= 1 && Math.abs(nb - cb) <= 1) return;
-            r.setProperty('--ac-safe-top', nt + 'px');
-            r.setProperty('--ac-safe-bottom', nb + 'px');
-            if (resizeTimer) clearTimeout(resizeTimer);
-            resizeTimer = setTimeout(function(){ resizeTimer = null; layoutContent(currentFraction()); }, 90);
-          };
-
-          window.acdianEpubSetChromeVisible = function(visible) {
-            state.chromeVisible = !!visible;
-            document.documentElement.classList.toggle('ac-chrome-shown', state.chromeVisible);
-          };
-
-          window.acdianEpubHandleTap = function(xRatio, yRatio) {
-            var sel = window.getSelection && window.getSelection();
-            if (sel && !sel.isCollapsed) return;
-            if (typeof yRatio === 'number') {
-              var hit = document.elementFromPoint(xRatio * state.vw, yRatio * state.vh);
-              if (hit && hit.closest && hit.closest('#ac-hl-pop, mark.ac-hl, a[href]')) return;
-            }
-            if (els.hlPop && els.hlPop.style.display !== 'none') {
-              hideHighlightPopover();
-              return;
-            }
-            if (state.chromeVisible) {
-              post({ type: 'toggleChrome' });
-              return;
-            }
-            if (state.prefs.layout !== 'scroll') {
-              if (xRatio >= 0.72) { turnPage(1); return; }
-              if (xRatio <= 0.28) { turnPage(-1); return; }
-            }
-            post({ type: 'toggleChrome' });
-          };
-
-          window.acdianEpubCanPanTurn = function() {
-            if (state.prefs.layout === 'scroll' || state.flipping) return false;
-            var sel = window.getSelection && window.getSelection();
-            if (sel && !sel.isCollapsed) return false;
-            return true;
-          };
-
-          window.acdianEpubBeginPan = function(forward) {
-            if (state.prefs.layout === 'scroll' || state.flipping) return null;
-            var sel = window.getSelection && window.getSelection();
-            if (sel && !sel.isCollapsed) return null;
-            var target = state.spreadIndex + (forward ? 1 : -1);
-            if (target < 0 || target >= state.spreadCount) return null;
-            hideHighlightPopover();
-            clearSelOverlay();
-            state.flipping = true;
-            return {
-              originSpread: state.spreadIndex,
-              targetSpread: target,
-              isSpread: state.isSpread,
-              isDark: !!state.prefs.dark
-            };
-          };
-
-          window.acdianEpubApplyPrefs = function(nextPrefs) {
-            var frac = currentFraction();
-            state.prefs = Object.assign({}, state.prefs, nextPrefs || {});
-            applyCSSVars();
-            if (state.prefsRaf) cancelAnimationFrame(state.prefsRaf);
-            state.prefsRaf = requestAnimationFrame(function(){
-              state.prefsRaf = 0;
-              layoutContent(frac);
-            });
-          };
-
-          window.acdianEpubRefreshFonts = function(fontCSS) {
-            var styleEl = document.getElementById('acdian-epub-fonts');
-            if (styleEl && typeof fontCSS === 'string') styleEl.textContent = fontCSS;
-            var frac = currentFraction();
-            applyCSSVars();
-            if (els.content) {
-              els.content.style.fontFamily = '';
-              void els.content.offsetHeight;
-            }
-            layoutContent(frac);
-          };
-
-          window.acdianEpubJumpElement = function(elId) {
-            ensureShell();
-            cancelFlip();
-            var el = document.getElementById(elId);
-            if (!el) return;
-            if (state.prefs.layout === 'scroll') {
-              el.scrollIntoView({ behavior: 'auto', block: 'start' });
-              reportMetrics();
-              return;
-            }
-            els.content.style.transition = 'none';
-            els.content.style.transform = 'translate3d(0, 0, 0)';
-            var frameLeft = els.frame.getBoundingClientRect().left;
-            var target = el.classList.contains('ac-chapter') ? (el.firstElementChild || el) : el;
-            var col = Math.max(0, Math.min(state.totalCols - 1, Math.floor((target.getBoundingClientRect().left - frameLeft + 6) / state.colStep)));
-            state.spreadIndex = state.isSpread ? Math.floor(col / 2) : col;
-            syncStaticSpread();
-            reportMetrics();
-          };
-
-          window.acdianEpubJumpFraction = function(fraction) {
-            ensureShell();
-            cancelFlip();
-            layoutContent(Math.min(1, Math.max(0, fraction)));
-          };
-
-          function init() {
-            ensureShell();
-            var p = state.prefs || {};
-            var r = document.documentElement.style;
-            if (typeof p.safeTop === 'number' && p.safeTop > 0) r.setProperty('--ac-safe-top', Math.round(p.safeTop) + 'px');
-            if (typeof p.safeBot === 'number' && p.safeBot > 0) r.setProperty('--ac-safe-bottom', Math.round(p.safeBot) + 'px');
-            state.chromeVisible = !!p.chromeVisible;
-            document.documentElement.classList.toggle('ac-chrome-shown', state.chromeVisible);
-            applyCSSVars();
-            var startFrac = (typeof p.initialFraction === 'number' && p.initialFraction > 0) ? Math.min(1, p.initialFraction) : 0;
-            layoutContent(startFrac);
-            var imgs = els.content ? els.content.querySelectorAll('img') : [];
-            var imgTimer = null;
-            var onImgLoad = function(){
-              if (imgTimer) clearTimeout(imgTimer);
-              imgTimer = setTimeout(function(){
-                imgTimer = null;
-                if (!els.content) return;
-                if (state.prefs.layout === 'scroll' || Math.abs(els.content.scrollWidth - (state.lastScrollW || 0)) >= 2) {
-                  layoutContent(currentFraction());
-                }
-              }, 350);
-            };
-            for (var i = 0; i < imgs.length; i++) {
-              if (!imgs[i].complete) {
-                imgs[i].addEventListener('load', onImgLoad, { once: true });
-              }
-            }
-            requestAnimationFrame(function(){ post({ type: 'ready' }); });
-          }
-
-          if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
-          else init();
-
-          var resizeTimer = null;
-          window.addEventListener('resize', function(){
-            if (resizeTimer) clearTimeout(resizeTimer);
-            resizeTimer = setTimeout(function(){ layoutContent(currentFraction()); }, 90);
-          });
-
-          var scrollTimer = null;
-          window.addEventListener('scroll', function(){
-            if (state.prefs.layout !== 'scroll') return;
-            renderSelOverlay();
-            renderHighlightOverlay();
-            if (scrollTimer) clearTimeout(scrollTimer);
-            scrollTimer = setTimeout(reportMetrics, 160);
-          }, { passive: true });
-
-          window.addEventListener('mousemove', function(e){
-            var nearTop = e.clientY <= 52;
-            if (nearTop !== state.chromeShown) {
-              state.chromeShown = nearTop;
-              post({ type: 'chromeHover', show: nearTop });
-            }
-          }, { passive: true });
-
-          window.addEventListener('wheel', function(e){
-            if (state.prefs.layout === 'scroll') return;
-            e.preventDefault();
-            var now = performance.now();
-            if (now < state.wheelLockUntil || state.flipping) return;
-            var primary = Math.abs(e.deltaX) >= Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-            state.wheelAccum += primary;
-            if (Math.abs(state.wheelAccum) >= 32) {
-              var dir = state.wheelAccum > 0 ? 1 : -1;
-              state.wheelAccum = 0;
-              state.wheelLockUntil = now + 440;
-              turnPage(dir);
-            }
-          }, { passive: false });
-
-          var drag = null;
-          document.addEventListener('mousedown', function(e){
-            if (els.hlPop && els.hlPop.contains(e.target)) return;
-            if (e.button !== 0 || state.prefs.layout === 'scroll' || state.flipping) return;
-            if (e.target && e.target.closest && e.target.closest('a[href], mark.ac-hl')) return;
-            var ratio = e.clientX / Math.max(1, state.vw);
-            if (ratio < 0.78 && ratio > 0.22) return;
-            var forward = ratio >= 0.78;
-            var target = state.spreadIndex + (forward ? 1 : -1);
-            if (target < 0 || target >= state.spreadCount) return;
-            drag = {
-              startX: e.clientX,
-              startY: e.clientY,
-              origin: state.spreadIndex,
-              forward: forward,
-              target: target,
-              startedRig: false,
-              progress: forward ? 0 : 1
-            };
-          });
-
-          window.addEventListener('mousemove', function(e){
-            if (!drag) return;
-            var dx = e.clientX - drag.startX;
-            if (!drag.startedRig) {
-              if (Math.hypot(dx, e.clientY - drag.startY) < 6) return;
-              if (state.prefs.animation !== 'curl') return;
-              drag.startedRig = true;
-              state.flipping = true;
-              hideHighlightPopover();
-              window.getSelection()?.removeAllRanges();
-              post({
-                type: 'curlDragStart',
-                forward: drag.forward,
-                originSpread: drag.origin,
-                targetSpread: drag.target,
-                isSpread: state.isSpread,
-                isDark: !!state.prefs.dark
-              });
-            }
-            var span = Math.max(220, state.vw * 0.64);
-            var p = drag.forward ? Math.min(1, Math.max(0, -dx / span)) : Math.min(1, Math.max(0, dx / span));
-            var yNorm = (e.clientY / Math.max(1, state.vh)) - 0.5;
-            var angle = Math.max(-0.24, Math.min(0.24, -yNorm * 0.42));
-            drag.progress = drag.forward ? p : (1 - p);
-            post({ type: 'curlDragMove', progress: drag.progress, angle: angle });
-          });
-
-          window.addEventListener('mouseup', function(e){
-            if (drag) {
-              var d = drag;
-              drag = null;
-              if (!d.startedRig) {
-                var sel = window.getSelection && window.getSelection();
-                if (sel && !sel.isCollapsed) {
-                  var info0 = chapterOffsetsForRange(sel.getRangeAt(0));
-                  if (info0 && info0.text.trim().length > 0) showSelectionPopover(info0);
-                  return;
-                }
-                if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 6) {
-                  turnPage(d.forward ? 1 : -1);
-                }
-                return;
-              }
-              var moved = d.forward ? d.progress : (1 - d.progress);
-              var commit = moved >= 0.22;
-              post({
-                type: 'curlDragEnd',
-                commit: commit,
-                forward: d.forward,
-                originSpread: d.origin,
-                targetSpread: d.target
-              });
-              return;
-            }
-            if (els.hlPop && els.hlPop.contains(e.target)) return;
-            setTimeout(function(){
-              var sel2 = window.getSelection && window.getSelection();
-              if (!sel2 || sel2.isCollapsed || sel2.rangeCount === 0) return;
-              var range = sel2.getRangeAt(0);
-              var info = chapterOffsetsForRange(range);
-              if (info && info.text.trim().length > 0) {
-                showSelectionPopover(info);
-              }
-            }, 10);
-          });
-
-          document.addEventListener('click', function(e){
-            var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
-            if (!a) return;
-            var href = a.getAttribute('href');
-            if (!href) return;
-            if (/^https?:\\/\\//i.test(href) || /^mailto:/i.test(href)) {
-              e.preventDefault();
-              post({ type: 'external', href: href });
-              return;
-            }
-            if (href.startsWith('#')) {
-              e.preventDefault();
-              var fromCol = state.isSpread ? state.spreadIndex * 2 : state.spreadIndex;
-              post({ type: 'internalJump', fromPage: fromCol + 1, fromFraction: currentFraction() });
-              window.acdianEpubJumpElement(href.slice(1));
-              return;
-            }
-          }, true);
-
-          document.addEventListener('keydown', function(e){
-            if (e.metaKey || e.ctrlKey || e.altKey) return;
-            var sel = window.getSelection && window.getSelection();
-            if (sel && !sel.isCollapsed) return;
-            var fast = !!e.repeat || state.flipping;
-            if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey)) {
-              if (state.prefs.layout !== 'scroll' || e.key === 'ArrowRight') { e.preventDefault(); turnPage(1, fast); }
-            } else if (e.key === 'ArrowLeft' || e.key === 'PageUp' || (e.key === ' ' && e.shiftKey)) {
-              if (state.prefs.layout !== 'scroll' || e.key === 'ArrowLeft') { e.preventDefault(); turnPage(-1, fast); }
-            }
-          });
-
-          document.addEventListener('contextmenu', function(e){ e.preventDefault(); });
-        })();
+        \(cachedReaderJS)
         </script>
+        </body>
+        </html>
         """
-        if let range = html.range(of:"</head>",options:.caseInsensitive) {
-            var copy = html
-            copy.insert(contentsOf:assets,at:range.lowerBound)
-            return copy
-        }
-        return assets + html
+    }
+
+    private static func escapeHTMLText(_ raw: String) -> String {
+        raw.replacingOccurrences(of:"&",with:"&amp;")
+            .replacingOccurrences(of:"<",with:"&lt;")
+            .replacingOccurrences(of:">",with:"&gt;")
     }
 
     private static func mimeType(for ext: String) -> String {
         switch ext {
         case "css": return "text/css"
         case "js": return "application/javascript"
+        case "json": return "application/json"
+        case "html", "xhtml", "htm": return "text/html"
         case "jpg", "jpeg": return "image/jpeg"
         case "png": return "image/png"
         case "gif": return "image/gif"
@@ -2950,7 +1604,9 @@ final class EPUBHostView: NSView {
     let webView: WKWebView
     let curlView: EPUBPageCurlView
     var onKeyTurn: ((Int, Bool) -> Void)?
+    var onWindowBoundsChange: (() -> Void)?
     private var keyMonitor: Any?
+    private var resizeObserver: NSObjectProtocol?
 
     init(configuration: WKWebViewConfiguration) {
         self.webView = WKWebView(frame:.zero,configuration:configuration)
@@ -2973,7 +1629,18 @@ final class EPUBHostView: NSView {
             NSEvent.removeMonitor(keyMonitor)
             self.keyMonitor = nil
         }
-        guard window != nil else { return }
+        if let resizeObserver {
+            NotificationCenter.default.removeObserver(resizeObserver)
+            self.resizeObserver = nil
+        }
+        guard let window else { return }
+        resizeObserver = NotificationCenter.default.addObserver(
+            forName:NSWindow.willStartLiveResizeNotification,
+            object:window,
+            queue:.main
+        ) { [weak self] _ in
+            self?.onWindowBoundsChange?()
+        }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching:.keyDown) { [weak self] event in
             guard let self, let win = self.window, win.isKeyWindow, win.attachedSheet == nil else { return event }
             if event.modifierFlags.intersection([.command,.control,.option]).isEmpty == false { return event }
@@ -2992,8 +1659,17 @@ final class EPUBHostView: NSView {
         }
     }
 
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = abs(newSize.width - frame.size.width) > 1 || abs(newSize.height - frame.size.height) > 1
+        super.setFrameSize(newSize)
+        if changed {
+            onWindowBoundsChange?()
+        }
+    }
+
     deinit {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        if let resizeObserver { NotificationCenter.default.removeObserver(resizeObserver) }
     }
 
     override func layout() {
@@ -3005,7 +1681,10 @@ final class EPUBHostView: NSView {
 
 struct EPUBWebView: NSViewRepresentable {
     let book: EPUBBook
+    let initialAnchor: SemanticAnchor?
+    let initialFraction: Double
     let jumpSignal: (id: Int, elementID: String?, fraction: Double?, highlightID: String?)
+    let searchJumpSignal: (id: Int, chapterIndex: Int, matchQuote: String, matchPrefix: String, textOffset: Int)
     let turnSignal: (id: Int, delta: Int)
     let highlightsJSON: String
     let uiLabels: [String:String]
@@ -3013,9 +1692,9 @@ struct EPUBWebView: NSViewRepresentable {
     let prefs: EPUBPreferences
     let systemDark: Bool
     let accentHex: String
-    let onMetrics: (Int, Int, Int, Double) -> Void
+    let onMetrics: (Int, Int, Int, Double, SemanticAnchor?) -> Void
     let onChromeHover: (Bool) -> Void
-    let onHighlightAdd: (String?, Int, Int, Int, String, Int, String, EPUBHighlightColor, String) -> Void
+    let onHighlightAdd: (String?, String, String, Int, Int, Int, String, Int, String, EPUBHighlightColor, String) -> Void
     let onHighlightUpdate: (String, EPUBHighlightColor, String) -> Void
     let onHighlightDelete: (String) -> Void
     let onHighlightCopyLink: (String) -> Void
@@ -3026,12 +1705,15 @@ struct EPUBWebView: NSViewRepresentable {
     func makeNSView(context: Context) -> EPUBHostView {
         let config = WKWebViewConfiguration()
         let handler = EPUBSchemeHandler()
-        handler.bookRoot = book.extractedRoot
+        handler.book = book
+        handler.bookRoot = book.sourceURL
         handler.prefs = prefs
         handler.systemDark = systemDark
         handler.accentHex = accentHex
         handler.bookTitle = book.title
         handler.uiLabels = uiLabels
+        handler.initialAnchor = initialAnchor
+        handler.initialFraction = initialFraction
         context.coordinator.schemeHandler = handler
         config.setURLSchemeHandler(handler,forURLScheme:"acdian-epub")
         config.userContentController.add(context.coordinator,name:"acdianEpub")
@@ -3039,6 +1721,9 @@ struct EPUBWebView: NSViewRepresentable {
         host.webView.navigationDelegate = context.coordinator
         host.onKeyTurn = { [weak coord = context.coordinator] delta, isRepeat in
             coord?.handleKeyTurn(delta:delta,isRepeat:isRepeat)
+        }
+        host.onWindowBoundsChange = { [weak coord = context.coordinator] in
+            coord?.cancelActiveCurl()
         }
         context.coordinator.webView = host.webView
         context.coordinator.curlView = host.curlView
@@ -3049,7 +1734,8 @@ struct EPUBWebView: NSViewRepresentable {
     func updateNSView(_ host: EPUBHostView, context: Context) {
         let c = context.coordinator
         c.parent = self
-        c.schemeHandler?.bookRoot = book.extractedRoot
+        c.schemeHandler?.book = book
+        c.schemeHandler?.bookRoot = book.sourceURL
         c.schemeHandler?.prefs = prefs
         c.schemeHandler?.systemDark = systemDark
         c.schemeHandler?.accentHex = accentHex
@@ -3062,12 +1748,14 @@ struct EPUBWebView: NSViewRepresentable {
                 c.lastSystemDark = systemDark
                 c.lastAccent = accentHex
                 c.lastUILabels = uiLabels
+                c.invalidatePrecache()
                 if let json = c.schemeHandler?.prefsJSON() {
                     host.webView.evaluateJavaScript("window.acdianEpubApplyPrefs && window.acdianEpubApplyPrefs(\(json))")
                 }
             }
             if c.lastHighlightsJSON != highlightsJSON {
                 c.lastHighlightsJSON = highlightsJSON
+                c.invalidatePrecache()
                 c.pushHighlights(highlightsJSON)
             }
             if abs(c.lastTitleCenterY - titleCenterY) > 0.5 {
@@ -3077,6 +1765,10 @@ struct EPUBWebView: NSViewRepresentable {
             if c.lastJumpID != jumpSignal.id {
                 c.lastJumpID = jumpSignal.id
                 c.applyJump(jumpSignal)
+            }
+            if c.lastSearchJumpID != searchJumpSignal.id {
+                c.lastSearchJumpID = searchJumpSignal.id
+                c.applySearchJump(searchJumpSignal)
             }
             if c.lastTurnID != turnSignal.id {
                 c.lastTurnID = turnSignal.id
@@ -3088,6 +1780,8 @@ struct EPUBWebView: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ host: EPUBHostView, coordinator: Coordinator) {
+        coordinator.cancelActiveCurl()
+        coordinator.removeObservers()
         host.curlView.hideAndRelease()
         host.webView.configuration.userContentController.removeScriptMessageHandler(forName:"acdianEpub")
         host.webView.navigationDelegate = nil
@@ -3098,7 +1792,7 @@ struct EPUBWebView: NSViewRepresentable {
         weak var webView: WKWebView?
         weak var curlView: EPUBPageCurlView?
         var schemeHandler: EPUBSchemeHandler?
-        var loadedBookRoot: URL?
+        var loadedBookKey: String?
         var pendingJumpAfterReady: (id: Int, elementID: String?, fraction: Double?, highlightID: String?)?
         var lastPrefs: EPUBPreferences
         var lastSystemDark: Bool
@@ -3107,13 +1801,24 @@ struct EPUBWebView: NSViewRepresentable {
         var lastHighlightsJSON: String
         var lastTitleCenterY: CGFloat
         var lastJumpID: Int
+        var lastSearchJumpID: Int
         var lastTurnID: Int
 
+        private var isReady = false
         private var curlSessionID = 0
+        private var activeJSSessionId: Int?
+        private var lastReportedPage = 0
+        private var lastHotCenter = -1
+        private var cachedCurTex: (page: Int, size: CGSize, tex: MTLTexture)?
+        private var precacheWork: DispatchWorkItem?
+        private let precacheQueue = DispatchQueue(label:"acdian.epub.precache",qos:.utility)
+        private let hotTierQueue = DispatchQueue(label:"acdian.epub.hottier",qos:.utility)
+        private var snapshotWatchdog: DispatchWorkItem?
         private var dragReady = false
         private var dragLatestProgress: Float?
         private var dragLatestAngle: Float = -0.10
-        private var dragPendingEnd: (commit: Bool, forward: Bool, origin: Int, target: Int)?
+        private var dragPendingEnd: (commit: Bool, forward: Bool, origin: Int, target: Int, jsSessionId: Int?)?
+        private var resignObserver: NSObjectProtocol?
 
         init(parent: EPUBWebView) {
             self.parent = parent
@@ -3124,14 +1829,119 @@ struct EPUBWebView: NSViewRepresentable {
             self.lastHighlightsJSON = parent.highlightsJSON
             self.lastTitleCenterY = parent.titleCenterY
             self.lastJumpID = parent.jumpSignal.id
+            self.lastSearchJumpID = parent.searchJumpSignal.id
             self.lastTurnID = parent.turnSignal.id
+            super.init()
+            self.resignObserver = NotificationCenter.default.addObserver(
+                forName:NSApplication.willResignActiveNotification,
+                object:nil,
+                queue:.main
+            ) { [weak self] _ in
+                self?.cancelActiveCurl()
+            }
+        }
+
+        deinit {
+            removeObservers()
+        }
+
+        func removeObservers() {
+            if let resignObserver {
+                NotificationCenter.default.removeObserver(resignObserver)
+                self.resignObserver = nil
+            }
+        }
+
+        func invalidatePrecache() {
+            precacheWork?.cancel()
+            precacheWork = nil
+            cachedCurTex = nil
+        }
+
+        func schedulePrecache(forPage page: Int? = nil) {
+            precacheWork?.cancel()
+            guard isReady, parent.prefs.animation == .curl, parent.prefs.layout != .scroll else { return }
+            let targetPage = page ?? lastReportedPage
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.isReady, self.parent.prefs.animation == .curl,
+                      self.curlView?.isHidden == true,
+                      let webView = self.webView, let curlView = self.curlView, curlView.isReady else { return }
+                let snapSize = webView.bounds.size
+                guard snapSize.width > 10, snapSize.height > 10 else { return }
+                let cfg = WKSnapshotConfiguration()
+                cfg.afterScreenUpdates = false
+                webView.takeSnapshot(with:cfg) { [weak self, weak curlView] img, _ in
+                    guard let self, let curlView, self.lastReportedPage == targetPage,
+                          self.curlView?.isHidden == true, let img else { return }
+                    self.precacheQueue.async { [weak self, weak curlView] in
+                        guard let curlView, let tex = curlView.makeTexture(from:img) else { return }
+                        DispatchQueue.main.async { [weak self] in
+                            guard let self, self.lastReportedPage == targetPage,
+                                  self.curlView?.isHidden == true else { return }
+                            self.cachedCurTex = (targetPage, snapSize, tex)
+                        }
+                    }
+                }
+            }
+            precacheWork = work
+            DispatchQueue.main.asyncAfter(deadline:.now() + 0.04,execute:work)
+        }
+
+        func cancelActiveCurl() {
+            snapshotWatchdog?.cancel()
+            snapshotWatchdog = nil
+            activeJSSessionId = nil
+            curlSessionID += 1
+            dragReady = false
+            dragPendingEnd = nil
+            curlView?.hideAndRelease()
+            webView?.evaluateJavaScript("window.acdianEpubCancelFlip && window.acdianEpubCancelFlip()")
+        }
+
+        private func armSnapshotWatchdog(sid: Int, finishTarget: Int, jsSessionId: Int?) {
+            snapshotWatchdog?.cancel()
+            let item = DispatchWorkItem { [weak self] in
+                guard let self, self.curlSessionID == sid else { return }
+                self.snapshotWatchdog = nil
+                self.activeJSSessionId = nil
+                self.curlSessionID += 1
+                self.dragReady = false
+                self.dragPendingEnd = nil
+                self.curlView?.hideAndRelease()
+                self.finishJS(target:finishTarget,report:true,jsSessionId:jsSessionId)
+                self.schedulePrecache()
+            }
+            snapshotWatchdog = item
+            DispatchQueue.main.asyncAfter(deadline:.now() + 0.50,execute:item)
+        }
+
+        private func clearSnapshotWatchdog() {
+            snapshotWatchdog?.cancel()
+            snapshotWatchdog = nil
+        }
+
+        private func finishJS(target: Int, report: Bool, jsSessionId: Int?) {
+            if let active = activeJSSessionId, jsSessionId == nil || jsSessionId == active {
+                activeJSSessionId = nil
+            }
+            if let jsSessionId {
+                webView?.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(target), \(report ? "true" : "false"), \(jsSessionId))")
+            } else {
+                webView?.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(target), \(report ? "true" : "false"))")
+            }
         }
 
         @discardableResult
         func loadBookIfNeeded(book: EPUBBook, initialJump: (id: Int, elementID: String?, fraction: Double?, highlightID: String?)) -> Bool {
-            if loadedBookRoot == book.extractedRoot { return false }
-            loadedBookRoot = book.extractedRoot
-            pendingJumpAfterReady = initialJump
+            let key = "\(book.bookID)|\(book.sourceURL.path)"
+            if loadedBookKey == key { return false }
+            loadedBookKey = key
+            isReady = false
+            lastHotCenter = -1
+            invalidatePrecache()
+            pendingJumpAfterReady = (initialJump.elementID != nil || initialJump.highlightID != nil) ? initialJump : nil
+            schemeHandler?.initialAnchor = parent.initialAnchor
+            schemeHandler?.initialFraction = parent.initialFraction
             lastPrefs = parent.prefs
             lastSystemDark = parent.systemDark
             lastAccent = parent.accentHex
@@ -3139,9 +1949,10 @@ struct EPUBWebView: NSViewRepresentable {
             lastHighlightsJSON = parent.highlightsJSON
             lastTitleCenterY = parent.titleCenterY
             lastJumpID = initialJump.id
+            lastSearchJumpID = parent.searchJumpSignal.id
             lastTurnID = parent.turnSignal.id
             curlView?.hideAndRelease()
-            if let url = URL(string:"acdian-epub://book/\(book.unifiedHTMLPath)") {
+            if let url = URL(string:"acdian-epub://book/\(EPUBBook.readerEntryPath)") {
                 webView?.load(URLRequest(url:url))
             }
             return true
@@ -3157,13 +1968,53 @@ struct EPUBWebView: NSViewRepresentable {
 
         func applyJump(_ jump: (id: Int, elementID: String?, fraction: Double?, highlightID: String?)) {
             if let hlID = jump.highlightID, !hlID.isEmpty {
-                let escaped = hlID.replacingOccurrences(of:"'",with:"\\'")
+                let escaped = Self.jsEscape(hlID)
                 webView?.evaluateJavaScript("window.acdianEpubJumpHighlight && window.acdianEpubJumpHighlight('\(escaped)')")
             } else if let elID = jump.elementID, !elID.isEmpty {
-                let escaped = elID.replacingOccurrences(of:"'",with:"\\'")
+                let escaped = Self.jsEscape(elID)
                 webView?.evaluateJavaScript("window.acdianEpubJumpElement && window.acdianEpubJumpElement('\(escaped)')")
             } else if let frac = jump.fraction {
                 webView?.evaluateJavaScript("window.acdianEpubJumpFraction && window.acdianEpubJumpFraction(\(frac))")
+            }
+        }
+
+        func applySearchJump(_ signal: (id: Int, chapterIndex: Int, matchQuote: String, matchPrefix: String, textOffset: Int)) {
+            let quote = Self.jsEscape(signal.matchQuote)
+            let prefix = Self.jsEscape(signal.matchPrefix)
+            webView?.evaluateJavaScript("window.acdianEpubJumpSearchHit && window.acdianEpubJumpSearchHit(\(signal.chapterIndex), '\(quote)', '\(prefix)', \(signal.textOffset))")
+        }
+
+        private static func jsEscape(_ raw: String) -> String {
+            raw.replacingOccurrences(of:"\\",with:"\\\\")
+                .replacingOccurrences(of:"'",with:"\\'")
+                .replacingOccurrences(of:"\n",with:"\\n")
+                .replacingOccurrences(of:"\r",with:"\\r")
+        }
+
+        private func updateHotChaptersAround(_ centerIndex: Int) {
+            guard centerIndex != lastHotCenter else { return }
+            lastHotCenter = centerIndex
+            let book = parent.book
+            guard !book.chapters.isEmpty else { return }
+            let start = max(0, centerIndex - 1)
+            let end = min(book.chapters.count - 1, centerIndex + 1)
+            let keepIndices = Set(start...end)
+            hotTierQueue.async {
+                guard let archive = try? EPUBArchiveIndex.cached(for:book.sourceURL) else { return }
+                for idx in start...end {
+                    let ch = book.chapters[idx]
+                    if let data = archive.data(for:ch.relativePath) {
+                        let plain = HTMLTextExtractor.plainText(from:data)
+                        TieredSearchEngine.shared.updateHotChapter(
+                            bookID:book.bookID,
+                            chapterIndex:idx,
+                            chapterHref:ch.relativePath,
+                            chapterTitle:ch.title,
+                            plainText:plain
+                        )
+                    }
+                }
+                TieredSearchEngine.shared.evictHotChapters(bookID:book.bookID,keeping:keepIndices)
             }
         }
 
@@ -3171,32 +2022,43 @@ struct EPUBWebView: NSViewRepresentable {
             let curlActive = !(curlView?.isHidden ?? true)
             let instant = isRepeat || curlActive
             if instant {
+                clearSnapshotWatchdog()
+                activeJSSessionId = nil
                 curlSessionID += 1
                 curlView?.hideAndRelease()
             }
             webView?.evaluateJavaScript("window.acdianEpubTurn && window.acdianEpubTurn(\(delta), \(instant ? "true" : "false"))")
         }
 
-        private func handleCurlTurn(forward: Bool, target: Int, isSpread: Bool, isDark: Bool) {
-            guard let webView, let curlView, curlView.isReady else {
-                webView?.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(target), true)")
+        private func handleCurlTurn(forward: Bool, target: Int, isSpread: Bool, isDark: Bool, jsSessionId: Int?) {
+            guard let webView, let curlView, curlView.isReady, curlView.isHidden else {
+                clearSnapshotWatchdog()
+                activeJSSessionId = nil
+                curlSessionID += 1
+                curlView?.hideAndRelease()
+                finishJS(target:target,report:true,jsSessionId:jsSessionId)
+                schedulePrecache()
                 return
             }
+            invalidatePrecache()
+            activeJSSessionId = jsSessionId
             curlSessionID += 1
             let sid = curlSessionID
-            webView.takeSnapshot(with:nil) { [weak self] curImg, _ in
-                guard let self, self.curlSessionID == sid, let curImg, let curTex = curlView.makeTexture(from:curImg) else {
-                    webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(target), true)")
-                    return
-                }
+            armSnapshotWatchdog(sid:sid,finishTarget:target,jsSessionId:jsSessionId)
+
+            let startCurlWithFront: (MTLTexture) -> Void = { [weak self] curTex in
+                guard let self, self.curlSessionID == sid else { return }
                 curlView.prepare(front:curTex,back:curTex,initialProgress:0,angle:0,isSpread:isSpread,isDark:isDark)
                 webView.evaluateJavaScript("window.acdianEpubPreviewSpread && window.acdianEpubPreviewSpread(\(target))") { [weak self] _, _ in
                     DispatchQueue.main.asyncAfter(deadline:.now() + 0.018) { [weak self] in
                         guard let self, self.curlSessionID == sid else { return }
                         webView.takeSnapshot(with:nil) { [weak self] destImg, _ in
-                            guard let self, self.curlSessionID == sid, let destImg, let destTex = curlView.makeTexture(from:destImg) else {
+                            guard let self, self.curlSessionID == sid else { return }
+                            self.clearSnapshotWatchdog()
+                            guard let destImg, let destTex = curlView.makeTexture(from:destImg) else {
                                 curlView.hideAndRelease()
-                                webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(target), true)")
+                                self.finishJS(target:target,report:true,jsSessionId:jsSessionId)
+                                self.schedulePrecache()
                                 return
                             }
                             let front = forward ? curTex : destTex
@@ -3205,35 +2067,78 @@ struct EPUBWebView: NSViewRepresentable {
                             let endP: Float = forward ? 1.0 : 0.0
                             let angle: Float = forward ? -0.11 : 0.09
                             curlView.prepare(front:front,back:back,initialProgress:startP,angle:angle,isSpread:isSpread,isDark:isDark)
-                            curlView.animate(to:endP,duration:0.48) { [weak self] in
+                            curlView.animate(to:endP,duration:0.42) { [weak self] in
                                 guard let self, self.curlSessionID == sid else { return }
                                 curlView.hideAndRelease()
-                                webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(target), true)")
+                                self.finishJS(target:target,report:true,jsSessionId:jsSessionId)
+                                self.schedulePrecache()
                             }
                         }
                     }
                 }
             }
+
+            if let cached = cachedCurTex,
+               cached.page == lastReportedPage,
+               abs(cached.size.width - webView.bounds.size.width) < 1,
+               abs(cached.size.height - webView.bounds.size.height) < 1 {
+                cachedCurTex = nil
+                startCurlWithFront(cached.tex)
+                return
+            }
+
+            webView.takeSnapshot(with:nil) { [weak self] curImg, _ in
+                guard let self, self.curlSessionID == sid else { return }
+                guard let curImg, let curTex = curlView.makeTexture(from:curImg) else {
+                    self.clearSnapshotWatchdog()
+                    curlView.hideAndRelease()
+                    self.finishJS(target:target,report:true,jsSessionId:jsSessionId)
+                    self.schedulePrecache()
+                    return
+                }
+                startCurlWithFront(curTex)
+            }
         }
 
-        private func handleCurlDragStart(forward: Bool, origin: Int, target: Int, isSpread: Bool, isDark: Bool) {
-            guard let webView, let curlView, curlView.isReady else { return }
+        private func handleCurlDragStart(forward: Bool, origin: Int, target: Int, isSpread: Bool, isDark: Bool, jsSessionId: Int?) {
+            guard let webView, let curlView, curlView.isReady else {
+                finishJS(target:target,report:true,jsSessionId:jsSessionId)
+                schedulePrecache()
+                return
+            }
+            if !curlView.isHidden {
+                clearSnapshotWatchdog()
+                activeJSSessionId = nil
+                curlView.hideAndRelease()
+                curlSessionID += 1
+                finishJS(target:target,report:true,jsSessionId:jsSessionId)
+                schedulePrecache()
+                return
+            }
+            activeJSSessionId = jsSessionId
             curlSessionID += 1
             let sid = curlSessionID
             dragReady = false
             dragLatestProgress = forward ? 0.0 : 1.0
             dragLatestAngle = forward ? -0.10 : 0.08
             dragPendingEnd = nil
-            webView.takeSnapshot(with:nil) { [weak self] curImg, _ in
-                guard let self, self.curlSessionID == sid, let curImg, let curTex = curlView.makeTexture(from:curImg) else { return }
+            armSnapshotWatchdog(sid:sid,finishTarget:target,jsSessionId:jsSessionId)
+
+            let startDragWithFront: (MTLTexture) -> Void = { [weak self] curTex in
+                guard let self, self.curlSessionID == sid else { return }
                 curlView.prepare(front:curTex,back:curTex,initialProgress:0,angle:0,isSpread:isSpread,isDark:isDark)
                 webView.evaluateJavaScript("window.acdianEpubPreviewSpread && window.acdianEpubPreviewSpread(\(target))") { [weak self] _, _ in
                     DispatchQueue.main.asyncAfter(deadline:.now() + 0.018) { [weak self] in
                         guard let self, self.curlSessionID == sid else { return }
                         webView.takeSnapshot(with:nil) { [weak self] destImg, _ in
-                            guard let self, self.curlSessionID == sid, let destImg, let destTex = curlView.makeTexture(from:destImg) else {
+                            guard let self, self.curlSessionID == sid else { return }
+                            self.clearSnapshotWatchdog()
+                            guard let destImg, let destTex = curlView.makeTexture(from:destImg) else {
                                 curlView.hideAndRelease()
-                                webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(origin), false)")
+                                let fallbackCommit = self.dragPendingEnd?.commit ?? false
+                                self.dragPendingEnd = nil
+                                self.finishJS(target:fallbackCommit ? target : origin,report:fallbackCommit,jsSessionId:jsSessionId)
+                                self.schedulePrecache()
                                 return
                             }
                             let front = forward ? curTex : destTex
@@ -3243,71 +2148,137 @@ struct EPUBWebView: NSViewRepresentable {
                             self.dragReady = true
                             if let pending = self.dragPendingEnd {
                                 self.dragPendingEnd = nil
-                                self.finishCurlDrag(commit:pending.commit,forward:pending.forward,origin:pending.origin,target:pending.target,sid:sid)
+                                self.finishCurlDrag(commit:pending.commit,forward:pending.forward,origin:pending.origin,target:pending.target,sid:sid,jsSessionId:pending.jsSessionId ?? jsSessionId)
                             }
                         }
                     }
                 }
             }
+
+            if let cached = cachedCurTex,
+               cached.page == lastReportedPage,
+               abs(cached.size.width - webView.bounds.size.width) < 1,
+               abs(cached.size.height - webView.bounds.size.height) < 1 {
+                cachedCurTex = nil
+                startDragWithFront(cached.tex)
+                return
+            }
+
+            webView.takeSnapshot(with:nil) { [weak self] curImg, _ in
+                guard let self, self.curlSessionID == sid else { return }
+                guard let curImg, let curTex = curlView.makeTexture(from:curImg) else {
+                    self.clearSnapshotWatchdog()
+                    curlView.hideAndRelease()
+                    let fallbackCommit = self.dragPendingEnd?.commit ?? false
+                    self.dragPendingEnd = nil
+                    self.finishJS(target:fallbackCommit ? target : origin,report:fallbackCommit,jsSessionId:jsSessionId)
+                    self.schedulePrecache()
+                    return
+                }
+                startDragWithFront(curTex)
+            }
         }
 
-        private func finishCurlDrag(commit: Bool, forward: Bool, origin: Int, target: Int, sid: Int) {
-            guard let webView, let curlView else { return }
+        private func finishCurlDrag(commit: Bool, forward: Bool, origin: Int, target: Int, sid: Int, jsSessionId: Int?) {
+            guard webView != nil, let curlView else { return }
             let endP: Float = commit ? (forward ? 1.0 : 0.0) : (forward ? 0.0 : 1.0)
             let curP = dragLatestProgress ?? (forward ? 0.0 : 1.0)
-            let dur = max(0.16, Double(abs(endP - curP)) * 0.42)
+            let dur = max(0.14, Double(abs(endP - curP)) * 0.40)
             curlView.animate(to:endP,duration:dur) { [weak self] in
                 guard let self, self.curlSessionID == sid else { return }
                 if commit {
                     curlView.hideAndRelease()
-                    webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(target), true)")
+                    self.finishJS(target:target,report:true,jsSessionId:jsSessionId)
+                    self.schedulePrecache()
                 } else {
-                    webView.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(origin), false)") { [weak self] _, _ in
-                        DispatchQueue.main.asyncAfter(deadline:.now() + 0.016) { [weak self] in
-                            guard let self, self.curlSessionID == sid else { return }
-                            curlView.hideAndRelease()
-                        }
+                    self.finishJS(target:origin,report:false,jsSessionId:jsSessionId)
+                    DispatchQueue.main.asyncAfter(deadline:.now() + 0.016) { [weak self] in
+                        guard let self, self.curlSessionID == sid else { return }
+                        curlView.hideAndRelease()
+                        self.schedulePrecache()
                     }
                 }
             }
+        }
+
+        private static func parseSemanticAnchor(from dict: [String:Any]?) -> SemanticAnchor? {
+            guard let dict else { return nil }
+            let href = dict["chapterHref"] as? String ?? ""
+            let chIdx = dict["chapterIndex"] as? Int ?? 0
+            let cfi = dict["cfi"] as? String ?? ""
+            let off = dict["textOffset"] as? Int ?? 0
+            let qPre = dict["quotePrefix"] as? String ?? ""
+            let qExact = dict["quoteExact"] as? String ?? ""
+            let chFrac = dict["chapterFraction"] as? Double ?? 0
+            return SemanticAnchor(
+                chapterHref:href,
+                chapterIndex:chIdx,
+                cfi:cfi,
+                textOffset:off,
+                quotePrefix:String(qPre.prefix(24)),
+                quoteExact:String(qExact.prefix(32)),
+                chapterFraction:chFrac
+            )
         }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let body = message.body as? [String:Any], let type = body["type"] as? String else { return }
             switch type {
             case "ready":
+                isReady = true
                 pushHighlights(lastHighlightsJSON)
                 pushTitleCenterY(lastTitleCenterY)
                 if let jump = pendingJumpAfterReady {
                     pendingJumpAfterReady = nil
                     applyJump(jump)
                 }
+                schedulePrecache()
             case "metrics":
                 let pIdx = body["pageIndex"] as? Int ?? 0
                 let pCnt = max(1,body["pageCount"] as? Int ?? 1)
                 let chIdx = body["chapterIndex"] as? Int ?? 0
                 let frac = body["fraction"] as? Double ?? 0
-                parent.onMetrics(pIdx,pCnt,chIdx,frac)
+                let anchor = Self.parseSemanticAnchor(from:body["semanticAnchor"] as? [String:Any])
+                if lastReportedPage != pIdx {
+                    lastReportedPage = pIdx
+                    cachedCurTex = nil
+                }
+                parent.onMetrics(pIdx,pCnt,chIdx,frac,anchor)
+                updateHotChaptersAround(chIdx)
+                schedulePrecache(forPage:pIdx)
             case "chromeHover":
                 if let show = body["show"] as? Bool {
                     parent.onChromeHover(show)
                 }
             case "curlCancel":
+                let cancelSid = body["sessionId"] as? Int
+                if let cancelSid, let active = activeJSSessionId, cancelSid != active {
+                    break
+                }
+                if cancelSid != nil && activeJSSessionId == nil && (curlView?.isHidden ?? true) && snapshotWatchdog == nil {
+                    break
+                }
+                clearSnapshotWatchdog()
+                activeJSSessionId = nil
                 curlSessionID += 1
+                dragReady = false
+                dragPendingEnd = nil
                 curlView?.hideAndRelease()
             case "curlTurn":
                 let forward = body["forward"] as? Bool ?? true
                 let target = body["targetSpread"] as? Int ?? 0
                 let isSpread = body["isSpread"] as? Bool ?? true
                 let isDark = body["isDark"] as? Bool ?? false
-                handleCurlTurn(forward:forward,target:target,isSpread:isSpread,isDark:isDark)
+                let jsSid = body["sessionId"] as? Int
+                handleCurlTurn(forward:forward,target:target,isSpread:isSpread,isDark:isDark,jsSessionId:jsSid)
             case "curlDragStart":
                 let forward = body["forward"] as? Bool ?? true
                 let origin = body["originSpread"] as? Int ?? 0
                 let target = body["targetSpread"] as? Int ?? 0
                 let isSpread = body["isSpread"] as? Bool ?? true
                 let isDark = body["isDark"] as? Bool ?? false
-                handleCurlDragStart(forward:forward,origin:origin,target:target,isSpread:isSpread,isDark:isDark)
+                let jsSid = body["sessionId"] as? Int
+                handleCurlDragStart(forward:forward,origin:origin,target:target,isSpread:isSpread,isDark:isDark,jsSessionId:jsSid)
             case "curlDragMove":
                 let p = Float(body["progress"] as? Double ?? 0)
                 let angle = Float(body["angle"] as? Double ?? -0.10)
@@ -3321,14 +2292,17 @@ struct EPUBWebView: NSViewRepresentable {
                 let forward = body["forward"] as? Bool ?? true
                 let origin = body["originSpread"] as? Int ?? 0
                 let target = body["targetSpread"] as? Int ?? 0
+                let jsSid = body["sessionId"] as? Int
                 if dragReady {
-                    finishCurlDrag(commit:commit,forward:forward,origin:origin,target:target,sid:curlSessionID)
+                    finishCurlDrag(commit:commit,forward:forward,origin:origin,target:target,sid:curlSessionID,jsSessionId:jsSid)
                 } else {
-                    dragPendingEnd = (commit,forward,origin,target)
+                    dragPendingEnd = (commit,forward,origin,target,jsSid)
                 }
             case "highlightAdd":
                 let customID = body["id"] as? String
                 let chIdx = body["chapterIndex"] as? Int ?? 0
+                let chHref = body["chapterHref"] as? String ?? ""
+                let txtAnchor = body["textAnchor"] as? String ?? ""
                 let startOff = body["startOffset"] as? Int ?? 0
                 let endOff = body["endOffset"] as? Int ?? 0
                 let ctxPrefix = body["contextPrefix"] as? String ?? ""
@@ -3337,7 +2311,7 @@ struct EPUBWebView: NSViewRepresentable {
                 let colorRaw = body["color"] as? String ?? "pink"
                 let color = EPUBHighlightColor(rawValue:colorRaw) ?? .pink
                 let note = body["note"] as? String ?? ""
-                parent.onHighlightAdd(customID,chIdx,startOff,endOff,ctxPrefix,pageNum,text,color,note)
+                parent.onHighlightAdd(customID,chHref,txtAnchor,chIdx,startOff,endOff,ctxPrefix,pageNum,text,color,note)
             case "highlightUpdate":
                 if let id = body["id"] as? String {
                     let color = EPUBHighlightColor(rawValue:body["color"] as? String ?? "pink") ?? .pink
@@ -3381,13 +2355,22 @@ struct EPUBPane: View {
     @State private var pageIndex = 0
     @State private var pageCount = 1
     @State private var overallFraction: Double = 0
+    @State private var initialAnchor: SemanticAnchor?
     @State private var jumpSignal: (id: Int, elementID: String?, fraction: Double?, highlightID: String?) = (0, nil, nil, nil)
+    @State private var searchJumpSignal: (id: Int, chapterIndex: Int, matchQuote: String, matchPrefix: String, textOffset: Int) = (0, 0, "", "", 0)
     @State private var turnSignal: (id: Int, delta: Int) = (0, 0)
     @State private var highlights: [EPUBHighlight] = []
     enum SidePanel { case toc, highlights }
     @State private var activePanel: SidePanel? = nil
     @State private var showAppearance = false
     @State private var showCustomizeTheme = false
+    @State private var showSearchBar = false
+    @State private var searchQuery = ""
+    @State private var searchHits: [EPUBSearchHit] = []
+    @State private var activeSearchHitIndex = 0
+    @State private var isSearching = false
+    @State private var searchTask: Task<Void, Never>?
+    @FocusState private var searchFieldFocused: Bool
     @State private var topBarHovered = false
     @State private var webNearTop = false
     @State private var hideChromeTask: DispatchWorkItem?
@@ -3412,7 +2395,7 @@ struct EPUBPane: View {
     }
 
     private var showTopControls: Bool {
-        !model.focusMode && (topBarHovered || webNearTop || activePanel != nil || showAppearance || showCustomizeTheme)
+        !model.focusMode && (topBarHovered || webNearTop || activePanel != nil || showAppearance || showCustomizeTheme || showSearchBar)
     }
 
     private var localeID: String { model.language.rawValue }
@@ -3423,7 +2406,10 @@ struct EPUBPane: View {
                 ZStack(alignment:.topLeading) {
                     EPUBWebView(
                         book:book,
+                        initialAnchor:initialAnchor,
+                        initialFraction:overallFraction,
                         jumpSignal:jumpSignal,
+                        searchJumpSignal:searchJumpSignal,
                         turnSignal:turnSignal,
                         highlightsJSON:EPUBHighlightStore.jsonString(for:highlights),
                         uiLabels:[
@@ -3438,12 +2424,12 @@ struct EPUBPane: View {
                         prefs:prefs,
                         systemDark:scheme == .dark,
                         accentHex:accentHex,
-                        onMetrics:{ pIdx, pCnt, chIdx, frac in
+                        onMetrics:{ pIdx, pCnt, chIdx, frac, anchor in
                             pageIndex = pIdx
                             pageCount = pCnt
                             chapterIndex = chIdx
                             overallFraction = frac
-                            persistProgress(book:book,fraction:frac)
+                            persistProgress(book:book,chapterIndex:chIdx,fraction:frac,anchor:anchor)
                         },
                         onChromeHover:{ near in
                             hideChromeTask?.cancel()
@@ -3459,15 +2445,19 @@ struct EPUBPane: View {
                                 DispatchQueue.main.asyncAfter(deadline:.now() + 0.42,execute:work)
                             }
                         },
-                        onHighlightAdd:{ customID, chIdx, startOff, endOff, ctxPrefix, pageNum, text, color, note in
+                        onHighlightAdd:{ customID, chHref, txtAnchor, chIdx, startOff, endOff, ctxPrefix, pageNum, text, color, note in
                             guard let root = model.index?.root else { return }
                             let chTitle = (chIdx >= 0 && chIdx < book.chapters.count) ? book.chapters[chIdx].title : ""
+                            let resolvedHref = chHref.isEmpty && chIdx >= 0 && chIdx < book.chapters.count ? book.chapters[chIdx].relativePath : chHref
                             let hlID = customID ?? ("hl_" + String(UUID().uuidString.prefix(8)).lowercased())
                             let item = EPUBHighlight(
                                 id:hlID,
+                                bookID:book.bookID,
                                 bookRelativePath:relativePath,
                                 chapterIndex:chIdx,
                                 chapterTitle:chTitle,
+                                chapterHref:resolvedHref.isEmpty ? nil : resolvedHref,
+                                textAnchor:txtAnchor.isEmpty ? nil : txtAnchor,
                                 pageNumber:pageNum,
                                 startOffset:startOff,
                                 endOffset:endOff,
@@ -3477,7 +2467,7 @@ struct EPUBPane: View {
                                 color:color,
                                 createdAt:Date()
                             )
-                            let res = EPUBHighlightStore.upsert(item,bookTitle:book.title,author:book.author,root:root)
+                            let res = EPUBHighlightStore.upsert(item,bookID:book.bookID,bookTitle:book.title,author:book.author,root:root)
                             highlights = res.highlights
                             model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
                         },
@@ -3485,13 +2475,13 @@ struct EPUBPane: View {
                             guard let root = model.index?.root, var existing = highlights.first(where: { $0.id == id }) else { return }
                             existing.color = color
                             existing.note = note
-                            let res = EPUBHighlightStore.upsert(existing,bookTitle:book.title,author:book.author,root:root)
+                            let res = EPUBHighlightStore.upsert(existing,bookID:book.bookID,bookTitle:book.title,author:book.author,root:root)
                             highlights = res.highlights
                             model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
                         },
                         onHighlightDelete:{ id in
                             guard let root = model.index?.root else { return }
-                            let res = EPUBHighlightStore.delete(id:id,bookRelativePath:relativePath,bookTitle:book.title,author:book.author,root:root)
+                            let res = EPUBHighlightStore.delete(id:id,bookID:book.bookID,bookRelativePath:relativePath,bookTitle:book.title,author:book.author,root:root)
                             highlights = res.highlights
                             model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
                         },
@@ -3502,7 +2492,7 @@ struct EPUBPane: View {
                             NSPasteboard.general.setString(link,forType:.string)
                         },
                         onOpenNotes:{
-                            model.openBookNotes(bookTitle:book.title,bookRelativePath:relativePath,author:book.author)
+                            model.openBookNotes(bookTitle:book.title,bookRelativePath:relativePath,author:book.author,bookID:book.bookID)
                         }
                     )
                     .frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -3518,6 +2508,16 @@ struct EPUBPane: View {
                             .padding(.top,56)
                             .padding(.bottom,20)
                             .transition(.opacity.combined(with:.move(edge:.leading)))
+                    }
+
+                    if showSearchBar {
+                        HStack {
+                            Spacer()
+                            inBookSearchPanel(book:book)
+                                .padding(.trailing,20)
+                                .padding(.top,56)
+                        }
+                        .transition(.opacity.combined(with:.move(edge:.top)))
                     }
                 }
             } else if let loadError {
@@ -3543,6 +2543,10 @@ struct EPUBPane: View {
         }
         .onDisappear {
             hideChromeTask?.cancel()
+            searchTask?.cancel()
+            if let book {
+                BookStore.flushPendingProgress(for:book.bookID,sync:false)
+            }
             setWindowTrafficLights(visible:true,animated:false)
         }
         .onChange(of:model.fullScreen) { _, _ in
@@ -3556,6 +2560,20 @@ struct EPUBPane: View {
         .sheet(isPresented:$showCustomizeTheme) {
             customizeThemeSheet
         }
+        .onReceive(NotificationCenter.default.publisher(for:Notification.Name("acdianFindInPage"))) { _ in
+            guard book != nil else { return }
+            withAnimation(.easeOut(duration:0.16)) {
+                showSearchBar = true
+            }
+            DispatchQueue.main.async {
+                searchFieldFocused = true
+            }
+        }
+        .onChange(of:searchQuery) { _, next in
+            if let book {
+                scheduleBookSearch(book:book,query:next)
+            }
+        }
         .onChange(of:model.anchor) { _, next in
             if next.hasPrefix("hl=") {
                 let hlID = String(next.dropFirst(3))
@@ -3568,40 +2586,194 @@ struct EPUBPane: View {
             do {
                 let root = model.index?.root
                 let relPath = relativePath
-                let (loaded, loadedHighlights) = try await Task.detached(priority:.userInitiated) {
+                let (loaded, loadedHighlights, saved) = try await Task.detached(priority:.userInitiated) {
                     let parsed = try EPUBParser.openBook(at:url)
                     var hl: [EPUBHighlight] = []
                     if let root {
                         BookStore.syncProgressFromVault(root:root)
-                        hl = EPUBHighlightStore.load(bookRelativePath:relPath,root:root)
+                        hl = EPUBHighlightStore.load(bookID:parsed.bookID,bookRelativePath:relPath,root:root)
                     }
-                    return (parsed, hl)
+                    let prog = BookStore.progress(for:parsed.bookID,legacyRelativePath:relPath,root:root)
+                    return (parsed, hl, prog)
                 }.value
                 highlights = loadedHighlights
                 let anchorHL: String? = model.anchor.hasPrefix("hl=") ? String(model.anchor.dropFirst(3)) : nil
                 if anchorHL != nil { model.anchor = "" }
-                let saved = BookStore.progress(for:relativePath)
-                let startFrac: Double
-                if let saved {
-                    if saved.chapterCount == 1000 {
-                        startFrac = saved.scrollFraction
-                    } else {
-                        startFrac = saved.overallFraction
-                    }
-                } else {
-                    startFrac = 0
-                }
+                let startFrac = saved?.overallFraction ?? 0
                 overallFraction = startFrac
+                initialAnchor = saved?.semanticAnchor
                 if let anchorHL {
                     jumpSignal = (jumpSignal.id + 1, nil, nil, anchorHL)
-                } else {
+                } else if startFrac > 0.001 || saved?.semanticAnchor != nil {
                     jumpSignal = (jumpSignal.id + 1, nil, startFrac > 0.001 ? startFrac : nil, nil)
                 }
                 book = loaded
+                let searchInput = loaded.tieredSearchInput()
+                DispatchQueue.global(qos:.utility).async {
+                    TieredSearchEngine.shared.indexBookIfNeeded(searchInput)
+                }
             } catch {
                 loadError = error.localizedDescription
             }
         }
+    }
+
+    private func scheduleBookSearch(book: EPUBBook, query: String) {
+        searchTask?.cancel()
+        let trimmed = query.trimmingCharacters(in:.whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            isSearching = false
+            searchHits = []
+            activeSearchHitIndex = 0
+            return
+        }
+        isSearching = true
+        let input = book.tieredSearchInput()
+        searchTask = Task {
+            try? await Task.sleep(nanoseconds:160_000_000)
+            if Task.isCancelled { return }
+            let hits = await TieredSearchEngine.shared.searchBook(input,query:trimmed,limit:80)
+            if Task.isCancelled { return }
+            await MainActor.run {
+                searchHits = hits
+                activeSearchHitIndex = 0
+                isSearching = false
+                if let first = hits.first {
+                    jumpToSearchHit(first)
+                }
+            }
+        }
+    }
+
+    private func jumpToSearchHit(_ hit: EPUBSearchHit) {
+        chapterIndex = hit.chapterIndex
+        searchJumpSignal = (searchJumpSignal.id + 1, hit.chapterIndex, hit.matchQuote, hit.matchPrefix, hit.textOffset)
+    }
+
+    private func stepSearchHit(delta: Int) {
+        guard !searchHits.isEmpty else { return }
+        let count = searchHits.count
+        activeSearchHitIndex = (activeSearchHitIndex + delta + count) % count
+        jumpToSearchHit(searchHits[activeSearchHitIndex])
+    }
+
+    private func inBookSearchPanel(book: EPUBBook) -> some View {
+        let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
+        let panelBg: Color = isDarkTheme
+            ? Color(red:0.14,green:0.14,blue:0.13).opacity(0.96)
+            : Color(red:0.975,green:0.945,blue:0.895).opacity(0.97)
+        let borderCol: Color = isDarkTheme ? Color.white.opacity(0.12) : Color.black.opacity(0.10)
+
+        return VStack(spacing:0) {
+            HStack(spacing:8) {
+                Image(systemName:"magnifyingglass")
+                    .font(.system(size:12))
+                    .foregroundStyle(.secondary)
+                TextField(model.localized("书内搜索…"),text:$searchQuery)
+                    .textFieldStyle(.plain)
+                    .font(.system(size:12.5))
+                    .focused($searchFieldFocused)
+                    .onSubmit {
+                        if !searchHits.isEmpty {
+                            stepSearchHit(delta:1)
+                        } else {
+                            scheduleBookSearch(book:book,query:searchQuery)
+                        }
+                    }
+                    .onExitCommand {
+                        withAnimation(.easeOut(duration:0.15)) {
+                            showSearchBar = false
+                        }
+                    }
+
+                if isSearching {
+                    ProgressView().controlSize(.mini)
+                } else if !searchHits.isEmpty {
+                    Text("\(activeSearchHitIndex + 1)/\(searchHits.count)")
+                        .font(.system(size:11).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+
+                Button { stepSearchHit(delta:-1) } label: {
+                    Image(systemName:"chevron.up")
+                        .font(.system(size:11,weight:.semibold))
+                        .frame(width:22,height:22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(searchHits.isEmpty)
+
+                Button { stepSearchHit(delta:1) } label: {
+                    Image(systemName:"chevron.down")
+                        .font(.system(size:11,weight:.semibold))
+                        .frame(width:22,height:22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(searchHits.isEmpty)
+
+                Button {
+                    withAnimation(.easeOut(duration:0.15)) {
+                        showSearchBar = false
+                    }
+                } label: {
+                    Image(systemName:"xmark")
+                        .font(.system(size:11,weight:.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width:22,height:22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal,12)
+            .padding(.vertical,9)
+
+            if !searchQuery.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                Rectangle().fill(borderCol).frame(height:0.5)
+                if searchHits.isEmpty && !isSearching {
+                    Text(model.localized("未找到匹配内容"))
+                        .font(.system(size:12))
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical,16)
+                        .frame(maxWidth:.infinity)
+                } else if !searchHits.isEmpty {
+                    BookScrollView(accent:model.accentColor,inset:6,trailing:4) {
+                        LazyVStack(alignment:.leading,spacing:0) {
+                            ForEach(Array(searchHits.enumerated()),id:\.element.id) { idx, hit in
+                                Button {
+                                    activeSearchHitIndex = idx
+                                    jumpToSearchHit(hit)
+                                } label: {
+                                    VStack(alignment:.leading,spacing:3) {
+                                        Text(hit.chapterTitle.isEmpty ? "Chapter \(hit.chapterIndex + 1)" : hit.chapterTitle)
+                                            .font(.system(size:11,weight:.semibold))
+                                            .foregroundStyle(idx == activeSearchHitIndex ? model.accentColor : .secondary)
+                                            .lineLimit(1)
+                                        Text(hit.snippet)
+                                            .font(.system(size:12))
+                                            .foregroundStyle(Color.primary)
+                                            .lineLimit(2)
+                                            .multilineTextAlignment(.leading)
+                                    }
+                                    .frame(maxWidth:.infinity,alignment:.leading)
+                                    .padding(.horizontal,12)
+                                    .padding(.vertical,8)
+                                    .background(idx == activeSearchHitIndex ? model.accentColor.opacity(0.10) : Color.clear)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                Rectangle().fill(borderCol).frame(height:0.5).padding(.horizontal,10)
+                            }
+                        }
+                    }
+                    .frame(maxHeight:280)
+                }
+            }
+        }
+        .frame(width:340)
+        .background(panelBg,in:RoundedRectangle(cornerRadius:12,style:.continuous))
+        .overlay(RoundedRectangle(cornerRadius:12,style:.continuous).strokeBorder(borderCol,lineWidth:0.8))
+        .shadow(color:.black.opacity(isDarkTheme ? 0.45 : 0.16),radius:16,y:8)
     }
 
     private func measureTrafficLights() {
@@ -3700,6 +2872,24 @@ struct EPUBPane: View {
                 }
                 .buttonStyle(.plain)
                 .help(model.localized("高亮与笔记"))
+
+                Button {
+                    withAnimation(.easeOut(duration:0.16)) {
+                        showSearchBar.toggle()
+                    }
+                    if showSearchBar {
+                        DispatchQueue.main.async { searchFieldFocused = true }
+                    }
+                } label: {
+                    Image(systemName:"magnifyingglass")
+                        .font(.system(size:12.5,weight:.medium))
+                        .foregroundStyle(showSearchBar ? model.accentColor : fg)
+                        .frame(width:30,height:26)
+                        .background(showSearchBar ? Color.primary.opacity(0.09) : Color.clear,in:Capsule())
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(model.localized("搜索"))
             }
             .padding(.horizontal,4)
             .frame(height:pillHeight)
@@ -4134,7 +3324,7 @@ struct EPUBPane: View {
                 HStack {
                     Spacer()
                     Button {
-                        model.openBookNotes(bookTitle:book.title,bookRelativePath:relativePath,author:book.author)
+                        model.openBookNotes(bookTitle:book.title,bookRelativePath:relativePath,author:book.author,bookID:book.bookID)
                     } label: {
                         Image(systemName:"doc.text")
                             .font(.system(size:12))
@@ -4174,13 +3364,13 @@ struct EPUBPane: View {
                             .buttonStyle(.plain)
                             .contextMenu {
                                 Button {
-                                    model.openBookNotes(bookTitle:book.title,bookRelativePath:relativePath,author:book.author)
+                                    model.openBookNotes(bookTitle:book.title,bookRelativePath:relativePath,author:book.author,bookID:book.bookID)
                                 } label: {
                                     Label(model.localized("打开书摘笔记"),systemImage:"doc.text")
                                 }
                                 Button(role:.destructive) {
                                     guard let root = model.index?.root else { return }
-                                    let res = EPUBHighlightStore.delete(id:item.id,bookRelativePath:relativePath,bookTitle:book.title,author:book.author,root:root)
+                                    let res = EPUBHighlightStore.delete(id:item.id,bookID:book.bookID,bookRelativePath:relativePath,bookTitle:book.title,author:book.author,root:root)
                                     highlights = res.highlights
                                     model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
                                 } label: {
@@ -4273,10 +3463,23 @@ struct EPUBPane: View {
         }
     }
 
-    private func persistProgress(book: EPUBBook, fraction: Double) {
+    private func persistProgress(book: EPUBBook, chapterIndex: Int, fraction: Double, anchor: SemanticAnchor?) {
+        let chHref = (chapterIndex >= 0 && chapterIndex < book.chapters.count) ? book.chapters[chapterIndex].relativePath : (anchor?.chapterHref ?? "")
+        let resolvedAnchor = anchor ?? SemanticAnchor(chapterHref:chHref,chapterIndex:chapterIndex,chapterFraction:0)
+        let progress = BookReadingProgress(
+            bookID:book.bookID,
+            chapterIndex:chapterIndex,
+            scrollFraction:resolvedAnchor.chapterFraction,
+            chapterCount:max(1, book.chapters.count),
+            lastReadAt:Date(),
+            chapterHref:chHref,
+            semanticAnchor:resolvedAnchor,
+            fractionFallback:fraction
+        )
         BookStore.saveProgress(
-            BookReadingProgress(chapterIndex:0,scrollFraction:fraction,chapterCount:1000,lastReadAt:Date()),
-            for:relativePath,
+            progress,
+            for:book.bookID,
+            legacyRelativePath:relativePath,
             root:model.index?.root
         )
     }

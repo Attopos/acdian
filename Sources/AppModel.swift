@@ -113,8 +113,18 @@ extension String {
 }
 struct PageTab: Identifiable { let id = UUID(); var path: String? }
 
+@MainActor final class EditorChromeState: ObservableObject {
+    @Published var activeHeading = -1
+    @Published var commentTextLeft: CGFloat?
+    @Published var chromeOpacity: Double = 1
+    @Published var pdfPage = 1
+    @Published var pdfPageCount = 0
+    @Published var pdfZoomAction = 0
+}
+
 @MainActor final class AppModel: ObservableObject {
     let services: PlatformServices = makePlatformServices()
+    let chrome = EditorChromeState()
     @Published var index: VaultIndex? { didSet { indexGeneration &+= 1; followSplitEntry(); findLeftComments() } }
     private(set) var indexGeneration = 0
     @Published var loading = false {
@@ -312,7 +322,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @Published var imageViewerOpen = false
     @Published var showSidebar = false
     @Published var focusMode = false
-    @Published var chromeOpacity: Double = 1
+    var chromeOpacity: Double {
+        get { chrome.chromeOpacity }
+        set { if chrome.chromeOpacity != newValue { chrome.chromeOpacity = newValue } }
+    }
     private var enteredFullScreenForFocus = false
     private var focusTransitioning = false
     func setFocusMode(_ on: Bool, toggleWindow: Bool = true) {
@@ -432,12 +445,13 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             }
         }
     }
-    func openBookNotes(bookTitle: String, bookRelativePath: String, author: String) {
+    func openBookNotes(bookTitle: String, bookRelativePath: String, author: String, bookID: String? = nil) {
         guard let root = index?.root else { return }
+        let resolvedID = bookID ?? BookStore.resolvedBookID(for:bookRelativePath,root:root)
         let relPath = EPUBHighlightStore.notesRelativePath(bookTitle:bookTitle)
         let url = root.appendingPathComponent(relPath)
         if !FileManager.default.fileExists(atPath:url.path) {
-            let existing = EPUBHighlightStore.load(bookRelativePath:bookRelativePath,root:root)
+            let existing = EPUBHighlightStore.load(bookID:resolvedID,bookRelativePath:bookRelativePath,root:root)
             let (_, md) = EPUBHighlightStore.writeMarkdown(highlights:existing,bookRelativePath:bookRelativePath,bookTitle:bookTitle,author:author,root:root)
             registerBookNotes(relativePath:relPath,content:md)
         }
@@ -470,7 +484,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             if let tab = tabs.first(where: { $0.path == relativePath }) { closeTab(tab.id) }
             else { goHome() }
         }
+        let resolvedID = BookStore.resolvedBookID(for:relativePath,root:root)
         BookStore.deleteFromLibrary(relativePath:relativePath,root:root)
+        TieredSearchEngine.shared.removeBook(bookID:resolvedID)
+        DocumentKernel.shared.notifyDelete(relativePath:relativePath,root:root)
         bookLibraryRevision += 1
         refresh()
     }
@@ -512,13 +529,29 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @Published var insertion: EditorInsertion?
     @Published var anchor = "" { didSet { anchorRequest &+= 1 } }
     @Published private(set) var anchorRequest = 0
-    @Published var activeHeading = -1
-    @Published var commentTextLeft: CGFloat?
-    @Published var pdfPage = 1 {
-        didSet { if selected?.ext == "pdf", let tab = activeTabID { tabMemory[tab,default:TabMemory()].pdfPage = pdfPage } }
+    var activeHeading: Int {
+        get { chrome.activeHeading }
+        set { if chrome.activeHeading != newValue { chrome.activeHeading = newValue } }
     }
-    @Published var pdfZoomAction = 0
-    @Published var pdfPageCount = 0
+    var commentTextLeft: CGFloat? {
+        get { chrome.commentTextLeft }
+        set { if chrome.commentTextLeft != newValue { chrome.commentTextLeft = newValue } }
+    }
+    var pdfPage: Int {
+        get { chrome.pdfPage }
+        set {
+            if chrome.pdfPage != newValue { chrome.pdfPage = newValue }
+            if selected?.ext == "pdf", let tab = activeTabID { tabMemory[tab,default:TabMemory()].pdfPage = newValue }
+        }
+    }
+    var pdfZoomAction: Int {
+        get { chrome.pdfZoomAction }
+        set { if chrome.pdfZoomAction != newValue { chrome.pdfZoomAction = newValue } }
+    }
+    var pdfPageCount: Int {
+        get { chrome.pdfPageCount }
+        set { if chrome.pdfPageCount != newValue { chrome.pdfPageCount = newValue } }
+    }
     @Published var fontSize: Double = UserDefaults.standard.double(forKey: "readingFontSize") == 0 ? 16 : UserDefaults.standard.double(forKey: "readingFontSize") {
         didSet { preferences.set(fontSize, forKey: "readingFontSize") }
     }
@@ -896,9 +929,13 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
     }
     private func clearOpenDocument() {
+        let previous = selected
         openID = UUID(); selected = nil; text = ""; originalText = ""; clearDraftState()
         insertion = nil; anchor = ""; loading = false; pdfPage = 1; pdfPageCount = 0; pdfZoomAction = 0
         imageViewerOpen = false; activeHeading = -1; commentTextLeft = nil; editorDocumentID = UUID()
+        if let previous {
+            DocumentKernel.shared.notifyDidClose(relativePath:previous.relativePath,root:index?.root ?? pageStorageRoot,model:self)
+        }
     }
     func delete(_ entry: VaultEntry, completion: ((Bool) -> Void)? = nil) {
         guard let root = index?.root, !isReadOnly(entry.relativePath) else { completion?(false); return }
@@ -907,14 +944,31 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             guard self.index?.root == root, self.saveSplit() else { completion?(false); return }
             if affectsSelection, !self.saveBeforeLeaving() { completion?(false); return }
             do {
+                let epubPaths: [String]
+                if entry.isDirectory {
+                    let prefix = entry.relativePath + "/"
+                    epubPaths = (self.index?.files ?? []).filter {
+                        !$0.isDirectory && $0.ext == "epub" && ($0.relativePath == entry.relativePath || $0.relativePath.hasPrefix(prefix))
+                    }.map(\.relativePath)
+                } else if entry.ext == "epub" {
+                    epubPaths = [entry.relativePath]
+                } else {
+                    epubPaths = []
+                }
+                let epubBookIDs = epubPaths.map { BookStore.resolvedBookID(for:$0,root:root) }
                 let trash = try PageTrash(root:root,nowDate:self.trashNow)
                 try trash.moveToTrash(relativePath:entry.relativePath)
+                for bookID in epubBookIDs {
+                    TieredSearchEngine.shared.removeBook(bookID:bookID)
+                    BookStore.flushPendingProgress(for:bookID,sync:false)
+                }
                 self.loadID = UUID(); self.openID = UUID(); self.loading = false
                 let activeIndex = self.tabs.firstIndex(where: { $0.id == self.activeTabID })
                 self.tabs.removeAll { tab in (affectsSelection && tab.id == self.activeTabID) || tab.path.map { $0 == entry.relativePath || $0.hasPrefix(entry.relativePath + "/") } == true }
                 if !self.tabs.contains(where: { $0.id == self.activeTabID }) { self.activeTabID = nil }
                 if affectsSelection { self.clearOpenDocument() }
                 self.searchRemoved(entry.relativePath)
+                DocumentKernel.shared.notifyDelete(relativePath:entry.relativePath,root:root)
                 self.index = self.index?.removing(entry.relativePath)
                 self.rescanInBackground(root)
                 if affectsSelection, let activeIndex { self.selectTab(near:activeIndex) }
@@ -1027,6 +1081,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 guard let beforeIndex = self.index else { return }
                 let newIndex = beforeIndex.renaming(path,to:newPath)
                 self.searchMoved(from:path,to:newPath)
+                DocumentKernel.shared.notifyRenameOrMove(from:path,to:newPath,root:root)
                 self.rewriteVaultLinks(from:path,to:newPath,before:beforeIndex,after:newIndex)
                 self.index = newIndex; self.rebuildSearch(); self.rescanInBackground(root)
                 if affectsSelection, let openPath, openPath == path || openPath.hasPrefix(path + "/"),
@@ -1074,6 +1129,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                         if entry.isDirectory { self.moveFolderStates(from:relativePath,to:newPath); self.moduleFolderMoved(from:relativePath,to:newPath); self.componentSourcesMoved(from:relativePath,to:newPath) }
                         self.roadmapPagesMoved(from:relativePath,to:newPath)
                         self.remapTabs(from:relativePath,to:newPath); self.searchMoved(from:relativePath,to:newPath)
+                        DocumentKernel.shared.notifyRenameOrMove(from:relativePath,to:newPath,root:root)
                         self.rewriteVaultLinks(from:relativePath,to:newPath,before:before,after:newIndex)
                         self.index = newIndex; self.rebuildSearch()
                         if affectsSelection, let openPath, newPath != relativePath {
@@ -1183,6 +1239,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             folded[path] = folded.removeValue(forKey:key)
             links[path] = links.removeValue(forKey:key)
             stamps[path] = stamps.removeValue(forKey:key)
+            TieredSearchEngine.shared.renameVaultDocument(from:key,to:path)
         }
         searchFolded = folded; rawLinksByFile = links; searchStamps = stamps; searchCache = cache
         externalSearchRevision &+= 1
@@ -1197,6 +1254,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             searchStamps.removeValue(forKey:key)
             searchSaves.removeValue(forKey:key)
             searchCache.removeValue(forKey:key)
+            TieredSearchEngine.shared.removeVaultDocument(docID:key)
         }
         externalSearchRevision &+= 1
     }
@@ -1204,6 +1262,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         searchFolded[id] = Self.searchFold(text) as NSString
         rawLinksByFile[id] = Self.extractLinkTargets(text)
         searchCache[id] = text; searchStamps[id] = nil; searchSaves[id] = text
+        let title = ((id as NSString).lastPathComponent as NSString).deletingPathExtension
+        TieredSearchEngine.shared.updateVaultDocument(docID:id,title:title,body:text)
         if id != currentPagePath { externalSearchRevision &+= 1 }
     }
     func refreshSilently(force: Bool = false) {
@@ -1359,6 +1419,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
     }
     private func install(_ entry: VaultEntry, content: String, fragment: String, tab: UUID?) {
+        let previous = selected
         showInTab(tab,path:entry.relativePath)
         followModule(to:entry.relativePath)
         selected = entry; text = Self.body(content,entry); originalText = content; typedTitle = nil; clearDraftState(); anchor = fragment
@@ -1366,6 +1427,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         pdfPage = fragment.hasPrefix("page=") ? (Int(fragment.dropFirst(5)) ?? 1) : (activeTabID.flatMap { tabMemory[$0]?.pdfPage } ?? 1)
         pdfPageCount = 0; pdfZoomAction = 0; imageViewerOpen = false; activeHeading = -1; commentTextLeft = nil
         insertion = nil; loading = false; status = entry.relativePath; editorDocumentID = UUID()
+        if let previous, previous.relativePath != entry.relativePath {
+            DocumentKernel.shared.notifyDidClose(relativePath:previous.relativePath,root:index?.root ?? pageStorageRoot,model:self)
+        }
+        DocumentKernel.shared.notifyWillOpen(entry:entry,fragment:fragment,model:self)
         if dirty { scheduleAutosave() }
     }
     private func rememberBase(_ text: String, of entry: VaultEntry) {
@@ -1538,7 +1603,13 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     func closeTab(_ id: UUID) {
         guard let i = tabs.firstIndex(where: { $0.id == id }) else { return }
-        guard id == activeTabID, selected != nil else { tabs.remove(at:i); return }
+        guard id == activeTabID, selected != nil else {
+            if let closedPath = tabs[i].path {
+                DocumentKernel.shared.notifyDidClose(relativePath:closedPath,root:index?.root ?? pageStorageRoot,model:self)
+            }
+            tabs.remove(at:i)
+            return
+        }
         openID = UUID()
         withEditorSnapshot {
             guard self.leavePage(), let i = self.tabs.firstIndex(where: { $0.id == id }) else { return }
@@ -1912,7 +1983,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         if let existing {
             guard !isReadOnly(existing.relativePath) else { return nil }
             let cur = index?.files.first { $0.relativePath == existing.relativePath } ?? existing
-            do { try VaultFileIO.saveMarkdown(content,at:cur.url,expectedContent:nil,allowedRoot:root) }
+            let expected = try? VaultFileIO.readMarkdown(at:cur.url,allowedRoot:root)
+            do { try VaultFileIO.saveMarkdown(content,at:cur.url,expectedContent:expected,allowedRoot:root) }
             catch { self.error = localizedError(error); return nil }
             searchSaved(cur.id,content)
             var result = cur
@@ -2677,13 +2749,32 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
         return results
     }
+    nonisolated private static func appendTieredBookHits(into results: inout [SearchHit], raw: String, epubFiles: [VaultEntry], root: URL, limit: Int) {
+        guard results.count < limit, !epubFiles.isEmpty else { return }
+        let bookHits = TieredSearchEngine.shared.searchBooks(query:raw,limit:20)
+        guard !bookHits.isEmpty else { return }
+        var byBookID: [String:VaultEntry] = [:]
+        for file in epubFiles {
+            let id = BookStore.resolvedBookID(for:file.relativePath,root:root)
+            if byBookID[id] == nil { byBookID[id] = file }
+        }
+        var seenPaths = Set(results.map(\.entry.relativePath))
+        for hit in bookHits {
+            if results.count >= limit { break }
+            guard let entry = byBookID[hit.bookID], seenPaths.insert(entry.relativePath).inserted else { continue }
+            results.append(SearchHit(entry:entry,snippet:hit.snippet,titleMatch:false))
+        }
+    }
     func searchVault(_ text: String) -> [SearchHit] {
         guard let index else { return [] }
         let raw = text.trimmingCharacters(in:.whitespacesAndNewlines), needle = Self.searchFold(raw)
         guard !needle.isEmpty else { return [] }
         let incoming = linkFacts.mapValues(\.incoming)
         let files = index.files.filter { $0.ext == "md" }
-        return Self.computeVaultHits(files:files,prefoldedTitles:currentFoldedTitles,foldedBodies:searchFolded,rawBodies:searchCache,incoming:incoming,raw:raw,needle:needle,limit:60)
+        var results = Self.computeVaultHits(files:files,prefoldedTitles:currentFoldedTitles,foldedBodies:searchFolded,rawBodies:searchCache,incoming:incoming,raw:raw,needle:needle,limit:60)
+        let epubFiles = index.files.filter { $0.ext == "epub" }
+        Self.appendTieredBookHits(into:&results,raw:raw,epubFiles:epubFiles,root:index.root,limit:60)
+        return results
     }
     func searchVaultAsync(_ text: String, limit: Int = 40, completion: @escaping ([SearchHit]) -> Void) {
         let token = UUID()
@@ -2691,12 +2782,15 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let raw = text.trimmingCharacters(in:.whitespacesAndNewlines), needle = Self.searchFold(raw)
         guard !needle.isEmpty, let index else { completion([]); return }
         let files = index.files.filter { $0.ext == "md" }
+        let epubFiles = index.files.filter { $0.ext == "epub" }
+        let root = index.root
         let titlesMap = currentFoldedTitles
         nonisolated(unsafe) let foldedBodies = searchFolded
         let rawBodies = searchCache
         let incoming = (linkMemo?.facts ?? [:]).mapValues(\.incoming)
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
-            let hits = Self.computeVaultHits(files:files,prefoldedTitles:titlesMap,foldedBodies:foldedBodies,rawBodies:rawBodies,incoming:incoming,raw:raw,needle:needle,limit:limit)
+            var hits = Self.computeVaultHits(files:files,prefoldedTitles:titlesMap,foldedBodies:foldedBodies,rawBodies:rawBodies,incoming:incoming,raw:raw,needle:needle,limit:limit)
+            Self.appendTieredBookHits(into:&hits,raw:raw,epubFiles:epubFiles,root:root,limit:limit)
             DispatchQueue.main.async {
                 guard self?.vaultSearchToken == token else { return }
                 completion(hits)
@@ -3138,7 +3232,13 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         return title.isEmpty ? nil : title
     }
     static func withoutNameHeading(_ text: String, name: String) -> String {
-        guard leadingTitle(text) == name else { return text }
+        guard let h1 = leadingTitle(text) else { return text }
+        let base = draftFilenameBase(h1)
+        let matches = h1 == name
+            || h1.caseInsensitiveCompare(name) == .orderedSame
+            || base.caseInsensitiveCompare(name) == .orderedSame
+            || (!base.isEmpty && name.lowercased().hasPrefix(base.lowercased() + " "))
+        guard matches else { return text }
         var rest = Substring(text).drop { !$0.isNewline }
         for _ in 0..<2 where rest.first?.isNewline == true { rest = rest.dropFirst() }
         return String(rest)
@@ -3245,6 +3345,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         guard let beforeIndex = index else { return nil }
         let newIndex = beforeIndex.renaming(entry.relativePath,to:newPath)
         searchMoved(from:entry.relativePath,to:newPath)
+        DocumentKernel.shared.notifyRenameOrMove(from:entry.relativePath,to:newPath,root:root)
         rewriteVaultLinks(from:entry.relativePath,to:newPath,before:beforeIndex,after:newIndex)
         index = newIndex; rebuildSearch()
         return newIndex.files.first { $0.relativePath == newPath }

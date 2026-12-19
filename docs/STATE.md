@@ -4,15 +4,16 @@
 
 ## 现在
 
-Mac 和 iOS / iPadOS 版 **1.9.2**（TestFlight 最新已上传 **1.9.2 Build 6**）。
-- **AI 场景 Prompt 分区与 Settings 折叠配置**：在 `AIService.swift` 新增 `AIScenario`（批注问答 / 页面摘要 / 模块导览 / 语音整理），按场景独立管理默认 Prompt 与采样温度；语音整理 Prompt 明确区分「意图还原 + ASR 纠错」与「自动写注（`---NOTES---`）」。Mac 与 iOS 设置页 AI 区统一收口为默认折叠的「场景 Prompt」入口，展开后可按场景切换编辑与单独恢复默认（iOS 设置页补齐 API Key 配置）。
-- **iPhone 无侧栏导航对齐 Mac**：`sizeClass == .compact` 改用单层 `NavigationStack`（`IOSCompactWorkspace`），彻底移除旧侧栏文件树和「主页」入口，点击任意模块直达模块首页并支持原生左滑回退。
-- **Books 电子书首屏防白屏与加载加速**：`EPUBSchemeHandler` 后台注入 HTML、仅加载当前字体并预热缓存，统一 HTML v3 预包壳层与图片懒加载，`IOSEPUBReaderScreen` 首帧就绪前保留纸面加载态并淡入。
+Mac 和 iOS / iPadOS 版 **1.9.4**（TestFlight 最新已上传 **1.9.4 Build 2**）。
+- **EPUB 高亮、字体防闪、单击翻页与 `Reader/` 书摘**：修复触摸合成 `mouseup` 导致的单击连翻两页与动画中断；`buildUniformRects` 排序合并与行间钳位并去多余边框；`@font-face` 改 `font-display: block` + `ac-font-loading` 首帧淡入消除打开字体闪烁；自动书摘直写 `Reader/<书名>.md`（Readwise Reader 风格）。
+- **EPUB 阅读器与微内核架构优化**：改用 `b1:` 内容指纹主键 + 语义锚点（按 `bookID` 独立防抖、`max(local, iCloud)` 合并及旧路径迁移）；`EPUBArchiveIndex` 按需解压 + 三章滑动窗口（`__acdian_reader__.html`）+ 图表抗跳变/尾页校验；双端会话化快速连翻与 Metal 0.03s 预热/未命中瞬切降级；落地 `DocumentKernel` 插件微内核与 `TieredSearchEngine`（热 LRU + 系统 SQLite FTS5 trigram 书内/全库搜索）。
+- **全端零砍功能架构瘦身与性能优化**：拆出 `EditorChromeState` 隔离高频状态、外置 `Resources/epub/` 资产、统一 `WorkspaceDocument` 索引与 iOS memo 缓存、`rich-table.js` 零分配快路径。
+- **iOS 语音闪念与 DeepSeek 后台整理**：底部大号「按住 说话」按钮实时转写落盘并后台调 DeepSeek V4.1 Flash 整理成文与反馈。
+- **图片展示层修复 & 中英文视觉间距**：图片细节页隐藏悬浮目录/模块浮标；正文与渲染块自动添加 `0.18em` 中英数间距。
 
 ## 下一步
 
-- 按需上传新版 iOS TestFlight 构建并在真机验证 iPhone 导航、Books 加载与设置页分场景 Prompt。
-- 按需对 `Arena` 首页做精简 3 组结构以及后续统一整理各模块文章分类。
+- 运行并验收双端构建与全部 EPUB/内核/搜索/持久化和真实 WebKit 压测套件；真机连线实测 iOS 快速翻页、书内搜索与语音闪念。
 
 ## 注意
 

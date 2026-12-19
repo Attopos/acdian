@@ -98,31 +98,130 @@ enum EPUBZipArchive {
     }
 
     static func extractEntry(at zipURL: URL, entryPath: String) -> Data? {
+        if let index = try? EPUBArchiveIndex.cached(for:zipURL) {
+            return index.data(for:entryPath)
+        }
         guard let data = try? Data(contentsOf:zipURL,options:.mappedIfSafe) else { return nil }
         let entries = listEntries(in:data)
         guard let match = entries.first(where: { $0.path == entryPath }) ?? entries.first(where: { $0.path.lowercased() == entryPath.lowercased() }) else { return nil }
         return extract(match,from:data)
     }
+}
 
-    static func extractAll(at zipURL: URL, to destination: URL) throws {
-        let data = try Data(contentsOf:zipURL,options:.mappedIfSafe)
-        let entries = listEntries(in:data)
-        guard !entries.isEmpty else {
-            throw NSError(domain:"acdian.epub",code:1,userInfo:[NSLocalizedDescriptionKey:"无法解压 EPUB 文件。"])
+final class EPUBArchiveIndex: @unchecked Sendable {
+    let url: URL
+    let stamp: String
+    let entries: [EPUBZipArchive.Entry]
+
+    private let mappedData: Data
+    private let exactMap: [String:EPUBZipArchive.Entry]
+    private let lowerMap: [String:EPUBZipArchive.Entry]
+    private let cache = NSCache<NSString, NSData>()
+    private let extractLock = NSLock()
+
+    private static let indexLock = NSLock()
+    private static let indexCache: NSCache<NSString, EPUBArchiveIndex> = {
+        let c = NSCache<NSString, EPUBArchiveIndex>()
+        c.countLimit = 8
+        return c
+    }()
+
+    init(url: URL, stamp: String = "") throws {
+        let data = try Data(contentsOf:url,options:.mappedIfSafe)
+        let list = EPUBZipArchive.listEntries(in:data)
+        guard !list.isEmpty else {
+            throw NSError(domain:"acdian.epub",code:1,userInfo:[NSLocalizedDescriptionKey:"无法读取 EPUB 文件。"])
         }
-        let fm = FileManager.default
-        let destStd = destination.standardizedFileURL.path
-        for entry in entries {
-            if entry.path.hasSuffix("/") { continue }
-            let outURL = destination.appendingPathComponent(entry.path).standardizedFileURL
-            guard outURL.path.hasPrefix(destStd + "/") else { continue }
-            let parent = outURL.deletingLastPathComponent()
-            if !fm.fileExists(atPath:parent.path) {
-                try fm.createDirectory(at:parent,withIntermediateDirectories:true)
-            }
-            if let extracted = extract(entry,from:data) {
-                try extracted.write(to:outURL,options:.atomic)
+        var exact: [String:EPUBZipArchive.Entry] = [:]
+        var lower: [String:EPUBZipArchive.Entry] = [:]
+        exact.reserveCapacity(list.count)
+        lower.reserveCapacity(list.count)
+        for item in list {
+            let norm = Self.normalizeEntryKey(item.path)
+            if !norm.isEmpty {
+                exact[norm] = item
+                let low = norm.lowercased()
+                if lower[low] == nil {
+                    lower[low] = item
+                }
             }
         }
+        self.url = url
+        self.stamp = stamp.isEmpty ? Self.fileStamp(for:url) : stamp
+        self.entries = list
+        self.mappedData = data
+        self.exactMap = exact
+        self.lowerMap = lower
+        self.cache.totalCostLimit = 48_000_000
+    }
+
+    static func fileStamp(for url: URL) -> String {
+        var st = stat()
+        guard lstat(url.path,&st) == 0 else { return "missing" }
+        return "\(st.st_size)|\(st.st_mtimespec.tv_sec).\(st.st_mtimespec.tv_nsec)"
+    }
+
+    static func cached(for url: URL) throws -> EPUBArchiveIndex {
+        let stamp = fileStamp(for:url)
+        let key = "\(url.standardizedFileURL.path)|\(stamp)" as NSString
+        indexLock.lock()
+        if let hit = indexCache.object(forKey:key) {
+            indexLock.unlock()
+            return hit
+        }
+        indexLock.unlock()
+        let created = try EPUBArchiveIndex(url:url,stamp:stamp)
+        indexLock.lock()
+        indexCache.setObject(created,forKey:key)
+        indexLock.unlock()
+        return created
+    }
+
+    private static func normalizeEntryKey(_ raw: String) -> String {
+        var s = raw
+        while s.hasPrefix("/") { s.removeFirst() }
+        return s
+    }
+
+    func entry(for path: String) -> EPUBZipArchive.Entry? {
+        let norm = Self.normalizeEntryKey(path)
+        return exactMap[norm] ?? lowerMap[norm.lowercased()]
+    }
+
+    func contains(path: String) -> Bool {
+        entry(for:path) != nil
+    }
+
+    func uncompressedSize(for path: String) -> Int {
+        Int(entry(for:path)?.uncompressedSize ?? 0)
+    }
+
+    func data(for path: String) -> Data? {
+        let norm = Self.normalizeEntryKey(path)
+        guard !norm.isEmpty else { return nil }
+        let cacheKey = ("entry:" + norm.lowercased()) as NSString
+        if let hit = cache.object(forKey:cacheKey) {
+            return hit as Data
+        }
+        guard let item = entry(for:norm) else { return nil }
+        extractLock.lock()
+        if let hit = cache.object(forKey:cacheKey) {
+            extractLock.unlock()
+            return hit as Data
+        }
+        let extracted = EPUBZipArchive.extract(item,from:mappedData)
+        if let extracted {
+            cache.setObject(extracted as NSData,forKey:cacheKey,cost:extracted.count)
+        }
+        extractLock.unlock()
+        return extracted
+    }
+
+    func cachedPayload(forKey key: String) -> Data? {
+        cache.object(forKey:key as NSString) as Data?
+    }
+
+    func storePayload(_ data: Data, forKey key: String) {
+        cache.setObject(data as NSData,forKey:key as NSString,cost:data.count)
     }
 }

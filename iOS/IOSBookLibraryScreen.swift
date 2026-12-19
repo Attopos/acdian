@@ -98,8 +98,8 @@ private struct IOSBookGridCell: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        let prog = BookStore.progress(for:book.relativePath)
-        let pct = prog.map { Int(($0.chapterCount == 1000 ? $0.scrollFraction : $0.overallFraction) * 100) } ?? 0
+        let prog = BookStore.progress(for:book.bookID,legacyRelativePath:book.relativePath,root:model.index?.root)
+        let pct = prog.map { Int(($0.overallFraction * 100).rounded()) } ?? 0
         VStack(alignment:.leading,spacing:8) {
             IOSBookCoverTile(book:book,accent:accent,model:model)
             VStack(alignment:.leading,spacing:2) {
@@ -199,7 +199,7 @@ private struct IOSBookCoverTile: View {
             }
         }
         .task(id:book.id) {
-            if let hit = BookCovers.cached(for:book.relativePath) {
+            if let hit = BookCovers.cached(for:book.bookID,fallbackRelativePath:book.relativePath) {
                 cover = hit
                 return
             }
