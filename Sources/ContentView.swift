@@ -1062,6 +1062,8 @@ struct SettingsPanel: View {
     @State private var testingAI = false
     @State private var aiTestNote: String?
     @State private var aiTestOK = false
+    @State private var promptsExpanded = false
+    @State private var selectedScenario: AIScenario = .comment
     var body: some View {
         HStack(spacing:0) {
             VStack(alignment:.leading,spacing:0) {
@@ -1211,22 +1213,50 @@ struct SettingsPanel: View {
                         .font(.system(size:12.5))
                 }
             }
-            VStack(alignment:.leading,spacing:5) {
-                HStack {
-                    Text(model.localized("问答 Prompt")).font(.system(size:11.5,weight:.medium)).foregroundStyle(.secondary)
-                    Spacer()
-                    if model.aiPrompt != AIConfig.defaultCommentPrompt {
-                        Button(model.localized("恢复默认")) { model.aiPrompt = AIConfig.defaultCommentPrompt }
-                            .buttonStyle(.plain).font(.system(size:11.5)).foregroundStyle(Color.acPink)
+            DisclosureGroup(isExpanded:$promptsExpanded) {
+                VStack(alignment:.leading,spacing:10) {
+                    Picker("",selection:$selectedScenario) {
+                        ForEach(AIScenario.allCases) { item in
+                            Text(model.localized(item.title)).tag(item)
+                        }
                     }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    HStack(spacing:8) {
+                        Text(model.localized(selectedScenario.subtitle))
+                            .font(.system(size:11.5))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        if model.isCustomPrompt(for:selectedScenario) {
+                            Button(model.localized("恢复默认")) { model.resetPrompt(for:selectedScenario) }
+                                .buttonStyle(.plain)
+                                .font(.system(size:11.5,weight:.medium))
+                                .foregroundStyle(Color.acPink)
+                        }
+                    }
+                    TextEditor(text:model.promptBinding(for:selectedScenario))
+                        .font(.system(size:12))
+                        .frame(height:96)
+                        .padding(4)
+                        .background(Color.wash,in:RoundedRectangle(cornerRadius:6,style:.continuous))
+                        .overlay(RoundedRectangle(cornerRadius:6,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
                 }
-                TextEditor(text:$model.aiPrompt)
-                    .font(.system(size:12))
-                    .frame(height:62)
-                    .padding(4)
-                    .background(Color.wash,in:RoundedRectangle(cornerRadius:6,style:.continuous))
-                    .overlay(RoundedRectangle(cornerRadius:6,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
+                .padding(.top,8)
+            } label: {
+                HStack(spacing:8) {
+                    Text(model.localized("场景 Prompt"))
+                        .font(.system(size:12.5,weight:.medium))
+                        .foregroundStyle(Color.ink)
+                    Spacer()
+                    let customCount = model.customPromptCount
+                    Text(customCount > 0 ? model.localized("已自定义 %@ 项",model.language.number(customCount)) : model.localized("%@ 个场景",model.language.number(AIScenario.allCases.count)))
+                        .font(.system(size:11.5))
+                        .foregroundStyle(.secondary)
+                }
             }
+            .padding(10)
+            .background(Color.wash,in:RoundedRectangle(cornerRadius:8,style:.continuous))
+            .overlay(RoundedRectangle(cornerRadius:8,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
             if let note = aiTestNote {
                 Text(note).font(.system(size:12)).foregroundStyle(aiTestOK ? Color.green : Color.acPink).fixedSize(horizontal:false,vertical:true)
             }

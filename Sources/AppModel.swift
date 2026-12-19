@@ -191,8 +191,55 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @Published var aiModel: String = UserDefaults.standard.string(forKey:"aiModel") ?? AIConfig.defaultModel {
         didSet { UserDefaults.standard.set(aiModel,forKey:"aiModel") }
     }
-    @Published var aiPrompt: String = UserDefaults.standard.string(forKey:"aiPrompt") ?? AIConfig.defaultCommentPrompt {
-        didSet { UserDefaults.standard.set(aiPrompt,forKey:"aiPrompt") }
+    @Published var aiPrompts: [AIScenario:String] = {
+        var map: [AIScenario:String] = [:]
+        for s in AIScenario.allCases {
+            let key = "aiPrompt." + s.rawValue
+            if let saved = UserDefaults.standard.string(forKey:key), !saved.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                map[s] = saved
+            } else if s == .comment, let legacy = UserDefaults.standard.string(forKey:"aiPrompt"), !legacy.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                map[s] = legacy
+            } else {
+                map[s] = s.defaultPrompt
+            }
+        }
+        return map
+    }()
+    func prompt(for scenario: AIScenario) -> String {
+        let raw = aiPrompts[scenario] ?? scenario.defaultPrompt
+        return raw.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? scenario.defaultPrompt : raw
+    }
+    func setPrompt(_ value: String, for scenario: AIScenario) {
+        aiPrompts[scenario] = value
+        let trimmed = value.trimmingCharacters(in:.whitespacesAndNewlines)
+        let key = "aiPrompt." + scenario.rawValue
+        if trimmed.isEmpty || trimmed == scenario.defaultPrompt {
+            UserDefaults.standard.removeObject(forKey:key)
+            if scenario == .comment { UserDefaults.standard.removeObject(forKey:"aiPrompt") }
+        } else {
+            UserDefaults.standard.set(value,forKey:key)
+            if scenario == .comment { UserDefaults.standard.set(value,forKey:"aiPrompt") }
+        }
+    }
+    func resetPrompt(for scenario: AIScenario) {
+        setPrompt(scenario.defaultPrompt,for:scenario)
+    }
+    func isCustomPrompt(for scenario: AIScenario) -> Bool {
+        let cur = (aiPrompts[scenario] ?? scenario.defaultPrompt).trimmingCharacters(in:.whitespacesAndNewlines)
+        return !cur.isEmpty && cur != scenario.defaultPrompt.trimmingCharacters(in:.whitespacesAndNewlines)
+    }
+    var customPromptCount: Int {
+        AIScenario.allCases.filter { isCustomPrompt(for:$0) }.count
+    }
+    func promptBinding(for scenario: AIScenario) -> Binding<String> {
+        Binding(
+            get:{ self.aiPrompts[scenario] ?? scenario.defaultPrompt },
+            set:{ self.setPrompt($0,for:scenario) }
+        )
+    }
+    var aiPrompt: String {
+        get { prompt(for:.comment) }
+        set { setPrompt(newValue,for:.comment) }
     }
     @Published var aiKeyConfigured: Bool = !AIKeychain.load().isEmpty
     func saveAIKey(_ key: String) {
@@ -216,8 +263,9 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let content = String(text.prefix(16000))
         runAISummary(
             title:title,
-            system:"你是精炼的知识整理助手。请用中文输出高密度、结构清晰的内容提炼：先用一句话概括核心主旨，再用 3-6 条要点总结关键逻辑与结论。不要寒暄。",
-            user:"文章标题：《\(title)》\n\n正文：\n\(content)"
+            system:prompt(for:.pageSummary),
+            user:"文章标题：《\(title)》\n\n正文：\n\(content)",
+            temperature:AIScenario.pageSummary.temperature
         )
     }
     func summarizeActiveModule() {
@@ -233,18 +281,19 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
         runAISummary(
             title:"\(mod.name) · \(localized("模块总览"))",
-            system:"你是个人知识库（Mind Palace）整理助手。请根据该模块下的文件清单与片段，用中文提炼一份安静、高密度的模块导览：1) 这个模块的核心主题与知识脉络（2-3 句）；2) 当前沉淀的 3-5 个重点方向；3) 近期关注点。不要寒暄。",
-            user:"模块名：\(mod.name)（共 \(pages.count) 篇）\n\n文件与摘录：\n\(corpus)"
+            system:prompt(for:.moduleOverview),
+            user:"模块名：\(mod.name)（共 \(pages.count) 篇）\n\n文件与摘录：\n\(corpus)",
+            temperature:AIScenario.moduleOverview.temperature
         )
     }
-    private func runAISummary(title: String, system: String, user: String) {
+    private func runAISummary(title: String, system: String, user: String, temperature: Double = 0.4) {
         let config = aiConfig
         aiSummaryTask?.cancel()
         aiSummaryTitle = title; aiSummaryBody = ""; aiSummaryError = nil; aiSummaryLoading = true
         activeOverlay = .ai
         aiSummaryTask = Task { [weak self] in
             do {
-                let answer = try await AIService.complete(config:config,system:system,user:user)
+                let answer = try await AIService.complete(config:config,system:system,user:user,temperature:temperature)
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
                     self?.aiSummaryBody = answer
@@ -1652,7 +1701,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                     let prompt = history.isEmpty
                         ? "文章上下文：\n\(context)\n\n用户划选片段：\n\(quote)"
                         : "文章上下文：\n\(context)\n\n划选原文：\n\(quote)\n\n用户批注与已有讨论：\n\(history)"
-                    let raw = try await AIService.complete(config:config,system:system,user:prompt)
+                    let raw = try await AIService.complete(config:config,system:system,user:prompt,temperature:AIScenario.comment.temperature)
                     let prefixed = raw.hasPrefix("@") ? raw : "\(config.authorTag) \(raw)"
                     await MainActor.run { send(["answer":prefixed]) }
                 } catch {
@@ -1856,6 +1905,53 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     func newNoteFromEditor(_ name: String, completion: @escaping (Bool) -> Void) {
         withEditorSnapshot({ completion(self.newNote(name)) }, onFailure:{ completion(false) })
+    }
+    func saveVoiceNote(inFolder preferred: String, title: String?, content: String, updating existing: VaultEntry? = nil) -> VaultEntry? {
+        guard ensurePageStorage(), let root = index?.root else { return nil }
+        let fm = FileManager.default
+        if let existing {
+            guard !isReadOnly(existing.relativePath) else { return nil }
+            let cur = index?.files.first { $0.relativePath == existing.relativePath } ?? existing
+            do { try VaultFileIO.saveMarkdown(content,at:cur.url,expectedContent:nil,allowedRoot:root) }
+            catch { self.error = localizedError(error); return nil }
+            searchSaved(cur.id,content)
+            var result = cur
+            if let raw = title?.trimmingCharacters(in:.whitespacesAndNewlines), !raw.isEmpty {
+                let base = Self.draftFilenameBase(raw), dir = cur.url.deletingLastPathComponent()
+                var n = 1, candidate = base
+                while candidate + ".md" != cur.name && fm.fileExists(atPath:dir.appendingPathComponent(candidate + ".md").path) {
+                    n += 1; candidate = "\(base) \(n)"
+                }
+                if let renamed = renamePage(cur,title:candidate) { result = renamed }
+            }
+            if selected?.relativePath == cur.relativePath || selected?.relativePath == result.relativePath {
+                open(result,skipConfirmation:true,fromDisk:true)
+            }
+            return result
+        }
+        var isDir: ObjCBool = false
+        let folder: String
+        if !preferred.isEmpty, fm.fileExists(atPath:root.appendingPathComponent(preferred).path,isDirectory:&isDir), isDir.boolValue, !isReadOnly(preferred) {
+            folder = preferred + "/"
+        } else if let active = activeModule, active.kind == .pages, !active.readOnly, fm.fileExists(atPath:root.appendingPathComponent(active.folder).path,isDirectory:&isDir), isDir.boolValue {
+            folder = active.folder + "/"
+        } else { folder = "" }
+        let base = Self.draftFilenameBase(title ?? "语音闪念")
+        var n = 1
+        while true {
+            let name = folder + base + (n == 1 ? "" : " \(n)") + ".md"
+            let url = root.appendingPathComponent(name)
+            if fm.fileExists(atPath:url.path) || (try? fm.destinationOfSymbolicLink(atPath:url.path)) != nil { n += 1; continue }
+            do {
+                try VaultFileIO.saveMarkdown(content,at:url,expectedContent:nil,allowedRoot:root)
+                let file = Self.createdEntry(name,at:url,root:root)
+                if let index, index.root == root { self.index = index.addingFile(file) }
+                searchSaved(file.id,content)
+                return file
+            } catch VaultCoreError.conflict { n += 1 }
+            catch let err as NSError where err.domain == NSCocoaErrorDomain && err.code == NSFileWriteFileExistsError { n += 1 }
+            catch { self.error = localizedError(error); return nil }
+        }
     }
     func importAttachment(imagesOnly: Bool = false) {
         guard index != nil, selected?.ext == "md", !selectedIsReadOnly else { return }

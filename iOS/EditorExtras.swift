@@ -286,6 +286,9 @@ struct SettingsSheet: View {
     @ObservedObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var icon = UIApplication.shared.alternateIconName == nil ? AppIconStyle.pink : .black
+    @State private var apiKey = AIKeychain.load()
+    @State private var promptsExpanded = false
+    @State private var selectedScenario: AIScenario = .comment
     var body: some View {
         NavigationStack {
             Form {
@@ -300,11 +303,37 @@ struct SettingsSheet: View {
                         .onChange(of:icon) { _,style in UIApplication.shared.setAlternateIconName(style == .black ? "AppIconBlack" : nil) }
                 }
                 Section("AI") {
+                    SecureField("API Key (sk-...)",text:$apiKey)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .onChange(of:apiKey) { _, value in model.saveAIKey(value) }
                     TextField("deepseek-flash",text:$model.aiModel).autocorrectionDisabled().textInputAutocapitalization(.never)
                     TextField("https://api.deepseek.com",text:$model.aiBaseURL).autocorrectionDisabled().textInputAutocapitalization(.never)
-                    TextField("Prompt",text:$model.aiPrompt,axis:.vertical).lineLimit(3...6)
-                    if model.aiPrompt != AIConfig.defaultCommentPrompt {
-                        Button(model.localized("恢复默认")) { model.aiPrompt = AIConfig.defaultCommentPrompt }
+                    DisclosureGroup(isExpanded:$promptsExpanded) {
+                        Picker(model.localized("场景"),selection:$selectedScenario) {
+                            ForEach(AIScenario.allCases) { item in
+                                Text(model.localized(item.title)).tag(item)
+                            }
+                        }
+                        Text(model.localized(selectedScenario.subtitle))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        TextField("Prompt",text:model.promptBinding(for:selectedScenario),axis:.vertical)
+                            .font(.footnote)
+                            .lineLimit(4...10)
+                        if model.isCustomPrompt(for:selectedScenario) {
+                            Button(model.localized("恢复默认")) { model.resetPrompt(for:selectedScenario) }
+                                .foregroundStyle(Color.acPink)
+                        }
+                    } label: {
+                        HStack {
+                            Text(model.localized("场景 Prompt"))
+                            Spacer()
+                            let customCount = model.customPromptCount
+                            Text(customCount > 0 ? model.localized("已自定义 %@ 项",model.language.number(customCount)) : model.localized("%@ 个场景",model.language.number(AIScenario.allCases.count)))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
                 Section("iCloud") {

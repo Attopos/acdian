@@ -90,6 +90,8 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
+        NSMicrophoneUsageDescription: ACdian 需要使用麦克风来录制语音想法。
+        NSSpeechRecognitionUsageDescription: ACdian 需要使用语音识别将你的想法实时转为文字。
         UILaunchScreen:
           UIColorName: ""
         UIApplicationSceneManifest:

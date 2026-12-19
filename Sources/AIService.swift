@@ -81,8 +81,64 @@ enum AIServiceError: LocalizedError {
     }
 }
 
+enum AIScenario: String, CaseIterable, Identifiable, Codable {
+    case comment
+    case pageSummary
+    case moduleOverview
+    case voiceCapture
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .comment: return "批注问答"
+        case .pageSummary: return "页面摘要"
+        case .moduleOverview: return "模块导览"
+        case .voiceCapture: return "语音整理"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .comment: return "划词批注与文章上下文问答"
+        case .pageSummary: return "单篇笔记核心主旨与要点提炼"
+        case .moduleOverview: return "模块知识脉络与重点方向导览"
+        case .voiceCapture: return "意图还原、ASR 纠错与自动写注"
+        }
+    }
+
+    var temperature: Double {
+        switch self {
+        case .comment: return 0.35
+        case .pageSummary: return 0.3
+        case .moduleOverview: return 0.4
+        case .voiceCapture: return 0.25
+        }
+    }
+
+    var defaultPrompt: String {
+        switch self {
+        case .comment:
+            return AIConfig.defaultCommentPrompt
+        case .pageSummary:
+            return "你是精炼的知识整理助手。请用中文输出高密度、结构清晰的内容提炼：先用一句话概括核心主旨，再用 3-6 条要点总结关键逻辑与结论。不要寒暄。"
+        case .moduleOverview:
+            return "你是个人知识库（Mind Palace）整理助手。请根据该模块下的文件清单与片段，用中文提炼一份安静、高密度的模块导览：1) 这个模块的核心主题与知识脉络（2-3 句）；2) 当前沉淀的 3-5 个重点方向；3) 近期关注点。不要寒暄。"
+        case .voiceCapture:
+            return """
+            你是私人语音思考整理与自动写注助手。严格按以下标记输出，不要代码块或寒暄：
+            TITLE: <6到18字精炼标题，无标点与斜杠>
+            ---BODY---
+            <1. 识别说话真实意图，结合上下文纠正语音转文字的同音/近音错字、中英混说拼写与专有名词错误；2. 去除口水话与重复，保留全部原意与观点，按逻辑清晰分段或列要点；3. 严禁编造说话人未提及的新观点>
+            ---NOTES---
+            <以无序列表输出 2-4 条自动写注：指出隐含假设或潜在盲点、补充关键概念或延伸追问，每条简明扼要>
+            """
+        }
+    }
+}
+
 enum AIService {
-    static func complete(config: AIConfig, system: String, user: String) async throws -> String {
+    static func complete(config: AIConfig, system: String, user: String, temperature: Double = 0.4) async throws -> String {
         let key = config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw AIServiceError.missingKey }
         guard let url = config.endpointURL else { throw AIServiceError.invalidURL }
@@ -93,7 +149,7 @@ enum AIService {
                 ["role": "system", "content": system],
                 ["role": "user", "content": user]
             ],
-            "temperature": 0.4
+            "temperature": temperature
         ]
         var request = URLRequest(url: url)
         request.httpMethod = "POST"

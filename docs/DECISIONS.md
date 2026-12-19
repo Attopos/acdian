@@ -362,3 +362,13 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - 背景：批注栏 `268px` 过窄且未渲染 LaTeX 公式导致技术问答难以阅读，DeepSeek 默认回答偏长且多轮问答无法按条收起。
 - 决定：批注卡加宽至 `324px`（栏宽 `356px`）并接入行内/块级 KaTeX 渲染；支持单条提问、单条回答及整卡三级折叠并写回 `.comments.json`；默认系统提示词收紧为 80–150 字结论先行，并在设置与批注栏内提供实时自定义 `Prompt` 入口。
+
+## 2026-12-19 iOS 端大号按住说话按钮与 DeepSeek V4.1 Flash 后台语音整理
+
+- 背景：iOS 端缺少随时随地单手捕捉碎念的入口，打字录入成本高且口语记录需要二次整理与反馈。
+- 决定：底部常驻 `224×64pt` 大号黑粉「按住 说话」按钮（上滑取消、松手即发，EPUB 全屏与键盘弹出时自动隐藏），以原生 `SFSpeechRecognizer` 实时转写并立刻落盘至 `wandering-wondering` 新建 `.md` 防丢失，再通过 `UIBackgroundTask` 后台调用内置 `AIService`（DeepSeek V4.1 Flash）自动命名、整理正文、追加 `> [!idea] DeepSeek 反馈` 并以折叠 callout 保留原文。
+
+## 2026-12-19 AI 场景 Prompt 分区与 Settings 折叠入口
+
+- 背景：批注问答、单页摘要、模块导览、语音整理四类 AI 唤起职责差异大，原架构仅批注问答可改 Prompt，其余硬编码且语音整理缺少 ASR 纠错与自动写注分工。
+- 决定：在 `AIService.swift` 引入 `AIScenario` 统一托管四类场景的默认 Prompt 与温度，Mac 与 iOS 设置页 AI 区用默认折叠的 `DisclosureGroup` 收纳分场景 Prompt 编辑与独立恢复默认，保持设置界面简洁。
