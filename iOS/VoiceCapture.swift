@@ -127,7 +127,7 @@ enum VoiceFeedbackState: Equatable {
         let fmt = DateFormatter(); fmt.locale = Locale(identifier:"en_US_POSIX"); fmt.dateFormat = "yyyy-MM-dd HH-mm-ss"
         let quote = rawText.replacingOccurrences(of:"\r\n",with:"\n").components(separatedBy:"\n").map { $0.isEmpty ? ">" : "> \($0)" }.joined(separator:"\n")
         let initial = "> [!info] DeepSeek V4.1 Flash 正在后台整理中…\n\n> [!quote]- 原始语音记录\n\(quote)\n"
-        guard let entry = model.saveVoiceNote(inFolder:"wandering-wondering",title:"语音闪念 \(fmt.string(from:Date()))",content:initial) else {
+        guard let entry = model.saveVoiceNote(inFolder:"wandering-wondering",title:"Flash Card \(fmt.string(from:Date()))",content:initial) else {
             triggerTransient(.failed,shake:true); return
         }
         let config = model.aiConfig
@@ -216,7 +216,7 @@ enum VoiceFeedbackState: Equatable {
         }
         title = title.trimmingCharacters(in:CharacterSet(charactersIn:"《》\"'「」【】#* "))
         if title.isEmpty { title = String(fallback.prefix(16)).trimmingCharacters(in:.whitespacesAndNewlines) }
-        return (title.isEmpty ? "语音闪念" : title, body.isEmpty ? fallback : body, feedback)
+        return (title.isEmpty ? "Flash Card" : title, body.isEmpty ? fallback : body, feedback)
     }
 }
 

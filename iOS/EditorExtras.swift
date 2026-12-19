@@ -291,6 +291,8 @@ struct SettingsSheet: View {
     @State private var apiKey = AIKeychain.load()
     @State private var promptsExpanded = false
     @State private var selectedScenario: AIScenario = .comment
+    @State private var aiTesting = false
+    @State private var aiTestResult: String?
     var body: some View {
         NavigationStack {
             Form {
@@ -311,6 +313,35 @@ struct SettingsSheet: View {
                         .onChange(of:apiKey) { _, value in model.saveAIKey(value) }
                     TextField("deepseek-flash",text:$model.aiModel).autocorrectionDisabled().textInputAutocapitalization(.never)
                     TextField("https://api.deepseek.com",text:$model.aiBaseURL).autocorrectionDisabled().textInputAutocapitalization(.never)
+                    Button {
+                        aiTesting = true
+                        aiTestResult = nil
+                        let config = model.aiConfig
+                        Task {
+                            do {
+                                let reply = try await AIService.complete(config:config,system:"Reply with OK.",user:"Ping")
+                                aiTestResult = "✓ \(reply.prefix(40))"
+                            } catch {
+                                aiTestResult = error.localizedDescription
+                            }
+                            aiTesting = false
+                        }
+                    } label: {
+                        HStack {
+                            Text(model.localized("测试连接"))
+                            Spacer()
+                            if aiTesting {
+                                ProgressView().controlSize(.small)
+                            } else if let result = aiTestResult {
+                                Text(result)
+                                    .font(.caption)
+                                    .foregroundStyle(result.hasPrefix("✓") ? Color.green : Color.orange)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.trailing)
+                            }
+                        }
+                    }
+                    .disabled(aiTesting)
                     DisclosureGroup(isExpanded:$promptsExpanded) {
                         Picker(model.localized("场景"),selection:$selectedScenario) {
                             ForEach(AIScenario.allCases) { item in

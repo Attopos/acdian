@@ -50,13 +50,14 @@ struct EditorRoot: View {
 }
 
 enum EditorSheet: Identifiable {
-    case rename(VaultEntry), move(VaultEntry), module(PageModule?), settings
+    case rename(VaultEntry), move(VaultEntry), module(PageModule?), settings, blindBox
     var id: String {
         switch self {
         case .rename(let entry): return "rename:" + entry.id
         case .move(let entry): return "move:" + entry.id
         case .module(let module): return "module:" + (module?.id ?? "+")
         case .settings: return "settings"
+        case .blindBox: return "blindBox"
         }
     }
 }
@@ -126,6 +127,10 @@ struct EditorWorkspace: View {
             case .move(let entry): MoveSheet(model:model,entry:entry)
             case .module(let module): ModuleSheet(model:model,module:module)
             case .settings: SettingsSheet(model:model)
+            case .blindBox:
+                BlindBoxCardView(model:model,onOpen:{ entry in model.open(entry); compactColumn = .detail },onClose:{ sheet = nil })
+                    .presentationDetents([.medium])
+                    .presentationDragIndicator(.visible)
             }
         }
         .photosPicker(isPresented:$showingPhotos,selection:$photos,matching:.images)
@@ -569,6 +574,10 @@ private struct IOSCompactWorkspace: View {
                 Text(model.localized("正文提到")).tag(SearchScope.body)
             }
             .toolbar {
+                ToolbarItem(placement:.topBarLeading) {
+                    Button { sheet = .blindBox } label: { Image(systemName:"shippingbox") }
+                        .accessibilityIdentifier("blindBox")
+                }
                 ToolbarItem(placement:.topBarTrailing) {
                     Menu {
                         Button { model.newPageFromEditor() } label: { Label(model.localized("新建页面"),systemImage:"square.and.pencil") }

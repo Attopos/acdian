@@ -2008,7 +2008,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         } else if let active = activeModule, active.kind == .pages, !active.readOnly, fm.fileExists(atPath:root.appendingPathComponent(active.folder).path,isDirectory:&isDir), isDir.boolValue {
             folder = active.folder + "/"
         } else { folder = "" }
-        let base = Self.draftFilenameBase(title ?? "语音闪念")
+        let base = Self.draftFilenameBase(title ?? "Flash Card")
         var n = 1
         while true {
             let name = folder + base + (n == 1 ? "" : " \(n)") + ".md"

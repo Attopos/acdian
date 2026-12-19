@@ -43,6 +43,7 @@ targets:
       - path: Sources/DocumentKernel.swift
       - path: Sources/TieredSearchEngine.swift
       - path: Sources/AIService.swift
+      - path: Sources/BlindBox.swift
       - path: Sources/AppModel.swift
       - path: iOS
         excludes:

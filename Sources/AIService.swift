@@ -155,6 +155,7 @@ enum AIService {
         request.httpMethod = "POST"
         request.timeoutInterval = 60
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
@@ -162,15 +163,17 @@ enum AIService {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let text = String(data: data, encoding: .utf8) ?? ""
-            throw AIServiceError.httpError(status, String(text.prefix(200)))
+            throw AIServiceError.httpError(status, String(text.prefix(240)))
         }
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String:Any],
               let choices = json["choices"] as? [[String:Any]],
-              let message = choices.first?["message"] as? [String:Any],
-              let content = message["content"] as? String else {
-            throw AIServiceError.emptyResponse
+              let message = choices.first?["message"] as? [String:Any] else {
+            let raw = String(data: data, encoding: .utf8) ?? ""
+            throw AIServiceError.httpError(status, String(raw.prefix(200)))
         }
-        let cleaned = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        let primary = (message["content"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let fallback = (message["reasoning_content"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let cleaned = primary.isEmpty ? fallback : primary
         guard !cleaned.isEmpty else { throw AIServiceError.emptyResponse }
         return cleaned
     }

@@ -688,6 +688,7 @@ struct TabStrip: View {
                 }
                 Spacer(minLength:16)
                 HStack(spacing:4) {
+                    BlindBoxButton().frame(width:32,height:32)
                     BookLibraryButton().frame(width:32,height:32)
                     StickerLibraryButton().frame(width:32,height:32)
                     SettingsButton().frame(width:32,height:32)
