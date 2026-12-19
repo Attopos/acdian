@@ -240,12 +240,13 @@ enum AIService {
     }
 
     static let defaultGeminiBaseURL = "https://generativelanguage.googleapis.com"
-    static let defaultGeminiModel = "gemini-2.5-flash"
+    static let defaultGeminiModel = "gemini-3.8-flash"
 
     static func transcribeAudioWithGemini(
         apiKey: String,
         model: String = defaultGeminiModel,
         baseURL: String = defaultGeminiBaseURL,
+        prompt: String? = nil,
         audioData: Data,
         mimeType: String = "audio/mp4"
     ) async throws -> String {
@@ -260,10 +261,13 @@ enum AIService {
         guard let url = URL(string: "\(cleanBase)/v1beta/models/\(targetModel):generateContent?key=\(encodedKey)") else {
             throw AIServiceError.invalidURL
         }
+        let instruction = (prompt?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+            ? prompt!.trimmingCharacters(in: .whitespacesAndNewlines)
+            : "请将这段语音准确转写为干净的文字。要求：去除“呃、那个、就是、然后”等无意义口语词和重复口误，修正中英文混说与专有名词拼写，补全恰当标点，严格忠实原意，绝不扩写、绝不添加任何解释或前缀。"
         let body: [String:Any] = [
             "contents": [[
                 "parts": [
-                    ["text": "请将这段语音准确转写为干净的文字。要求：去除“呃、那个、就是、然后”等无意义口语词和重复口误，修正中英文混说与专有名词拼写，补全恰当标点，严格忠实原意，绝不扩写、绝不添加任何解释或前缀。"],
+                    ["text": instruction],
                     ["inline_data": ["mime_type": mimeType, "data": audioData.base64EncodedString()]]
                 ]
             ]],
@@ -322,6 +326,67 @@ enum AIService {
             throw AIServiceError.httpError(status, String(text.prefix(200)))
         }
         return "OK"
+    }
+}
+
+enum AIProviderKind: String, CaseIterable, Identifiable {
+    case deepseek
+    case gemini
+
+    var id: String { rawValue }
+
+    var name: String {
+        switch self {
+        case .deepseek: return "DeepSeek"
+        case .gemini: return "Gemini"
+        }
+    }
+
+    var roleSummary: String {
+        switch self {
+        case .deepseek: return "批注问答 · 摘要 · 反馈"
+        case .gemini: return "原生音频语音转写"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .deepseek: return "brain.head.profile"
+        case .gemini: return "sparkle"
+        }
+    }
+
+    var gradient: [Color] {
+        switch self {
+        case .deepseek:
+            return [Color(red:0.30,green:0.42,blue:1.0),Color(red:0.20,green:0.31,blue:0.88)]
+        case .gemini:
+            return [Color(red:0.26,green:0.52,blue:0.96),Color(red:0.61,green:0.45,blue:0.80)]
+        }
+    }
+
+    var scenarios: [AIScenario] {
+        switch self {
+        case .deepseek: return [.comment,.pageSummary,.moduleOverview]
+        case .gemini: return [.voiceCapture]
+        }
+    }
+}
+
+struct AIProviderLogo: View {
+    let provider: AIProviderKind
+    var size: CGFloat = 30
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius:size * 0.28,style:.continuous)
+                .fill(LinearGradient(colors:provider.gradient,startPoint:.topLeading,endPoint:.bottomTrailing))
+            Image(systemName:provider.symbol)
+                .font(.system(size:size * 0.48,weight:.semibold))
+                .foregroundStyle(.white)
+        }
+        .frame(width:size,height:size)
+        .shadow(color:(provider.gradient.first ?? .clear).opacity(0.28),radius:4,y:2)
     }
 }
 

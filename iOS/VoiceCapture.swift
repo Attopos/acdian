@@ -200,6 +200,7 @@ enum VoiceFeedbackState: Equatable {
         completedEntry = entry
         let gmModel = model.geminiModel
         let gmBase = model.geminiBaseURL
+        let gmPrompt = model.prompt(for:.voiceCapture)
         var bg = UIBackgroundTaskIdentifier.invalid
         func endBG() { if bg != .invalid { UIApplication.shared.endBackgroundTask(bg); bg = .invalid } }
         bg = UIApplication.shared.beginBackgroundTask(withName:"VoiceGeminiTranscribe") { endBG() }
@@ -210,6 +211,7 @@ enum VoiceFeedbackState: Equatable {
                     apiKey:geminiKey,
                     model:gmModel,
                     baseURL:gmBase,
+                    prompt:gmPrompt,
                     audioData:audioData,
                     mimeType:"audio/mp4"
                 )

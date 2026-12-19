@@ -957,10 +957,14 @@ struct SettingsPanel: View {
     @State private var section: Section = .general
     @State private var confirmingMove = false
     @State private var apiKey = ""
+    @State private var geminiKey = ""
+    @State private var expandedProvider: AIProviderKind? = nil
     @State private var testingAI = false
     @State private var aiTestNote: String?
     @State private var aiTestOK = false
-    @State private var promptsExpanded = false
+    @State private var testingGemini = false
+    @State private var geminiTestNote: String?
+    @State private var geminiTestOK = false
     @State private var selectedScenario: AIScenario = .comment
     var body: some View {
         HStack(spacing:0) {
@@ -1051,7 +1055,10 @@ struct SettingsPanel: View {
             .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
         }
         .tint(.acPink)
-        .onAppear { apiKey = AIKeychain.load() }
+        .onAppear {
+            apiKey = AIKeychain.load(vaultRoot:model.index?.root)
+            geminiKey = AIKeychain.load(named:"gemini-key",vaultRoot:model.index?.root)
+        }
         .alert(model.localized("移动页面到 iCloud？"),isPresented:$confirmingMove) {
             Button(model.localized("移动")) { model.movePagesToICloud() }
             Button(model.localized("取消"),role:.cancel) {}
@@ -1082,39 +1089,40 @@ struct SettingsPanel: View {
     }
     @ViewBuilder private var aiSection: some View {
         VStack(alignment:.leading,spacing:12) {
-            HStack(spacing:6) {
-                Circle().fill(model.aiKeyConfigured ? Color.green : Color.secondary.opacity(0.35)).frame(width:6.5,height:6.5)
-                Text(model.localized(model.aiKeyConfigured ? "已安全存入本机" : "未配置 API Key")).font(.system(size:12)).foregroundStyle(.secondary)
-                Spacer()
-                if model.aiKeyConfigured {
-                    Button(model.localized(testingAI ? "测试中…" : "测试连接")) { runAITest() }
-                        .buttonStyle(.plain).font(.system(size:12,weight:.medium)).foregroundStyle(Color.acPink).disabled(testingAI)
-                    Button(model.localized("清除")) { apiKey = ""; aiTestNote = nil; model.saveAIKey("") }
-                        .buttonStyle(.plain).font(.system(size:12)).foregroundStyle(.secondary)
+            macProviderCard(
+                .deepseek,
+                subtitle:model.aiModel.isEmpty ? AIConfig.defaultModel : model.aiModel,
+                configured:!apiKey.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+            ) {
+                settingBlock(title:"API Key") {
+                    HStack(spacing:8) {
+                        SecureField("sk-...",text:$apiKey)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size:12.5))
+                            .onChange(of:apiKey) { _, value in aiTestNote = nil; model.saveAIKey(value) }
+                        if !apiKey.isEmpty {
+                            Button(model.localized(testingAI ? "测试中…" : "测试连接")) { runAITest() }
+                                .buttonStyle(.plain).font(.system(size:12,weight:.medium)).foregroundStyle(Color.acPink).disabled(testingAI)
+                            Button(model.localized("清除")) { apiKey = ""; aiTestNote = nil; model.saveAIKey("") }
+                                .buttonStyle(.plain).font(.system(size:12)).foregroundStyle(.secondary)
+                        }
+                    }
                 }
-            }
-            settingBlock(title:"API Key") {
-                SecureField("sk-...",text:$apiKey)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size:12.5))
-                    .onChange(of:apiKey) { _, value in aiTestNote = nil; model.saveAIKey(value) }
-            }
-            HStack(spacing:12) {
-                settingBlock(title:"模型") {
-                    TextField("deepseek-flash",text:$model.aiModel)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size:12.5))
+                HStack(spacing:12) {
+                    settingBlock(title:"模型") {
+                        TextField("deepseek-flash",text:$model.aiModel)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size:12.5))
+                    }
+                    settingBlock(title:"接口地址") {
+                        TextField("https://api.deepseek.com",text:$model.aiBaseURL)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size:12.5))
+                    }
                 }
-                settingBlock(title:"接口地址") {
-                    TextField("https://api.deepseek.com",text:$model.aiBaseURL)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size:12.5))
-                }
-            }
-            DisclosureGroup(isExpanded:$promptsExpanded) {
-                VStack(alignment:.leading,spacing:10) {
+                VStack(alignment:.leading,spacing:8) {
                     Picker("",selection:$selectedScenario) {
-                        ForEach(AIScenario.allCases) { item in
+                        ForEach(AIProviderKind.deepseek.scenarios) { item in
                             Text(model.localized(item.title)).tag(item)
                         }
                     }
@@ -1127,37 +1135,148 @@ struct SettingsPanel: View {
                         Spacer()
                         if model.isCustomPrompt(for:selectedScenario) {
                             Button(model.localized("恢复默认")) { model.resetPrompt(for:selectedScenario) }
-                                .buttonStyle(.plain)
-                                .font(.system(size:11.5,weight:.medium))
-                                .foregroundStyle(Color.acPink)
+                                .buttonStyle(.plain).font(.system(size:11.5,weight:.medium)).foregroundStyle(Color.acPink)
                         }
                     }
                     TextEditor(text:model.promptBinding(for:selectedScenario))
                         .font(.system(size:12))
-                        .frame(height:96)
+                        .frame(height:84)
                         .padding(4)
-                        .background(Color.wash,in:RoundedRectangle(cornerRadius:6,style:.continuous))
+                        .background(Color.canvas,in:RoundedRectangle(cornerRadius:6,style:.continuous))
                         .overlay(RoundedRectangle(cornerRadius:6,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
                 }
-                .padding(.top,8)
-            } label: {
-                HStack(spacing:8) {
-                    Text(model.localized("场景 Prompt"))
-                        .font(.system(size:12.5,weight:.medium))
-                        .foregroundStyle(Color.ink)
-                    Spacer()
-                    let customCount = model.customPromptCount
-                    Text(customCount > 0 ? model.localized("已自定义 %@ 项",model.language.number(customCount)) : model.localized("%@ 个场景",model.language.number(AIScenario.allCases.count)))
-                        .font(.system(size:11.5))
-                        .foregroundStyle(.secondary)
+                if let note = aiTestNote {
+                    Text(note).font(.system(size:12)).foregroundStyle(aiTestOK ? Color.green : Color.acPink).fixedSize(horizontal:false,vertical:true)
                 }
             }
-            .padding(10)
-            .background(Color.wash,in:RoundedRectangle(cornerRadius:8,style:.continuous))
-            .overlay(RoundedRectangle(cornerRadius:8,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
-            if let note = aiTestNote {
-                Text(note).font(.system(size:12)).foregroundStyle(aiTestOK ? Color.green : Color.acPink).fixedSize(horizontal:false,vertical:true)
+
+            macProviderCard(
+                .gemini,
+                subtitle:model.geminiModel.isEmpty ? AIService.defaultGeminiModel : model.geminiModel,
+                configured:!geminiKey.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+            ) {
+                settingBlock(title:"API Key") {
+                    HStack(spacing:8) {
+                        SecureField("AIza...",text:$geminiKey)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size:12.5))
+                            .onChange(of:geminiKey) { _, value in geminiTestNote = nil; model.saveGeminiKey(value) }
+                        if !geminiKey.isEmpty {
+                            Button(model.localized(testingGemini ? "测试中…" : "测试连接")) { runGeminiTest() }
+                                .buttonStyle(.plain).font(.system(size:12,weight:.medium)).foregroundStyle(Color.acPink).disabled(testingGemini)
+                            Button(model.localized("清除")) { geminiKey = ""; geminiTestNote = nil; model.saveGeminiKey("") }
+                                .buttonStyle(.plain).font(.system(size:12)).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                HStack(spacing:12) {
+                    settingBlock(title:"模型") {
+                        TextField("gemini-3.8-flash",text:$model.geminiModel)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size:12.5))
+                    }
+                    settingBlock(title:"接口地址") {
+                        TextField("https://generativelanguage.googleapis.com",text:$model.geminiBaseURL)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size:12.5))
+                    }
+                }
+                HStack(spacing:6) {
+                    ForEach(["gemini-3.8-flash","gemini-3.5-flash-lite","gemini-4-hydrogen"],id:\.self) { preset in
+                        Button(preset) { model.geminiModel = preset }
+                            .buttonStyle(.plain)
+                            .font(.system(size:11,weight:.medium))
+                            .padding(.horizontal,8).padding(.vertical,3.5)
+                            .background(model.geminiModel == preset ? Color.acPink.opacity(0.16) : Color.canvas,in:Capsule())
+                            .foregroundStyle(model.geminiModel == preset ? Color.acPink : .secondary)
+                    }
+                }
+                VStack(alignment:.leading,spacing:6) {
+                    HStack {
+                        Text("语音转写 Prompt")
+                            .font(.system(size:11.5))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        if model.isCustomPrompt(for:.voiceCapture) {
+                            Button(model.localized("恢复默认")) { model.resetPrompt(for:.voiceCapture) }
+                                .buttonStyle(.plain).font(.system(size:11.5,weight:.medium)).foregroundStyle(Color.acPink)
+                        }
+                    }
+                    TextEditor(text:model.promptBinding(for:.voiceCapture))
+                        .font(.system(size:12))
+                        .frame(height:76)
+                        .padding(4)
+                        .background(Color.canvas,in:RoundedRectangle(cornerRadius:6,style:.continuous))
+                        .overlay(RoundedRectangle(cornerRadius:6,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
+                }
+                if let note = geminiTestNote {
+                    Text(note).font(.system(size:12)).foregroundStyle(geminiTestOK ? Color.green : Color.acPink).fixedSize(horizontal:false,vertical:true)
+                }
             }
+        }
+    }
+
+    @ViewBuilder private func macProviderCard<Content: View>(
+        _ provider: AIProviderKind,
+        subtitle: String,
+        configured: Bool,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        let isExpanded = expandedProvider == provider
+        VStack(alignment:.leading,spacing:12) {
+            Button {
+                withAnimation(.spring(response:0.25,dampingFraction:0.84)) {
+                    expandedProvider = isExpanded ? nil : provider
+                }
+            } label: {
+                HStack(spacing:12) {
+                    AIProviderLogo(provider:provider,size:28)
+                    VStack(alignment:.leading,spacing:2) {
+                        Text(provider.name)
+                            .font(.system(size:13.5,weight:.semibold))
+                            .foregroundStyle(Color.ink)
+                        Text("\(subtitle) · \(provider.roleSummary)")
+                            .font(.system(size:11.5))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Circle()
+                        .fill(configured ? Color.green : Color.secondary.opacity(0.3))
+                        .frame(width:6.5,height:6.5)
+                    Image(systemName:"chevron.right")
+                        .font(.system(size:11,weight:.semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if isExpanded {
+                Rectangle().fill(Color.faint).frame(height:1)
+                content()
+            }
+        }
+        .padding(12)
+        .background(Color.wash,in:RoundedRectangle(cornerRadius:10,style:.continuous))
+        .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
+    }
+
+    private func runGeminiTest() {
+        testingGemini = true
+        geminiTestNote = nil
+        let key = model.geminiAPIKey, gm = model.geminiModel, base = model.geminiBaseURL
+        Task {
+            do {
+                let reply = try await AIService.pingGemini(apiKey:key,model:gm,baseURL:base)
+                geminiTestOK = true
+                geminiTestNote = "✓ \(reply)"
+            } catch {
+                geminiTestOK = false
+                geminiTestNote = error.localizedDescription
+            }
+            testingGemini = false
         }
     }
     @ViewBuilder private var storageSection: some View {
