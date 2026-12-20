@@ -119,17 +119,28 @@ struct IOSLauncherView: View {
             }
             .coordinateSpace(name:"launcherScroll")
             .overlay(alignment:.top) {
-                if pullProgress > 0.08 {
-                    Image(systemName:"magnifyingglass")
-                        .font(.system(size:16,weight:.semibold))
-                        .foregroundStyle(Color.acPink)
-                        .frame(width:38,height:38)
-                        .background(.ultraThinMaterial,in:Circle())
-                        .overlay(Circle().strokeBorder(Color.acPink.opacity(0.35),lineWidth:1))
-                        .scaleEffect(0.55 + pullProgress * 0.55)
-                        .opacity(Double(pullProgress))
-                        .padding(.top,8)
-                        .allowsHitTesting(false)
+                if pullProgress > 0.12 {
+                    HStack(spacing:8) {
+                        Image(systemName:"magnifyingglass")
+                            .font(.system(size:13.5,weight:.medium))
+                            .foregroundStyle(Color.acPink.opacity(0.45 + 0.55 * pullProgress))
+                        Text(model.localized("搜索"))
+                            .font(.system(size:14.5))
+                            .foregroundStyle(.secondary.opacity(0.75))
+                        Spacer(minLength:0)
+                    }
+                    .padding(.horizontal,12)
+                    .padding(.vertical,9)
+                    .background(Color.wash,in:RoundedRectangle(cornerRadius:12,style:.continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius:12,style:.continuous)
+                            .strokeBorder(pullProgress >= 0.95 ? Color.acPink.opacity(0.45) : Color.faint,lineWidth:0.8)
+                    )
+                    .padding(.horizontal,20)
+                    .padding(.top,8)
+                    .opacity(Double(min(1,(pullProgress - 0.12) / 0.65)))
+                    .offset(y:(pullProgress - 1) * 14)
+                    .allowsHitTesting(false)
                 }
             }
         }

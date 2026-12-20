@@ -673,8 +673,9 @@ private struct IOSCompactWorkspace: View {
     }
 
     private var globalSearchDropdown: some View {
-        ZStack(alignment:.top) {
-            Color.black.opacity(0.32)
+        let hasQuery = !model.query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+        return ZStack(alignment:.top) {
+            Color.black.opacity(hasQuery ? 0.18 : 0.28)
                 .ignoresSafeArea()
                 .onTapGesture { closeGlobalSearch() }
 
@@ -682,8 +683,8 @@ private struct IOSCompactWorkspace: View {
                 HStack(spacing:10) {
                     HStack(spacing:8) {
                         Image(systemName:"magnifyingglass")
-                            .font(.system(size:14,weight:.medium))
-                            .foregroundStyle(.secondary)
+                            .font(.system(size:13.5,weight:.medium))
+                            .foregroundStyle(searchFocused ? Color.acPink : .secondary)
                         TextField(model.localized("搜索"),text:$model.query)
                             .font(.system(size:15))
                             .foregroundStyle(Color.ink)
@@ -695,35 +696,39 @@ private struct IOSCompactWorkspace: View {
                             Button { model.query = "" } label: {
                                 Image(systemName:"xmark.circle.fill")
                                     .font(.system(size:14))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.secondary.opacity(0.75))
                             }
                             .buttonStyle(.plain)
                         }
                     }
                     .padding(.horizontal,12)
                     .padding(.vertical,9)
-                    .background(Color.wash,in:Capsule())
-                    .overlay(Capsule().strokeBorder(Color.faint,lineWidth:1))
+                    .background(Color.wash,in:RoundedRectangle(cornerRadius:12,style:.continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius:12,style:.continuous)
+                            .strokeBorder(searchFocused ? Color.acPink.opacity(0.42) : Color.faint,lineWidth:0.8)
+                    )
 
                     Button(model.localized("取消")) { closeGlobalSearch() }
-                        .font(.system(size:15,weight:.medium))
+                        .font(.system(size:14.5,weight:.medium))
                         .foregroundStyle(Color.acPink)
+                        .buttonStyle(.plain)
                 }
-                .padding(.horizontal,16)
-                .padding(.top,12)
-                .padding(.bottom,10)
+                .padding(.horizontal,20)
+                .padding(.top,10)
+                .padding(.bottom,12)
 
-                if !model.query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                if hasQuery {
+                    Divider().overlay(Color.faint)
                     compactSearchResults
-                        .frame(maxHeight:420)
+                        .frame(maxHeight:460)
                 }
             }
-            .background(Color.canvas,in:UnevenRoundedRectangle(bottomLeadingRadius:22,bottomTrailingRadius:22,style:.continuous))
-            .overlay(
-                UnevenRoundedRectangle(bottomLeadingRadius:22,bottomTrailingRadius:22,style:.continuous)
-                    .strokeBorder(Color.faint,lineWidth:1)
-            )
-            .shadow(color:.black.opacity(0.22),radius:22,y:10)
+            .background(Color.canvas)
+            .overlay(alignment:.bottom) {
+                Rectangle().fill(Color.faint).frame(height:0.5)
+            }
+            .shadow(color:.black.opacity(0.14),radius:16,y:6)
         }
     }
 

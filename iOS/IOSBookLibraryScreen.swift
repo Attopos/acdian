@@ -11,6 +11,10 @@ struct IOSBookLibraryScreen: View {
     @State private var loading = false
     @State private var importing = false
     @State private var isImporting = false
+    @State private var showingSearch = false
+    @State private var pullProgress: CGFloat = 0
+    @State private var pullTriggered = false
+    @FocusState private var searchFocused: Bool
 
     private var filtered: [BookItem] {
         let needle = query.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
@@ -24,42 +28,97 @@ struct IOSBookLibraryScreen: View {
     var body: some View {
         let colCount = sizeClass == .compact ? 2 : 5
         let columns = Array(repeating:GridItem(.flexible(),spacing:18,alignment:.top),count:colCount)
-        ScrollView {
-            VStack(alignment:.leading,spacing:24) {
-                if loading && books.isEmpty {
-                    ProgressView()
+        ZStack(alignment:.top) {
+            Color.canvas.ignoresSafeArea()
+            ScrollView {
+                GeometryReader { geo in
+                    Color.clear
+                        .onChange(of:geo.frame(in:.named("bookLibraryScroll")).minY) { _, y in
+                            guard !showingSearch else { pullProgress = 0; return }
+                            pullProgress = min(1,max(0,y / 56))
+                            if y > 56 && !pullTriggered {
+                                pullTriggered = true
+                                UIImpactFeedbackGenerator(style:.light).impactOccurred()
+                                openSearch()
+                            } else if y < 10 && pullTriggered {
+                                pullTriggered = false
+                            }
+                        }
+                }
+                .frame(height:0)
+                VStack(alignment:.leading,spacing:20) {
+                    if showingSearch {
+                        librarySearchBar
+                            .transition(.move(edge:.top).combined(with:.opacity))
+                    }
+                    if loading && books.isEmpty {
+                        ProgressView()
+                            .frame(maxWidth:.infinity)
+                            .padding(.top,80)
+                    } else if books.isEmpty {
+                        VStack(spacing:16) {
+                            Image(systemName:"books.vertical")
+                                .font(.system(size:34,weight:.ultraLight))
+                                .foregroundStyle(.secondary.opacity(0.55))
+                            Button { importing = true } label: {
+                                Label(model.localized("导入书籍"),systemImage:"plus")
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(model.accentColor)
+                            .disabled(isImporting)
+                        }
                         .frame(maxWidth:.infinity)
                         .padding(.top,80)
-                } else if books.isEmpty {
-                    VStack(spacing:16) {
-                        Image(systemName:"books.vertical")
-                            .font(.system(size:34,weight:.ultraLight))
-                            .foregroundStyle(.secondary.opacity(0.55))
-                        Button { importing = true } label: {
-                            Label(model.localized("导入书籍"),systemImage:"plus")
+                    } else if filtered.isEmpty {
+                        VStack(spacing:10) {
+                            Image(systemName:"magnifyingglass")
+                                .font(.system(size:26,weight:.ultraLight))
+                                .foregroundStyle(.secondary.opacity(0.5))
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(model.accentColor)
-                        .disabled(isImporting)
-                    }
-                    .frame(maxWidth:.infinity)
-                    .padding(.top,80)
-                } else {
-                    LazyVGrid(columns:columns,alignment:.leading,spacing:24) {
-                        ForEach(filtered) { book in
-                            IOSBookGridCell(book:book,accent:model.accentColor,model:model)
+                        .frame(maxWidth:.infinity)
+                        .padding(.top,72)
+                    } else {
+                        LazyVGrid(columns:columns,alignment:.leading,spacing:24) {
+                            ForEach(filtered) { book in
+                                IOSBookGridCell(book:book,accent:model.accentColor,model:model)
+                            }
                         }
                     }
                 }
+                .padding(.horizontal,20)
+                .padding(.vertical,16)
             }
-            .padding(.horizontal,20)
-            .padding(.vertical,16)
+            .coordinateSpace(name:"bookLibraryScroll")
+            .scrollDismissesKeyboard(.interactively)
+            .overlay(alignment:.top) {
+                if !showingSearch && pullProgress > 0.12 {
+                    HStack(spacing:8) {
+                        Image(systemName:"magnifyingglass")
+                            .font(.system(size:13.5,weight:.medium))
+                            .foregroundStyle(Color.acPink.opacity(0.45 + 0.55 * pullProgress))
+                        Text(model.localized("搜索书名或作者…"))
+                            .font(.system(size:14.5))
+                            .foregroundStyle(.secondary.opacity(0.75))
+                        Spacer(minLength:0)
+                    }
+                    .padding(.horizontal,12)
+                    .padding(.vertical,9)
+                    .background(Color.wash,in:RoundedRectangle(cornerRadius:12,style:.continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius:12,style:.continuous)
+                            .strokeBorder(pullProgress >= 0.95 ? Color.acPink.opacity(0.45) : Color.faint,lineWidth:0.8)
+                    )
+                    .padding(.horizontal,20)
+                    .padding(.top,8)
+                    .opacity(Double(min(1,(pullProgress - 0.12) / 0.65)))
+                    .offset(y:(pullProgress - 1) * 14)
+                    .allowsHitTesting(false)
+                }
+            }
         }
-        .scrollDismissesKeyboard(.interactively)
-        .background(Color.canvas)
+        .animation(.spring(response:0.28,dampingFraction:0.86),value:showingSearch)
         .navigationTitle(model.localized("书库"))
         .navigationBarTitleDisplayMode(.large)
-        .searchable(text:$query,prompt:model.localized("搜索书名或作者…"))
         .toolbar {
             ToolbarItem(placement:.topBarTrailing) {
                 if isImporting {
@@ -71,7 +130,6 @@ struct IOSBookLibraryScreen: View {
                 }
             }
         }
-        .refreshable { await reload() }
         .sheet(isPresented:$importing) {
             BookDocumentPicker { urls in
                 importing = false
@@ -84,6 +142,56 @@ struct IOSBookLibraryScreen: View {
             .ignoresSafeArea()
         }
         .task(id:model.bookLibraryRevision) { await reload() }
+    }
+
+    private var librarySearchBar: some View {
+        HStack(spacing:10) {
+            HStack(spacing:8) {
+                Image(systemName:"magnifyingglass")
+                    .font(.system(size:13.5,weight:.medium))
+                    .foregroundStyle(searchFocused ? Color.acPink : .secondary)
+                TextField(model.localized("搜索书名或作者…"),text:$query)
+                    .font(.system(size:15))
+                    .foregroundStyle(Color.ink)
+                    .focused($searchFocused)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                if !query.isEmpty {
+                    Button { query = "" } label: {
+                        Image(systemName:"xmark.circle.fill")
+                            .font(.system(size:14))
+                            .foregroundStyle(.secondary.opacity(0.75))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal,12)
+            .padding(.vertical,9)
+            .background(Color.wash,in:RoundedRectangle(cornerRadius:12,style:.continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius:12,style:.continuous)
+                    .strokeBorder(searchFocused ? Color.acPink.opacity(0.42) : Color.faint,lineWidth:0.8)
+            )
+
+            Button(model.localized("取消")) { closeSearch() }
+                .font(.system(size:14.5,weight:.medium))
+                .foregroundStyle(Color.acPink)
+                .buttonStyle(.plain)
+        }
+    }
+
+    private func openSearch() {
+        showingSearch = true
+        DispatchQueue.main.asyncAfter(deadline:.now() + 0.06) { searchFocused = true }
+    }
+
+    private func closeSearch() {
+        searchFocused = false
+        query = ""
+        showingSearch = false
+        pullProgress = 0
+        pullTriggered = false
     }
 
     private func reload() async {

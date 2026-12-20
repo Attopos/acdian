@@ -74,8 +74,6 @@ targets:
         buildPhase: resources
     dependencies:
       - sdk: libsqlite3.tbd
-      - target: ACdianShare
-        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.acdian.reader
