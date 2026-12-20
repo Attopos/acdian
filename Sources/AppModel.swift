@@ -495,6 +495,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                     do {
                         let path = try BookStore.importBookThrowing(from:url,root:root)
                         imported.append(path)
+                        Self.cleanupInboxCopyIfNeeded(url)
                     } catch {
                         if firstError == nil { firstError = error }
                     }
@@ -518,13 +519,14 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
     }
     func importIncomingURL(_ url: URL) {
+        guard url.isFileURL else { return }
         guard let root = index?.root else { return }
         let ext = url.pathExtension.lowercased()
         if BookStore.bookExtensions.contains(ext) {
             importBooksToLibraryAsync(urls:[url],openFirst:true)
             return
         }
-        if ext == "md" || ext == "txt" {
+        if ext == "md" || ext == "markdown" || ext == "txt" {
             Task.detached(priority:.userInitiated) {
                 let accessed = url.startAccessingSecurityScopedResource()
                 defer { if accessed { url.stopAccessingSecurityScopedResource() } }
@@ -541,22 +543,22 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                     if let coordError { throw coordError }
                     guard let data = readData else { throw CocoaError(.fileReadUnknown) }
                     let content = String(data:data,encoding:.utf8) ?? String(decoding:data,as:UTF8.self)
-                    let rawBase = url.deletingPathExtension().lastPathComponent
-                    let cleanBase = String(rawBase.map { "[]|#^/:\\".contains($0) || $0.isNewline ? "-" : $0 }).trimmingCharacters(in:.whitespacesAndNewlines)
-                    let stem = cleanBase.isEmpty ? UUID().uuidString.lowercased() : cleanBase
+                    let stem = Self.sanitizedIncomingStem(from:url)
                     let folder = "wandering-wondering"
                     let dir = root.appendingPathComponent(folder,isDirectory:true)
                     try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
                     var candidate = "\(stem).md"
                     var dest = dir.appendingPathComponent(candidate)
                     var n = 2
-                    while FileManager.default.fileExists(atPath:dest.path) {
+                    while FileManager.default.fileExists(atPath:dest.path)
+                            || FileManager.default.fileExists(atPath:dir.appendingPathComponent(".\(candidate).icloud").path) {
                         candidate = "\(stem)-\(n).md"
                         dest = dir.appendingPathComponent(candidate)
                         n += 1
                     }
                     let finalDest = dest
                     try FileCoordination.write(Data(content.utf8),to:finalDest)
+                    Self.cleanupInboxCopyIfNeeded(url)
                     let relPath = "\(folder)/\(candidate)"
                     await MainActor.run { [weak self] in
                         guard let self else { return }
@@ -578,42 +580,47 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             let accessed = url.startAccessingSecurityScopedResource()
             defer { if accessed { url.stopAccessingSecurityScopedResource() } }
             do {
-                let rawBase = url.deletingPathExtension().lastPathComponent
-                let cleanBase = String(rawBase.map { "[]|#^/:\\".contains($0) || $0.isNewline ? "-" : $0 }).trimmingCharacters(in:.whitespacesAndNewlines)
-                let stem = cleanBase.isEmpty ? UUID().uuidString.lowercased() : cleanBase
+                let stem = Self.sanitizedIncomingStem(from:url)
                 let dir = root.appendingPathComponent(targetFolder,isDirectory:true)
                 try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
-                func filename(index: Int) -> String {
-                    let base = index == 1 ? stem : "\(stem)-\(index)"
-                    return ext.isEmpty ? base : "\(base).\(ext)"
-                }
-                var n = 1
-                var candidate = filename(index:n)
-                var dest = dir.appendingPathComponent(candidate)
-                while FileManager.default.fileExists(atPath:dest.path) {
-                    n += 1
-                    candidate = filename(index:n)
-                    dest = dir.appendingPathComponent(candidate)
-                }
                 let coordinator = NSFileCoordinator(filePresenter:nil)
                 var coordError: NSError?
                 var copyError: Error?
+                var copiedDest: URL?
+                var copiedCandidate = ""
                 coordinator.coordinate(readingItemAt:url,options:[],error:&coordError) { readableURL in
                     do {
+                        let resolvedExt = Self.normalizedAttachmentExtension(for:readableURL,originalExt:ext)
+                        func filename(index: Int) -> String {
+                            let base = index == 1 ? stem : "\(stem)-\(index)"
+                            return resolvedExt.isEmpty ? base : "\(base).\(resolvedExt)"
+                        }
+                        var n = 1
+                        var candidate = filename(index:n)
+                        var dest = dir.appendingPathComponent(candidate)
+                        while FileManager.default.fileExists(atPath:dest.path)
+                                || FileManager.default.fileExists(atPath:dir.appendingPathComponent(".\(candidate).icloud").path) {
+                            n += 1
+                            candidate = filename(index:n)
+                            dest = dir.appendingPathComponent(candidate)
+                        }
                         try FileCoordination.writing(dest,options:.forReplacing) {
                             if FileManager.default.fileExists(atPath:dest.path) {
                                 try FileManager.default.removeItem(at:dest)
                             }
                             try FileManager.default.copyItem(at:readableURL,to:dest)
                         }
+                        copiedDest = dest
+                        copiedCandidate = candidate
                     } catch {
                         copyError = error
                     }
                 }
                 if let copyError { throw copyError }
                 if let coordError { throw coordError }
-                let finalDest = dest
-                let relPath = "\(targetFolder)/\(candidate)"
+                guard let finalDest = copiedDest else { throw CocoaError(.fileWriteUnknown) }
+                Self.cleanupInboxCopyIfNeeded(url)
+                let relPath = "\(targetFolder)/\(copiedCandidate)"
                 await MainActor.run { [weak self] in
                     guard let self else { return }
                     self.refresh()
@@ -631,6 +638,72 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             }
         }
     }
+    nonisolated private static func sanitizedIncomingStem(from url: URL) -> String {
+        let rawBase = url.deletingPathExtension().lastPathComponent
+        let decoded = rawBase.removingPercentEncoding ?? rawBase
+        let cleanBase = String(decoded.map { "[]|#^/:\\*?\"<>".contains($0) || $0.isNewline ? "-" : $0 })
+            .trimmingCharacters(in:CharacterSet(charactersIn:".").union(.whitespacesAndNewlines))
+        let clamped = clampIncomingUTF8(cleanBase,maxBytes:180)
+        return clamped.isEmpty ? UUID().uuidString.lowercased() : clamped
+    }
+    nonisolated private static func clampIncomingUTF8(_ text: String, maxBytes: Int) -> String {
+        if text.utf8.count <= maxBytes { return text }
+        var result = ""
+        var byteCount = 0
+        for ch in text {
+            let chBytes = ch.utf8.count
+            if byteCount + chBytes > maxBytes { break }
+            result.append(ch)
+            byteCount += chBytes
+        }
+        return result.trimmingCharacters(in:CharacterSet(charactersIn:".").union(.whitespacesAndNewlines))
+    }
+    nonisolated private static func cleanupInboxCopyIfNeeded(_ url: URL) {
+        guard url.isFileURL,
+              let docsURL = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask).first else { return }
+        let inboxPath = docsURL.appendingPathComponent("Inbox",isDirectory:true).standardizedFileURL.resolvingSymlinksInPath().path
+        let prefix = inboxPath.hasSuffix("/") ? inboxPath : inboxPath + "/"
+        let filePath = url.standardizedFileURL.resolvingSymlinksInPath().path
+        if filePath.hasPrefix(prefix) {
+            try? FileManager.default.removeItem(at:url)
+        }
+    }
+    nonisolated private static func normalizedAttachmentExtension(for url: URL, originalExt: String) -> String {
+        var bytes: [UInt8] = []
+        if let handle = try? FileHandle(forReadingFrom:url) {
+            defer { try? handle.close() }
+            if let slice = try? handle.read(upToCount:16) {
+                bytes = Array(slice)
+            }
+        }
+        if bytes.count >= 3, bytes[0] == 0xFF, bytes[1] == 0xD8, bytes[2] == 0xFF {
+            return "jpg"
+        }
+        if bytes.count >= 4, bytes[0] == 0x89, bytes[1] == 0x50, bytes[2] == 0x4E, bytes[3] == 0x47 {
+            return "png"
+        }
+        if bytes.count >= 4, bytes[0] == 0x47, bytes[1] == 0x49, bytes[2] == 0x46, bytes[3] == 0x38 {
+            return "gif"
+        }
+        if bytes.count >= 12,
+           bytes[0] == 0x52, bytes[1] == 0x49, bytes[2] == 0x46, bytes[3] == 0x46,
+           bytes[8] == 0x57, bytes[9] == 0x45, bytes[10] == 0x42, bytes[11] == 0x50 {
+            return "webp"
+        }
+        if bytes.count >= 12,
+           bytes[4] == 0x66, bytes[5] == 0x74, bytes[6] == 0x79, bytes[7] == 0x70,
+           let brand = String(bytes:bytes[8..<12],encoding:.ascii),
+           ["heic","heix","hevc","mif1","msf1"].contains(brand) {
+            return "heic"
+        }
+        if bytes.count >= 2, bytes[0] == 0x42, bytes[1] == 0x4D {
+            return "bmp"
+        }
+        if originalExt == "pic_hd" || originalExt == "pic" {
+            return "jpg"
+        }
+        return originalExt
+    }
     #if os(macOS)
     func pickBooksForLibrary() {
         guard index?.root != nil else { return }
@@ -645,14 +718,17 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     #endif
     func deleteBookFromLibrary(_ relativePath: String) {
         guard let root = index?.root else { return }
+        let matchingTabIDs = tabs.filter { $0.path == relativePath }.map(\.id)
+        for tabID in matchingTabIDs {
+            closeTab(tabID)
+        }
         if selected?.relativePath == relativePath {
-            if let tab = tabs.first(where: { $0.path == relativePath }) { closeTab(tab.id) }
-            else { goHome() }
+            goHome()
         }
         let resolvedID = BookStore.resolvedBookID(for:relativePath,root:root)
+        DocumentKernel.shared.notifyDelete(relativePath:relativePath,root:root)
         BookStore.deleteFromLibrary(relativePath:relativePath,root:root)
         TieredSearchEngine.shared.removeBook(bookID:resolvedID)
-        DocumentKernel.shared.notifyDelete(relativePath:relativePath,root:root)
         bookLibraryRevision += 1
         refresh()
     }
@@ -922,6 +998,9 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                     self.refreshTrash(); self.restoreTabs(openActive:preservedBook == nil)
                     if let preservedBook {
                         self.selected = preservedBook
+                        if self.activeModuleID == nil {
+                            self.activeModuleID = self.booksModule?.id
+                        }
                         if !self.tabs.contains(where: { $0.path == preservedBook.relativePath }) {
                             let tab = PageTab(path:preservedBook.relativePath)
                             self.tabs.append(tab)
@@ -1454,6 +1533,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 self.silentRefreshRunning = false
                 guard changed, let refreshed, self.index?.root == root else { return }
                 self.index = refreshed
+                self.bookLibraryRevision += 1
                 self.rebuildSearch()
             }
         }
@@ -1462,7 +1542,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         guard ensurePageStorage(), let root = index?.root else { return }
         let request = UUID(); loadID = request; loading = true
         DispatchQueue.global(qos:.userInitiated).async {
-            do { let refreshed = try VaultIndex(root:root); DispatchQueue.main.async { guard self.loadID == request else { return }; self.index = refreshed; self.rebuildSearch(); self.loading = false; self.statusValue = .refreshed; self.refreshTrash() } }
+            do { let refreshed = try VaultIndex(root:root); DispatchQueue.main.async { guard self.loadID == request else { return }; self.index = refreshed; self.bookLibraryRevision += 1; self.rebuildSearch(); self.loading = false; self.statusValue = .refreshed; self.refreshTrash() } }
             catch { DispatchQueue.main.async { guard self.loadID == request else { return }; self.loading = false; self.error = self.localizedError(error) } }
         }
     }
@@ -2317,6 +2397,9 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             guard self.leavePage(), self.closeSplit() else { return }
             self.clearOpenDocument(); self.showingTrash = false; self.showingMarket = false; self.statusValue = .ready
             self.activeModuleID = id; self.query = ""
+            if self.modules.first(where: { $0.id == id })?.kind == .books {
+                self.bookLibraryRevision += 1
+            }
             completion?()
         }
     }

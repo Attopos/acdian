@@ -7,6 +7,7 @@ struct IOSBookLibraryScreen: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var books: [BookItem] = []
+    @State private var progressByBookID: [String: Int] = [:]
     @State private var query = ""
     @State private var loading = false
     @State private var importing = false
@@ -26,20 +27,22 @@ struct IOSBookLibraryScreen: View {
     }
 
     private var revealedSearchHeight: CGFloat {
+        guard !books.isEmpty else { return 0 }
         if showingSearch { return 42 }
         return min(42,max(0,pullOffset - 10))
     }
 
     var body: some View {
-        let colCount = sizeClass == .compact ? 2 : 5
-        let columns = Array(repeating:GridItem(.flexible(),spacing:18,alignment:.top),count:colCount)
+        let columns: [GridItem] = sizeClass == .compact
+            ? Array(repeating:GridItem(.flexible(),spacing:18,alignment:.top),count:2)
+            : [GridItem(.adaptive(minimum:120,maximum:168),spacing:18,alignment:.top)]
         ZStack(alignment:.top) {
             Color.canvas.ignoresSafeArea()
             ScrollView {
                 GeometryReader { geo in
                     Color.clear
                         .onChange(of:geo.frame(in:.named("bookLibraryScroll")).minY) { _, y in
-                            guard !showingSearch else { pullOffset = 0; return }
+                            guard !showingSearch, !books.isEmpty else { pullOffset = 0; return }
                             pullOffset = max(0,y)
                             if y > 52 && !pullTriggered {
                                 pullTriggered = true
@@ -91,7 +94,7 @@ struct IOSBookLibraryScreen: View {
                                     .transition(.scale(scale:0.9).combined(with:.opacity))
                             }
                             ForEach(filtered) { book in
-                                IOSBookGridCell(book:book,accent:model.accentColor,model:model)
+                                IOSBookGridCell(book:book,progressPercent:progressByBookID[book.bookID] ?? 0,accent:model.accentColor,model:model)
                                     .transition(.scale(scale:0.9).combined(with:.opacity))
                             }
                         }
@@ -191,14 +194,28 @@ struct IOSBookLibraryScreen: View {
     }
 
     private func reload() async {
-        guard let root = model.index?.root else { books = []; return }
+        guard let root = model.index?.root else {
+            books = []
+            progressByBookID = [:]
+            return
+        }
         let hadBooks = !books.isEmpty
         if !hadBooks { loading = true }
-        let found = await Task.detached(priority:.userInitiated) {
-            BookStore.libraryBooks(root:root)
+        let (found, progressMap) = await Task.detached(priority:.userInitiated) {
+            let list = BookStore.libraryBooks(root:root)
+            var map: [String: Int] = [:]
+            for item in list {
+                if let prog = BookStore.progress(for:item.bookID,legacyRelativePath:item.relativePath,root:root) {
+                    let pct = Int((prog.overallFraction * 100).rounded())
+                    if pct > 0 { map[item.bookID] = pct }
+                }
+            }
+            return (list, map)
         }.value
         withAnimation(.spring(response:0.36,dampingFraction:0.82)) {
             books = found
+            progressByBookID = progressMap
+            if found.isEmpty && showingSearch { closeSearch() }
             loading = false
         }
     }
@@ -207,12 +224,11 @@ struct IOSBookLibraryScreen: View {
 
 private struct IOSBookGridCell: View {
     let book: BookItem
+    let progressPercent: Int
     let accent: Color
     @ObservedObject var model: AppModel
 
     var body: some View {
-        let prog = BookStore.progress(for:book.bookID,legacyRelativePath:book.relativePath,root:model.index?.root)
-        let pct = prog.map { Int(($0.overallFraction * 100).rounded()) } ?? 0
         VStack(alignment:.leading,spacing:8) {
             IOSBookCoverTile(book:book,accent:accent,model:model)
             VStack(alignment:.leading,spacing:2) {
@@ -227,8 +243,8 @@ private struct IOSBookGridCell: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
-                    if pct > 0 {
-                        Text("\(pct)%")
+                    if progressPercent > 0 {
+                        Text("\(progressPercent)%")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(accent)
                     }
@@ -245,15 +261,23 @@ private struct IOSBookCoverTile: View {
     @ObservedObject var model: AppModel
     @State private var cover: UIImage?
 
+    init(book: BookItem, accent: Color, model: AppModel) {
+        self.book = book
+        self.accent = accent
+        self.model = model
+        _cover = State(initialValue:BookCovers.cached(for:book.bookID,fallbackRelativePath:book.relativePath))
+    }
+
     var body: some View {
+        let displayedCover = cover ?? BookCovers.cached(for:book.bookID,fallbackRelativePath:book.relativePath)
         Button {
             model.openBook(book.relativePath)
         } label: {
             Color.clear
                 .aspectRatio(0.68,contentMode:.fit)
                 .overlay {
-                    if let cover {
-                        Image(uiImage:cover)
+                    if let displayedCover {
+                        Image(uiImage:displayedCover)
                             .resizable()
                             .scaledToFill()
                     } else {

@@ -1,7 +1,7 @@
 import Foundation
 
 enum MediaKinds {
-    static let images: Set<String> = ["png","jpg","jpeg","gif","webp","svg","heic","tiff","tif","bmp","avif"]
+    static let images: Set<String> = ["png","jpg","jpeg","gif","webp","svg","heic","heif","tiff","tif","bmp","avif"]
     static let videos: Set<String> = ["mp4","mov","m4v","webm","mkv","avi"]
     static func isMedia(_ ext: String) -> Bool { images.contains(ext) || videos.contains(ext) }
 }

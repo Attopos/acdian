@@ -44,8 +44,11 @@
     lastTurnAt: -10000,
     pendingRelayoutAnchor: null,
     pendingReflowAnchor: null,
+    pendingPrefsAnchor: null,
     pendingSearchFlashRange: null,
     reflowTimer: null,
+    slideTimer: null,
+    slideEndHandler: null,
     wheelLockUntil: 0,
     wheelAccum: 0,
     chromeShown: false,
@@ -1550,8 +1553,20 @@
     return sid;
   }
 
+  function clearPendingSlide() {
+    if (state.slideTimer) {
+      clearTimeout(state.slideTimer);
+      state.slideTimer = null;
+    }
+    if (state.slideEndHandler && els.content) {
+      els.content.removeEventListener('transitionend', state.slideEndHandler);
+    }
+    state.slideEndHandler = null;
+  }
+
   function cancelFlip(silent) {
     drag = null;
+    clearPendingSlide();
     if (state.animFrame) { cancelAnimationFrame(state.animFrame); state.animFrame = 0; }
     if (state.flipWatchdog) { clearTimeout(state.flipWatchdog); state.flipWatchdog = null; }
     var wasFlipping = state.flipping;
@@ -1581,8 +1596,8 @@
     var target = baseSpread + dir;
 
     if (target < 0) {
-      if (state.activeChapterIndex > 0) {
-        var prevCh = state.activeChapterIndex - 1;
+      if (state.windowRange[0] > 0) {
+        var prevCh = state.windowRange[0] - 1;
         cancelFlip();
         state.pendingWindowTarget = null;
         ensureWindow(prevCh, { chapterIndex: prevCh, edge: 'end' });
@@ -1590,8 +1605,8 @@
       return;
     }
     if (target >= state.spreadCount) {
-      if (state.activeChapterIndex < state.spine.length - 1) {
-        var nextCh = state.activeChapterIndex + 1;
+      if (state.windowRange[1] + 1 < state.spine.length) {
+        var nextCh = state.windowRange[1] + 1;
         cancelFlip();
         state.pendingWindowTarget = null;
         ensureWindow(nextCh, { chapterIndex: nextCh, edge: 'start' });
@@ -1618,12 +1633,31 @@
     }
 
     if (state.prefs.animation === 'slide') {
+      hideHighlightPopover();
+      clearSelOverlay();
+      window.getSelection()?.removeAllRanges();
+      clearPendingSlide();
       state.spreadIndex = target;
       var leftCol = state.isSpread ? target * 2 : target;
+      state.renderedLeftCol = leftCol;
+      if (els.hlLayer) els.hlLayer.replaceChildren();
+      var slideDone = false;
+      var finishSlide = function() {
+        if (slideDone) return;
+        slideDone = true;
+        clearPendingSlide();
+        renderHighlightOverlay();
+        reportMetrics();
+      };
+      state.slideEndHandler = function(e) {
+        if (e && e.target !== els.content) return;
+        finishSlide();
+      };
+      els.content.addEventListener('transitionend', state.slideEndHandler);
+      state.slideTimer = setTimeout(finishSlide, 280);
       els.content.style.transition = 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)';
       els.content.style.transform = 'translate3d(' + (-leftCol * state.colStep) + 'px, 0, 0)';
       updatePageNumbers(leftCol);
-      reportMetrics();
       maybeSlideWindowAfterTurn();
       return;
     }
@@ -2043,6 +2077,7 @@
       state.spreadIndex = state.isSpread ? Math.floor(col / 2) : col;
       syncStaticSpread();
       reportMetrics();
+      maybeSlideWindowAfterTurn();
     }
     flashHighlight(hlId);
   };
@@ -2333,8 +2368,8 @@
       syncStaticSpread();
     }
     var target = baseSpread + (forward ? 1 : -1);
-    var hasNextChapter = state.activeChapterIndex < state.spine.length - 1;
-    var hasPrevChapter = state.activeChapterIndex > 0;
+    var hasNextChapter = state.windowRange[1] + 1 < state.spine.length;
+    var hasPrevChapter = state.windowRange[0] > 0;
     if (target < 0 && !hasPrevChapter) return null;
     if (target >= state.spreadCount && !hasNextChapter) return null;
     var now = performance.now();
@@ -2355,13 +2390,17 @@
   };
 
   window.acdianEpubApplyPrefs = function(nextPrefs) {
-    var anchor = captureSemanticAnchor();
+    if (!state.pendingPrefsAnchor) {
+      state.pendingPrefsAnchor = captureSemanticAnchor();
+    }
     state.prefs = Object.assign({}, state.prefs, nextPrefs || {});
     applyCSSVars();
     resetUnmountedEstimates();
     if (state.prefsRaf) cancelAnimationFrame(state.prefsRaf);
     state.prefsRaf = requestAnimationFrame(function(){
       state.prefsRaf = 0;
+      var anchor = state.pendingPrefsAnchor;
+      state.pendingPrefsAnchor = null;
       relayoutPreservingAnchor(anchor);
     });
   };

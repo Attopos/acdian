@@ -326,6 +326,7 @@ private enum ShareImporter {
     private static let bookExtensions: Set<String> = ["epub", "pdf"]
     private static let markdownExtensions: Set<String> = ["md", "markdown", "txt"]
     private static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "heic", "heif", "webp", "gif", "tiff", "bmp"]
+    private static let nonStandardImageExtensions: Set<String> = ["pic_hd", "pic"]
 
     static func importItems(_ items: [NSExtensionItem]) async throws {
         guard let containerURL = FileManager.default.url(forUbiquityContainerIdentifier: containerIdentifier) else {
@@ -342,6 +343,7 @@ private enum ShareImporter {
         var collectedURLs: [URL] = []
         var collectedTexts: [String] = []
         var preferredTitle: String?
+        var lastError: Error?
 
         for item in items {
             if let rawTitle = item.attributedTitle?.string.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -363,90 +365,94 @@ private enum ShareImporter {
             }
 
             for provider in item.attachments ?? [] {
-                if provider.hasItemConformingToTypeIdentifier(epubTypeIdentifier) {
-                    try await copyFileRepresentation(
-                        provider: provider,
-                        typeIdentifier: epubTypeIdentifier,
-                        toDirectory: booksURL,
-                        forcedExtension: "epub"
-                    )
-                    savedCount += 1
-                } else if provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) {
-                    try await copyFileRepresentation(
-                        provider: provider,
-                        typeIdentifier: UTType.pdf.identifier,
-                        toDirectory: booksURL,
-                        forcedExtension: "pdf"
-                    )
-                    savedCount += 1
-                } else if provider.hasItemConformingToTypeIdentifier(markdownTypeIdentifier) {
-                    try await copyFileRepresentation(
-                        provider: provider,
-                        typeIdentifier: markdownTypeIdentifier,
-                        toDirectory: inboxURL,
-                        forcedExtension: "md"
-                    )
-                    savedCount += 1
-                } else if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-                    let fileURL = try await loadURL(provider: provider, typeIdentifier: UTType.fileURL.identifier)
-                    try importLocalFile(
-                        at: fileURL,
-                        booksURL: booksURL,
-                        attachmentsURL: attachmentsURL,
-                        inboxURL: inboxURL,
-                        embeddedImages: &embeddedImages,
-                        savedCount: &savedCount
-                    )
-                } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-                    let imageFilename = try await importImage(provider: provider, toDirectory: attachmentsURL)
-                    embeddedImages.append(imageFilename)
-                } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
-                    let url = try await loadURL(provider: provider, typeIdentifier: UTType.url.identifier)
-                    if url.isFileURL {
+                do {
+                    if provider.hasItemConformingToTypeIdentifier(epubTypeIdentifier) {
+                        try await copyFileRepresentation(
+                            provider: provider,
+                            typeIdentifier: epubTypeIdentifier,
+                            toDirectory: booksURL,
+                            forcedExtension: "epub"
+                        )
+                        savedCount += 1
+                    } else if provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) {
+                        try await copyFileRepresentation(
+                            provider: provider,
+                            typeIdentifier: UTType.pdf.identifier,
+                            toDirectory: booksURL,
+                            forcedExtension: "pdf"
+                        )
+                        savedCount += 1
+                    } else if provider.hasItemConformingToTypeIdentifier(markdownTypeIdentifier) {
+                        try await copyFileRepresentation(
+                            provider: provider,
+                            typeIdentifier: markdownTypeIdentifier,
+                            toDirectory: inboxURL,
+                            forcedExtension: "md"
+                        )
+                        savedCount += 1
+                    } else if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                        let fileURL = try await loadURL(provider: provider, typeIdentifier: UTType.fileURL.identifier)
                         try importLocalFile(
-                            at: url,
+                            at: fileURL,
                             booksURL: booksURL,
                             attachmentsURL: attachmentsURL,
                             inboxURL: inboxURL,
                             embeddedImages: &embeddedImages,
                             savedCount: &savedCount
                         )
-                    } else if !collectedURLs.contains(url) {
-                        collectedURLs.append(url)
-                    }
-                } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
-                    if let text = try await loadText(provider: provider) {
-                        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !trimmed.isEmpty {
-                            if let url = URL(string: trimmed), isWebURL(url) {
-                                if !collectedURLs.contains(url) {
-                                    collectedURLs.append(url)
+                    } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                        let imageFilename = try await importImage(provider: provider, toDirectory: attachmentsURL)
+                        embeddedImages.append(imageFilename)
+                    } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
+                        let url = try await loadURL(provider: provider, typeIdentifier: UTType.url.identifier)
+                        if url.isFileURL {
+                            try importLocalFile(
+                                at: url,
+                                booksURL: booksURL,
+                                attachmentsURL: attachmentsURL,
+                                inboxURL: inboxURL,
+                                embeddedImages: &embeddedImages,
+                                savedCount: &savedCount
+                            )
+                        } else if !collectedURLs.contains(url) {
+                            collectedURLs.append(url)
+                        }
+                    } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
+                        if let text = try await loadText(provider: provider) {
+                            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !trimmed.isEmpty {
+                                if let url = URL(string: trimmed), isWebURL(url) {
+                                    if !collectedURLs.contains(url) {
+                                        collectedURLs.append(url)
+                                    }
+                                } else if !collectedTexts.contains(trimmed) {
+                                    collectedTexts.append(trimmed)
                                 }
-                            } else if !collectedTexts.contains(trimmed) {
-                                collectedTexts.append(trimmed)
                             }
                         }
+                    } else if provider.hasItemConformingToTypeIdentifier(UTType.data.identifier) {
+                        let outcome = try await importDataFile(
+                            provider: provider,
+                            booksURL: booksURL,
+                            attachmentsURL: attachmentsURL,
+                            inboxURL: inboxURL
+                        )
+                        switch outcome {
+                        case .savedFile:
+                            savedCount += 1
+                        case .embeddedImage(let filename):
+                            embeddedImages.append(filename)
+                        case .ignored:
+                            break
+                        }
                     }
-                } else if provider.hasItemConformingToTypeIdentifier(UTType.data.identifier) {
-                    let outcome = try await importDataFile(
-                        provider: provider,
-                        booksURL: booksURL,
-                        attachmentsURL: attachmentsURL,
-                        inboxURL: inboxURL
-                    )
-                    switch outcome {
-                    case .savedFile:
-                        savedCount += 1
-                    case .embeddedImage(let filename):
-                        embeddedImages.append(filename)
-                    case .ignored:
-                        break
-                    }
+                } catch {
+                    lastError = error
                 }
             }
         }
 
-        if !embeddedImages.isEmpty || !collectedURLs.isEmpty || !collectedTexts.isEmpty {
+        if !collectedURLs.isEmpty || !collectedTexts.isEmpty {
             let urlStrings = Set(collectedURLs.map(\.absoluteString))
             var bodyParts: [String] = []
             for image in embeddedImages {
@@ -472,10 +478,12 @@ private enum ShareImporter {
             }
             try coordinatedWrite(data: data, to: destination)
             savedCount += 1
+        } else if !embeddedImages.isEmpty {
+            savedCount += embeddedImages.count
         }
 
         if savedCount == 0 {
-            throw ShareImportError.nothingToImport
+            throw lastError ?? ShareImportError.nothingToImport
         }
     }
 
@@ -497,22 +505,48 @@ private enum ShareImporter {
         let ext = fileURL.pathExtension.lowercased()
         let stem = fileURL.deletingPathExtension().lastPathComponent
 
-        if bookExtensions.contains(ext) {
-            let destination = uniqueDestinationURL(in: booksURL, stem: stem, ext: ext)
-            try coordinatedCopy(from: fileURL, to: destination)
+        var readError: NSError?
+        var importError: Error?
+        var localEmbeddedImage: String?
+        var didSaveFile = false
+
+        NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: fileURL, options: [], error: &readError) { readableURL in
+            do {
+                let readableExt = readableURL.pathExtension.lowercased()
+                let resolvedExt = readableExt.isEmpty ? ext : readableExt
+                if bookExtensions.contains(resolvedExt) {
+                    let destination = uniqueDestinationURL(in: booksURL, stem: stem, ext: resolvedExt)
+                    try writeCoordinatedCopy(from: readableURL, to: destination)
+                    didSaveFile = true
+                } else if markdownExtensions.contains(resolvedExt) {
+                    let destination = uniqueDestinationURL(in: inboxURL, stem: stem, ext: "md")
+                    try writeCoordinatedCopy(from: readableURL, to: destination)
+                    didSaveFile = true
+                } else if imageExtensions.contains(resolvedExt) || nonStandardImageExtensions.contains(resolvedExt) || detectedImageExtension(from: readableURL, data: nil) != nil {
+                    let finalExt = normalizedImageExtension(for: readableURL, data: nil)
+                    let destination = uniqueDestinationURL(in: attachmentsURL, stem: stem, ext: finalExt)
+                    try writeCoordinatedCopy(from: readableURL, to: destination)
+                    localEmbeddedImage = destination.lastPathComponent
+                } else {
+                    let destination = uniqueDestinationURL(in: attachmentsURL, stem: stem, ext: resolvedExt)
+                    try writeCoordinatedCopy(from: readableURL, to: destination)
+                    localEmbeddedImage = destination.lastPathComponent
+                }
+            } catch {
+                importError = error
+            }
+        }
+        if let readError {
+            throw readError
+        }
+        if let importError {
+            throw importError
+        }
+        if let localEmbeddedImage {
+            embeddedImages.append(localEmbeddedImage)
+        }
+        if didSaveFile {
             savedCount += 1
-        } else if markdownExtensions.contains(ext) {
-            let destination = uniqueDestinationURL(in: inboxURL, stem: stem, ext: "md")
-            try coordinatedCopy(from: fileURL, to: destination)
-            savedCount += 1
-        } else if imageExtensions.contains(ext) {
-            let destination = uniqueDestinationURL(in: attachmentsURL, stem: stem, ext: ext)
-            try coordinatedCopy(from: fileURL, to: destination)
-            embeddedImages.append(destination.lastPathComponent)
-        } else {
-            let destination = uniqueDestinationURL(in: attachmentsURL, stem: stem, ext: ext)
-            try coordinatedCopy(from: fileURL, to: destination)
-            embeddedImages.append(destination.lastPathComponent)
         }
     }
 
@@ -574,10 +608,15 @@ private enum ShareImporter {
                         let destination = uniqueDestinationURL(in: inboxURL, stem: stem, ext: "md")
                         try coordinatedCopy(from: tempURL, to: destination)
                         continuation.resume(returning: .savedFile)
-                    } else if imageExtensions.contains(ext) {
-                        let destination = uniqueDestinationURL(in: attachmentsURL, stem: stem, ext: ext)
+                    } else if imageExtensions.contains(ext) || nonStandardImageExtensions.contains(ext) || detectedImageExtension(from: tempURL, data: nil) != nil {
+                        let finalExt = normalizedImageExtension(for: tempURL, data: nil)
+                        let destination = uniqueDestinationURL(in: attachmentsURL, stem: stem, ext: finalExt)
                         try coordinatedCopy(from: tempURL, to: destination)
                         continuation.resume(returning: .embeddedImage(destination.lastPathComponent))
+                    } else if !ext.isEmpty {
+                        let destination = uniqueDestinationURL(in: attachmentsURL, stem: stem, ext: ext)
+                        try coordinatedCopy(from: tempURL, to: destination)
+                        continuation.resume(returning: .savedFile)
                     } else {
                         continuation.resume(returning: .ignored)
                     }
@@ -597,8 +636,7 @@ private enum ShareImporter {
                     return
                 }
                 do {
-                    let ext = resolvedExtension(suggested: suggestedName, fallbackURL: tempURL)
-                    let finalExt = ext.isEmpty ? "jpg" : ext
+                    let finalExt = normalizedImageExtension(for: tempURL, data: nil)
                     let stem = nonEmptyStem(suggested: suggestedName, fallbackURL: tempURL, fallbackPrefix: "Image")
                     let destination = uniqueDestinationURL(in: directory, stem: stem, ext: finalExt)
                     try coordinatedCopy(from: tempURL, to: destination)
@@ -626,27 +664,47 @@ private enum ShareImporter {
                                 url.stopAccessingSecurityScopedResource()
                             }
                         }
-                        let ext = url.pathExtension.isEmpty ? "jpg" : url.pathExtension.lowercased()
-                        let stem = nonEmptyStem(suggested: suggestedName, fallbackURL: url, fallbackPrefix: "Image")
-                        let destination = uniqueDestinationURL(in: directory, stem: stem, ext: ext)
-                        try coordinatedCopy(from: url, to: destination)
-                        continuation.resume(returning: destination.lastPathComponent)
+                        var readError: NSError?
+                        var copyError: Error?
+                        var savedName: String?
+                        NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: url, options: [], error: &readError) { readableURL in
+                            do {
+                                let ext = normalizedImageExtension(for: readableURL, data: nil)
+                                let stem = nonEmptyStem(suggested: suggestedName, fallbackURL: readableURL, fallbackPrefix: "Image")
+                                let destination = uniqueDestinationURL(in: directory, stem: stem, ext: ext)
+                                try writeCoordinatedCopy(from: readableURL, to: destination)
+                                savedName = destination.lastPathComponent
+                            } catch {
+                                copyError = error
+                            }
+                        }
+                        if let readError { throw readError }
+                        if let copyError { throw copyError }
+                        guard let savedName else { throw ShareImportError.invalidPayload }
+                        continuation.resume(returning: savedName)
                     } else if let image = item as? UIImage {
                         let stem = suggestedStem(suggestedName) ?? "Image-\(timestampString())"
-                        if let png = image.pngData() {
-                            let destination = uniqueDestinationURL(in: directory, stem: stem, ext: "png")
-                            try coordinatedWrite(data: png, to: destination)
-                            continuation.resume(returning: destination.lastPathComponent)
-                        } else if let jpeg = image.jpegData(compressionQuality: 0.9) {
-                            let destination = uniqueDestinationURL(in: directory, stem: stem, ext: "jpg")
-                            try coordinatedWrite(data: jpeg, to: destination)
-                            continuation.resume(returning: destination.lastPathComponent)
+                        let savedName: String? = try autoreleasepool {
+                            if let jpeg = image.jpegData(compressionQuality: 0.88) {
+                                let destination = uniqueDestinationURL(in: directory, stem: stem, ext: "jpg")
+                                try coordinatedWrite(data: jpeg, to: destination)
+                                return destination.lastPathComponent
+                            } else if let png = image.pngData() {
+                                let destination = uniqueDestinationURL(in: directory, stem: stem, ext: "png")
+                                try coordinatedWrite(data: png, to: destination)
+                                return destination.lastPathComponent
+                            }
+                            return nil
+                        }
+                        if let savedName {
+                            continuation.resume(returning: savedName)
                         } else {
                             continuation.resume(throwing: ShareImportError.invalidPayload)
                         }
                     } else if let data = item as? Data {
                         let stem = suggestedStem(suggestedName) ?? "Image-\(timestampString())"
-                        let destination = uniqueDestinationURL(in: directory, stem: stem, ext: "jpg")
+                        let ext = normalizedImageExtension(for: nil, data: data)
+                        let destination = uniqueDestinationURL(in: directory, stem: stem, ext: ext)
                         try coordinatedWrite(data: data, to: destination)
                         continuation.resume(returning: destination.lastPathComponent)
                     } else {
@@ -703,6 +761,24 @@ private enum ShareImporter {
     }
 
     private static func coordinatedCopy(from sourceURL: URL, to destinationURL: URL) throws {
+        var readError: NSError?
+        var copyError: Error?
+        NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: sourceURL, options: [], error: &readError) { readableURL in
+            do {
+                try writeCoordinatedCopy(from: readableURL, to: destinationURL)
+            } catch {
+                copyError = error
+            }
+        }
+        if let readError {
+            throw readError
+        }
+        if let copyError {
+            throw copyError
+        }
+    }
+
+    private static func writeCoordinatedCopy(from readableURL: URL, to destinationURL: URL) throws {
         let fm = FileManager.default
         try fm.createDirectory(at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         var coordinatorError: NSError?
@@ -713,7 +789,7 @@ private enum ShareImporter {
                 if fm.fileExists(atPath: targetURL.path) {
                     try fm.removeItem(at: targetURL)
                 }
-                try fm.copyItem(at: sourceURL, to: targetURL)
+                try fm.copyItem(at: readableURL, to: targetURL)
             } catch {
                 copyError = error
             }
@@ -751,11 +827,16 @@ private enum ShareImporter {
         let fm = FileManager.default
         let cleaned = sanitizedFilename(stem)
         let baseStem = cleaned.isEmpty ? "Shared-\(timestampString())" : cleaned
+        let clampedStem = clampUTF8(baseStem, maxBytes: 180)
+        let finalStem = clampedStem.isEmpty ? "Shared-\(timestampString())" : clampedStem
         let suffix = ext.isEmpty ? "" : ".\(ext)"
-        var candidate = directory.appendingPathComponent("\(baseStem)\(suffix)")
+        var candidateName = "\(finalStem)\(suffix)"
+        var candidate = directory.appendingPathComponent(candidateName)
         var counter = 2
-        while fm.fileExists(atPath: candidate.path) {
-            candidate = directory.appendingPathComponent("\(baseStem)-\(counter)\(suffix)")
+        while fm.fileExists(atPath: candidate.path)
+                || fm.fileExists(atPath: directory.appendingPathComponent(".\(candidateName).icloud").path) {
+            candidateName = "\(finalStem)-\(counter)\(suffix)"
+            candidate = directory.appendingPathComponent(candidateName)
             counter += 1
         }
         return candidate
@@ -811,13 +892,32 @@ private enum ShareImporter {
     }
 
     private static func sanitizedFilename(_ raw: String) -> String {
-        let forbidden = CharacterSet(charactersIn: "/\\:*?\"<>|\r\n\t")
-        let parts = raw.components(separatedBy: forbidden)
+        let decoded = raw.removingPercentEncoding ?? raw
+        let forbidden = CharacterSet(charactersIn: "/\\:*?\"<>|[]#^\t").union(.newlines)
+        let parts = decoded.components(separatedBy: forbidden)
         let joined = parts.joined(separator: " ")
         let collapsed = joined
             .split(whereSeparator: { $0.isWhitespace })
             .joined(separator: " ")
-        return collapsed.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        let trimmed = collapsed.trimmingCharacters(in: CharacterSet(charactersIn: ".").union(.whitespacesAndNewlines))
+        return clampUTF8(trimmed, maxBytes: 180)
+    }
+
+    private static func clampUTF8(_ text: String, maxBytes: Int) -> String {
+        if text.utf8.count <= maxBytes {
+            return text
+        }
+        var result = ""
+        var byteCount = 0
+        for ch in text {
+            let chBytes = ch.utf8.count
+            if byteCount + chBytes > maxBytes {
+                break
+            }
+            result.append(ch)
+            byteCount += chBytes
+        }
+        return result.trimmingCharacters(in: CharacterSet(charactersIn: ".").union(.whitespacesAndNewlines))
     }
 
     private static func suggestedStem(_ suggested: String?) -> String? {
@@ -838,6 +938,57 @@ private enum ShareImporter {
             return urlStem
         }
         return "\(fallbackPrefix)-\(timestampString())"
+    }
+
+    private static func readMagicBytes(from url: URL?, data: Data?) -> [UInt8] {
+        if let data {
+            return Array(data.prefix(16))
+        }
+        if let url, let handle = try? FileHandle(forReadingFrom: url) {
+            defer { try? handle.close() }
+            if let slice = try? handle.read(upToCount: 16) {
+                return Array(slice)
+            }
+        }
+        return []
+    }
+
+    private static func detectedImageExtension(from url: URL?, data: Data?) -> String? {
+        let bytes = readMagicBytes(from: url, data: data)
+        if bytes.count >= 3, bytes[0] == 0xFF, bytes[1] == 0xD8, bytes[2] == 0xFF {
+            return "jpg"
+        }
+        if bytes.count >= 4, bytes[0] == 0x89, bytes[1] == 0x50, bytes[2] == 0x4E, bytes[3] == 0x47 {
+            return "png"
+        }
+        if bytes.count >= 4, bytes[0] == 0x47, bytes[1] == 0x49, bytes[2] == 0x46, bytes[3] == 0x38 {
+            return "gif"
+        }
+        if bytes.count >= 12,
+           bytes[0] == 0x52, bytes[1] == 0x49, bytes[2] == 0x46, bytes[3] == 0x46,
+           bytes[8] == 0x57, bytes[9] == 0x45, bytes[10] == 0x42, bytes[11] == 0x50 {
+            return "webp"
+        }
+        if bytes.count >= 12,
+           bytes[4] == 0x66, bytes[5] == 0x74, bytes[6] == 0x79, bytes[7] == 0x70,
+           let brand = String(bytes: bytes[8..<12], encoding: .ascii),
+           ["heic", "heix", "hevc", "mif1", "msf1"].contains(brand) {
+            return "heic"
+        }
+        if bytes.count >= 2, bytes[0] == 0x42, bytes[1] == 0x4D {
+            return "bmp"
+        }
+        return nil
+    }
+
+    private static func normalizedImageExtension(for url: URL?, data: Data?, fallback: String = "jpg") -> String {
+        if let detected = detectedImageExtension(from: url, data: data) {
+            return detected
+        }
+        if let ext = url?.pathExtension.lowercased(), imageExtensions.contains(ext) {
+            return ext
+        }
+        return fallback
     }
 
     private static func resolvedExtension(suggested: String?, fallbackURL: URL) -> String {

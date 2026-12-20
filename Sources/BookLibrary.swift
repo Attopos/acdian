@@ -147,7 +147,7 @@ struct BookItem: Identifiable, Equatable {
     let coverEntryPath: String?
     let fileSize: Int64
     let modified: Date
-    var id: String { bookID }
+    var id: String { relativePath }
 }
 
 struct SemanticAnchor: Codable, Equatable {
@@ -251,8 +251,9 @@ struct BookReadingProgress: Codable, Equatable {
         if chapterCount == 1000 || chapterCount <= 0 {
             return clamp(fractionFallback ?? scrollFraction)
         }
-        if let fb = fractionFallback, fb.isFinite, chapterIndex == 0, scrollFraction == 0 {
-            return clamp(fb)
+        if let fallback = fractionFallback, fallback.isFinite, fallback >= 0,
+           fallback > 0 || (chapterIndex == 0 && scrollFraction == 0) {
+            return clamp(fallback)
         }
         let clampedChapter = Double(max(0,min(chapterCount - 1,chapterIndex)))
         let clampedScroll = clamp(scrollFraction)
@@ -699,6 +700,10 @@ enum BookStore {
     private static func writeProgressBatch(_ batch: [(bookID: String, progress: BookReadingProgress, relativePath: String?)], root: URL) {
         let dir = root.appendingPathComponent(folderPath,isDirectory:true)
         let url = progressFileURL(root:root)
+        if CloudFiles.isNotDownloaded(url) {
+            try? FileManager.default.startDownloadingUbiquitousItem(at:url)
+            return
+        }
         try? FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
         var writtenMap: [String:BookReadingProgress]?
         var newerLocalUpdates: [(String, BookReadingProgress)] = []
@@ -930,18 +935,33 @@ enum BookStore {
         guard let entries = try? FileManager.default.contentsOfDirectory(
             at:dir,
             includingPropertiesForKeys:[.isRegularFileKey,.contentModificationDateKey,.fileSizeKey],
-            options:[.skipsHiddenFiles]
+            options:[]
         ) else { return [] }
-        let items: [BookItem] = entries.compactMap { url in
+        let items: [BookItem] = entries.compactMap { entryURL in
+            let rawName = entryURL.lastPathComponent
+            let logicalName: String
+            let url: URL
+            let isPlaceholder: Bool
+            if let placeholderLogical = CloudFiles.logicalName(ofPlaceholder:rawName) {
+                guard !placeholderLogical.hasPrefix(".") else { return nil }
+                logicalName = placeholderLogical
+                url = dir.appendingPathComponent(placeholderLogical)
+                if FileManager.default.fileExists(atPath:url.path) { return nil }
+                isPlaceholder = true
+            } else {
+                guard !rawName.hasPrefix(".") else { return nil }
+                logicalName = rawName
+                url = entryURL
+                isPlaceholder = CloudFiles.isNotDownloaded(entryURL)
+            }
             let ext = url.pathExtension.lowercased()
             guard bookExtensions.contains(ext) else { return nil }
-            let vals = try? url.resourceValues(forKeys:[.isRegularFileKey,.contentModificationDateKey,.fileSizeKey])
+            let vals = try? entryURL.resourceValues(forKeys:[.isRegularFileKey,.contentModificationDateKey,.fileSizeKey])
             guard vals?.isRegularFile == true else { return nil }
-            let rel = "\(folderPath)/\(url.lastPathComponent)"
+            let rel = "\(folderPath)/\(logicalName)"
             let mod = vals?.contentModificationDate ?? .distantPast
             let size = Int64(vals?.fileSize ?? 0)
-            let stamp = fileStamp(for:url)
-            let isPlaceholder = CloudFiles.isNotDownloaded(url)
+            let stamp = fileStamp(for:entryURL)
 
             metaLock.lock()
             let cachedMeta = metaCache[rel]
@@ -1049,18 +1069,38 @@ enum BookStore {
             throw NSError(domain:"acdian.book",code:1,userInfo:[NSLocalizedDescriptionKey:"Unsupported book format: .\(ext)"])
         }
         let rawBase = source.deletingPathExtension().lastPathComponent
-        let cleanBase = String(rawBase.map { "[]|#^/:\\".contains($0) || $0.isNewline ? "-" : $0 }).trimmingCharacters(in:.whitespacesAndNewlines)
+        var cleanBase = String(rawBase.map { "[]|#^/:\\".contains($0) || $0.isNewline ? "-" : $0 }).trimmingCharacters(in:.whitespacesAndNewlines)
+        while cleanBase.hasPrefix(".") {
+            cleanBase.removeFirst()
+        }
+        cleanBase = cleanBase.trimmingCharacters(in:.whitespacesAndNewlines)
+        if cleanBase.utf8.count > 180 {
+            var clamped = ""
+            var byteCount = 0
+            for ch in cleanBase {
+                let len = ch.utf8.count
+                if byteCount + len > 180 { break }
+                clamped.append(ch)
+                byteCount += len
+            }
+            cleanBase = clamped.trimmingCharacters(in:.whitespacesAndNewlines)
+        }
         let stem = cleanBase.isEmpty ? UUID().uuidString.lowercased() : cleanBase
         let dir = root.appendingPathComponent(folderPath,isDirectory:true)
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+        let existsInDir: (String) -> Bool = { name in
+            let itemURL = dir.appendingPathComponent(name)
+            let placeholderURL = dir.appendingPathComponent(".\(name).icloud")
+            return FileManager.default.fileExists(atPath:itemURL.path)
+                || FileManager.default.fileExists(atPath:placeholderURL.path)
+        }
         var candidate = "\(stem).\(ext)"
-        var dest = dir.appendingPathComponent(candidate)
         var n = 2
-        while FileManager.default.fileExists(atPath:dest.path) {
+        while existsInDir(candidate) {
             candidate = "\(stem)-\(n).\(ext)"
-            dest = dir.appendingPathComponent(candidate)
             n += 1
         }
+        let dest = dir.appendingPathComponent(candidate)
         let coordinator = NSFileCoordinator(filePresenter:nil)
         var coordError: NSError?
         var copyError: Error?
@@ -1098,8 +1138,32 @@ enum BookStore {
             try? FileManager.default.removeItem(at:url)
         }
 
+        let hasRemainingCopy: Bool = {
+            guard resolvedID.hasPrefix("b1:") else { return false }
+            let dir = root.appendingPathComponent(folderPath,isDirectory:true)
+            guard let entries = try? FileManager.default.contentsOfDirectory(
+                at:dir,
+                includingPropertiesForKeys:[.isRegularFileKey],
+                options:[]
+            ) else { return false }
+            for entryURL in entries {
+                let rawName = entryURL.lastPathComponent
+                guard !rawName.hasPrefix(".") else { continue }
+                let ext = entryURL.pathExtension.lowercased()
+                guard bookExtensions.contains(ext) else { continue }
+                let rel = "\(folderPath)/\(rawName)"
+                if rel == relativePath { continue }
+                if resolvedBookID(for:rel,root:root) == resolvedID {
+                    return true
+                }
+            }
+            return false
+        }()
+
+        let keysToClear = hasRemainingCopy ? [relativePath, pathKey] : [resolvedID, relativePath, pathKey]
+
         metaLock.lock()
-        for key in [resolvedID, relativePath, pathKey] {
+        for key in keysToClear {
             pendingWrites.removeValue(forKey:key)?.work.cancel()
         }
         metaCache.removeValue(forKey:relativePath)
@@ -1107,7 +1171,7 @@ enum BookStore {
         relativePathToBookID.removeValue(forKey:relativePath)
         metaLock.unlock()
 
-        for key in [resolvedID, relativePath, pathKey] {
+        for key in keysToClear {
             UserDefaults.standard.removeObject(forKey:progressPrefix + key)
         }
 
@@ -1117,7 +1181,7 @@ enum BookStore {
                 guard let data = try? Data(contentsOf:pURL),
                       var map = try? JSONDecoder().decode([String:BookReadingProgress].self,from:data) else { return }
                 var changed = false
-                for key in [resolvedID, relativePath, pathKey] {
+                for key in keysToClear {
                     if map.removeValue(forKey:key) != nil { changed = true }
                 }
                 if changed {
@@ -1137,7 +1201,7 @@ enum BookStore {
         } else {
             metaLock.lock()
             if cachedVaultProgress?.rootPath == root.path {
-                for key in [resolvedID, relativePath, pathKey] {
+                for key in keysToClear {
                     cachedVaultProgress?.map.removeValue(forKey:key)
                 }
             }
@@ -1148,7 +1212,7 @@ enum BookStore {
         if FileManager.default.fileExists(atPath:tURL.path), !CloudFiles.isNotDownloaded(tURL) {
             var titleMap = customTitles(root:root)
             var titleChanged = false
-            for key in [resolvedID, relativePath, pathKey] {
+            for key in keysToClear {
                 if titleMap.removeValue(forKey:key) != nil { titleChanged = true }
             }
             if titleChanged {
@@ -1160,7 +1224,9 @@ enum BookStore {
             }
         }
 
-        BookCovers.invalidate(for:resolvedID)
+        if !hasRemainingCopy {
+            BookCovers.invalidate(for:resolvedID)
+        }
         BookCovers.invalidate(for:relativePath)
     }
 }
@@ -1193,7 +1259,16 @@ enum BookCovers {
         guard !CloudFiles.isNotDownloaded(book.url) else { return nil }
         let img = await Task.detached(priority:.userInitiated) { () -> PlatformBookImage? in
             if book.ext == "epub" {
-                guard let coverEntry = book.coverEntryPath,
+                let coverEntry: String?
+                if let existing = book.coverEntryPath {
+                    coverEntry = existing
+                } else if !CloudFiles.isNotDownloaded(book.url),
+                          FileManager.default.fileExists(atPath:book.url.path) {
+                    coverEntry = EPUBParser.quickMetadata(at:book.url)?.coverEntryPath
+                } else {
+                    coverEntry = nil
+                }
+                guard let coverEntry,
                       let data = EPUBParser.extractEntryData(epubURL:book.url,entryPath:coverEntry),
                       let image = PlatformBookImage(data:data) else { return nil }
                 return image

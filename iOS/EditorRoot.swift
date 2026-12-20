@@ -22,6 +22,7 @@ struct EditorRoot: View {
 @MainActor final class ModelHolder: ObservableObject {
     @Published var model: AppModel?
     private var pendingURLs: [URL] = []
+    private var draining = false
     func openIncomingURL(_ url: URL) {
         if let model, model.index != nil {
             model.importIncomingURL(url)
@@ -33,14 +34,21 @@ struct EditorRoot: View {
         }
     }
     private func drainPendingURLsWhenLoaded(_ model: AppModel) {
-        guard !pendingURLs.isEmpty else { return }
+        guard !pendingURLs.isEmpty else {
+            draining = false
+            return
+        }
         guard model.index != nil else {
+            guard !draining else { return }
+            draining = true
             DispatchQueue.main.asyncAfter(deadline:.now() + 0.3) { [weak self, weak model] in
                 guard let self, let model else { return }
+                self.draining = false
                 self.drainPendingURLsWhenLoaded(model)
             }
             return
         }
+        draining = false
         let urls = pendingURLs
         pendingURLs.removeAll()
         for url in urls {
@@ -1013,10 +1021,12 @@ struct AttachmentPreview: View {
     var pdfFindSignal = 0
     @State private var data: Data?
     @State private var materialized = false
+    @State private var loadFailed = false
+    @State private var retryToken = 0
     @State private var quickLookURL: URL?
     var body: some View {
         Group {
-            if let data, file.ext == "pdf" { PDFScreen(data:data,findSignal:pdfFindSignal).ignoresSafeArea(edges:.bottom) }
+            if let data, file.ext == "pdf" { PDFScreen(data:data,fragment:model.anchor,findSignal:pdfFindSignal).ignoresSafeArea(edges:.bottom) }
             else if let data, file.ext == "svg" { SVGScreen(data:data) }
             else if let data, MediaKinds.images.contains(file.ext) {
                 ImageScreen(data:data)
@@ -1027,17 +1037,44 @@ struct AttachmentPreview: View {
                     }
             } else if materialized {
                 QuickLookFileView(url:file.url).ignoresSafeArea(edges:.bottom)
+            } else if loadFailed {
+                VStack(spacing:12) {
+                    Image(systemName:"exclamationmark.triangle")
+                        .font(.system(size:28,weight:.ultraLight))
+                        .foregroundStyle(.secondary)
+                    Button {
+                        retryToken += 1
+                    } label: {
+                        Image(systemName:"arrow.clockwise")
+                            .font(.system(size:15,weight:.medium))
+                            .foregroundStyle(model.accentColor)
+                            .frame(width:36,height:36)
+                            .background(Color.wash,in:Circle())
+                    }
+                    .buttonStyle(.plain)
+                }
             } else {
                 ProgressView()
             }
         }
         .quickLookPreview($quickLookURL)
-        .task(id:file.id) {
+        .task(id:"\(file.id)|\(retryToken)") {
+            data = nil
+            materialized = false
+            loadFailed = false
             if file.ext == "pdf" || file.ext == "svg" || MediaKinds.images.contains(file.ext) {
-                data = try? await ReaderFiles.data(file.url)
+                do {
+                    data = try await ReaderFiles.data(file.url)
+                } catch {
+                    if !Task.isCancelled { loadFailed = true }
+                }
             } else {
-                try? await ReaderFiles.materialize(file.url)
-                materialized = true
+                do {
+                    try await ReaderFiles.materialize(file.url)
+                    materialized = true
+                } catch {
+                    if !Task.isCancelled { loadFailed = true }
+                }
             }
         }
     }

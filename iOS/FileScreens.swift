@@ -44,12 +44,15 @@ struct PDFScreen: UIViewRepresentable {
         let tail = data.suffix(32).base64EncodedString()
         return "\(data.count)|\(head)|\(tail)"
     }
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator { Coordinator(findSignal:findSignal) }
     final class Coordinator {
         var shownFingerprint = ""
-        var lastFindSignal = 0
+        var lastFindSignal: Int
         var generation = 0
         weak var view: PDFView?
+        init(findSignal: Int) {
+            self.lastFindSignal = findSignal
+        }
     }
 }
 

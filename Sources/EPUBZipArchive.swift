@@ -29,7 +29,8 @@ enum EPUBZipArchive {
         var i = count - 22
         let lower = count - maxSearch
         while i >= lower {
-            if data[i] == 0x50, data[i + 1] == 0x4b, data[i + 2] == 0x05, data[i + 3] == 0x06 {
+            if data[i] == 0x50, data[i + 1] == 0x4b, data[i + 2] == 0x05, data[i + 3] == 0x06,
+               i + 22 + Int(readUInt16(data, i + 20)) == count {
                 eocdOffset = i
                 break
             }
@@ -65,6 +66,7 @@ enum EPUBZipArchive {
     }
 
     static func extract(_ entry: Entry, from data: Data) -> Data? {
+        guard entry.uncompressedSize <= 128 * 1024 * 1024 else { return nil }
         let off = Int(entry.localHeaderOffset)
         guard off >= 0, off + 30 <= data.count,
               data[off] == 0x50, data[off + 1] == 0x4b,

@@ -123,18 +123,18 @@ enum EPUBFontFamily: String, CaseIterable, Codable, Identifiable {
     }
     var customFaceName: String? {
         switch self {
-        case .songti: return "ACSongti"
+        case .songti, .mincho: return "ACSongti"
         case .kaiti: return "ACKaiti"
         case .yuanti: return "ACYuanti"
-        case .mincho, .pingfang: return nil
+        case .pingfang: return nil
         }
     }
     var iosPostScriptName: String? {
         switch self {
-        case .songti: return "STSongti-SC-Regular"
+        case .songti, .mincho: return "STSongti-SC-Regular"
         case .kaiti: return "STKaitiSC-Regular"
         case .yuanti: return "STYuanti-SC-Regular"
-        case .mincho, .pingfang: return nil
+        case .pingfang: return nil
         }
     }
 }
@@ -442,6 +442,9 @@ enum EPUBParser {
             let fallback = ((decodedHref as NSString).lastPathComponent as NSString).deletingPathExtension
             let byteSize = max(1, archive.uncompressedSize(for:rel))
             chapters.append(EPUBChapter(index:idx,id:idref,relativePath:rel,title:fallback,byteSize:byteSize))
+        }
+        guard !chapters.isEmpty else {
+            throw NSError(domain:"acdian.epub",code:3,userInfo:[NSLocalizedDescriptionKey:"无效的 EPUB 结构（未找到可读章节）。"])
         }
 
         var toc: [EPUBTOCItem] = []
@@ -1624,6 +1627,7 @@ final class EPUBHostView: NSView {
     let webView: WKWebView
     let curlView: EPUBPageCurlView
     var onKeyTurn: ((Int, Bool) -> Void)?
+    var onEscape: (() -> Bool)?
     var onWindowBoundsChange: (() -> Void)?
     private var keyMonitor: Any?
     private var resizeObserver: NSObjectProtocol?
@@ -1664,8 +1668,12 @@ final class EPUBHostView: NSView {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching:.keyDown) { [weak self] event in
             guard let self, let win = self.window, win.isKeyWindow, win.attachedSheet == nil else { return event }
             if event.modifierFlags.intersection([.command,.control,.option]).isEmpty == false { return event }
-            if win.firstResponder is NSTextView { return event }
             let code = event.keyCode
+            if code == 53 {
+                if self.onEscape?() == true { return nil }
+                return event
+            }
+            if win.firstResponder is NSTextView { return event }
             let shift = event.modifierFlags.contains(.shift)
             if code == 124 || code == 121 || (code == 49 && !shift) {
                 self.onKeyTurn?(1,event.isARepeat)
@@ -1719,6 +1727,7 @@ struct EPUBWebView: NSViewRepresentable {
     let onHighlightDelete: (String) -> Void
     let onHighlightCopyLink: (String) -> Void
     let onOpenNotes: () -> Void
+    let onEscape: () -> Bool
 
     func makeCoordinator() -> Coordinator { Coordinator(parent:self) }
 
@@ -1741,6 +1750,9 @@ struct EPUBWebView: NSViewRepresentable {
         host.webView.navigationDelegate = context.coordinator
         host.onKeyTurn = { [weak coord = context.coordinator] delta, isRepeat in
             coord?.handleKeyTurn(delta:delta,isRepeat:isRepeat)
+        }
+        host.onEscape = { [weak coord = context.coordinator] in
+            coord?.parent.onEscape() ?? false
         }
         host.onWindowBoundsChange = { [weak coord = context.coordinator] in
             coord?.cancelActiveCurl()
@@ -2241,6 +2253,15 @@ struct EPUBWebView: NSViewRepresentable {
             )
         }
 
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            isReady = false
+            cancelActiveCurl()
+            invalidatePrecache()
+            if let url = URL(string:"acdian-epub://book/\(EPUBBook.readerEntryPath)") {
+                webView.load(URLRequest(url:url))
+            }
+        }
+
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let body = message.body as? [String:Any], let type = body["type"] as? String else { return }
             switch type {
@@ -2513,6 +2534,9 @@ struct EPUBPane: View {
                         },
                         onOpenNotes:{
                             model.openBookNotes(bookTitle:book.title,bookRelativePath:relativePath,author:book.author,bookID:book.bookID)
+                        },
+                        onEscape:{
+                            handleEscape()
                         }
                     )
                     .frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -2544,7 +2568,10 @@ struct EPUBPane: View {
                 VStack(spacing:14) {
                     Image(systemName:"book.closed").font(.system(size:42,weight:.ultraLight)).foregroundStyle(model.accentColor)
                     Text(loadError).font(.system(size:13)).foregroundStyle(.secondary)
-                    Button(model.localized("在系统默认应用中打开")) { NSWorkspace.shared.open(url) }.buttonStyle(.bordered)
+                    HStack(spacing:10) {
+                        Button(model.localized("返回书库")) { model.openBookLibrary() }.buttonStyle(.borderedProminent)
+                        Button(model.localized("在系统默认应用中打开")) { NSWorkspace.shared.open(url) }.buttonStyle(.bordered)
+                    }
                 }
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
             } else {
@@ -2553,6 +2580,7 @@ struct EPUBPane: View {
             }
         }
         .background(readerBackground)
+        .onExitCommand { _ = handleEscape() }
         .onAppear {
             measureTrafficLights()
             setWindowTrafficLights(visible:showTopControls,animated:false)
@@ -2816,6 +2844,29 @@ struct EPUBPane: View {
         if zoomRect.maxX > 40 && zoomRect.maxX < 120 {
             trafficRightX = zoomRect.maxX.rounded()
         }
+    }
+
+    private func handleEscape() -> Bool {
+        if model.activeOverlay != nil { return false }
+        if showSearchBar {
+            withAnimation(.easeOut(duration:0.16)) { showSearchBar = false }
+            searchFieldFocused = false
+            return true
+        }
+        if showCustomizeTheme {
+            showCustomizeTheme = false
+            return true
+        }
+        if showAppearance {
+            showAppearance = false
+            return true
+        }
+        if activePanel != nil {
+            withAnimation(.easeOut(duration:0.18)) { activePanel = nil }
+            return true
+        }
+        model.openBookLibrary()
+        return true
     }
 
     private func setWindowTrafficLights(visible: Bool, animated: Bool) {

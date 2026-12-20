@@ -1,18 +1,17 @@
 # 状态
 
-更新：2026-12-20
+更新：2026-12-21
 
 ## 现在
 
-Mac 和 iOS / iPadOS 版 **1.9.5**（TestFlight 最新已上传 **1.9.5 Build 1**）。
-- **iOS Share Extension（`ACdianShare`）与「用 ACdian 打开」全量上线**：主 App 配置 `CFBundleDocumentTypes` + `.onOpenURL`，同时嵌入原生 `ACdianShare`（`com.acdian.reader.share` + `iCloud.com.acdian.reader`），已装入真机；支持从微信/文件/Safari 系统分享面板一键把 EPUB/PDF 直入 `Attachments/books/`、把文章链接/文本/Markdown/图片写入 `wandering-wondering/`（纯动效浮窗自动完成收起）。
-- **iOS 书库、搜索与语音按钮优化**：移除 44pt 拦截层修复返回键与 `+`；书库改用 `UIDocumentPickerViewController(..., asCopy: true)` + 后台 `NSFileCoordinator` 与呼吸占位导入动效；主界面与书库统一改为原地平滑撑开的 Spotify 风格下拉搜索栏；书库、素材/贴纸库、垃圾桶及阅读器自动隐藏语音悬浮按钮。
-- **全端设置页与信息呈现极简重构**：Mac 单栏 3 Tab 卡片设置、iOS 原生 `.insetGrouped` 设置、官方 DeepSeek/Gemini 矢量标、全栈语言统一、Reader 书摘移入 `wandering-wondering/Reader`。
-- **AI 安全与防连点**：Gemini 改走 `x-goog-api-key` 请求头；`AIKeychain` 跨端同步；语音按钮节流与全端 AI 并发锁。
+Mac 和 iOS / iPadOS 版 **1.9.6**（TestFlight 最新已上传 **1.9.6 Build 1**）。
+- **iOS Share Extension（`ACdianShare`）与全链路加固**：支持从微信/文件/Safari 系统分享面板直入书库与 `wandering-wondering/`，内置黑粉品牌专属动效；修复微信 `.pic_hd` 魔数归一化为 `.jpg/.png`、纯图片静默入 `Attachments/`、未下载 iCloud 文件协调读、`.icloud` 占位符去重防覆写、`Documents/Inbox` 临时副本清理、多附件单点容错、长中文名 180B 截断防 `ENAMETOOLONG` 与 120MB 内存安全兜底。
+- **书库 & EPUB/PDF 阅读器系统性排雷**：修复加载失败/下载中无返回键死胡同、未下载 iCloud 进度/高亮 sidecar 覆写清零、未下载 iCloud 书籍不可见与封面刷新、`WKWebView` 后台被杀白屏自愈、冷启动进度同步、`BookItem.id` 重复冲突、滑屏翻页与高亮坐标错位、点按/拖动手势竞态、双页跨章卡住、字体快调位置漂移、`.mincho` 回退、PDF 切换残留与查找栏误弹，以及 iPad 自适应列宽。
+- **iOS 交互打磨**：移除 44pt 拦截层恢复 Library 返回与 `+`；书库与主界面统一原地撑开的 Spotify 风格下拉搜索栏；书库导入呼吸占位动效；书库/素材库/垃圾桶/阅读器自动隐藏语音悬浮按钮。
 
 ## 下一步
 
-- 在 iPhone 上实测从微信、文件 App 和 Safari 分享到 ACdian；确认无误后按需升版发 TestFlight。
+- 在 iPhone / iPad 通过 TestFlight 1.9.6 Build 1 实测分享链路与书库阅读体验。
 
 ## 注意
 

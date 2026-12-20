@@ -137,8 +137,11 @@ enum EPUBHighlightStore {
 
     private static func loadAll(root: URL) -> [String:[EPUBHighlight]] {
         let url = sidecarURL(root:root)
-        guard !CloudFiles.isNotDownloaded(url),
-              let data = try? Data(contentsOf:url),
+        if CloudFiles.isNotDownloaded(url) {
+            try? FileManager.default.startDownloadingUbiquitousItem(at:url)
+            return [:]
+        }
+        guard let data = try? Data(contentsOf:url),
               let decoded = try? JSONDecoder().decode([String:[EPUBHighlight]].self,from:data) else {
             return [:]
         }
@@ -146,12 +149,17 @@ enum EPUBHighlightStore {
     }
 
     private static func saveAll(_ map: [String:[EPUBHighlight]], root: URL) {
+        let url = sidecarURL(root:root)
+        if CloudFiles.isNotDownloaded(url) {
+            try? FileManager.default.startDownloadingUbiquitousItem(at:url)
+            return
+        }
         let dir = root.appendingPathComponent(BookStore.folderPath,isDirectory:true)
         try? FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted,.sortedKeys]
         if let data = try? enc.encode(map) {
-            try? FileCoordination.write(data,to:sidecarURL(root:root))
+            try? FileCoordination.write(data,to:url)
         }
     }
 
@@ -246,6 +254,12 @@ enum EPUBHighlightStore {
         let stored = highlight.withBookID(targetBookID)
 
         ioLock.lock()
+        let url = sidecarURL(root:root)
+        if CloudFiles.isNotDownloaded(url) {
+            try? FileManager.default.startDownloadingUbiquitousItem(at:url)
+            ioLock.unlock()
+            return ([],notesRelativePath(bookTitle:bookTitle),"")
+        }
         var all = loadAll(root:root)
         var list = all[key] ?? []
         let pathKey = "path:" + highlight.bookRelativePath
@@ -281,6 +295,12 @@ enum EPUBHighlightStore {
         let key = rawKey.hasPrefix("b1:") ? rawKey : BookStore.resolvedBookID(for:bookRelativePath,root:root)
 
         ioLock.lock()
+        let url = sidecarURL(root:root)
+        if CloudFiles.isNotDownloaded(url) {
+            try? FileManager.default.startDownloadingUbiquitousItem(at:url)
+            ioLock.unlock()
+            return ([],notesRelativePath(bookTitle:bookTitle),"")
+        }
         var all = loadAll(root:root)
         var list = all[key] ?? []
         let pathKey = "path:" + bookRelativePath
@@ -360,7 +380,7 @@ enum EPUBHighlightStore {
         }
 
         let markdown = lines.joined(separator:"\n")
-        try? Data(markdown.utf8).write(to:fileURL,options:.atomic)
+        try? FileCoordination.write(Data(markdown.utf8),to:fileURL)
         return (relPath,markdown)
     }
 

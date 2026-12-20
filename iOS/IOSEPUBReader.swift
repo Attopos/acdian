@@ -299,6 +299,8 @@ struct IOSEPUBWebView: UIViewRepresentable {
         private var pendingSafeArea: (CGFloat, CGFloat)?
         private var curlSessionID = 0
         private var lastReportedPage = 0
+        private var latestAnchor: SemanticAnchor?
+        private var latestFraction: Double?
         private var lastHotCenter = -1
         private var cachedCurTex: (page: Int, size: CGSize, tex: MTLTexture)?
         private var precacheWork: DispatchWorkItem?
@@ -436,6 +438,8 @@ struct IOSEPUBWebView: UIViewRepresentable {
             loadedBookKey = key
             pendingJumpAfterReady = (initialJump.elementID != nil || initialJump.highlightID != nil) ? initialJump : nil
             isReady = false
+            latestAnchor = nil
+            latestFraction = nil
             lastHotCenter = -1
             invalidatePrecache()
             activePan?.destFallbackWork?.cancel()
@@ -459,6 +463,20 @@ struct IOSEPUBWebView: UIViewRepresentable {
                 webView?.load(URLRequest(url:url))
             }
             return true
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            cancelActiveCurl()
+            invalidatePrecache()
+            isReady = false
+            lastHotCenter = -1
+            let saved = BookStore.progress(for:parent.book.bookID)
+            schemeHandler?.initialAnchor = saved?.semanticAnchor ?? latestAnchor ?? parent.initialAnchor
+            schemeHandler?.initialFraction = saved?.overallFraction ?? latestFraction ?? parent.initialFraction
+            schemeHandler?.initialChromeVisible = parent.showChrome
+            if let url = URL(string:"acdian-epub://book/\(EPUBBook.readerEntryPath)") {
+                webView.load(URLRequest(url:url))
+            }
         }
 
         func pushSafeArea(top: CGFloat, bottom: CGFloat) {
@@ -587,7 +605,6 @@ struct IOSEPUBWebView: UIViewRepresentable {
                     }
                 }
                 if parent.prefs.animation != .curl {
-                    webView.evaluateJavaScript("window.acdianEpubTurn && window.acdianEpubTurn(\(forward ? 1 : -1), true)")
                     return
                 }
                 let cachedHit = (!wasActive && curlView.isReady) ? takeCachedTextureIfValid(for:webView) : nil
@@ -679,6 +696,14 @@ struct IOSEPUBWebView: UIViewRepresentable {
                 }
 
             case .ended, .cancelled, .failed:
+                if parent.prefs.animation != .curl {
+                    guard gr.state == .ended else { return }
+                    guard abs(tx) > 40 || abs(vx) > 300 else { return }
+                    let forward = abs(tx) > 10 ? (tx < 0) : (vx < 0)
+                    let instant = parent.prefs.animation == .none ? "true" : "false"
+                    webView.evaluateJavaScript("window.acdianEpubTurn && window.acdianEpubTurn(\(forward ? 1 : -1), \(instant))")
+                    return
+                }
                 guard var pan = activePan else { return }
                 let moved = pan.forward ? pan.progress : (1.0 - pan.progress)
                 let flicked = (pan.forward && vx < -340) || (!pan.forward && vx > 340)
@@ -839,9 +864,13 @@ struct IOSEPUBWebView: UIViewRepresentable {
         }
 
         private func handleCurlTurn(forward: Bool, origin: Int, target: Int, isSpread: Bool, isDark: Bool, jsSessionId: Int?) {
-            guard let webView, let curlView, curlView.isReady, activePan == nil, curlView.isHidden else {
+            if activePan != nil {
+                finishJS(target:origin,report:false,jsSessionId:jsSessionId)
+                return
+            }
+            guard let webView, let curlView, curlView.isReady, curlView.isHidden else {
                 clearSnapshotWatchdog()
-                if activePan == nil { activeJSSessionId = nil }
+                activeJSSessionId = nil
                 curlSessionID += 1
                 curlView?.hideAndRelease()
                 finishJS(target:target,report:true,jsSessionId:jsSessionId)
@@ -951,6 +980,8 @@ struct IOSEPUBWebView: UIViewRepresentable {
                 let chIdx = body["chapterIndex"] as? Int ?? 0
                 let frac = body["fraction"] as? Double ?? 0
                 let anchor = Self.parseSemanticAnchor(from:body["semanticAnchor"] as? [String:Any])
+                if let anchor { latestAnchor = anchor }
+                latestFraction = frac
                 if lastReportedPage != pIdx {
                     lastReportedPage = pIdx
                     cachedCurTex = nil
@@ -1122,6 +1153,14 @@ struct IOSEPUBReaderScreen: View {
 
     private var localeID: String { model.language.rawValue }
 
+    private var resolvedVaultRoot: URL? {
+        if let root = model.index?.root { return root }
+        if let path = UserDefaults.standard.string(forKey:"pagesPath"), !path.isEmpty {
+            return URL(fileURLWithPath:path,isDirectory:true)
+        }
+        return try? PagesStorage.resolve().root
+    }
+
     var body: some View {
         ZStack {
             readerBackground.ignoresSafeArea()
@@ -1168,7 +1207,7 @@ struct IOSEPUBReaderScreen: View {
                         tappedHighlight = (id, text)
                     },
                     onHighlightAdd:{ customID, chHref, txtAnchor, chIdx, startOff, endOff, ctxPrefix, pageNum, text, color, note in
-                        guard let root = model.index?.root else { return }
+                        guard let root = resolvedVaultRoot else { return }
                         let chTitle = (chIdx >= 0 && chIdx < book.chapters.count) ? book.chapters[chIdx].title : ""
                         let resolvedHref = chHref.isEmpty && chIdx >= 0 && chIdx < book.chapters.count ? book.chapters[chIdx].relativePath : chHref
                         let hlID = customID ?? ("hl_" + String(UUID().uuidString.prefix(8)).lowercased())
@@ -1194,7 +1233,7 @@ struct IOSEPUBReaderScreen: View {
                         model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
                     },
                     onHighlightDelete:{ id in
-                        guard let root = model.index?.root else { return }
+                        guard let root = resolvedVaultRoot else { return }
                         let res = EPUBHighlightStore.delete(id:id,bookID:book.bookID,bookRelativePath:relativePath,bookTitle:book.title,author:book.author,root:root)
                         highlights = res.highlights
                         model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
@@ -1206,6 +1245,9 @@ struct IOSEPUBReaderScreen: View {
                 if !webReady {
                     BookOpeningShimmer()
                         .transition(.opacity)
+                    if !showChrome {
+                        fallbackCloseOverlay
+                    }
                 }
 
                 if showChrome {
@@ -1257,7 +1299,7 @@ struct IOSEPUBReaderScreen: View {
 
                             Button {
                                 UIImpactFeedbackGenerator(style:.medium).impactOccurred()
-                                if let root = model.index?.root {
+                                if let root = resolvedVaultRoot {
                                     let res = EPUBHighlightStore.delete(id:hl.id,bookID:book.bookID,bookRelativePath:relativePath,bookTitle:book.title,author:book.author,root:root)
                                     highlights = res.highlights
                                     model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
@@ -1289,8 +1331,10 @@ struct IOSEPUBReaderScreen: View {
                     Text(loadError).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
                 .padding(24)
+                fallbackCloseOverlay
             } else {
                 BookOpeningShimmer()
+                fallbackCloseOverlay
             }
         }
         .animation(.spring(response:0.24,dampingFraction:0.82),value:tappedHighlight?.id)
@@ -1314,7 +1358,9 @@ struct IOSEPUBReaderScreen: View {
             if let book {
                 BookStore.flushPendingProgress(for:book.bookID,sync:false)
             }
-            (model.services as? IOSPlatformServices)?.readerStatusBarHidden = false
+            if !DocumentKernel.shared.capabilities(for:model.selected).contains(.hidesTabStrip) {
+                (model.services as? IOSPlatformServices)?.readerStatusBarHidden = false
+            }
         }
         .onChange(of:model.index?.root) { _, root in
             guard let root, let book, highlights.isEmpty else { return }
@@ -1374,7 +1420,7 @@ struct IOSEPUBReaderScreen: View {
             fontLoader.ensureFont(prefs.font)
             do {
                 try await ReaderFiles.materialize(url)
-                let root = model.index?.root
+                let root = resolvedVaultRoot
                 let relPath = relativePath
                 let (loaded, loadedHighlights, saved) = try await Task.detached(priority:.userInitiated) {
                     let parsed = try EPUBParser.openBook(at:url)
@@ -1404,7 +1450,36 @@ struct IOSEPUBReaderScreen: View {
                 }
             } catch {
                 loadError = error.localizedDescription
+                showChrome = true
+                (model.services as? IOSPlatformServices)?.readerStatusBarHidden = false
             }
+        }
+    }
+
+    private var fallbackCloseOverlay: some View {
+        let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
+        let fg: Color = isDarkTheme ? Color(white:0.92) : Color(red:0.18,green:0.15,blue:0.12)
+        let stroke: Color = isDarkTheme ? Color.white.opacity(0.14) : Color.black.opacity(0.08)
+        return VStack {
+            HStack {
+                Button {
+                    (model.services as? IOSPlatformServices)?.readerStatusBarHidden = false
+                    model.openBookLibrary()
+                } label: {
+                    Image(systemName:"xmark")
+                        .font(.system(size:14,weight:.semibold))
+                        .foregroundStyle(fg)
+                        .frame(width:38,height:38)
+                        .background(.ultraThinMaterial,in:Circle())
+                        .overlay(Circle().strokeBorder(stroke,lineWidth:0.6))
+                        .shadow(color:.black.opacity(isDarkTheme ? 0.28 : 0.08),radius:8,y:2)
+                }
+                .buttonStyle(.plain)
+                Spacer()
+            }
+            .padding(.horizontal,18)
+            .padding(.top,4)
+            Spacer()
         }
     }
 
@@ -1691,7 +1766,7 @@ struct IOSEPUBReaderScreen: View {
                             .buttonStyle(.plain)
                             .swipeActions(edge:.trailing,allowsFullSwipe:true) {
                                 Button(role:.destructive) {
-                                    guard let root = model.index?.root else { return }
+                                    guard let root = resolvedVaultRoot else { return }
                                     let res = EPUBHighlightStore.delete(id:item.id,bookID:book.bookID,bookRelativePath:relativePath,bookTitle:book.title,author:book.author,root:root)
                                     highlights = res.highlights
                                     model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
@@ -1762,7 +1837,7 @@ struct IOSEPUBReaderScreen: View {
             progress,
             for:book.bookID,
             legacyRelativePath:relativePath,
-            root:model.index?.root
+            root:resolvedVaultRoot
         )
     }
 
