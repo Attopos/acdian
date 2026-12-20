@@ -396,7 +396,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let existing = stickers.filter { $0.module == moduleFolder }
         let side: HomepageSticker.Side = existing.count % 2 == 0 ? .right : .left
         let relY = min(0.82,max(0.18,0.28 + Double(existing.count % 4) * 0.16))
-        let sticker = HomepageSticker(id:UUID().uuidString.lowercased(),module:moduleFolder,file:relativePath,side:side,relX:0.5,relY:relY,size:0.58,rotation:Double(existing.count % 2 == 0 ? -3 : 3),multiply:false)
+        let sticker = HomepageSticker(id:UUID().uuidString.lowercased(),module:moduleFolder,file:relativePath,side:side,relX:0.5,relY:relY,size:0.29,rotation:Double(existing.count % 2 == 0 ? -3 : 3),multiply:false)
         stickers.append(sticker)
         StickerStore.save(stickers,root:root)
         showingStickerLibrary = false
@@ -480,6 +480,155 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         if !imported.isEmpty {
             bookLibraryRevision += 1
             refresh()
+        }
+    }
+    func importBooksToLibraryAsync(urls: [URL], openFirst: Bool = false, completion: ((Int) -> Void)? = nil) {
+        guard let root = index?.root, !urls.isEmpty else {
+            completion?(0)
+            return
+        }
+        Task { [weak self] in
+            let outcome: (imported: [String], firstError: Error?) = await Task.detached(priority:.userInitiated) {
+                var imported: [String] = []
+                var firstError: Error?
+                for url in urls {
+                    do {
+                        let path = try BookStore.importBookThrowing(from:url,root:root)
+                        imported.append(path)
+                    } catch {
+                        if firstError == nil { firstError = error }
+                    }
+                }
+                return (imported, firstError)
+            }.value
+            guard let self else {
+                completion?(outcome.imported.count)
+                return
+            }
+            if !outcome.imported.isEmpty {
+                self.bookLibraryRevision += 1
+                self.refresh()
+                if openFirst {
+                    self.openBook(outcome.imported[0])
+                }
+            } else {
+                self.error = outcome.firstError?.localizedDescription ?? self.localized("导入失败")
+            }
+            completion?(outcome.imported.count)
+        }
+    }
+    func importIncomingURL(_ url: URL) {
+        guard let root = index?.root else { return }
+        let ext = url.pathExtension.lowercased()
+        if BookStore.bookExtensions.contains(ext) {
+            importBooksToLibraryAsync(urls:[url],openFirst:true)
+            return
+        }
+        if ext == "md" || ext == "txt" {
+            Task.detached(priority:.userInitiated) {
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let coordinator = NSFileCoordinator(filePresenter:nil)
+                    var coordError: NSError?
+                    var readData: Data?
+                    var readError: Error?
+                    coordinator.coordinate(readingItemAt:url,options:[],error:&coordError) { readableURL in
+                        do { readData = try Data(contentsOf:readableURL) }
+                        catch { readError = error }
+                    }
+                    if let readError { throw readError }
+                    if let coordError { throw coordError }
+                    guard let data = readData else { throw CocoaError(.fileReadUnknown) }
+                    let content = String(data:data,encoding:.utf8) ?? String(decoding:data,as:UTF8.self)
+                    let rawBase = url.deletingPathExtension().lastPathComponent
+                    let cleanBase = String(rawBase.map { "[]|#^/:\\".contains($0) || $0.isNewline ? "-" : $0 }).trimmingCharacters(in:.whitespacesAndNewlines)
+                    let stem = cleanBase.isEmpty ? UUID().uuidString.lowercased() : cleanBase
+                    let folder = "wandering-wondering"
+                    let dir = root.appendingPathComponent(folder,isDirectory:true)
+                    try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+                    var candidate = "\(stem).md"
+                    var dest = dir.appendingPathComponent(candidate)
+                    var n = 2
+                    while FileManager.default.fileExists(atPath:dest.path) {
+                        candidate = "\(stem)-\(n).md"
+                        dest = dir.appendingPathComponent(candidate)
+                        n += 1
+                    }
+                    let finalDest = dest
+                    try FileCoordination.write(Data(content.utf8),to:finalDest)
+                    let relPath = "\(folder)/\(candidate)"
+                    await MainActor.run { [weak self] in
+                        guard let self else { return }
+                        self.refresh()
+                        let entry = self.index?.files.first(where: { $0.relativePath == relPath }) ?? Self.createdEntry(relPath,at:finalDest,root:root)
+                        self.open(entry)
+                    }
+                } catch {
+                    let message = error.localizedDescription
+                    await MainActor.run { [weak self] in
+                        self?.error = message
+                    }
+                }
+            }
+            return
+        }
+        let targetFolder = attachmentsFolder
+        Task.detached(priority:.userInitiated) {
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let rawBase = url.deletingPathExtension().lastPathComponent
+                let cleanBase = String(rawBase.map { "[]|#^/:\\".contains($0) || $0.isNewline ? "-" : $0 }).trimmingCharacters(in:.whitespacesAndNewlines)
+                let stem = cleanBase.isEmpty ? UUID().uuidString.lowercased() : cleanBase
+                let dir = root.appendingPathComponent(targetFolder,isDirectory:true)
+                try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+                func filename(index: Int) -> String {
+                    let base = index == 1 ? stem : "\(stem)-\(index)"
+                    return ext.isEmpty ? base : "\(base).\(ext)"
+                }
+                var n = 1
+                var candidate = filename(index:n)
+                var dest = dir.appendingPathComponent(candidate)
+                while FileManager.default.fileExists(atPath:dest.path) {
+                    n += 1
+                    candidate = filename(index:n)
+                    dest = dir.appendingPathComponent(candidate)
+                }
+                let coordinator = NSFileCoordinator(filePresenter:nil)
+                var coordError: NSError?
+                var copyError: Error?
+                coordinator.coordinate(readingItemAt:url,options:[],error:&coordError) { readableURL in
+                    do {
+                        try FileCoordination.writing(dest,options:.forReplacing) {
+                            if FileManager.default.fileExists(atPath:dest.path) {
+                                try FileManager.default.removeItem(at:dest)
+                            }
+                            try FileManager.default.copyItem(at:readableURL,to:dest)
+                        }
+                    } catch {
+                        copyError = error
+                    }
+                }
+                if let copyError { throw copyError }
+                if let coordError { throw coordError }
+                let finalDest = dest
+                let relPath = "\(targetFolder)/\(candidate)"
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.refresh()
+                    if let existing = self.index?.files.first(where: { $0.relativePath == relPath }) {
+                        self.open(existing)
+                    } else if FileManager.default.fileExists(atPath:finalDest.path) {
+                        self.open(Self.createdEntry(relPath,at:finalDest,root:root))
+                    }
+                }
+            } catch {
+                let message = error.localizedDescription
+                await MainActor.run { [weak self] in
+                    self?.error = message
+                }
+            }
         }
     }
     #if os(macOS)
@@ -619,6 +768,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     func resetZoom() { fontSize = 16 }
     func toggleWidePage() { widePage.toggle() }
     private var searchCache: [String:String] = [:] { didSet { searchRevision &+= 1 } }
+    func cachedSearchText(for path: String) -> String { searchCache[path] ?? "" }
     private var searchFolded: [String:NSString] = [:]
     private var rawLinksByFile: [String:[String]] = [:]
     private(set) var searchRevision = 0
@@ -2303,17 +2453,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         return MediaKinds.isMedia(entry.ext) ? .media : nil
     }
     static func titleTags(_ name: String) -> (tags: [String], title: String) {
-        var tags: [String] = [], title = "", rest = Substring(name)
-        while let open = rest.firstIndex(of:"【"), let close = rest[open...].firstIndex(of:"】") {
-            let inner = rest[rest.index(after:open)..<close].trimmingCharacters(in:.whitespaces)
-            if inner.isEmpty || inner.contains("【") { title += rest[...close]; rest = rest[rest.index(after:close)...]; continue }
-            title += rest[..<open] + " "
-            if !tags.contains(inner) { tags.append(inner) }
-            rest = rest[rest.index(after:close)...]
-        }
-        title += rest
-        let cleaned = title.split(separator:" ",omittingEmptySubsequences:true).joined(separator:" ")
-        return (tags, cleaned)
+        ([], name)
     }
     static func tags(of entry: VaultEntry) -> [String] { entry.isDirectory ? [] : titleTags(editableName(entry)).tags }
     private var contentTagCache: (revision: Int, tags: [String:[String]]) = (-1,[:])

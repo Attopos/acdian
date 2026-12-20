@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct IOSBookLibraryScreen: View {
@@ -9,6 +10,7 @@ struct IOSBookLibraryScreen: View {
     @State private var query = ""
     @State private var loading = false
     @State private var importing = false
+    @State private var isImporting = false
 
     private var filtered: [BookItem] {
         let needle = query.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
@@ -38,6 +40,7 @@ struct IOSBookLibraryScreen: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(model.accentColor)
+                        .disabled(isImporting)
                     }
                     .frame(maxWidth:.infinity)
                     .padding(.top,80)
@@ -59,23 +62,26 @@ struct IOSBookLibraryScreen: View {
         .searchable(text:$query,prompt:model.localized("搜索书名或作者…"))
         .toolbar {
             ToolbarItem(placement:.topBarTrailing) {
-                Button { importing = true } label: {
-                    Image(systemName:"plus")
+                if isImporting {
+                    ProgressView()
+                } else {
+                    Button { importing = true } label: {
+                        Image(systemName:"plus")
+                    }
                 }
             }
         }
         .refreshable { await reload() }
-        .fileImporter(
-            isPresented:$importing,
-            allowedContentTypes:[UTType(filenameExtension:"epub"),.pdf].compactMap { $0 },
-            allowsMultipleSelection:true
-        ) { result in
-            if case .success(let urls) = result {
-                let scoped = urls.filter { $0.startAccessingSecurityScopedResource() }
-                model.importBooksToLibrary(urls:urls)
-                scoped.forEach { $0.stopAccessingSecurityScopedResource() }
-                Task { await reload() }
+        .sheet(isPresented:$importing) {
+            BookDocumentPicker { urls in
+                importing = false
+                guard !urls.isEmpty else { return }
+                isImporting = true
+                model.importBooksToLibraryAsync(urls:urls) { _ in
+                    isImporting = false
+                }
             }
+            .ignoresSafeArea()
         }
         .task(id:model.bookLibraryRevision) { await reload() }
     }
@@ -199,6 +205,37 @@ private struct IOSBookCoverTile: View {
             if !Task.isCancelled {
                 cover = loaded
             }
+        }
+    }
+}
+
+private struct BookDocumentPicker: UIViewControllerRepresentable {
+    let onPick: ([URL]) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onPick:onPick)
+    }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let types: [UTType] = [UTType.epub, UTType(filenameExtension:"epub"), .pdf].compactMap { $0 }
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes:types,asCopy:true)
+        picker.allowsMultipleSelection = true
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let onPick: ([URL]) -> Void
+        init(onPick: @escaping ([URL]) -> Void) { self.onPick = onPick }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            onPick(urls)
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            onPick([])
         }
     }
 }

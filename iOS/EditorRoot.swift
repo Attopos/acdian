@@ -12,12 +12,41 @@ struct EditorRoot: View {
         Group {
             if let model = holder.model { EditorWorkspace(model:model,services:model.services as! IOSPlatformServices) }
             else { ZStack { PaperSurface(); BookOpeningShimmer() } }
-        }.tint(.acPink).task { holder.start() }
+        }
+        .tint(.acPink)
+        .task { holder.start() }
+        .onOpenURL { url in holder.openIncomingURL(url) }
     }
 }
 
 @MainActor final class ModelHolder: ObservableObject {
     @Published var model: AppModel?
+    private var pendingURLs: [URL] = []
+    func openIncomingURL(_ url: URL) {
+        if let model, model.index != nil {
+            model.importIncomingURL(url)
+        } else {
+            pendingURLs.append(url)
+            if let model {
+                drainPendingURLsWhenLoaded(model)
+            }
+        }
+    }
+    private func drainPendingURLsWhenLoaded(_ model: AppModel) {
+        guard !pendingURLs.isEmpty else { return }
+        guard model.index != nil else {
+            DispatchQueue.main.asyncAfter(deadline:.now() + 0.3) { [weak self, weak model] in
+                guard let self, let model else { return }
+                self.drainPendingURLsWhenLoaded(model)
+            }
+            return
+        }
+        let urls = pendingURLs
+        pendingURLs.removeAll()
+        for url in urls {
+            model.importIncomingURL(url)
+        }
+    }
     static func refreshWhenLoaded(_ model: AppModel) {
         guard !model.loading, model.index != nil else {
             DispatchQueue.main.asyncAfter(deadline:.now() + 1) { refreshWhenLoaded(model) }
@@ -38,6 +67,7 @@ struct EditorRoot: View {
                 let model = AppModel()
                 model.services.applyAppearance(model.appearance)
                 self.model = model
+                self.drainPendingURLsWhenLoaded(model)
                 PerfLog.mark("iPad pages root \(found.root.path) (iCloud \(found.iCloud))")
                 if PerfLog.enabled { DispatchQueue.main.asyncAfter(deadline:.now() + 30) { PerfLog.mark("after launch: \(model.index?.files.count ?? 0) files, page open: \(model.selected?.relativePath ?? "none"), tabs: \(model.tabs.count)")
                     let list = (model.index?.files ?? []).map(\.relativePath).sorted().joined(separator:"\n")
@@ -603,22 +633,6 @@ private struct IOSCompactWorkspace: View {
                         }
                     }
             }
-            .overlay(alignment:.top) {
-                if !searching && !services.readerStatusBarHidden {
-                    Color.clear
-                        .frame(height:44)
-                        .contentShape(Rectangle())
-                        .simultaneousGesture(
-                            DragGesture(minimumDistance:20)
-                                .onEnded { value in
-                                    if value.translation.height > 44 && abs(value.translation.height) > abs(value.translation.width) * 1.4 {
-                                        UIImpactFeedbackGenerator(style:.light).impactOccurred()
-                                        openGlobalSearch()
-                                    }
-                                }
-                        )
-                }
-            }
 
             if searching {
                 globalSearchDropdown
@@ -730,16 +744,6 @@ private struct IOSCompactWorkspace: View {
                         .navigationBarTitleDisplayMode(.inline)
                 } else if module.kind == .books {
                     IOSBookLibraryScreen(model:model)
-                } else if let home = module.home,
-                          let file = model.index?.files.first(where: { $0.relativePath == home }),
-                          ComponentStore.read(file.url)?.component == .roadmap {
-                    EditableRoadmap(model:model,file:file).id(file.id)
-                        .navigationBarTitleDisplayMode(.inline)
-                } else if let home = module.home,
-                          let file = model.index?.files.first(where: { $0.relativePath == home }),
-                          ComponentStore.read(file.url)?.component == .workspace {
-                    EditableWorkspace(model:model,file:file).id(file.id)
-                        .navigationBarTitleDisplayMode(.inline)
                 } else {
                     IOSModuleHomeView(model:model,module:module,sheet:$sheet).id(module.id)
                         .navigationBarTitleDisplayMode(.inline)

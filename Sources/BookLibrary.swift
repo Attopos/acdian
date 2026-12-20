@@ -1041,29 +1041,49 @@ enum BookStore {
         return s
     }
 
-    static func importBook(from source: URL, root: URL) -> String? {
+    static func importBookThrowing(from source: URL, root: URL) throws -> String {
+        let accessed = source.startAccessingSecurityScopedResource()
+        defer { if accessed { source.stopAccessingSecurityScopedResource() } }
         let ext = source.pathExtension.lowercased()
-        guard bookExtensions.contains(ext) else { return nil }
+        guard bookExtensions.contains(ext) else {
+            throw NSError(domain:"acdian.book",code:1,userInfo:[NSLocalizedDescriptionKey:"Unsupported book format: .\(ext)"])
+        }
         let rawBase = source.deletingPathExtension().lastPathComponent
         let cleanBase = String(rawBase.map { "[]|#^/:\\".contains($0) || $0.isNewline ? "-" : $0 }).trimmingCharacters(in:.whitespacesAndNewlines)
         let stem = cleanBase.isEmpty ? UUID().uuidString.lowercased() : cleanBase
         let dir = root.appendingPathComponent(folderPath,isDirectory:true)
-        do {
-            try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
-            var candidate = "\(stem).\(ext)"
-            var dest = dir.appendingPathComponent(candidate)
-            var n = 2
-            while FileManager.default.fileExists(atPath:dest.path) {
-                candidate = "\(stem)-\(n).\(ext)"
-                dest = dir.appendingPathComponent(candidate)
-                n += 1
-            }
-            try FileManager.default.copyItem(at:source,to:dest)
-            try? FileManager.default.setAttributes([.modificationDate:Date()],ofItemAtPath:dest.path)
-            return "\(folderPath)/\(candidate)"
-        } catch {
-            return nil
+        try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+        var candidate = "\(stem).\(ext)"
+        var dest = dir.appendingPathComponent(candidate)
+        var n = 2
+        while FileManager.default.fileExists(atPath:dest.path) {
+            candidate = "\(stem)-\(n).\(ext)"
+            dest = dir.appendingPathComponent(candidate)
+            n += 1
         }
+        let coordinator = NSFileCoordinator(filePresenter:nil)
+        var coordError: NSError?
+        var copyError: Error?
+        coordinator.coordinate(readingItemAt:source,options:[],error:&coordError) { readableURL in
+            do {
+                try FileCoordination.writing(dest,options:.forReplacing) {
+                    if FileManager.default.fileExists(atPath:dest.path) {
+                        try FileManager.default.removeItem(at:dest)
+                    }
+                    try FileManager.default.copyItem(at:readableURL,to:dest)
+                }
+            } catch {
+                copyError = error
+            }
+        }
+        if let copyError { throw copyError }
+        if let coordError { throw coordError }
+        try? FileManager.default.setAttributes([.modificationDate:Date()],ofItemAtPath:dest.path)
+        return "\(folderPath)/\(candidate)"
+    }
+
+    static func importBook(from source: URL, root: URL) -> String? {
+        try? importBookThrowing(from:source,root:root)
     }
 
     static func importBooks(from sources: [URL], root: URL) -> [String] {
