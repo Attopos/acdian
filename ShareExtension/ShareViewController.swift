@@ -40,11 +40,15 @@ final class ShareViewController: UIViewController {
                 try await Task.detached(priority: .userInitiated) {
                     try await ShareImporter.importItems(items)
                 }.value
-                withAnimation(.spring(response: 0.32, dampingFraction: 0.74)) {
+                withAnimation(.spring(response: 0.36, dampingFraction: 0.72)) {
                     self?.viewModel.phase = .succeeded
                 }
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
-                try? await Task.sleep(nanoseconds: 650_000_000)
+                try? await Task.sleep(nanoseconds: 820_000_000)
+                withAnimation(.easeIn(duration: 0.2)) {
+                    self?.viewModel.dismissing = true
+                }
+                try? await Task.sleep(nanoseconds: 210_000_000)
                 self?.extensionContext?.completeRequest(returningItems: nil)
             } catch {
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
@@ -70,17 +74,78 @@ private final class ShareViewModel: ObservableObject {
 
     @Published var phase: Phase = .processing
     @Published var appeared = false
+    @Published var dismissing = false
+}
+
+private struct ShareCheckmarkShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + rect.width * 0.14, y: rect.minY + rect.height * 0.52))
+        path.addLine(to: CGPoint(x: rect.minX + rect.width * 0.40, y: rect.minY + rect.height * 0.78))
+        path.addLine(to: CGPoint(x: rect.minX + rect.width * 0.86, y: rect.minY + rect.height * 0.24))
+        return path
+    }
+}
+
+private struct ShareSparkParticle: Identifiable {
+    let id: Int
+    let angle: Double
+    let distance: CGFloat
+    let size: CGFloat
+    let tintIndex: Int
 }
 
 private struct ShareOverlayView: View {
     @ObservedObject var model: ShareViewModel
     let onDismissError: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    @State private var spinAngle: Double = 0
+    @State private var ringTrim: CGFloat = 0
+    @State private var checkTrim: CGFloat = 0
+    @State private var rippleScale: CGFloat = 0.85
+    @State private var rippleOpacity: Double = 0
+    @State private var sparkBurst = false
+    @State private var badgePop: CGFloat = 1
 
     private let accent = Color(red: 228.0 / 255.0, green: 93.0 / 255.0, blue: 154.0 / 255.0)
+    private let accentLight = Color(red: 255.0 / 255.0, green: 142.0 / 255.0, blue: 192.0 / 255.0)
+    private let accentSoft = Color(red: 255.0 / 255.0, green: 204.0 / 255.0, blue: 228.0 / 255.0)
+
+    private let sparks: [ShareSparkParticle] = [
+        ShareSparkParticle(id: 0, angle: -90, distance: 34, size: 4.2, tintIndex: 0),
+        ShareSparkParticle(id: 1, angle: -28, distance: 36, size: 3.4, tintIndex: 1),
+        ShareSparkParticle(id: 2, angle: 30, distance: 33, size: 4.0, tintIndex: 2),
+        ShareSparkParticle(id: 3, angle: 92, distance: 35, size: 3.2, tintIndex: 0),
+        ShareSparkParticle(id: 4, angle: 150, distance: 36, size: 4.2, tintIndex: 1),
+        ShareSparkParticle(id: 5, angle: 212, distance: 34, size: 3.4, tintIndex: 2)
+    ]
+
+    private var surfaceColor: Color {
+        scheme == .dark
+            ? Color(red: 20.0 / 255.0, green: 19.0 / 255.0, blue: 22.0 / 255.0)
+            : Color(red: 250.0 / 255.0, green: 248.0 / 255.0, blue: 245.0 / 255.0)
+    }
+
+    private var borderColor: Color {
+        switch model.phase {
+        case .succeeded: return accent.opacity(scheme == .dark ? 0.52 : 0.42)
+        case .processing: return accent.opacity(scheme == .dark ? 0.24 : 0.20)
+        case .failed: return Color.primary.opacity(0.14)
+        }
+    }
+
+    private func sparkColor(_ index: Int) -> Color {
+        switch index {
+        case 0: return accent
+        case 1: return accentLight
+        default: return accentSoft
+        }
+    }
 
     var body: some View {
         ZStack {
-            Color.black.opacity(model.appeared ? 0.24 : 0)
+            Color.black.opacity(model.appeared && !model.dismissing ? 0.28 : 0)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture {
@@ -89,22 +154,86 @@ private struct ShareOverlayView: View {
                     }
                 }
 
-            cardContent
-                .padding(.horizontal, model.phase == .failed ? 18 : 0)
-                .frame(minWidth: 76, minHeight: 76)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-                )
-                .shadow(color: Color.black.opacity(0.16), radius: 20, x: 0, y: 10)
-                .scaleEffect(model.appeared ? 1 : 0.88)
-                .opacity(model.appeared ? 1 : 0)
+            ZStack {
+                if model.phase == .succeeded {
+                    Circle()
+                        .stroke(accent.opacity(rippleOpacity), lineWidth: 1.5)
+                        .frame(width: 64, height: 64)
+                        .scaleEffect(rippleScale)
+
+                    ForEach(sparks) { spark in
+                        let rad = spark.angle * .pi / 180
+                        Circle()
+                            .fill(sparkColor(spark.tintIndex))
+                            .frame(width: spark.size, height: spark.size)
+                            .offset(
+                                x: sparkBurst ? cos(rad) * spark.distance : 0,
+                                y: sparkBurst ? sin(rad) * spark.distance : 0
+                            )
+                            .scaleEffect(sparkBurst ? 0.35 : 0.9)
+                            .opacity(sparkBurst ? 0 : 0.95)
+                    }
+                }
+
+                cardContent
+                    .padding(.horizontal, model.phase == .failed ? 18 : 0)
+                    .frame(minWidth: 92, minHeight: 92)
+                    .background(surfaceColor, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 26, style: .continuous)
+                            .strokeBorder(borderColor, lineWidth: 1)
+                    )
+                    .shadow(
+                        color: model.phase == .succeeded
+                            ? accent.opacity(scheme == .dark ? 0.34 : 0.22)
+                            : Color.black.opacity(scheme == .dark ? 0.42 : 0.16),
+                        radius: model.phase == .succeeded ? 26 : 20,
+                        x: 0,
+                        y: 10
+                    )
+            }
+            .scaleEffect(model.dismissing ? 0.92 : (model.appeared ? badgePop : 0.84))
+            .offset(y: model.dismissing ? -12 : 0)
+            .opacity(model.dismissing ? 0 : (model.appeared ? 1 : 0))
         }
         .onAppear {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
                 model.appeared = true
             }
+            withAnimation(.linear(duration: 1.05).repeatForever(autoreverses: false)) {
+                spinAngle = 360
+            }
+        }
+        .onChange(of: model.phase) { _, next in
+            if next == .succeeded {
+                triggerSuccessAnimation()
+            }
+        }
+    }
+
+    private func triggerSuccessAnimation() {
+        ringTrim = 0
+        checkTrim = 0
+        rippleScale = 0.85
+        rippleOpacity = 0.65
+        sparkBurst = false
+        badgePop = 0.92
+
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.62)) {
+            badgePop = 1.0
+        }
+        withAnimation(.easeOut(duration: 0.36)) {
+            ringTrim = 1
+        }
+        withAnimation(.easeOut(duration: 0.34).delay(0.10)) {
+            checkTrim = 1
+        }
+        withAnimation(.easeOut(duration: 0.62)) {
+            rippleScale = 1.85
+            rippleOpacity = 0
+        }
+        withAnimation(.timingCurve(0.16, 1, 0.3, 1, duration: 0.65)) {
+            sparkBurst = true
         }
     }
 
@@ -112,22 +241,55 @@ private struct ShareOverlayView: View {
     private var cardContent: some View {
         switch model.phase {
         case .processing:
-            ProgressView()
-                .progressViewStyle(.circular)
-                .tint(accent)
-                .scaleEffect(1.15)
-                .transition(.opacity.combined(with: .scale(scale: 0.85)))
+            ZStack {
+                Circle()
+                    .stroke(accent.opacity(0.16), lineWidth: 2.5)
+                    .frame(width: 44, height: 44)
+                Circle()
+                    .trim(from: 0, to: 0.62)
+                    .stroke(
+                        AngularGradient(
+                            colors: [accent.opacity(0.1), accent, accentLight],
+                            center: .center
+                        ),
+                        style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
+                    )
+                    .frame(width: 44, height: 44)
+                    .rotationEffect(.degrees(spinAngle))
+                Circle()
+                    .fill(accent.opacity(0.85))
+                    .frame(width: 6, height: 6)
+            }
+            .transition(.opacity.combined(with: .scale(scale: 0.85)))
         case .succeeded:
             ZStack {
                 Circle()
-                    .fill(accent.opacity(0.15))
-                    .frame(width: 44, height: 44)
-                Image(systemName: "checkmark")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(accent)
-                    .symbolEffect(.bounce, value: model.phase)
+                    .fill(
+                        RadialGradient(
+                            colors: [accent.opacity(0.24), accent.opacity(0.06)],
+                            center: .center,
+                            startRadius: 2,
+                            endRadius: 26
+                        )
+                    )
+                    .frame(width: 50, height: 50)
+                Circle()
+                    .trim(from: 0, to: ringTrim)
+                    .stroke(
+                        LinearGradient(colors: [accent, accentLight], startPoint: .topLeading, endPoint: .bottomTrailing),
+                        style: StrokeStyle(lineWidth: 2.4, lineCap: .round)
+                    )
+                    .frame(width: 48, height: 48)
+                    .rotationEffect(.degrees(-90))
+                ShareCheckmarkShape()
+                    .trim(from: 0, to: checkTrim)
+                    .stroke(
+                        LinearGradient(colors: [accent, accentLight], startPoint: .leading, endPoint: .trailing),
+                        style: StrokeStyle(lineWidth: 3.0, lineCap: .round, lineJoin: .round)
+                    )
+                    .frame(width: 24, height: 24)
             }
-            .transition(.opacity.combined(with: .scale(scale: 0.72)))
+            .transition(.opacity)
         case .failed:
             HStack(spacing: 14) {
                 Image(systemName: "exclamationmark.triangle.fill")
