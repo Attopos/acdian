@@ -383,6 +383,13 @@ struct VoiceCaptureOverlay: View {
         return entry.ext == "md" && !model.selectedIsReadOnly
     }
 
+    private var hiddenByScreen: Bool {
+        if model.showingTrash { return true }
+        if let sel = model.selected, sel.ext == "epub" || sel.ext == "pdf" { return true }
+        if let mod = model.activeModule, mod.kind == .books || mod.kind == .attachments { return true }
+        return false
+    }
+
     var body: some View {
         ZStack(alignment:.bottomTrailing) {
             if vc.isRecording {
@@ -396,7 +403,7 @@ struct VoiceCaptureOverlay: View {
                     wechatBubble
                         .transition(.scale(scale:0.8,anchor:.bottomTrailing).combined(with:.opacity))
                 }
-                if (!services.readerStatusBarHidden && !keyboardVisible) || vc.isRecording {
+                if (!services.readerStatusBarHidden && !keyboardVisible && !hiddenByScreen) || vc.isRecording {
                     if canAnalyzeNote {
                         aiAssistButton
                             .transition(.scale(scale:0.75).combined(with:.opacity))

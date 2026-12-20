@@ -592,55 +592,46 @@ private struct IOSCompactWorkspace: View {
     }
 
     var body: some View {
-        ZStack(alignment:.top) {
-            NavigationStack(path:$path) {
-                IOSLauncherView(model:model,sheet:$sheet,onPullSearch:{ openGlobalSearch() })
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement:.topBarLeading) {
-                            Button { sheet = .blindBox } label: { Image(systemName:"shippingbox") }
-                                .accessibilityIdentifier("blindBox")
-                        }
-                        ToolbarItem(placement:.topBarTrailing) {
-                            Menu {
-                                Button { openGlobalSearch() } label: { Label(model.localized("搜索"),systemImage:"magnifyingglass") }
-                                Button { model.newPageFromEditor() } label: { Label(model.localized("新建页面"),systemImage:"square.and.pencil") }
-                                Divider()
-                                Button { sheet = .settings } label: { Label(model.localized("设置"),systemImage:"gearshape") }
-                                Button { model.showTrash() } label: { Label(model.localized("垃圾桶"),systemImage:"trash") }
-                            } label: {
-                                Image(systemName:"ellipsis.circle")
-                            }
-                            .accessibilityIdentifier("homeMenu")
-                        }
+        NavigationStack(path:$path) {
+            IOSLauncherView(model:model,sheet:$sheet,searching:$searching)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement:.topBarLeading) {
+                        Button { sheet = .blindBox } label: { Image(systemName:"shippingbox") }
+                            .accessibilityIdentifier("blindBox")
                     }
-                    .navigationDestination(for:CompactRoute.self) { route in
-                        switch route {
-                        case .module(let moduleID):
-                            compactModuleDestination(moduleID)
-                        case .page(_):
-                            DetailBody(
-                                model:model,
-                                sheet:$sheet,
-                                showingPhotos:$showingPhotos,
-                                showingFiles:$showingFiles,
-                                showingOutline:$showingOutline
-                            )
-                        case .trash:
-                            TrashList(model:model)
-                                .navigationTitle(model.localized("垃圾桶"))
-                                .navigationBarTitleDisplayMode(.inline)
+                    ToolbarItem(placement:.topBarTrailing) {
+                        Menu {
+                            Button { searching = true } label: { Label(model.localized("搜索"),systemImage:"magnifyingglass") }
+                            Button { model.newPageFromEditor() } label: { Label(model.localized("新建页面"),systemImage:"square.and.pencil") }
+                            Divider()
+                            Button { sheet = .settings } label: { Label(model.localized("设置"),systemImage:"gearshape") }
+                            Button { model.showTrash() } label: { Label(model.localized("垃圾桶"),systemImage:"trash") }
+                        } label: {
+                            Image(systemName:"ellipsis.circle")
                         }
+                        .accessibilityIdentifier("homeMenu")
                     }
-            }
-
-            if searching {
-                globalSearchDropdown
-                    .transition(.move(edge:.top).combined(with:.opacity))
-                    .zIndex(50)
-            }
+                }
+                .navigationDestination(for:CompactRoute.self) { route in
+                    switch route {
+                    case .module(let moduleID):
+                        compactModuleDestination(moduleID)
+                    case .page(_):
+                        DetailBody(
+                            model:model,
+                            sheet:$sheet,
+                            showingPhotos:$showingPhotos,
+                            showingFiles:$showingFiles,
+                            showingOutline:$showingOutline
+                        )
+                    case .trash:
+                        TrashList(model:model)
+                            .navigationTitle(model.localized("垃圾桶"))
+                            .navigationBarTitleDisplayMode(.inline)
+                    }
+                }
         }
-        .animation(.spring(response:0.28,dampingFraction:0.86),value:searching)
         .onAppear { syncPathFromModel() }
         .onChange(of:model.activeModuleID) { _,_ in syncPathFromModel() }
         .onChange(of:model.selected?.id) { _,_ in syncPathFromModel() }
@@ -658,77 +649,6 @@ private struct IOSCompactWorkspace: View {
                     model.enterModule(modID)
                 }
             }
-        }
-    }
-
-    private func openGlobalSearch() {
-        searching = true
-        DispatchQueue.main.asyncAfter(deadline:.now() + 0.06) { searchFocused = true }
-    }
-
-    private func closeGlobalSearch() {
-        searchFocused = false
-        searching = false
-        model.query = ""
-    }
-
-    private var globalSearchDropdown: some View {
-        let hasQuery = !model.query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
-        return ZStack(alignment:.top) {
-            Color.black.opacity(hasQuery ? 0.18 : 0.28)
-                .ignoresSafeArea()
-                .onTapGesture { closeGlobalSearch() }
-
-            VStack(spacing:0) {
-                HStack(spacing:10) {
-                    HStack(spacing:8) {
-                        Image(systemName:"magnifyingglass")
-                            .font(.system(size:13.5,weight:.medium))
-                            .foregroundStyle(searchFocused ? Color.acPink : .secondary)
-                        TextField(model.localized("搜索"),text:$model.query)
-                            .font(.system(size:15))
-                            .foregroundStyle(Color.ink)
-                            .focused($searchFocused)
-                            .submitLabel(.search)
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
-                        if !model.query.isEmpty {
-                            Button { model.query = "" } label: {
-                                Image(systemName:"xmark.circle.fill")
-                                    .font(.system(size:14))
-                                    .foregroundStyle(.secondary.opacity(0.75))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal,12)
-                    .padding(.vertical,9)
-                    .background(Color.wash,in:RoundedRectangle(cornerRadius:12,style:.continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius:12,style:.continuous)
-                            .strokeBorder(searchFocused ? Color.acPink.opacity(0.42) : Color.faint,lineWidth:0.8)
-                    )
-
-                    Button(model.localized("取消")) { closeGlobalSearch() }
-                        .font(.system(size:14.5,weight:.medium))
-                        .foregroundStyle(Color.acPink)
-                        .buttonStyle(.plain)
-                }
-                .padding(.horizontal,20)
-                .padding(.top,10)
-                .padding(.bottom,12)
-
-                if hasQuery {
-                    Divider().overlay(Color.faint)
-                    compactSearchResults
-                        .frame(maxHeight:460)
-                }
-            }
-            .background(Color.canvas)
-            .overlay(alignment:.bottom) {
-                Rectangle().fill(Color.faint).frame(height:0.5)
-            }
-            .shadow(color:.black.opacity(0.14),radius:16,y:6)
         }
     }
 
@@ -765,96 +685,6 @@ private struct IOSCompactWorkspace: View {
         } else {
             PaperSurface()
         }
-    }
-
-    private var compactSearchResults: some View {
-        let grouped = model.sidebarSearchResults()
-        let hasNames = searchScope != .body && !grouped.names.isEmpty
-        let hasBody = searchScope != .title && !grouped.content.isEmpty
-        return List {
-            if hasNames {
-                Section(model.localized("文件名")) {
-                    ForEach(grouped.names) { item in
-                        let name = AppModel.editableName(item)
-                        let parent = (item.relativePath as NSString).deletingLastPathComponent
-                        Button {
-                            searching = false
-                            model.open(item)
-                        } label: {
-                            VStack(alignment:.leading,spacing:2) {
-                                HStack(spacing:6) {
-                                    Image(systemName:"doc.text")
-                                        .font(.system(size:11.5))
-                                        .foregroundStyle(Color.acPink)
-                                    Text(name)
-                                        .font(.editorial(14.5,weight:.medium))
-                                        .foregroundStyle(Color.ink)
-                                        .lineLimit(1)
-                                    Spacer(minLength:0)
-                                }
-                                if !parent.isEmpty {
-                                    Text(parent)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                        .padding(.leading,18)
-                                }
-                            }
-                            .padding(.vertical,2)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-            if hasBody {
-                Section(model.localized("正文提到")) {
-                    ForEach(grouped.content) { hit in
-                        let name = AppModel.editableName(hit.entry)
-                        let topModule = hit.entry.relativePath.split(separator:"/").first.map(String.init) ?? ""
-                        let cleanSnippet = hit.snippet
-                            .replacingOccurrences(of:"`",with:"")
-                            .replacingOccurrences(of:"**",with:"")
-                            .replacingOccurrences(of:"|",with:" ")
-                            .replacingOccurrences(of:"\n",with:" ")
-                        Button {
-                            searching = false
-                            model.openHit(hit.entry,text:model.query)
-                        } label: {
-                            VStack(alignment:.leading,spacing:3) {
-                                HStack(spacing:6) {
-                                    Text(name)
-                                        .font(.editorial(14,weight:.medium))
-                                        .foregroundStyle(Color.ink.opacity(0.9))
-                                        .lineLimit(1)
-                                    Spacer(minLength:4)
-                                    if !topModule.isEmpty {
-                                        Text(topModule)
-                                            .font(.caption2)
-                                            .foregroundStyle(.tertiary)
-                                            .lineLimit(1)
-                                    }
-                                }
-                                if !cleanSnippet.isEmpty {
-                                    Text(cleanSnippet)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(2)
-                                }
-                            }
-                            .padding(.vertical,2)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-            if !hasNames && !hasBody {
-                ContentUnavailableView.search(text:model.query)
-                    .listRowBackground(Color.clear)
-            }
-        }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(Color.canvas)
     }
 }
 

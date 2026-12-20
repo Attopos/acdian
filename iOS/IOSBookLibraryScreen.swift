@@ -12,7 +12,7 @@ struct IOSBookLibraryScreen: View {
     @State private var importing = false
     @State private var isImporting = false
     @State private var showingSearch = false
-    @State private var pullProgress: CGFloat = 0
+    @State private var pullOffset: CGFloat = 0
     @State private var pullTriggered = false
     @FocusState private var searchFocused: Bool
 
@@ -25,6 +25,11 @@ struct IOSBookLibraryScreen: View {
         }
     }
 
+    private var revealedSearchHeight: CGFloat {
+        if showingSearch { return 42 }
+        return min(42,max(0,pullOffset - 10))
+    }
+
     var body: some View {
         let colCount = sizeClass == .compact ? 2 : 5
         let columns = Array(repeating:GridItem(.flexible(),spacing:18,alignment:.top),count:colCount)
@@ -34,9 +39,9 @@ struct IOSBookLibraryScreen: View {
                 GeometryReader { geo in
                     Color.clear
                         .onChange(of:geo.frame(in:.named("bookLibraryScroll")).minY) { _, y in
-                            guard !showingSearch else { pullProgress = 0; return }
-                            pullProgress = min(1,max(0,y / 56))
-                            if y > 56 && !pullTriggered {
+                            guard !showingSearch else { pullOffset = 0; return }
+                            pullOffset = max(0,y)
+                            if y > 52 && !pullTriggered {
                                 pullTriggered = true
                                 UIImpactFeedbackGenerator(style:.light).impactOccurred()
                                 openSearch()
@@ -46,16 +51,18 @@ struct IOSBookLibraryScreen: View {
                         }
                 }
                 .frame(height:0)
-                VStack(alignment:.leading,spacing:20) {
-                    if showingSearch {
+                VStack(alignment:.leading,spacing:18) {
+                    if revealedSearchHeight > 0.5 {
                         librarySearchBar
-                            .transition(.move(edge:.top).combined(with:.opacity))
+                            .frame(height:revealedSearchHeight,alignment:.top)
+                            .opacity(Double(min(1,revealedSearchHeight / 34)))
+                            .clipped()
                     }
-                    if loading && books.isEmpty {
+                    if loading && books.isEmpty && !isImporting {
                         ProgressView()
                             .frame(maxWidth:.infinity)
                             .padding(.top,80)
-                    } else if books.isEmpty {
+                    } else if books.isEmpty && !isImporting {
                         VStack(spacing:16) {
                             Image(systemName:"books.vertical")
                                 .font(.system(size:34,weight:.ultraLight))
@@ -69,7 +76,7 @@ struct IOSBookLibraryScreen: View {
                         }
                         .frame(maxWidth:.infinity)
                         .padding(.top,80)
-                    } else if filtered.isEmpty {
+                    } else if filtered.isEmpty && !isImporting {
                         VStack(spacing:10) {
                             Image(systemName:"magnifyingglass")
                                 .font(.system(size:26,weight:.ultraLight))
@@ -79,46 +86,29 @@ struct IOSBookLibraryScreen: View {
                         .padding(.top,72)
                     } else {
                         LazyVGrid(columns:columns,alignment:.leading,spacing:24) {
+                            if isImporting {
+                                IOSBookImportingCell(accent:model.accentColor)
+                                    .transition(.scale(scale:0.9).combined(with:.opacity))
+                            }
                             ForEach(filtered) { book in
                                 IOSBookGridCell(book:book,accent:model.accentColor,model:model)
+                                    .transition(.scale(scale:0.9).combined(with:.opacity))
                             }
                         }
+                        .animation(.spring(response:0.36,dampingFraction:0.82),value:filtered.map(\.id))
+                        .animation(.spring(response:0.32,dampingFraction:0.84),value:isImporting)
                     }
                 }
                 .padding(.horizontal,20)
-                .padding(.vertical,16)
+                .padding(.top,12)
+                .padding(.bottom,20)
             }
             .coordinateSpace(name:"bookLibraryScroll")
             .scrollDismissesKeyboard(.interactively)
-            .overlay(alignment:.top) {
-                if !showingSearch && pullProgress > 0.12 {
-                    HStack(spacing:8) {
-                        Image(systemName:"magnifyingglass")
-                            .font(.system(size:13.5,weight:.medium))
-                            .foregroundStyle(Color.acPink.opacity(0.45 + 0.55 * pullProgress))
-                        Text(model.localized("搜索书名或作者…"))
-                            .font(.system(size:14.5))
-                            .foregroundStyle(.secondary.opacity(0.75))
-                        Spacer(minLength:0)
-                    }
-                    .padding(.horizontal,12)
-                    .padding(.vertical,9)
-                    .background(Color.wash,in:RoundedRectangle(cornerRadius:12,style:.continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius:12,style:.continuous)
-                            .strokeBorder(pullProgress >= 0.95 ? Color.acPink.opacity(0.45) : Color.faint,lineWidth:0.8)
-                    )
-                    .padding(.horizontal,20)
-                    .padding(.top,8)
-                    .opacity(Double(min(1,(pullProgress - 0.12) / 0.65)))
-                    .offset(y:(pullProgress - 1) * 14)
-                    .allowsHitTesting(false)
-                }
-            }
         }
         .animation(.spring(response:0.28,dampingFraction:0.86),value:showingSearch)
         .navigationTitle(model.localized("书库"))
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement:.topBarTrailing) {
                 if isImporting {
@@ -134,9 +124,13 @@ struct IOSBookLibraryScreen: View {
             BookDocumentPicker { urls in
                 importing = false
                 guard !urls.isEmpty else { return }
-                isImporting = true
+                withAnimation(.spring(response:0.32,dampingFraction:0.84)) {
+                    isImporting = true
+                }
                 model.importBooksToLibraryAsync(urls:urls) { _ in
-                    isImporting = false
+                    withAnimation(.spring(response:0.34,dampingFraction:0.84)) {
+                        isImporting = false
+                    }
                 }
             }
             .ignoresSafeArea()
@@ -174,10 +168,12 @@ struct IOSBookLibraryScreen: View {
                     .strokeBorder(searchFocused ? Color.acPink.opacity(0.42) : Color.faint,lineWidth:0.8)
             )
 
-            Button(model.localized("取消")) { closeSearch() }
-                .font(.system(size:14.5,weight:.medium))
-                .foregroundStyle(Color.acPink)
-                .buttonStyle(.plain)
+            if showingSearch {
+                Button(model.localized("取消")) { closeSearch() }
+                    .font(.system(size:14.5,weight:.medium))
+                    .foregroundStyle(Color.acPink)
+                    .buttonStyle(.plain)
+            }
         }
     }
 
@@ -190,18 +186,21 @@ struct IOSBookLibraryScreen: View {
         searchFocused = false
         query = ""
         showingSearch = false
-        pullProgress = 0
+        pullOffset = 0
         pullTriggered = false
     }
 
     private func reload() async {
         guard let root = model.index?.root else { books = []; return }
-        loading = true
+        let hadBooks = !books.isEmpty
+        if !hadBooks { loading = true }
         let found = await Task.detached(priority:.userInitiated) {
             BookStore.libraryBooks(root:root)
         }.value
-        books = found
-        loading = false
+        withAnimation(.spring(response:0.36,dampingFraction:0.82)) {
+            books = found
+            loading = false
+        }
     }
 
 }
@@ -312,6 +311,43 @@ private struct IOSBookCoverTile: View {
             let loaded = await BookCovers.loadAsync(for:book)
             if !Task.isCancelled {
                 cover = loaded
+            }
+        }
+    }
+}
+
+private struct IOSBookImportingCell: View {
+    let accent: Color
+    @State private var pulse = false
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:8) {
+            Color.clear
+                .aspectRatio(0.68,contentMode:.fit)
+                .overlay {
+                    RoundedRectangle(cornerRadius:6,style:.continuous)
+                        .fill(Color.wash)
+                        .overlay {
+                            Image(systemName:"book.closed")
+                                .font(.system(size:24,weight:.ultraLight))
+                                .foregroundStyle(accent.opacity(pulse ? 0.85 : 0.35))
+                                .scaleEffect(pulse ? 1.06 : 0.96)
+                        }
+                        .overlay(
+                            RoundedRectangle(cornerRadius:6,style:.continuous)
+                                .strokeBorder(accent.opacity(pulse ? 0.45 : 0.16),lineWidth:1)
+                        )
+                }
+            RoundedRectangle(cornerRadius:4,style:.continuous)
+                .fill(Color.wash)
+                .frame(height:12)
+                .frame(maxWidth:96)
+                .opacity(pulse ? 0.85 : 0.45)
+        }
+        .frame(maxWidth:.infinity,alignment:.leading)
+        .onAppear {
+            withAnimation(.easeInOut(duration:0.85).repeatForever(autoreverses:true)) {
+                pulse = true
             }
         }
     }

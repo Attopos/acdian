@@ -4,11 +4,22 @@ import UIKit
 struct IOSLauncherView: View {
     @ObservedObject var model: AppModel
     @Binding var sheet: EditorSheet?
-    var onPullSearch: (() -> Void)? = nil
+    var searching: Binding<Bool>? = nil
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var showHidden = false
     @State private var pullTriggered = false
-    @State private var pullProgress: CGFloat = 0
+    @State private var pullOffset: CGFloat = 0
+    @FocusState private var searchFocused: Bool
+
+    private var isSearching: Bool {
+        searching?.wrappedValue ?? false
+    }
+
+    private var revealedSearchHeight: CGFloat {
+        guard searching != nil else { return 0 }
+        if isSearching { return 42 }
+        return min(42,max(0,pullOffset - 10))
+    }
 
     var body: some View {
         let isCompact = sizeClass == .compact
@@ -18,132 +29,299 @@ struct IOSLauncherView: View {
         let tileSize: CGFloat = isCompact ? 64 : 72
         let present = model.presentModules
         let hidden = present.filter(\.hidden)
+        let hasQuery = isSearching && !model.query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
         ZStack {
             PaperSurface()
             ScrollView {
                 GeometryReader { geo in
                     Color.clear
                         .onChange(of:geo.frame(in:.named("launcherScroll")).minY) { _, y in
-                            pullProgress = min(1,max(0,y / 64))
-                            if y > 64 && !pullTriggered {
+                            guard searching != nil, !isSearching else { pullOffset = 0; return }
+                            pullOffset = max(0,y)
+                            if y > 52 && !pullTriggered {
                                 pullTriggered = true
                                 UIImpactFeedbackGenerator(style:.light).impactOccurred()
-                                onPullSearch?()
-                            } else if y < 12 && pullTriggered {
+                                openSearch()
+                            } else if y < 10 && pullTriggered {
                                 pullTriggered = false
                             }
                         }
                 }
                 .frame(height:0)
-                VStack(alignment:.leading,spacing:isCompact ? 20 : 26) {
-                    Text(model.localized("模块"))
-                        .font(.editorial(isCompact ? 28 : 30,weight:.bold))
-                        .foregroundStyle(Color.ink)
-
-                    LazyVGrid(columns:columns,alignment:.leading,spacing:isCompact ? 20 : 24) {
-                        ForEach(present.filter { !$0.hidden || showHidden }) { module in
-                            Button {
-                                model.enterModule(module.id)
-                            } label: {
-                                VStack(spacing:9) {
-                                    ModuleTileIcon(icon:module.icon,color:module.color,size:tileSize)
-                                    Text(module.name)
-                                        .font(.system(size:12.5,weight:.medium))
-                                        .foregroundStyle(Color.ink)
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
-                                }
-                                .frame(maxWidth:.infinity)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .opacity(module.hidden ? 0.45 : 1)
-                            .contextMenu {
-                                Button { sheet = .module(module) } label: { Label(model.localized("编辑模块…"),systemImage:"slider.horizontal.3") }
-                                Button { model.setModuleHidden(module.id,!module.hidden) } label: {
-                                    Label(module.hidden ? model.localized("取消隐藏") : model.localized("隐藏"),systemImage:module.hidden ? "eye" : "eye.slash")
-                                }
-                                Button(role:.destructive) { model.removeModule(module.id) } label: {
-                                    Label(model.localized("从模块中移除（保留文件夹）"),systemImage:"minus.circle")
-                                }
-                                if module.kind == .pages && !module.readOnly {
-                                    Button(role:.destructive) { model.confirmDeleteModule(module.id) } label: {
-                                        Label(model.localized("删除模块…"),systemImage:"trash")
-                                    }
-                                }
-                            }
-                            .accessibilityIdentifier("module-" + module.folder)
-                        }
-
-                        if !isCompact {
-                            Button { sheet = .module(nil) } label: {
-                                VStack(spacing:9) {
-                                    RoundedRectangle(cornerRadius:tileSize * 0.24,style:.continuous)
-                                        .strokeBorder(Color.secondary.opacity(0.32),style:StrokeStyle(lineWidth:1.4,dash:[5,4]))
-                                        .overlay {
-                                            Image(systemName:"plus")
-                                                .font(.system(size:isCompact ? 22 : 24,weight:.light))
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        .frame(width:(tileSize * 1.3).rounded(),height:tileSize)
-                                    Text(model.localized("新建模块"))
-                                        .font(.system(size:12))
-                                        .foregroundStyle(.secondary)
-                                }
-                                .frame(maxWidth:.infinity)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("newModule")
-                        }
+                VStack(alignment:.leading,spacing:isCompact ? 18 : 26) {
+                    if revealedSearchHeight > 0.5 {
+                        launcherSearchBar
+                            .frame(height:revealedSearchHeight,alignment:.top)
+                            .opacity(Double(min(1,revealedSearchHeight / 34)))
+                            .clipped()
                     }
 
-                    if !hidden.isEmpty {
-                        Button {
-                            withAnimation(.easeInOut(duration:0.16)) { showHidden.toggle() }
-                        } label: {
-                            HStack(spacing:5) {
-                                Image(systemName:showHidden ? "eye.slash" : "eye")
-                                Text(model.language.number(hidden.count))
+                    if hasQuery {
+                        launcherSearchResults
+                    } else {
+                        Text(model.localized("模块"))
+                            .font(.editorial(isCompact ? 28 : 30,weight:.bold))
+                            .foregroundStyle(Color.ink)
+
+                        LazyVGrid(columns:columns,alignment:.leading,spacing:isCompact ? 20 : 24) {
+                            ForEach(present.filter { !$0.hidden || showHidden }) { module in
+                                Button {
+                                    model.enterModule(module.id)
+                                } label: {
+                                    VStack(spacing:9) {
+                                        ModuleTileIcon(icon:module.icon,color:module.color,size:tileSize)
+                                        Text(module.name)
+                                            .font(.system(size:12.5,weight:.medium))
+                                            .foregroundStyle(Color.ink)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                    }
+                                    .frame(maxWidth:.infinity)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .opacity(module.hidden ? 0.45 : 1)
+                                .contextMenu {
+                                    Button { sheet = .module(module) } label: { Label(model.localized("编辑模块…"),systemImage:"slider.horizontal.3") }
+                                    Button { model.setModuleHidden(module.id,!module.hidden) } label: {
+                                        Label(module.hidden ? model.localized("取消隐藏") : model.localized("隐藏"),systemImage:module.hidden ? "eye" : "eye.slash")
+                                    }
+                                    Button(role:.destructive) { model.removeModule(module.id) } label: {
+                                        Label(model.localized("从模块中移除（保留文件夹）"),systemImage:"minus.circle")
+                                    }
+                                    if module.kind == .pages && !module.readOnly {
+                                        Button(role:.destructive) { model.confirmDeleteModule(module.id) } label: {
+                                            Label(model.localized("删除模块…"),systemImage:"trash")
+                                        }
+                                    }
+                                }
+                                .accessibilityIdentifier("module-" + module.folder)
                             }
-                            .font(.system(size:12))
-                            .foregroundStyle(.secondary)
+
+                            if !isCompact {
+                                Button { sheet = .module(nil) } label: {
+                                    VStack(spacing:9) {
+                                        RoundedRectangle(cornerRadius:tileSize * 0.24,style:.continuous)
+                                            .strokeBorder(Color.secondary.opacity(0.32),style:StrokeStyle(lineWidth:1.4,dash:[5,4]))
+                                            .overlay {
+                                                Image(systemName:"plus")
+                                                    .font(.system(size:isCompact ? 22 : 24,weight:.light))
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                            .frame(width:(tileSize * 1.3).rounded(),height:tileSize)
+                                        Text(model.localized("新建模块"))
+                                            .font(.system(size:12))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .frame(maxWidth:.infinity)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("newModule")
+                            }
                         }
-                        .buttonStyle(.plain)
+
+                        if !hidden.isEmpty {
+                            Button {
+                                withAnimation(.easeInOut(duration:0.16)) { showHidden.toggle() }
+                            } label: {
+                                HStack(spacing:5) {
+                                    Image(systemName:showHidden ? "eye.slash" : "eye")
+                                    Text(model.language.number(hidden.count))
+                                }
+                                .font(.system(size:12))
+                                .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                 }
                 .padding(.horizontal,isCompact ? 20 : 32)
-                .padding(.vertical,isCompact ? 18 : 36)
+                .padding(.vertical,isCompact ? 14 : 36)
                 .frame(maxWidth:820,alignment:.leading)
                 .frame(maxWidth:.infinity)
             }
             .coordinateSpace(name:"launcherScroll")
-            .overlay(alignment:.top) {
-                if pullProgress > 0.12 {
-                    HStack(spacing:8) {
-                        Image(systemName:"magnifyingglass")
-                            .font(.system(size:13.5,weight:.medium))
-                            .foregroundStyle(Color.acPink.opacity(0.45 + 0.55 * pullProgress))
-                        Text(model.localized("搜索"))
-                            .font(.system(size:14.5))
-                            .foregroundStyle(.secondary.opacity(0.75))
-                        Spacer(minLength:0)
-                    }
-                    .padding(.horizontal,12)
-                    .padding(.vertical,9)
-                    .background(Color.wash,in:RoundedRectangle(cornerRadius:12,style:.continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius:12,style:.continuous)
-                            .strokeBorder(pullProgress >= 0.95 ? Color.acPink.opacity(0.45) : Color.faint,lineWidth:0.8)
-                    )
-                    .padding(.horizontal,20)
-                    .padding(.top,8)
-                    .opacity(Double(min(1,(pullProgress - 0.12) / 0.65)))
-                    .offset(y:(pullProgress - 1) * 14)
-                    .allowsHitTesting(false)
-                }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .animation(.spring(response:0.28,dampingFraction:0.86),value:isSearching)
+        .onChange(of:isSearching) { _, active in
+            if active {
+                DispatchQueue.main.asyncAfter(deadline:.now() + 0.06) { searchFocused = true }
+            } else {
+                searchFocused = false
+                pullOffset = 0
+                pullTriggered = false
             }
         }
+    }
+
+    private var launcherSearchBar: some View {
+        HStack(spacing:10) {
+            HStack(spacing:8) {
+                Image(systemName:"magnifyingglass")
+                    .font(.system(size:13.5,weight:.medium))
+                    .foregroundStyle(searchFocused ? Color.acPink : .secondary)
+                TextField(model.localized("搜索"),text:$model.query)
+                    .font(.system(size:15))
+                    .foregroundStyle(Color.ink)
+                    .focused($searchFocused)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                if !model.query.isEmpty {
+                    Button { model.query = "" } label: {
+                        Image(systemName:"xmark.circle.fill")
+                            .font(.system(size:14))
+                            .foregroundStyle(.secondary.opacity(0.75))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal,12)
+            .padding(.vertical,9)
+            .background(Color.wash,in:RoundedRectangle(cornerRadius:12,style:.continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius:12,style:.continuous)
+                    .strokeBorder(searchFocused ? Color.acPink.opacity(0.42) : Color.faint,lineWidth:0.8)
+            )
+
+            if isSearching {
+                Button(model.localized("取消")) { closeSearch() }
+                    .font(.system(size:14.5,weight:.medium))
+                    .foregroundStyle(Color.acPink)
+                    .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var launcherSearchResults: some View {
+        let grouped = model.sidebarSearchResults()
+        return VStack(alignment:.leading,spacing:18) {
+            if !grouped.names.isEmpty {
+                VStack(alignment:.leading,spacing:8) {
+                    Text(model.localized("文件名"))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    VStack(spacing:0) {
+                        ForEach(Array(grouped.names.enumerated()),id:\.element.id) { idx, item in
+                            let name = AppModel.editableName(item)
+                            let parent = (item.relativePath as NSString).deletingLastPathComponent
+                            Button {
+                                closeSearch()
+                                model.open(item)
+                            } label: {
+                                VStack(alignment:.leading,spacing:2) {
+                                    HStack(spacing:7) {
+                                        Image(systemName:"doc.text")
+                                            .font(.system(size:11.5))
+                                            .foregroundStyle(Color.acPink)
+                                        Text(name)
+                                            .font(.editorial(14.5,weight:.medium))
+                                            .foregroundStyle(Color.ink)
+                                            .lineLimit(1)
+                                        Spacer(minLength:0)
+                                    }
+                                    if !parent.isEmpty {
+                                        Text(parent)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                            .padding(.leading,18)
+                                    }
+                                }
+                                .padding(.horizontal,12)
+                                .padding(.vertical,10)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            if idx < grouped.names.count - 1 {
+                                Divider().overlay(Color.faint).padding(.leading,12)
+                            }
+                        }
+                    }
+                    .background(Color.wash,in:RoundedRectangle(cornerRadius:12,style:.continuous))
+                    .overlay(RoundedRectangle(cornerRadius:12,style:.continuous).strokeBorder(Color.faint,lineWidth:0.8))
+                }
+            }
+
+            if !grouped.content.isEmpty {
+                VStack(alignment:.leading,spacing:8) {
+                    Text(model.localized("正文提到"))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    VStack(spacing:0) {
+                        ForEach(Array(grouped.content.enumerated()),id:\.element.id) { idx, hit in
+                            let name = AppModel.editableName(hit.entry)
+                            let topModule = hit.entry.relativePath.split(separator:"/").first.map(String.init) ?? ""
+                            let cleanSnippet = hit.snippet
+                                .replacingOccurrences(of:"`",with:"")
+                                .replacingOccurrences(of:"**",with:"")
+                                .replacingOccurrences(of:"|",with:" ")
+                                .replacingOccurrences(of:"\n",with:" ")
+                            Button {
+                                let q = model.query
+                                closeSearch()
+                                model.openHit(hit.entry,text:q)
+                            } label: {
+                                VStack(alignment:.leading,spacing:3) {
+                                    HStack(spacing:6) {
+                                        Text(name)
+                                            .font(.editorial(14,weight:.medium))
+                                            .foregroundStyle(Color.ink.opacity(0.92))
+                                            .lineLimit(1)
+                                        Spacer(minLength:4)
+                                        if !topModule.isEmpty {
+                                            Text(topModule)
+                                                .font(.caption2)
+                                                .foregroundStyle(.tertiary)
+                                                .lineLimit(1)
+                                        }
+                                    }
+                                    if !cleanSnippet.isEmpty {
+                                        Text(cleanSnippet)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(2)
+                                    }
+                                }
+                                .padding(.horizontal,12)
+                                .padding(.vertical,10)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            if idx < grouped.content.count - 1 {
+                                Divider().overlay(Color.faint).padding(.leading,12)
+                            }
+                        }
+                    }
+                    .background(Color.wash,in:RoundedRectangle(cornerRadius:12,style:.continuous))
+                    .overlay(RoundedRectangle(cornerRadius:12,style:.continuous).strokeBorder(Color.faint,lineWidth:0.8))
+                }
+            }
+
+            if grouped.names.isEmpty && grouped.content.isEmpty {
+                VStack(spacing:10) {
+                    Image(systemName:"magnifyingglass")
+                        .font(.system(size:26,weight:.ultraLight))
+                        .foregroundStyle(.secondary.opacity(0.5))
+                }
+                .frame(maxWidth:.infinity)
+                .padding(.top,56)
+            }
+        }
+    }
+
+    private func openSearch() {
+        searching?.wrappedValue = true
+    }
+
+    private func closeSearch() {
+        searchFocused = false
+        model.query = ""
+        searching?.wrappedValue = false
+        pullOffset = 0
+        pullTriggered = false
     }
 }
 
