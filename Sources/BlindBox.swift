@@ -153,7 +153,11 @@ struct BlindBoxCardView: View {
                     ProgressView().padding(.vertical,36)
                     Spacer()
                 }
+                #if os(iOS)
                 .frame(maxHeight:.infinity)
+                #else
+                .frame(maxWidth:.infinity,maxHeight:.infinity)
+                #endif
             } else if let card {
                 #if os(iOS)
                 BlindBoxBodyWebView(model:model,entry:card.entry,text:card.rawText)
@@ -187,7 +191,7 @@ struct BlindBoxCardView: View {
                     .padding(.horizontal,20)
                     .padding(.vertical,6)
                 }
-                .frame(minHeight:180,maxHeight:340,alignment:.topLeading)
+                .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
                 .id(flipID)
                 .rotation3DEffect(.degrees(flipAngle),axis:(x:0,y:1,z:0),perspective:0.55)
                 .transition(.opacity.combined(with:.scale(scale:0.97)))
@@ -309,7 +313,7 @@ struct BlindBoxButton: View {
         .help(model.localized("旧笔记盲盒"))
         .popover(isPresented:$open,arrowEdge:.bottom) {
             BlindBoxCardView(model:model,onOpen:{ model.open($0) },onClose:{ open = false })
-                .frame(width:360)
+                .frame(width:400,height:420)
         }
     }
 }

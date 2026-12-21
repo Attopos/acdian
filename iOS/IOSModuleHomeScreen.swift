@@ -2,6 +2,11 @@ import SwiftUI
 import UIKit
 
 struct IOSLauncherView: View {
+    private enum ResumeTarget: Equatable {
+        case book(relativePath: String, title: String, percent: Int)
+        case page(relativePath: String, title: String, moduleName: String)
+    }
+
     @ObservedObject var model: AppModel
     @Binding var sheet: EditorSheet?
     var searching: Binding<Bool>? = nil
@@ -9,6 +14,7 @@ struct IOSLauncherView: View {
     @State private var showHidden = false
     @State private var pullTriggered = false
     @State private var pullOffset: CGFloat = 0
+    @State private var resumeTarget: ResumeTarget?
     @FocusState private var searchFocused: Bool
 
     private var isSearching: Bool {
@@ -60,57 +66,45 @@ struct IOSLauncherView: View {
                             .padding(.bottom,16 * revealProgress)
                     }
 
-                    VStack(alignment:.leading,spacing:isCompact ? 18 : 26) {
+                    VStack(alignment:.leading,spacing:isCompact ? 16 : 26) {
                         if hasQuery {
                             launcherSearchResults
+                        } else if isCompact {
+                            compactLauncherBody(present:present,hidden:hidden)
                         } else {
                             Text(model.localized("模块"))
-                                .font(.editorial(isCompact ? 28 : 30,weight:.bold))
+                                .font(.editorial(30,weight:.bold))
                                 .foregroundStyle(Color.ink)
 
-                        LazyVGrid(columns:columns,alignment:.leading,spacing:isCompact ? 20 : 24) {
-                            ForEach(present.filter { !$0.hidden || showHidden }) { module in
-                                Button {
-                                    model.enterModule(module.id)
-                                } label: {
-                                    VStack(spacing:9) {
-                                        ModuleTileIcon(icon:module.icon,color:module.color,size:tileSize)
-                                        Text(module.name)
-                                            .font(.system(size:12.5,weight:.medium))
-                                            .foregroundStyle(Color.ink)
-                                            .lineLimit(1)
-                                            .truncationMode(.middle)
-                                    }
-                                    .frame(maxWidth:.infinity)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .opacity(module.hidden ? 0.45 : 1)
-                                .contextMenu {
-                                    Button { sheet = .module(module) } label: { Label(model.localized("编辑模块…"),systemImage:"slider.horizontal.3") }
-                                    Button { model.setModuleHidden(module.id,!module.hidden) } label: {
-                                        Label(module.hidden ? model.localized("取消隐藏") : model.localized("隐藏"),systemImage:module.hidden ? "eye" : "eye.slash")
-                                    }
-                                    Button(role:.destructive) { model.removeModule(module.id) } label: {
-                                        Label(model.localized("从模块中移除（保留文件夹）"),systemImage:"minus.circle")
-                                    }
-                                    if module.kind == .pages && !module.readOnly {
-                                        Button(role:.destructive) { model.confirmDeleteModule(module.id) } label: {
-                                            Label(model.localized("删除模块…"),systemImage:"trash")
+                            LazyVGrid(columns:columns,alignment:.leading,spacing:24) {
+                                ForEach(present.filter { !$0.hidden || showHidden }) { module in
+                                    Button {
+                                        model.enterModule(module.id)
+                                    } label: {
+                                        VStack(spacing:9) {
+                                            ModuleTileIcon(icon:module.icon,color:module.color,size:tileSize)
+                                            Text(module.name)
+                                                .font(.system(size:12.5,weight:.medium))
+                                                .foregroundStyle(Color.ink)
+                                                .lineLimit(1)
+                                                .truncationMode(.middle)
                                         }
+                                        .frame(maxWidth:.infinity)
+                                        .contentShape(Rectangle())
                                     }
+                                    .buttonStyle(.plain)
+                                    .opacity(module.hidden ? 0.45 : 1)
+                                    .contextMenu { moduleContextMenu(module) }
+                                    .accessibilityIdentifier("module-" + module.folder)
                                 }
-                                .accessibilityIdentifier("module-" + module.folder)
-                            }
 
-                            if !isCompact {
                                 Button { sheet = .module(nil) } label: {
                                     VStack(spacing:9) {
                                         RoundedRectangle(cornerRadius:tileSize * 0.24,style:.continuous)
                                             .strokeBorder(Color.secondary.opacity(0.32),style:StrokeStyle(lineWidth:1.4,dash:[5,4]))
                                             .overlay {
                                                 Image(systemName:"plus")
-                                                    .font(.system(size:isCompact ? 22 : 24,weight:.light))
+                                                    .font(.system(size:24,weight:.light))
                                                     .foregroundStyle(.secondary)
                                             }
                                             .frame(width:(tileSize * 1.3).rounded(),height:tileSize)
@@ -124,26 +118,25 @@ struct IOSLauncherView: View {
                                 .buttonStyle(.plain)
                                 .accessibilityIdentifier("newModule")
                             }
-                        }
 
-                        if !hidden.isEmpty {
-                            Button {
-                                withAnimation(.easeInOut(duration:0.16)) { showHidden.toggle() }
-                            } label: {
-                                HStack(spacing:5) {
-                                    Image(systemName:showHidden ? "eye.slash" : "eye")
-                                    Text(model.language.number(hidden.count))
+                            if !hidden.isEmpty {
+                                Button {
+                                    withAnimation(.easeInOut(duration:0.16)) { showHidden.toggle() }
+                                } label: {
+                                    HStack(spacing:5) {
+                                        Image(systemName:showHidden ? "eye.slash" : "eye")
+                                        Text(model.language.number(hidden.count))
+                                    }
+                                    .font(.system(size:12))
+                                    .foregroundStyle(.secondary)
                                 }
-                                .font(.system(size:12))
-                                .foregroundStyle(.secondary)
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
-                    }
                     }
                 }
                 .padding(.horizontal,isCompact ? 20 : 32)
-                .padding(.vertical,isCompact ? 14 : 36)
+                .padding(.vertical,isCompact ? 12 : 36)
                 .frame(maxWidth:820,alignment:.leading)
                 .frame(maxWidth:.infinity)
             }
@@ -151,6 +144,12 @@ struct IOSLauncherView: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .animation(.spring(response:0.38,dampingFraction:0.86,blendDuration:0.12),value:isSearching)
+        .task(id:model.bookLibraryRevision) {
+            if sizeClass == .compact { await refreshResumeTarget() }
+        }
+        .onChange(of:model.indexGeneration) { _,_ in
+            if sizeClass == .compact { Task { await refreshResumeTarget() } }
+        }
         .onChange(of:isSearching) { _, active in
             if active {
                 DispatchQueue.main.asyncAfter(deadline:.now() + 0.06) { searchFocused = true }
@@ -159,6 +158,287 @@ struct IOSLauncherView: View {
                 pullOffset = 0
                 pullTriggered = false
             }
+        }
+    }
+
+    @ViewBuilder
+    private func compactLauncherBody(present: [PageModule], hidden: [PageModule]) -> some View {
+        let visible = present.filter { !$0.hidden || showHidden }
+        let featured = pickFeatured(from:visible)
+        let featuredIDs = Set(featured.map(\.id))
+        let remaining = visible.filter { !featuredIDs.contains($0.id) }
+        let knowledge = remaining.filter { $0.kind == .pages && !$0.readOnly }
+        let utility = remaining.filter { $0.kind != .pages || $0.readOnly }
+
+        VStack(alignment:.leading,spacing:16) {
+            if let target = resumeTarget {
+                compactResumeStrip(target)
+            }
+
+            if !featured.isEmpty {
+                HStack(spacing:12) {
+                    ForEach(featured) { module in
+                        compactFeaturedCard(module)
+                    }
+                }
+            }
+
+            if !knowledge.isEmpty {
+                compactModuleGroup(knowledge)
+            }
+
+            if !utility.isEmpty {
+                compactModuleGroup(utility)
+            }
+
+            if !hidden.isEmpty {
+                Button {
+                    withAnimation(.easeInOut(duration:0.16)) { showHidden.toggle() }
+                } label: {
+                    HStack(spacing:5) {
+                        Image(systemName:showHidden ? "eye.slash" : "eye")
+                        Text(model.language.number(hidden.count))
+                    }
+                    .font(.system(size:12))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading,4)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.bottom,72)
+    }
+
+    private func pickFeatured(from visible: [PageModule]) -> [PageModule] {
+        var result: [PageModule] = []
+        if let inbox = visible.first(where: { $0.folder.lowercased() == "wandering-wondering" })
+            ?? visible.first(where: { $0.kind == .pages && !$0.readOnly }) {
+            result.append(inbox)
+        }
+        if let books = visible.first(where: { m in m.kind == .books && !result.contains(where: { $0.id == m.id }) }) {
+            result.append(books)
+        } else if let second = visible.first(where: { m in m.kind == .pages && !m.readOnly && !result.contains(where: { $0.id == m.id }) }) {
+            result.append(second)
+        }
+        return result
+    }
+
+    private func moduleItemCount(_ module: PageModule) -> Int? {
+        guard let index = model.index else { return nil }
+        if module.kind == .books {
+            let prefix = BookStore.folderPath + "/"
+            let count = index.files.filter {
+                $0.relativePath.hasPrefix(prefix) && BookStore.bookExtensions.contains($0.ext)
+            }.count
+            return count > 0 ? count : nil
+        }
+        if module.kind == .attachments {
+            let prefix = module.folder + "/"
+            let count = index.files.filter {
+                $0.relativePath.hasPrefix(prefix)
+                    && !$0.relativePath.hasPrefix(BookStore.folderPath + "/")
+                    && MediaKinds.images.contains($0.ext)
+            }.count
+            return count > 0 ? count : nil
+        }
+        let prefix = module.folder + "/"
+        let count = index.files.filter {
+            $0.relativePath.hasPrefix(prefix) && $0.ext == "md" && !$0.name.hasPrefix(".")
+        }.count
+        return count > 0 ? count : nil
+    }
+
+    @ViewBuilder
+    private func compactResumeStrip(_ target: ResumeTarget) -> some View {
+        Button {
+            switch target {
+            case .book(let path, _, _):
+                model.openBook(path)
+            case .page(let path, _, _):
+                if let entry = model.index?.files.first(where: { $0.relativePath == path }) {
+                    model.open(entry)
+                }
+            }
+        } label: {
+            HStack(spacing:10) {
+                switch target {
+                case .book(_, let title, let percent):
+                    Image(systemName:"book.closed.fill")
+                        .font(.system(size:13,weight:.medium))
+                        .foregroundStyle(Color.acPink)
+                        .frame(width:28,height:28)
+                        .background(Color.acPink.opacity(0.13),in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                    Text(title)
+                        .font(.system(size:14,weight:.medium))
+                        .foregroundStyle(Color.ink)
+                        .lineLimit(1)
+                    Spacer(minLength:6)
+                    if percent > 0 {
+                        Text("\(percent)%")
+                            .font(.system(size:12.5,weight:.medium).monospacedDigit())
+                            .foregroundStyle(Color.acPink)
+                    }
+                    Image(systemName:"chevron.right")
+                        .font(.system(size:11,weight:.semibold))
+                        .foregroundStyle(.tertiary)
+                case .page(_, let title, let moduleName):
+                    Image(systemName:"doc.text.fill")
+                        .font(.system(size:13,weight:.medium))
+                        .foregroundStyle(Color.acPink)
+                        .frame(width:28,height:28)
+                        .background(Color.acPink.opacity(0.13),in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                    Text(title)
+                        .font(.system(size:14,weight:.medium))
+                        .foregroundStyle(Color.ink)
+                        .lineLimit(1)
+                    Spacer(minLength:6)
+                    if !moduleName.isEmpty {
+                        Text(moduleName)
+                            .font(.system(size:12))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Image(systemName:"chevron.right")
+                        .font(.system(size:11,weight:.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .padding(.horizontal,12)
+            .padding(.vertical,10)
+            .background(Color.wash,in:RoundedRectangle(cornerRadius:14,style:.continuous))
+            .overlay(RoundedRectangle(cornerRadius:14,style:.continuous).strokeBorder(Color.faint,lineWidth:0.8))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func compactFeaturedCard(_ module: PageModule) -> some View {
+        let count = moduleItemCount(module)
+        return Button {
+            model.enterModule(module.id)
+        } label: {
+            VStack(alignment:.leading,spacing:14) {
+                HStack(alignment:.top) {
+                    Image(systemName:ModuleStyle.symbol(module.icon))
+                        .font(.system(size:17,weight:.semibold))
+                        .foregroundStyle(ModuleStyle.glyph(module.color))
+                        .frame(width:36,height:36)
+                        .background(ModuleStyle.glyph(module.color).opacity(0.14),in:RoundedRectangle(cornerRadius:10,style:.continuous))
+                    Spacer(minLength:4)
+                    if let count {
+                        Text("\(count)")
+                            .font(.system(size:12.5,weight:.medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Text(module.name)
+                    .font(.system(size:15,weight:.semibold))
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(2)
+                    .fixedSize(horizontal:false,vertical:true)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+            }
+            .padding(14)
+            .frame(maxWidth:.infinity,minHeight:104,alignment:.topLeading)
+            .background(Color.wash,in:RoundedRectangle(cornerRadius:16,style:.continuous))
+            .overlay(RoundedRectangle(cornerRadius:16,style:.continuous).strokeBorder(Color.faint,lineWidth:0.8))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(module.hidden ? 0.45 : 1)
+        .contextMenu { moduleContextMenu(module) }
+        .accessibilityIdentifier("module-" + module.folder)
+    }
+
+    private func compactModuleGroup(_ modules: [PageModule]) -> some View {
+        VStack(spacing:0) {
+            ForEach(Array(modules.enumerated()),id:\.element.id) { idx, module in
+                let count = moduleItemCount(module)
+                Button {
+                    model.enterModule(module.id)
+                } label: {
+                    HStack(spacing:12) {
+                        Image(systemName:ModuleStyle.symbol(module.icon))
+                            .font(.system(size:14,weight:.medium))
+                            .foregroundStyle(ModuleStyle.glyph(module.color))
+                            .frame(width:30,height:30)
+                            .background(ModuleStyle.glyph(module.color).opacity(0.14),in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                        Text(module.name)
+                            .font(.system(size:15,weight:.medium))
+                            .foregroundStyle(Color.ink)
+                            .lineLimit(1)
+                        Spacer(minLength:8)
+                        if let count {
+                            Text("\(count)")
+                                .font(.system(size:13).monospacedDigit())
+                                .foregroundStyle(.tertiary)
+                        }
+                        Image(systemName:"chevron.right")
+                            .font(.system(size:11.5,weight:.semibold))
+                            .foregroundStyle(.quaternary)
+                    }
+                    .padding(.horizontal,14)
+                    .padding(.vertical,11)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .opacity(module.hidden ? 0.45 : 1)
+                .contextMenu { moduleContextMenu(module) }
+                .accessibilityIdentifier("module-" + module.folder)
+
+                if idx < modules.count - 1 {
+                    Divider()
+                        .overlay(Color.faint)
+                        .padding(.leading,56)
+                }
+            }
+        }
+        .background(Color.wash,in:RoundedRectangle(cornerRadius:16,style:.continuous))
+        .overlay(RoundedRectangle(cornerRadius:16,style:.continuous).strokeBorder(Color.faint,lineWidth:0.8))
+    }
+
+    @ViewBuilder
+    private func moduleContextMenu(_ module: PageModule) -> some View {
+        Button { sheet = .module(module) } label: { Label(model.localized("编辑模块…"),systemImage:"slider.horizontal.3") }
+        Button { model.setModuleHidden(module.id,!module.hidden) } label: {
+            Label(module.hidden ? model.localized("取消隐藏") : model.localized("隐藏"),systemImage:module.hidden ? "eye" : "eye.slash")
+        }
+        Button(role:.destructive) { model.removeModule(module.id) } label: {
+            Label(model.localized("从模块中移除（保留文件夹）"),systemImage:"minus.circle")
+        }
+        if module.kind == .pages && !module.readOnly {
+            Button(role:.destructive) { model.confirmDeleteModule(module.id) } label: {
+                Label(model.localized("删除模块…"),systemImage:"trash")
+            }
+        }
+    }
+
+    private func refreshResumeTarget() async {
+        guard let root = model.index?.root else { return }
+        let bookResult: ResumeTarget? = await Task.detached(priority:.utility) {
+            let books = BookStore.libraryBooks(root:root)
+            var best: (book: BookItem, date: Date, pct: Int)?
+            for book in books {
+                if let prog = BookStore.progress(for:book.bookID,legacyRelativePath:book.relativePath,root:root) {
+                    let pct = Int((prog.overallFraction * 100).rounded())
+                    if best == nil || prog.lastReadAt > best!.date {
+                        best = (book,prog.lastReadAt,pct)
+                    }
+                }
+            }
+            if let best {
+                return .book(relativePath:best.book.relativePath,title:best.book.title,percent:best.pct)
+            }
+            return nil
+        }.value
+        if let bookResult {
+            resumeTarget = bookResult
+            return
+        }
+        if let tab = model.tabs.first(where: { $0.id == model.activeTabID }) ?? model.tabs.last,
+           let entry = model.index?.files.first(where: { $0.relativePath == tab.path && $0.ext == "md" }) {
+            let modName = model.module(containing:entry.relativePath)?.name ?? ""
+            resumeTarget = .page(relativePath:entry.relativePath,title:AppModel.editableName(entry),moduleName:modName)
         }
     }
 
