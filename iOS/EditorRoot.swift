@@ -25,31 +25,66 @@ struct EditorRoot: View {
     }
 }
 
+private struct ACdianLogoStrokeShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var strokes = Path()
+        strokes.move(to:CGPoint(x:196,y:742))
+        strokes.addLine(to:CGPoint(x:328,y:318))
+        strokes.addCurve(to:CGPoint(x:374,y:318),control1:CGPoint(x:340,y:278),control2:CGPoint(x:362,y:278))
+        strokes.addLine(to:CGPoint(x:455,y:596))
+        strokes.addCurve(to:CGPoint(x:672,y:790),control1:CGPoint(x:490,y:720),control2:CGPoint(x:570,y:790))
+        strokes.addCurve(to:CGPoint(x:856,y:678),control1:CGPoint(x:762,y:790),control2:CGPoint(x:826,y:744))
+        strokes.move(to:CGPoint(x:856,y:352))
+        strokes.addCurve(to:CGPoint(x:672,y:246),control1:CGPoint(x:826,y:290),control2:CGPoint(x:762,y:246))
+        strokes.addCurve(to:CGPoint(x:540,y:296),control1:CGPoint(x:618,y:246),control2:CGPoint(x:574,y:264))
+        let mark = CGAffineTransform(a:1,b:0,c:tan(-5 * .pi / 180),d:1,tx:0,ty:0)
+            .concatenating(CGAffineTransform(translationX:22,y:-4))
+            .concatenating(CGAffineTransform(translationX:-512,y:-512))
+            .concatenating(CGAffineTransform(scaleX:0.88,y:0.88))
+            .concatenating(CGAffineTransform(translationX:512,y:512))
+        let scale = min(rect.width,rect.height) / 914
+        let fit = CGAffineTransform(translationX:-55,y:-55)
+            .concatenating(CGAffineTransform(scaleX:scale,y:scale))
+            .concatenating(CGAffineTransform(translationX:rect.minX,y:rect.minY))
+        return strokes.applying(mark).applying(fit)
+    }
+}
+
 private struct ACdianLaunchMark: View {
-    @State private var breathe = false
+    var size: CGFloat = 76
+    @State private var startDate = Date()
+
+    private func ease(_ t: Double) -> CGFloat {
+        let clamped = min(max(t,0),1)
+        return CGFloat(clamped < 0.5 ? 2 * clamped * clamped : 1 - pow(-2 * clamped + 2,2) / 2)
+    }
 
     var body: some View {
+        let lineWidth = size * (112.0 / 914.0) * 0.88
+        let style = StrokeStyle(lineWidth:lineWidth,lineCap:.round,lineJoin:.round)
         ZStack {
             PaperSurface()
-            ZStack {
-                Circle()
-                    .fill(Color.acPink.opacity(breathe ? 0.16 : 0.07))
-                    .frame(width:76,height:76)
-                    .scaleEffect(breathe ? 1.12 : 0.92)
-                RoundedRectangle(cornerRadius:16,style:.continuous)
-                    .strokeBorder(Color.acPink.opacity(breathe ? 0.85 : 0.45),lineWidth:1.6)
-                    .frame(width:44,height:44)
-                    .overlay {
-                        Circle()
-                            .fill(Color.acPink)
-                            .frame(width:10,height:10)
-                            .scaleEffect(breathe ? 1.15 : 0.85)
-                    }
-            }
-        }
-        .onAppear {
-            withAnimation(.easeInOut(duration:0.95).repeatForever(autoreverses:true)) {
-                breathe = true
+            TimelineView(.animation) { context in
+                let cycle = 1.9
+                let phase = context.date.timeIntervalSince(startDate).truncatingRemainder(dividingBy:cycle) / cycle
+                let drawEnd: CGFloat = phase < 0.56 ? ease(phase / 0.56) : 1
+                let drawStart: CGFloat = phase > 0.72 ? ease((phase - 0.72) / 0.28) : 0
+                ZStack {
+                    ACdianLogoStrokeShape()
+                        .stroke(Color.acPink.opacity(0.11),style:style)
+                    ACdianLogoStrokeShape()
+                        .trim(from:drawStart,to:drawEnd)
+                        .stroke(
+                            LinearGradient(
+                                colors:[Color.acPink,Color(red:1.0,green:0.56,blue:0.75)],
+                                startPoint:.bottomLeading,
+                                endPoint:.topTrailing
+                            ),
+                            style:style
+                        )
+                        .shadow(color:Color.acPink.opacity(0.32),radius:8,y:2)
+                }
+                .frame(width:size,height:size)
             }
         }
     }
@@ -203,7 +238,7 @@ struct EditorWorkspace: View {
             case .settings: SettingsSheet(model:model)
             case .blindBox:
                 BlindBoxCardView(model:model,onOpen:{ entry in model.open(entry); compactColumn = .detail },onClose:{ sheet = nil })
-                    .presentationDetents([.medium])
+                    .presentationDetents([.fraction(0.75),.large])
                     .presentationDragIndicator(.visible)
             }
         }

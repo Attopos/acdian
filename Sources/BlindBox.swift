@@ -4,6 +4,7 @@ struct BlindBoxCard: Equatable {
     let entry: VaultEntry
     let title: String
     let moduleName: String
+    let tags: [String]
     let ageLabel: String
     let excerpt: String
     let totalCandidates: Int
@@ -90,7 +91,7 @@ enum BlindBoxPicker {
             let clean = cleanMarkdownLine(trimmed)
             if !clean.isEmpty {
                 picked.append(clean)
-                if picked.count >= 5 { break }
+                if picked.count >= 14 { break }
             }
         }
         return picked.joined(separator:"\n")
@@ -186,24 +187,43 @@ struct BlindBoxCardView: View {
                     Spacer()
                 }
             } else if let card {
-                VStack(alignment:.leading,spacing:12) {
-                    Text(card.title)
-                        .font(.editorial(20,weight:.semibold))
-                        .foregroundStyle(Color.ink)
-                        .lineLimit(3)
-                        .fixedSize(horizontal:false,vertical:true)
+                ScrollView(.vertical,showsIndicators:false) {
+                    VStack(alignment:.leading,spacing:14) {
+                        Text(card.title)
+                            .font(.editorial(21,weight:.semibold))
+                            .foregroundStyle(Color.ink)
+                            .fixedSize(horizontal:false,vertical:true)
 
-                    if !card.excerpt.isEmpty {
-                        Text(card.excerpt)
-                            .font(.editorial(14.5))
-                            .foregroundStyle(Color.ink.opacity(0.82))
-                            .lineSpacing(6)
-                            .lineLimit(7)
-                            .frame(maxWidth:.infinity,alignment:.leading)
+                        if !card.tags.isEmpty {
+                            HStack(spacing:6) {
+                                ForEach(card.tags,id:\.self) { tag in
+                                    Text(tag)
+                                        .font(.system(size:11.5,weight:.medium))
+                                        .foregroundStyle(accent)
+                                        .padding(.horizontal,9)
+                                        .padding(.vertical,4)
+                                        .background(accent.opacity(0.11),in:Capsule())
+                                }
+                            }
+                        }
+
+                        if !card.excerpt.isEmpty {
+                            Text(card.excerpt)
+                                .font(.editorial(15))
+                                .foregroundStyle(Color.ink.opacity(0.84))
+                                .lineSpacing(6.5)
+                                .fixedSize(horizontal:false,vertical:true)
+                                .frame(maxWidth:.infinity,alignment:.leading)
+                        }
                     }
+                    .frame(maxWidth:.infinity,alignment:.leading)
+                    .padding(.vertical,2)
                 }
-                .frame(maxWidth:.infinity,alignment:.leading)
-                .frame(minHeight:72,alignment:.topLeading)
+                #if os(iOS)
+                .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                #else
+                .frame(minHeight:160,maxHeight:340,alignment:.topLeading)
+                #endif
                 .id(flipID)
                 .rotation3DEffect(.degrees(flipAngle),axis:(x:0,y:1,z:0),perspective:0.55)
                 .transition(.opacity.combined(with:.scale(scale:0.95)))
@@ -279,8 +299,9 @@ struct BlindBoxCardView: View {
             return
         }
         let title = AppModel.editableName(entry)
-        let topFolder = entry.relativePath.split(separator:"/").first.map(String.init) ?? ""
-        let moduleName = topFolder == entry.name ? "" : topFolder
+        let pathParts = entry.relativePath.split(separator:"/").map(String.init)
+        let dirParts = pathParts.count > 1 ? Array(pathParts.dropLast()) : []
+        let moduleName = dirParts.first ?? ""
         let ageLabel = BlindBoxPicker.ageText(for:entry.modified)
         let root = model.index?.root
         let count = pool.count
@@ -288,7 +309,7 @@ struct BlindBoxCardView: View {
         loading = true
         Task.detached(priority:.userInitiated) {
             let excerpt = BlindBoxPicker.extractExcerpt(from:entry.url,title:title,root:root)
-            let next = BlindBoxCard(entry:entry,title:title,moduleName:moduleName,ageLabel:ageLabel,excerpt:excerpt,totalCandidates:count)
+            let next = BlindBoxCard(entry:entry,title:title,moduleName:moduleName,tags:dirParts,ageLabel:ageLabel,excerpt:excerpt,totalCandidates:count)
             await MainActor.run {
                 flipAngle = -14
                 withAnimation(.spring(response:0.32,dampingFraction:0.74)) {
