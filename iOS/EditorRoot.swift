@@ -681,7 +681,6 @@ private struct IOSCompactWorkspace: View {
                     }
                     ToolbarItem(placement:.topBarTrailing) {
                         Menu {
-                            Button { searching = true } label: { Label(model.localized("搜索"),systemImage:"magnifyingglass") }
                             Button { model.newPageFromEditor() } label: { Label(model.localized("新建页面"),systemImage:"square.and.pencil") }
                             Divider()
                             Button { sheet = .settings } label: { Label(model.localized("设置"),systemImage:"gearshape") }

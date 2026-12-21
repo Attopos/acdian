@@ -13,19 +13,11 @@ struct IOSLauncherView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var showHidden = false
     @State private var pullTriggered = false
-    @State private var pullOffset: CGFloat = 0
     @State private var resumeTarget: ResumeTarget?
     @FocusState private var searchFocused: Bool
 
     private var isSearching: Bool {
         searching?.wrappedValue ?? false
-    }
-
-    private var revealProgress: CGFloat {
-        guard searching != nil else { return 0 }
-        if isSearching { return 1 }
-        let raw = min(1,max(0,(pullOffset - 8) / 48))
-        return 1 - pow(1 - raw,2)
     }
 
     var body: some View {
@@ -40,33 +32,53 @@ struct IOSLauncherView: View {
         ZStack {
             PaperSurface()
             ScrollView {
-                GeometryReader { geo in
-                    Color.clear
-                        .onChange(of:geo.frame(in:.named("launcherScroll")).minY) { _, y in
-                            guard searching != nil, !isSearching else { pullOffset = 0; return }
-                            pullOffset = max(0,y)
-                            if y > 52 && !pullTriggered {
-                                pullTriggered = true
-                                UIImpactFeedbackGenerator(style:.light).impactOccurred()
-                                openSearch()
-                            } else if y < 10 && pullTriggered {
-                                pullTriggered = false
+                ZStack(alignment:.top) {
+                    if searching != nil && !isSearching {
+                        GeometryReader { geo in
+                            let y = max(0,geo.frame(in:.named("launcherScroll")).minY)
+                            let p = min(1,max(0,(y - 6) / 46))
+                            HStack(spacing:8) {
+                                Image(systemName:"magnifyingglass")
+                                    .font(.system(size:13.5,weight:.medium))
+                                    .foregroundStyle(p > 0.9 ? Color.acPink : .secondary)
+                                Text(model.localized("搜索"))
+                                    .font(.system(size:15))
+                                    .foregroundStyle(.secondary.opacity(0.65))
+                                Spacer(minLength:0)
+                            }
+                            .padding(.horizontal,12)
+                            .padding(.vertical,9)
+                            .background(Color.wash,in:RoundedRectangle(cornerRadius:12,style:.continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius:12,style:.continuous)
+                                    .strokeBorder(p > 0.9 ? Color.acPink.opacity(0.42) : Color.faint,lineWidth:0.8)
+                            )
+                            .padding(.horizontal,isCompact ? 20 : 32)
+                            .scaleEffect(0.94 + 0.06 * p,anchor:.center)
+                            .opacity(Double(p))
+                            .offset(y:min(0,y - 54))
+                            .allowsHitTesting(false)
+                            .onChange(of:y > 54) { _, crossed in
+                                if crossed && !pullTriggered {
+                                    pullTriggered = true
+                                    UIImpactFeedbackGenerator(style:.light).impactOccurred()
+                                    openSearch()
+                                } else if !crossed && y < 10 {
+                                    pullTriggered = false
+                                }
                             }
                         }
-                }
-                .frame(height:0)
-                VStack(alignment:.leading,spacing:0) {
-                    if searching != nil {
-                        launcherSearchBar
-                            .frame(height:44 * revealProgress,alignment:.center)
-                            .scaleEffect(0.95 + 0.05 * revealProgress,anchor:.top)
-                            .offset(y:(1 - revealProgress) * -6)
-                            .opacity(Double(revealProgress))
-                            .allowsHitTesting(isSearching)
-                            .padding(.bottom,16 * revealProgress)
+                        .frame(height:0)
                     }
 
-                    VStack(alignment:.leading,spacing:isCompact ? 16 : 26) {
+                    VStack(alignment:.leading,spacing:0) {
+                        if isSearching {
+                            launcherSearchBar
+                                .padding(.bottom,14)
+                                .transition(.opacity.combined(with:.move(edge:.top)))
+                        }
+
+                        VStack(alignment:.leading,spacing:isCompact ? 16 : 26) {
                         if hasQuery {
                             launcherSearchResults
                         } else if isCompact {
@@ -139,11 +151,12 @@ struct IOSLauncherView: View {
                 .padding(.vertical,isCompact ? 12 : 36)
                 .frame(maxWidth:820,alignment:.leading)
                 .frame(maxWidth:.infinity)
+                }
             }
             .coordinateSpace(name:"launcherScroll")
             .scrollDismissesKeyboard(.interactively)
         }
-        .animation(.spring(response:0.38,dampingFraction:0.86,blendDuration:0.12),value:isSearching)
+        .animation(.spring(response:0.32,dampingFraction:0.88),value:isSearching)
         .task(id:model.bookLibraryRevision) {
             if sizeClass == .compact { await refreshResumeTarget() }
         }
@@ -155,7 +168,6 @@ struct IOSLauncherView: View {
                 DispatchQueue.main.asyncAfter(deadline:.now() + 0.06) { searchFocused = true }
             } else {
                 searchFocused = false
-                pullOffset = 0
                 pullTriggered = false
             }
         }
@@ -564,7 +576,6 @@ struct IOSLauncherView: View {
         searchFocused = false
         model.query = ""
         searching?.wrappedValue = false
-        pullOffset = 0
         pullTriggered = false
     }
 }

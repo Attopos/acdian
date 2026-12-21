@@ -13,7 +13,6 @@ struct IOSBookLibraryScreen: View {
     @State private var importing = false
     @State private var isImporting = false
     @State private var showingSearch = false
-    @State private var pullOffset: CGFloat = 0
     @State private var pullTriggered = false
     @FocusState private var searchFocused: Bool
 
@@ -26,13 +25,6 @@ struct IOSBookLibraryScreen: View {
         }
     }
 
-    private var revealProgress: CGFloat {
-        guard !books.isEmpty else { return 0 }
-        if showingSearch { return 1 }
-        let raw = min(1,max(0,(pullOffset - 8) / 48))
-        return 1 - pow(1 - raw,2)
-    }
-
     var body: some View {
         let columns: [GridItem] = sizeClass == .compact
             ? Array(repeating:GridItem(.flexible(),spacing:18,alignment:.top),count:2)
@@ -40,32 +32,52 @@ struct IOSBookLibraryScreen: View {
         ZStack(alignment:.top) {
             Color.canvas.ignoresSafeArea()
             ScrollView {
-                GeometryReader { geo in
-                    Color.clear
-                        .onChange(of:geo.frame(in:.named("bookLibraryScroll")).minY) { _, y in
-                            guard !showingSearch, !books.isEmpty else { pullOffset = 0; return }
-                            pullOffset = max(0,y)
-                            if y > 52 && !pullTriggered {
-                                pullTriggered = true
-                                UIImpactFeedbackGenerator(style:.light).impactOccurred()
-                                openSearch()
-                            } else if y < 10 && pullTriggered {
-                                pullTriggered = false
+                ZStack(alignment:.top) {
+                    if !books.isEmpty && !showingSearch {
+                        GeometryReader { geo in
+                            let y = max(0,geo.frame(in:.named("bookLibraryScroll")).minY)
+                            let p = min(1,max(0,(y - 6) / 46))
+                            HStack(spacing:8) {
+                                Image(systemName:"magnifyingglass")
+                                    .font(.system(size:13.5,weight:.medium))
+                                    .foregroundStyle(p > 0.9 ? Color.acPink : .secondary)
+                                Text(model.localized("搜索书名或作者…"))
+                                    .font(.system(size:15))
+                                    .foregroundStyle(.secondary.opacity(0.65))
+                                Spacer(minLength:0)
+                            }
+                            .padding(.horizontal,12)
+                            .padding(.vertical,9)
+                            .background(Color.wash,in:RoundedRectangle(cornerRadius:12,style:.continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius:12,style:.continuous)
+                                    .strokeBorder(p > 0.9 ? Color.acPink.opacity(0.42) : Color.faint,lineWidth:0.8)
+                            )
+                            .padding(.horizontal,20)
+                            .scaleEffect(0.94 + 0.06 * p,anchor:.center)
+                            .opacity(Double(p))
+                            .offset(y:min(0,y - 54))
+                            .allowsHitTesting(false)
+                            .onChange(of:y > 54) { _, crossed in
+                                if crossed && !pullTriggered {
+                                    pullTriggered = true
+                                    UIImpactFeedbackGenerator(style:.light).impactOccurred()
+                                    openSearch()
+                                } else if !crossed && y < 10 {
+                                    pullTriggered = false
+                                }
                             }
                         }
-                }
-                .frame(height:0)
-                VStack(alignment:.leading,spacing:0) {
-                    if !books.isEmpty {
-                        librarySearchBar
-                            .frame(height:44 * revealProgress,alignment:.center)
-                            .scaleEffect(0.95 + 0.05 * revealProgress,anchor:.top)
-                            .offset(y:(1 - revealProgress) * -6)
-                            .opacity(Double(revealProgress))
-                            .allowsHitTesting(showingSearch)
-                            .padding(.bottom,16 * revealProgress)
+                        .frame(height:0)
                     }
-                    if loading && books.isEmpty && !isImporting {
+
+                    VStack(alignment:.leading,spacing:0) {
+                        if showingSearch && !books.isEmpty {
+                            librarySearchBar
+                                .padding(.bottom,14)
+                                .transition(.opacity.combined(with:.move(edge:.top)))
+                        }
+                        if loading && books.isEmpty && !isImporting {
                         ProgressView()
                             .frame(maxWidth:.infinity)
                             .padding(.top,80)
@@ -109,11 +121,12 @@ struct IOSBookLibraryScreen: View {
                 .padding(.horizontal,20)
                 .padding(.top,12)
                 .padding(.bottom,20)
+                }
             }
             .coordinateSpace(name:"bookLibraryScroll")
             .scrollDismissesKeyboard(.interactively)
         }
-        .animation(.spring(response:0.38,dampingFraction:0.86,blendDuration:0.12),value:showingSearch)
+        .animation(.spring(response:0.32,dampingFraction:0.88),value:showingSearch)
         .navigationTitle(model.localized("书库"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -193,7 +206,6 @@ struct IOSBookLibraryScreen: View {
         searchFocused = false
         query = ""
         showingSearch = false
-        pullOffset = 0
         pullTriggered = false
     }
 
