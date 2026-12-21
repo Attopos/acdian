@@ -15,10 +15,11 @@ struct IOSLauncherView: View {
         searching?.wrappedValue ?? false
     }
 
-    private var revealedSearchHeight: CGFloat {
+    private var revealProgress: CGFloat {
         guard searching != nil else { return 0 }
-        if isSearching { return 42 }
-        return min(42,max(0,pullOffset - 10))
+        if isSearching { return 1 }
+        let raw = min(1,max(0,(pullOffset - 8) / 48))
+        return 1 - pow(1 - raw,2)
     }
 
     var body: some View {
@@ -48,20 +49,24 @@ struct IOSLauncherView: View {
                         }
                 }
                 .frame(height:0)
-                VStack(alignment:.leading,spacing:isCompact ? 18 : 26) {
-                    if revealedSearchHeight > 0.5 {
+                VStack(alignment:.leading,spacing:0) {
+                    if searching != nil {
                         launcherSearchBar
-                            .frame(height:revealedSearchHeight,alignment:.top)
-                            .opacity(Double(min(1,revealedSearchHeight / 34)))
-                            .clipped()
+                            .frame(height:44 * revealProgress,alignment:.center)
+                            .scaleEffect(0.95 + 0.05 * revealProgress,anchor:.top)
+                            .offset(y:(1 - revealProgress) * -6)
+                            .opacity(Double(revealProgress))
+                            .allowsHitTesting(isSearching)
+                            .padding(.bottom,16 * revealProgress)
                     }
 
-                    if hasQuery {
-                        launcherSearchResults
-                    } else {
-                        Text(model.localized("模块"))
-                            .font(.editorial(isCompact ? 28 : 30,weight:.bold))
-                            .foregroundStyle(Color.ink)
+                    VStack(alignment:.leading,spacing:isCompact ? 18 : 26) {
+                        if hasQuery {
+                            launcherSearchResults
+                        } else {
+                            Text(model.localized("模块"))
+                                .font(.editorial(isCompact ? 28 : 30,weight:.bold))
+                                .foregroundStyle(Color.ink)
 
                         LazyVGrid(columns:columns,alignment:.leading,spacing:isCompact ? 20 : 24) {
                             ForEach(present.filter { !$0.hidden || showHidden }) { module in
@@ -135,6 +140,7 @@ struct IOSLauncherView: View {
                             .buttonStyle(.plain)
                         }
                     }
+                    }
                 }
                 .padding(.horizontal,isCompact ? 20 : 32)
                 .padding(.vertical,isCompact ? 14 : 36)
@@ -144,7 +150,7 @@ struct IOSLauncherView: View {
             .coordinateSpace(name:"launcherScroll")
             .scrollDismissesKeyboard(.interactively)
         }
-        .animation(.spring(response:0.28,dampingFraction:0.86),value:isSearching)
+        .animation(.spring(response:0.38,dampingFraction:0.86,blendDuration:0.12),value:isSearching)
         .onChange(of:isSearching) { _, active in
             if active {
                 DispatchQueue.main.asyncAfter(deadline:.now() + 0.06) { searchFocused = true }

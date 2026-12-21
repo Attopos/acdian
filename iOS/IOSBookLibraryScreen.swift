@@ -26,10 +26,11 @@ struct IOSBookLibraryScreen: View {
         }
     }
 
-    private var revealedSearchHeight: CGFloat {
+    private var revealProgress: CGFloat {
         guard !books.isEmpty else { return 0 }
-        if showingSearch { return 42 }
-        return min(42,max(0,pullOffset - 10))
+        if showingSearch { return 1 }
+        let raw = min(1,max(0,(pullOffset - 8) / 48))
+        return 1 - pow(1 - raw,2)
     }
 
     var body: some View {
@@ -54,12 +55,15 @@ struct IOSBookLibraryScreen: View {
                         }
                 }
                 .frame(height:0)
-                VStack(alignment:.leading,spacing:18) {
-                    if revealedSearchHeight > 0.5 {
+                VStack(alignment:.leading,spacing:0) {
+                    if !books.isEmpty {
                         librarySearchBar
-                            .frame(height:revealedSearchHeight,alignment:.top)
-                            .opacity(Double(min(1,revealedSearchHeight / 34)))
-                            .clipped()
+                            .frame(height:44 * revealProgress,alignment:.center)
+                            .scaleEffect(0.95 + 0.05 * revealProgress,anchor:.top)
+                            .offset(y:(1 - revealProgress) * -6)
+                            .opacity(Double(revealProgress))
+                            .allowsHitTesting(showingSearch)
+                            .padding(.bottom,16 * revealProgress)
                     }
                     if loading && books.isEmpty && !isImporting {
                         ProgressView()
@@ -109,7 +113,7 @@ struct IOSBookLibraryScreen: View {
             .coordinateSpace(name:"bookLibraryScroll")
             .scrollDismissesKeyboard(.interactively)
         }
-        .animation(.spring(response:0.28,dampingFraction:0.86),value:showingSearch)
+        .animation(.spring(response:0.38,dampingFraction:0.86,blendDuration:0.12),value:showingSearch)
         .navigationTitle(model.localized("书库"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

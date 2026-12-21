@@ -380,9 +380,10 @@ html.ac-dark .ac-sel-rect {
   background: rgba(218, 108, 140, 0.26);
   mix-blend-mode: normal;
 }
-.ac-flow mark.ac-hl {
+mark.ac-hl, mark.ac-hl *, .ac-flow mark.ac-hl, .ac-flow mark.ac-hl * {
   color: inherit !important;
   background: transparent !important;
+  background-color: transparent !important;
   padding: 0 !important;
   margin: 0 !important;
   border: none !important;

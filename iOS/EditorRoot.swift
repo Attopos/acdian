@@ -9,13 +9,49 @@ struct EditorRoot: View {
         DocumentKernel.registerPlatformDefaults()
     }
     var body: some View {
-        Group {
-            if let model = holder.model { EditorWorkspace(model:model,services:model.services as! IOSPlatformServices) }
-            else { ZStack { PaperSurface(); BookOpeningShimmer() } }
+        ZStack {
+            if let model = holder.model {
+                EditorWorkspace(model:model,services:model.services as! IOSPlatformServices)
+                    .transition(.opacity.combined(with:.scale(scale:0.985)))
+            } else {
+                ACdianLaunchMark()
+                    .transition(.opacity)
+            }
         }
+        .animation(.easeOut(duration:0.26),value:holder.model != nil)
         .tint(.acPink)
         .task { holder.start() }
         .onOpenURL { url in holder.openIncomingURL(url) }
+    }
+}
+
+private struct ACdianLaunchMark: View {
+    @State private var breathe = false
+
+    var body: some View {
+        ZStack {
+            PaperSurface()
+            ZStack {
+                Circle()
+                    .fill(Color.acPink.opacity(breathe ? 0.16 : 0.07))
+                    .frame(width:76,height:76)
+                    .scaleEffect(breathe ? 1.12 : 0.92)
+                RoundedRectangle(cornerRadius:16,style:.continuous)
+                    .strokeBorder(Color.acPink.opacity(breathe ? 0.85 : 0.45),lineWidth:1.6)
+                    .frame(width:44,height:44)
+                    .overlay {
+                        Circle()
+                            .fill(Color.acPink)
+                            .frame(width:10,height:10)
+                            .scaleEffect(breathe ? 1.15 : 0.85)
+                    }
+            }
+        }
+        .onAppear {
+            withAnimation(.easeInOut(duration:0.95).repeatForever(autoreverses:true)) {
+                breathe = true
+            }
+        }
     }
 }
 

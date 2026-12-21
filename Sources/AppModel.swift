@@ -187,7 +187,12 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         set { if let tab = activeTabID { tabMemory[tab,default:TabMemory()].cardGroup = newValue } }
     }
     @Published var query = ""
-    @Published private(set) var modules: [PageModule] = []
+    private static let cachedModulesKey = "acdian.cachedPresentModules"
+    @Published private(set) var modules: [PageModule] = {
+        guard let data = UserDefaults.standard.data(forKey:"acdian.cachedPresentModules"),
+              let cached = try? JSONDecoder().decode([PageModule].self,from:data) else { return [] }
+        return cached
+    }()
     @Published var activeModuleID: String? {
         didSet { if oldValue != activeModuleID, index != nil { preferences.set(activeModuleID,forKey:activeModuleKey) } }
     }
@@ -2347,7 +2352,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     func isReadOnly(_ relativePath: String) -> Bool { modules.contains { $0.readOnly && ($0.contains(relativePath) || $0.folder == relativePath) } }
     var selectedIsReadOnly: Bool { !isDraft && selected.map { isReadOnly($0.relativePath) } == true }
     var presentModules: [PageModule] {
-        guard let index else { return [] }
+        guard let index else { return modules }
         let key = "presentModules:\(modules.map { "\($0.folder):\($0.hidden):\($0.readOnly)" }.joined(separator:"|"))"
         return memo(key) {
             modules.filter { module in module.kind == .books || Self.entry(module.folder,in:index.entries)?.isDirectory == true }
@@ -2371,6 +2376,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         stickers = StickerStore.load(root:root)
         let stored = preferences.string(forKey:activeModuleKey)
         activeModuleID = modules.contains { $0.id == stored } ? stored : nil
+        let visible = presentModules
+        if let encoded = try? JSONEncoder().encode(visible) {
+            UserDefaults.standard.set(encoded,forKey:Self.cachedModulesKey)
+        }
     }
     private func saveModules() {
         guard let root = index?.root else { return }

@@ -1857,6 +1857,10 @@
         }
       }
     }
+    if ('ontouchstart' in window || (navigator.maxTouchPoints && navigator.maxTouchPoints > 0)) {
+      els.selLayer.replaceChildren();
+      return;
+    }
     var fs = parseFloat(getComputedStyle(startEl).fontSize) || state.prefs.fontSize || 18;
     var boxes = buildUniformRects(range.getClientRects(), fs, visibleOverlayBounds());
     var frag = document.createDocumentFragment();
