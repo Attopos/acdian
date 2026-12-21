@@ -3,9 +3,10 @@ import WebKit
 import UniformTypeIdentifiers
 
 @MainActor final class EditorHost: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WKNavigationDelegate, ObservableObject {
-    enum Role { case main, split }
+    enum Role { case main, split, preview }
     static let shared = EditorHost(role:.main)
     static let split = EditorHost(role:.split)
+    static let preview = EditorHost(role:.preview)
     let role: Role
     let view: WKWebView
     weak var model: AppModel? { didSet { if model !== oldValue { attachBridge() } } }
@@ -25,6 +26,9 @@ import UniformTypeIdentifiers
     private var lastAnchor = 0
     private var pendingInsertion: UUID?
     private var tasks = Set<ObjectIdentifier>()
+    private var previewEntry: VaultEntry?
+    private var previewText = ""
+    private var previewID = UUID()
 
     private static let touchBasics: String = {
         let css = Bundle.main.url(forResource:"reader-touch",withExtension:"css").flatMap { try? String(contentsOf:$0,encoding:.utf8) } ?? ""
@@ -127,8 +131,21 @@ import UniformTypeIdentifiers
             }
         }
     }
+    func setPreview(entry: VaultEntry, text: String, model: AppModel) {
+        self.model = model
+        if previewEntry?.relativePath != entry.relativePath || !previewText.sameBytes(text) {
+            previewEntry = entry
+            previewText = text
+            previewID = UUID()
+            installed = false
+            lastSent = nil
+            lastConfig = ""
+        }
+        render()
+    }
     func render() {
         if role == .split { renderSplit(); return }
+        if role == .preview { renderPreview(); return }
         guard ready, let model, model.selected?.ext == "md" else { return }
         if model.editorDocumentID != documentID {
             documentID = model.editorDocumentID; documentPath = model.selected?.relativePath ?? ""
@@ -187,6 +204,37 @@ import UniformTypeIdentifiers
         installed = true; lastConfig = configKey
         view.evaluateJavaScript("document.documentElement.style.setProperty('--pink','\(accentHex)');window.acdianSetDocument(\(json));") { [weak self] _,error in
             if error != nil { self?.lastConfig = ""; if sendText { self?.installed = false; self?.lastSent = nil } }
+        }
+    }
+    private func renderPreview() {
+        guard ready, let model, let entry = previewEntry else { return }
+        let id = previewID
+        documentID = id
+        documentPath = entry.relativePath
+        let effectiveFont = UIDevice.current.userInterfaceIdiom == .phone ? max(18, model.fontSize) : model.fontSize
+        let pageTitleStr = entry.url.deletingPathExtension().lastPathComponent
+        let accentHex = ModuleStyle.accentHex(model.moduleColor(for:entry),dark:appearance == "dark")
+        let configKey = "\(documentPath)|\(id.uuidString)|\(effectiveFont)|\(model.language.rawValue)|\(appearance)|\(accentHex)|\(pageTitleStr)"
+        let sendText = !installed || lastSent.map { !previewText.sameBytes($0) } ?? true
+        let sendFiles = sentFilesGeneration != model.indexGeneration
+        guard sendText || sendFiles || configKey != lastConfig else { return }
+        var payload: [String:Any] = [
+            "currentPath":documentPath,"documentID":id.uuidString,"tabID":id.uuidString,"openTabs":[id.uuidString],
+            "title":entry.name,"draft":true,"fontSize":effectiveFont,"widePage":false,"editable":false,
+            "language":model.language.rawValue,"appearance":appearance,"pageTitle":pageTitleStr
+        ]
+        if sendFiles { payload["files"] = model.index?.files.map(\.relativePath) ?? [] }
+        if sendText {
+            payload["text"] = previewText
+            payload["comments"] = ""
+            payload["view"] = ["anchor":0,"head":0,"scroll":["pos":0,"offset":0]]
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject:payload,options:[.sortedKeys]), let json = String(data:data,encoding:.utf8) else { return }
+        if sendText { lastSent = previewText }
+        if sendFiles { sentFilesGeneration = model.indexGeneration }
+        installed = true; lastConfig = configKey
+        view.evaluateJavaScript("document.documentElement.style.setProperty('--pink','\(accentHex)');window.acdianSetDocument(\(json));") { [weak self] _,error in
+            if error != nil { self?.lastConfig = ""; self?.sentFilesGeneration = -1; if sendText { self?.installed = false; self?.lastSent = nil } }
         }
     }
     private func afterRender() {
@@ -316,6 +364,35 @@ struct EditorWebView: UIViewRepresentable {
         let view = host.view
         guard view.superview !== container, view.window == nil || container.window != nil else { return }
         view.frame = container.bounds; view.autoresizingMask = [.flexibleWidth,.flexibleHeight]; container.addSubview(view)
+    }
+}
+
+struct BlindBoxBodyWebView: UIViewRepresentable {
+    @ObservedObject var model: AppModel
+    let entry: VaultEntry
+    let text: String
+    @Environment(\.colorScheme) private var colorScheme
+
+    func makeUIView(context: Context) -> UIView {
+        let container = UIView()
+        container.backgroundColor = .clear
+        attach(container)
+        return container
+    }
+
+    func updateUIView(_ container: UIView, context: Context) {
+        let host = EditorHost.preview
+        host.appearance = colorScheme == .light ? "light" : "dark"
+        attach(container)
+        host.setPreview(entry:entry,text:text,model:model)
+    }
+
+    private func attach(_ container: UIView) {
+        let view = EditorHost.preview.view
+        guard view.superview !== container, view.window == nil || container.window != nil else { return }
+        view.frame = container.bounds
+        view.autoresizingMask = [.flexibleWidth,.flexibleHeight]
+        container.addSubview(view)
     }
 }
 

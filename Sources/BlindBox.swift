@@ -6,11 +6,11 @@ struct BlindBoxCard: Equatable {
     let moduleName: String
     let tags: [String]
     let ageLabel: String
-    let excerpt: String
+    let rawText: String
     let totalCandidates: Int
 
     static func == (lhs: BlindBoxCard, rhs: BlindBoxCard) -> Bool {
-        lhs.entry.relativePath == rhs.entry.relativePath && lhs.excerpt == rhs.excerpt
+        lhs.entry.relativePath == rhs.entry.relativePath && lhs.rawText == rhs.rawText
     }
 }
 
@@ -67,34 +67,8 @@ enum BlindBoxPicker {
         return sorted.first { $0.relativePath != previousPath } ?? sorted.first
     }
 
-    static func extractExcerpt(from url: URL, title: String, root: URL?) -> String {
-        guard let raw = try? VaultFileIO.readMarkdown(at:url,allowedRoot:root) else { return "" }
-        let normalized = raw.replacingOccurrences(of:"\r\n",with:"\n")
-        var lines = normalized.components(separatedBy:"\n")
-        if lines.first?.trimmingCharacters(in:.whitespaces) == "---" {
-            if let endIdx = lines.dropFirst().firstIndex(where: { $0.trimmingCharacters(in:.whitespaces) == "---" }) {
-                lines = Array(lines[(endIdx + 1)...])
-            }
-        }
-        var picked: [String] = []
-        var skippedFirstHeading = false
-        for line in lines {
-            let trimmed = line.trimmingCharacters(in:.whitespaces)
-            if trimmed.isEmpty { continue }
-            if !skippedFirstHeading && trimmed.hasPrefix("# ") {
-                skippedFirstHeading = true
-                let heading = trimmed.dropFirst(2).trimmingCharacters(in:.whitespaces)
-                if heading == title || heading.caseInsensitiveCompare(title) == .orderedSame { continue }
-            }
-            if trimmed == "---" || trimmed == "***" || trimmed.hasPrefix("```") { continue }
-            if trimmed.hasPrefix("![[") || trimmed.hasPrefix("![") { continue }
-            let clean = cleanMarkdownLine(trimmed)
-            if !clean.isEmpty {
-                picked.append(clean)
-                if picked.count >= 14 { break }
-            }
-        }
-        return picked.joined(separator:"\n")
+    static func readBody(from url: URL, root: URL?) -> String {
+        (try? VaultFileIO.readMarkdown(at:url,allowedRoot:root)) ?? ""
     }
 
     static func ageText(for date: Date?) -> String {
@@ -104,24 +78,6 @@ enum BlindBoxPicker {
         if days < 30 { return "\(days) 天前" }
         if days < 365 { return "\(days / 30) 个月前" }
         return "\(days / 365) 年前"
-    }
-
-    private static func cleanMarkdownLine(_ line: String) -> String {
-        var s = line
-        while s.hasPrefix("#") || s.hasPrefix(">") || s.hasPrefix(" ") {
-            if s.hasPrefix("#") { s.removeFirst() }
-            else if s.hasPrefix(">") { s.removeFirst() }
-            else if s.hasPrefix(" ") { s.removeFirst() }
-        }
-        if s.hasPrefix("[!") && s.contains("]") {
-            if let close = s.firstIndex(of:"]") {
-                s = String(s[s.index(after:close)...]).trimmingCharacters(in:.whitespaces)
-            }
-        }
-        s = s.replacingOccurrences(of:"**",with:"")
-            .replacingOccurrences(of:"__",with:"")
-            .replacingOccurrences(of:"`",with:"")
-        return s.trimmingCharacters(in:.whitespaces)
     }
 
     private static func dailySeed() -> UInt64 {
@@ -158,18 +114,26 @@ struct BlindBoxCardView: View {
     @State private var emptyRock = false
 
     var body: some View {
-        VStack(alignment:.leading,spacing:16) {
+        VStack(alignment:.leading,spacing:0) {
             HStack(spacing:8) {
                 Image(systemName:"shippingbox")
                     .font(.system(size:13,weight:.medium))
                     .foregroundStyle(accent)
                 if let card {
-                    Text(card.moduleName.isEmpty ? card.ageLabel : "\(card.ageLabel) · \(card.moduleName)")
+                    Text(card.ageLabel)
                         .font(.system(size:12,weight:.medium))
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    ForEach(card.tags,id:\.self) { tag in
+                        Text(tag)
+                            .font(.system(size:11,weight:.medium))
+                            .foregroundStyle(accent)
+                            .padding(.horizontal,8)
+                            .padding(.vertical,3)
+                            .background(accent.opacity(0.11),in:Capsule())
+                            .lineLimit(1)
+                    }
                 }
-                Spacer()
+                Spacer(minLength:4)
                 Button { onClose() } label: {
                     Image(systemName:"xmark")
                         .font(.system(size:11.5,weight:.semibold))
@@ -179,6 +143,9 @@ struct BlindBoxCardView: View {
                 }
                 .buttonStyle(.plain)
             }
+            .padding(.horizontal,20)
+            .padding(.top,18)
+            .padding(.bottom,10)
 
             if loading && card == nil {
                 HStack {
@@ -186,48 +153,47 @@ struct BlindBoxCardView: View {
                     ProgressView().padding(.vertical,36)
                     Spacer()
                 }
+                .frame(maxHeight:.infinity)
             } else if let card {
+                #if os(iOS)
+                BlindBoxBodyWebView(model:model,entry:card.entry,text:card.rawText)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                    .rotation3DEffect(.degrees(flipAngle),axis:(x:0,y:1,z:0),perspective:0.55)
+                #else
                 ScrollView(.vertical,showsIndicators:false) {
-                    VStack(alignment:.leading,spacing:14) {
+                    VStack(alignment:.leading,spacing:12) {
                         Text(card.title)
                             .font(.editorial(21,weight:.semibold))
                             .foregroundStyle(Color.ink)
                             .fixedSize(horizontal:false,vertical:true)
-
-                        if !card.tags.isEmpty {
-                            HStack(spacing:6) {
-                                ForEach(card.tags,id:\.self) { tag in
-                                    Text(tag)
-                                        .font(.system(size:11.5,weight:.medium))
-                                        .foregroundStyle(accent)
-                                        .padding(.horizontal,9)
-                                        .padding(.vertical,4)
-                                        .background(accent.opacity(0.11),in:Capsule())
-                                }
+                        if !card.rawText.isEmpty {
+                            if let attr = try? AttributedString(markdown:card.rawText,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) {
+                                Text(attr)
+                                    .font(.editorial(14.5))
+                                    .foregroundStyle(Color.ink.opacity(0.86))
+                                    .lineSpacing(6)
+                                    .fixedSize(horizontal:false,vertical:true)
+                                    .frame(maxWidth:.infinity,alignment:.leading)
+                            } else {
+                                Text(card.rawText)
+                                    .font(.editorial(14.5))
+                                    .foregroundStyle(Color.ink.opacity(0.86))
+                                    .lineSpacing(6)
+                                    .fixedSize(horizontal:false,vertical:true)
+                                    .frame(maxWidth:.infinity,alignment:.leading)
                             }
                         }
-
-                        if !card.excerpt.isEmpty {
-                            Text(card.excerpt)
-                                .font(.editorial(15))
-                                .foregroundStyle(Color.ink.opacity(0.84))
-                                .lineSpacing(6.5)
-                                .fixedSize(horizontal:false,vertical:true)
-                                .frame(maxWidth:.infinity,alignment:.leading)
-                        }
                     }
-                    .frame(maxWidth:.infinity,alignment:.leading)
-                    .padding(.vertical,2)
+                    .padding(.horizontal,20)
+                    .padding(.vertical,6)
                 }
-                #if os(iOS)
-                .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-                #else
-                .frame(minHeight:160,maxHeight:340,alignment:.topLeading)
-                #endif
+                .frame(minHeight:180,maxHeight:340,alignment:.topLeading)
                 .id(flipID)
                 .rotation3DEffect(.degrees(flipAngle),axis:(x:0,y:1,z:0),perspective:0.55)
-                .transition(.opacity.combined(with:.scale(scale:0.95)))
+                .transition(.opacity.combined(with:.scale(scale:0.97)))
+                #endif
 
+                Divider().overlay(Color.faint)
                 HStack(spacing:10) {
                     Button {
                         #if os(iOS)
@@ -264,7 +230,8 @@ struct BlindBoxCardView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                .padding(.top,4)
+                .padding(.horizontal,20)
+                .padding(.vertical,14)
             } else {
                 Image(systemName:"shippingbox")
                     .font(.system(size:34,weight:.ultraLight))
@@ -272,11 +239,10 @@ struct BlindBoxCardView: View {
                     .rotationEffect(.degrees(emptyRock ? 6 : -6))
                     .animation(.easeInOut(duration:1.4).repeatForever(autoreverses:true),value:emptyRock)
                     .onAppear { emptyRock = true }
-                    .frame(maxWidth:.infinity)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
                     .padding(.vertical,38)
             }
         }
-        .padding(22)
         .background(Color.canvas)
         .onAppear {
             if card == nil { draw(excluding:nil) }
@@ -308,8 +274,8 @@ struct BlindBoxCardView: View {
         BlindBoxPicker.markSeen(entry.relativePath)
         loading = true
         Task.detached(priority:.userInitiated) {
-            let excerpt = BlindBoxPicker.extractExcerpt(from:entry.url,title:title,root:root)
-            let next = BlindBoxCard(entry:entry,title:title,moduleName:moduleName,tags:dirParts,ageLabel:ageLabel,excerpt:excerpt,totalCandidates:count)
+            let rawText = BlindBoxPicker.readBody(from:entry.url,root:root)
+            let next = BlindBoxCard(entry:entry,title:title,moduleName:moduleName,tags:dirParts,ageLabel:ageLabel,rawText:rawText,totalCandidates:count)
             await MainActor.run {
                 flipAngle = -14
                 withAnimation(.spring(response:0.32,dampingFraction:0.74)) {
