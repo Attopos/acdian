@@ -223,31 +223,6 @@ struct IOSLauncherView: View {
         return result
     }
 
-    private func moduleItemCount(_ module: PageModule) -> Int? {
-        guard let index = model.index else { return nil }
-        if module.kind == .books {
-            let prefix = BookStore.folderPath + "/"
-            let count = index.files.filter {
-                $0.relativePath.hasPrefix(prefix) && BookStore.bookExtensions.contains($0.ext)
-            }.count
-            return count > 0 ? count : nil
-        }
-        if module.kind == .attachments {
-            let prefix = module.folder + "/"
-            let count = index.files.filter {
-                $0.relativePath.hasPrefix(prefix)
-                    && !$0.relativePath.hasPrefix(BookStore.folderPath + "/")
-                    && MediaKinds.images.contains($0.ext)
-            }.count
-            return count > 0 ? count : nil
-        }
-        let prefix = module.folder + "/"
-        let count = index.files.filter {
-            $0.relativePath.hasPrefix(prefix) && $0.ext == "md" && !$0.name.hasPrefix(".")
-        }.count
-        return count > 0 ? count : nil
-    }
-
     @ViewBuilder
     private func compactResumeStrip(_ target: ResumeTarget) -> some View {
         Button {
@@ -313,35 +288,27 @@ struct IOSLauncherView: View {
     }
 
     private func compactFeaturedCard(_ module: PageModule) -> some View {
-        let count = moduleItemCount(module)
-        return Button {
+        Button {
             model.enterModule(module.id)
         } label: {
-            VStack(alignment:.leading,spacing:14) {
-                HStack(alignment:.top) {
-                    Image(systemName:ModuleStyle.symbol(module.icon))
-                        .font(.system(size:17,weight:.semibold))
-                        .foregroundStyle(ModuleStyle.glyph(module.color))
-                        .frame(width:36,height:36)
-                        .background(ModuleStyle.glyph(module.color).opacity(0.14),in:RoundedRectangle(cornerRadius:10,style:.continuous))
-                    Spacer(minLength:4)
-                    if let count {
-                        Text("\(count)")
-                            .font(.system(size:12.5,weight:.medium).monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                }
+            VStack(alignment:.leading,spacing:10) {
+                Image(systemName:ModuleStyle.symbol(module.icon))
+                    .font(.system(size:16,weight:.semibold))
+                    .foregroundStyle(ModuleStyle.glyph(module.color))
+                    .frame(width:32,height:32)
+                    .background(ModuleStyle.glyph(module.color).opacity(0.14),in:RoundedRectangle(cornerRadius:9,style:.continuous))
                 Text(module.name)
-                    .font(.system(size:15,weight:.semibold))
+                    .font(.system(size:14.5,weight:.semibold))
                     .foregroundStyle(Color.ink)
-                    .lineLimit(2)
-                    .fixedSize(horizontal:false,vertical:true)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                     .frame(maxWidth:.infinity,alignment:.leading)
             }
-            .padding(14)
-            .frame(maxWidth:.infinity,minHeight:104,alignment:.topLeading)
-            .background(Color.wash,in:RoundedRectangle(cornerRadius:16,style:.continuous))
-            .overlay(RoundedRectangle(cornerRadius:16,style:.continuous).strokeBorder(Color.faint,lineWidth:0.8))
+            .padding(.horizontal,14)
+            .padding(.vertical,12)
+            .frame(maxWidth:.infinity,minHeight:82,maxHeight:82,alignment:.leading)
+            .background(Color.wash,in:RoundedRectangle(cornerRadius:15,style:.continuous))
+            .overlay(RoundedRectangle(cornerRadius:15,style:.continuous).strokeBorder(Color.faint,lineWidth:0.8))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -351,50 +318,41 @@ struct IOSLauncherView: View {
     }
 
     private func compactModuleGroup(_ modules: [PageModule]) -> some View {
-        VStack(spacing:0) {
-            ForEach(Array(modules.enumerated()),id:\.element.id) { idx, module in
-                let count = moduleItemCount(module)
+        let gridColumns = [
+            GridItem(.flexible(),spacing:10,alignment:.top),
+            GridItem(.flexible(),spacing:10,alignment:.top)
+        ]
+        return LazyVGrid(columns:gridColumns,spacing:10) {
+            ForEach(modules) { module in
                 Button {
                     model.enterModule(module.id)
                 } label: {
-                    HStack(spacing:12) {
+                    HStack(spacing:10) {
                         Image(systemName:ModuleStyle.symbol(module.icon))
-                            .font(.system(size:14,weight:.medium))
+                            .font(.system(size:13.5,weight:.medium))
                             .foregroundStyle(ModuleStyle.glyph(module.color))
-                            .frame(width:30,height:30)
+                            .frame(width:28,height:28)
                             .background(ModuleStyle.glyph(module.color).opacity(0.14),in:RoundedRectangle(cornerRadius:8,style:.continuous))
                         Text(module.name)
-                            .font(.system(size:15,weight:.medium))
+                            .font(.system(size:14,weight:.medium))
                             .foregroundStyle(Color.ink)
-                            .lineLimit(1)
-                        Spacer(minLength:8)
-                        if let count {
-                            Text("\(count)")
-                                .font(.system(size:13).monospacedDigit())
-                                .foregroundStyle(.tertiary)
-                        }
-                        Image(systemName:"chevron.right")
-                            .font(.system(size:11.5,weight:.semibold))
-                            .foregroundStyle(.quaternary)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.88)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength:0)
                     }
-                    .padding(.horizontal,14)
-                    .padding(.vertical,11)
+                    .padding(.horizontal,12)
+                    .frame(maxWidth:.infinity,minHeight:54,maxHeight:54,alignment:.leading)
+                    .background(Color.wash,in:RoundedRectangle(cornerRadius:14,style:.continuous))
+                    .overlay(RoundedRectangle(cornerRadius:14,style:.continuous).strokeBorder(Color.faint,lineWidth:0.8))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .opacity(module.hidden ? 0.45 : 1)
                 .contextMenu { moduleContextMenu(module) }
                 .accessibilityIdentifier("module-" + module.folder)
-
-                if idx < modules.count - 1 {
-                    Divider()
-                        .overlay(Color.faint)
-                        .padding(.leading,56)
-                }
             }
         }
-        .background(Color.wash,in:RoundedRectangle(cornerRadius:16,style:.continuous))
-        .overlay(RoundedRectangle(cornerRadius:16,style:.continuous).strokeBorder(Color.faint,lineWidth:0.8))
     }
 
     @ViewBuilder
