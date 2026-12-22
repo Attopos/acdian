@@ -235,6 +235,8 @@
     r.setProperty('--ac-font', p.font || '"Songti SC", Georgia, serif');
     r.setProperty('--ac-font-size', (p.fontSize || 18) + 'px');
     r.setProperty('--ac-line-height', String(p.lineHeight || 1.92));
+    var latinLH = (!p.lineHeight || Math.abs(p.lineHeight - 1.92) < 0.01) ? 1.70 : p.lineHeight;
+    r.setProperty('--ac-latin-line-height', String(latinLH));
     r.setProperty('--ac-letter-spacing', (p.letterSpacing || 0) + 'em');
     r.setProperty('--ac-para-gap', (p.paragraphSpacing || 1.02) + 'em');
     r.setProperty('--ac-margin-x', (p.margin || 86) + 'px');
@@ -1097,7 +1099,7 @@
       colW = Math.max(180, (usable - gap) / 2);
       frameW = colW * 2 + gap;
     } else if (vw < 740) {
-      var mobileMargin = baseMargin <= 70 ? 24 : (baseMargin >= 120 ? 52 : 36);
+      var mobileMargin = baseMargin <= 70 ? 18 : (baseMargin >= 120 ? 36 : 22);
       padX = mobileMargin;
       colW = Math.max(180, vw - padX * 2);
       gap = 40;

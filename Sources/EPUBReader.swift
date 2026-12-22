@@ -114,9 +114,9 @@ enum EPUBFontFamily: String, CaseIterable, Codable, Identifiable {
     }
     var cssStack: String {
         switch self {
-        case .songti: return "\"Iowan Old Style\", \"New York\", \"Charter\", Georgia, \"ACSongti\", \"Songti SC\", \"STSong\", \"Noto Serif CJK SC\", \"PingFang SC\", serif"
-        case .mincho: return "\"Charter\", \"Iowan Old Style\", \"New York\", Georgia, \"ACSongti\", \"Songti SC\", \"PingFang SC\", serif"
-        case .kaiti: return "\"Palatino\", \"Baskerville\", \"ACKaiti\", \"Kaiti SC\", \"STKaiti\", \"BiauKai\", \"PingFang SC\", serif"
+        case .songti: return "Georgia, \"Iowan Old Style\", \"New York\", \"Charter\", \"ACSongti\", \"Songti SC\", \"STSong\", \"Noto Serif CJK SC\", \"PingFang SC\", serif"
+        case .mincho: return "Georgia, \"Charter\", \"Iowan Old Style\", \"New York\", \"ACSongti\", \"Songti SC\", \"PingFang SC\", serif"
+        case .kaiti: return "\"Palatino\", \"Baskerville\", Georgia, \"ACKaiti\", \"Kaiti SC\", \"STKaiti\", \"BiauKai\", \"PingFang SC\", serif"
         case .pingfang: return "-apple-system, \"SF Pro Text\", \"PingFang SC\", \"Hiragino Sans GB\", BlinkMacSystemFont, sans-serif"
         case .yuanti: return "\"SF Pro Rounded\", -apple-system, \"ACYuanti\", \"Yuanti SC\", \"STYuanti-SC-Regular\", \"PingFang SC\", sans-serif"
         }

@@ -160,14 +160,14 @@ html.ac-lang-latin .ac-flow blockquote {
   font-weight: 400 !important;
   -webkit-text-stroke: 0 !important;
   letter-spacing: 0 !important;
-  line-height: max(1.42, calc(var(--ac-line-height) * 0.85)) !important;
+  word-spacing: 0 !important;
+  line-height: var(--ac-latin-line-height, 1.70) !important;
+  text-align: left !important;
   font-kerning: normal;
   font-variant-ligatures: common-ligatures;
   text-rendering: optimizeLegibility;
-  -webkit-hyphens: auto !important;
-  hyphens: auto !important;
-  -webkit-hyphenate-limit-lines: 2;
-  -webkit-hyphenate-limit-chars: 6 3 2;
+  -webkit-hyphens: none !important;
+  hyphens: none !important;
   word-break: normal !important;
   overflow-wrap: break-word;
   hanging-punctuation: first allow-end;
@@ -176,8 +176,8 @@ html.ac-lang-latin .ac-flow blockquote {
   widows: 2 !important;
 }
 html.ac-lang-latin .ac-flow p {
-  margin: 0 0 calc(var(--ac-para-gap) * 0.62) 0 !important;
-  text-indent: var(--ac-latin-indent, 1.25em) !important;
+  margin: 0 0 calc(var(--ac-para-gap) * 0.72) 0 !important;
+  text-indent: var(--ac-latin-indent, 0) !important;
 }
 html.ac-lang-latin .ac-flow section.ac-chapter > p:first-of-type,
 html.ac-lang-latin .ac-flow h1 + p,
