@@ -1,4 +1,4 @@
-import { EditorState, EditorSelection, StateField, StateEffect, Compartment, Transaction, Prec, findClusterBreak } from '@codemirror/state';
+import { EditorState, EditorSelection, StateField, StateEffect, Compartment, Facet, Transaction, Prec, findClusterBreak } from '@codemirror/state';
 import { EditorView, ViewPlugin, Decoration, WidgetType, keymap, placeholder, drawSelection, BlockType } from '@codemirror/view';
 import { history, historyKeymap, defaultKeymap, indentWithTab, undo, redo } from '@codemirror/commands';
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
@@ -18,7 +18,8 @@ import { configureRichText, codeLanguages, codeHighlight, codeHead, codeFolded, 
 
 const metadata = { currentPath: '', documentID: '', tabID: '', title: '', pageTitle: '', editable: true, resetToken: null, language:'en' };
 const post = message => window.webkit?.messageHandlers?.acdian?.postMessage({...message,documentID:metadata.documentID});
-let rawSource = '', lastSource = '', lineBreak = '\n', applyingExternal = false, revision = 0;
+let rawSource = '', lastSource = '', lineBreak = '\n', applyingExternal = false, revision = 0, pendingDiskRefresh = null;
+const commentsPluginFacet = Facet.define({combine: v => v[0] ?? null});
 const insertions = new Set();
 let rawSnapshots = new Map();
 const editability = new Compartment();
@@ -54,14 +55,10 @@ function paintDateStamp(text){
 }
 const typedTitle=()=>titleBlock.textContent.replace(/\s+/g,' ').trim();
 function titleParts(title){
-  const tags=[];
-  const rest=title.replace(/【([^【】]*)】/g,(match,inner)=>{const tag=inner.trim();if(!tag)return match;if(!tags.includes(tag))tags.push(tag);return ' ';}).replace(/\s+/g,' ').trim();
-  return {tags,rest};
+  return {tags:[],rest:String(title||'')};
 }
 function paintTitle(){
-  const {tags,rest}=titleParts(metadata.pageTitle);
-  if(!tags.length){titleBlock.textContent=metadata.pageTitle;return;}
-  titleBlock.replaceChildren(...tags.map(tag=>{const chip=document.createElement('span');chip.className='cm-title-tag';chip.contentEditable='false';chip.textContent=tag;return chip;}),document.createTextNode(rest));
+  titleBlock.textContent=metadata.pageTitle;
 }
 function showTitle(force){
   if(force||document.activeElement!==titleBlock)paintTitle();
@@ -99,7 +96,6 @@ titleBlock.addEventListener('paste',event=>{
   event.preventDefault();
   document.execCommand('insertText',false,text.replace(/\s*[\r\n]+\s*/g,' '));
 });
-titleBlock.addEventListener('focus',()=>{if(titleBlock.querySelector('.cm-title-tag')){titleBlock.textContent=metadata.pageTitle;const caret=getSelection();caret.selectAllChildren(titleBlock);caret.collapseToEnd();}});
 titleBlock.addEventListener('blur',()=>{if(!typedTitle()||typedTitle()===metadata.pageTitle)paintTitle();post({type:'titleEnded',currentPath:metadata.currentPath});});
 const localeExtensions=()=>{
   const strings=messagesForLanguage(metadata.language);
@@ -421,7 +417,7 @@ class BlockWidget extends WidgetType {
     holder.addEventListener('mousedown',event=>{
       if(event.metaKey||event.ctrlKey||!metadata.editable||event.target.closest?.('a,details')) return;
       const from=view.posAtDOM(holder);
-      event.preventDefault(); view.dispatch({selection:{anchor:from,head:Math.min(from+this.source.length,view.state.doc.length)}}); view.focus();
+      event.preventDefault(); view.dispatch({selection:{anchor:from,head:Math.min(from+(holder.dataset.source||this.source).length,view.state.doc.length)}}); view.focus();
     }); return spacedBlock(holder);
   }
   updateDOM(dom) {
@@ -1365,13 +1361,24 @@ function guardHiddenFrontMatter(view) {
 function removeBlockPrefix(view) {
   const {state}=view,range=state.selection.main;
   if(state.readOnly||!range.empty||state.selection.ranges.length!==1||inCode(state,range.head))return false;
-  const line=state.doc.lineAt(range.head),prefix=/^(?: {0,3}#{1,6}[ \t]+| {0,3}(?:>[ \t]+)+(?:\[![\w-]+(?:\|[^\]\n]*)?\][+-]?[ \t]*)?)/.exec(line.text);
-  if(prefix&&range.head<=line.from+prefix[0].length){view.dispatch({changes:{from:line.from,to:line.from+prefix[0].length},selection:{anchor:line.from},userEvent:'delete.backward'});return true;}
-  return false;
+  const line=state.doc.lineAt(range.head),prefix=calloutHeader.exec(line.text)||/^(?: {0,3}#{1,6}[ \t]+| {0,3}(?:>[ \t]+)+(?:\[![\w-]+(?:\|[^\]\n]*)?\][+-]?[ \t]*)?)/.exec(line.text);
+  if(!prefix)return false;
+  const prefixEnd=line.from+prefix[0].length;
+  if(range.head>syntaxAfter(state,prefixEnd))return false;
+  let delFrom=line.from;
+  if(line.number>1&&/^[ \t]*>/.test(line.text)&&!calloutHeader.test(line.text)) {
+    const prev=state.doc.line(line.number-1);
+    let calloutEmpty=false;
+    state.field(liveField).between(prev.from,prev.from,(_a,_b,d)=>{if(/(?:^| )cm-callout-empty(?: |$)/.test(d.spec.class||''))calloutEmpty=true;});
+    const hasMoreQuote=line.number<state.doc.lines&&/^[ \t]*>/.test(state.doc.line(line.number+1).text);
+    if(calloutEmpty&&!hasMoreQuote)delFrom=prev.from;
+  }
+  const anchor=delFrom+Math.max(0,range.head-prefixEnd);
+  view.dispatch({changes:{from:delFrom,to:prefixEnd},selection:{anchor},userEvent:'delete.backward'});return true;
 }
 function visiblePrefixEnd(state,pos) {
   if(inCode(state,pos))return null;
-  const line=state.doc.lineAt(pos),prefix=/^(?: {0,3}#{1,6}[ \t]+| {0,3}(?:>[ \t]+)+(?:\[![\w-]+(?:\|[^\]\n]*)?\][+-]?[ \t]*|\s*[-+*]\s+\[[ xX]\]\s*|\s*(?:[-+*]|\d+[.)])\s+)?|\s*[-+*]\s+\[[ xX]\]\s*|\s*(?:[-+*]|\d+[.)])\s+)/.exec(line.text);
+  const line=state.doc.lineAt(pos),prefix=calloutHeader.exec(line.text)||/^(?: {0,3}#{1,6}[ \t]+| {0,3}(?:>[ \t]+)+(?:\[![\w-]+(?:\|[^\]\n]*)?\][+-]?[ \t]*|\s*[-+*]\s+\[[ xX]\]\s*|\s*(?:[-+*]|\d+[.)])\s+)?|\s*[-+*]\s+\[[ xX]\]\s*|\s*(?:[-+*]|\d+[.)])\s+)/.exec(line.text);
   return prefix?line.from+prefix[0].length:null;
 }
 const hiddenMark=decoration=>!/cm-caret-anchor/.test(decoration.spec.class||'');
@@ -1403,6 +1410,16 @@ function trappedBoundaryLine(state,line) {
   state.field(liveField).between(line.from,line.from,(_a,_b,d)=>{if(/cm-table-row/.test(d.spec.class||''))table=true;});
   return table;
 }
+function allHiddenAfter(state,lineNum) {
+  if(lineNum>=state.doc.lines)return false;
+  for(let n=lineNum+1;n<=state.doc.lines;n++)if(!hiddenSourceLine(state,state.doc.line(n)))return false;
+  return true;
+}
+function allHiddenBefore(state,lineNum,topNum) {
+  if(lineNum<=topNum)return false;
+  for(let n=topNum;n<lineNum;n++)if(!hiddenSourceLine(state,state.doc.line(n)))return false;
+  return true;
+}
 function verticalStep(view,forward,extend) {
   const {state}=view;
   if(state.selection.ranges.length!==1)return false;
@@ -1418,16 +1435,17 @@ function verticalStep(view,forward,extend) {
     view.dispatch({selection:EditorSelection.create([extend?EditorSelection.range(range.anchor,pos,goal):EditorSelection.cursor(pos,0,undefined,goal)]),scrollIntoView:true,userEvent:'select'});
     return true;
   }
-  if(!extend&&range.empty&&!state.readOnly&&next.head===range.head){
-    if(forward&&from===state.doc.lines){
-      const lastLine=state.doc.line(from);
-      if(trappedBoundaryLine(state,lastLine)||findAtomicBlock(state,lastLine.to,lastLine.to)){
+  if(!extend&&range.empty&&!state.readOnly){
+    if(forward){
+      const trailingHidden=allHiddenAfter(state,from);
+      if((next.head===range.head&&from===state.doc.lines&&(trappedBoundaryLine(state,state.doc.line(from))||findAtomicBlock(state,state.doc.line(from).to,state.doc.line(from).to)))||(trailingHidden&&(next.head===range.head||to>from))){
         view.dispatch({changes:{from:state.doc.length,insert:'\n'},selection:EditorSelection.cursor(state.doc.length+1),scrollIntoView:true,userEvent:'input'});
         return true;
       }
-    } else if(!forward&&!metadata.pageTitle){
+    } else if(!metadata.pageTitle){
       const topLine=state.doc.lineAt(firstVisiblePos(state.doc));
-      if(from===topLine.number&&(trappedBoundaryLine(state,topLine)||findAtomicBlock(state,topLine.from,topLine.from))){
+      const leadingHidden=allHiddenBefore(state,from,topLine.number);
+      if((next.head===range.head&&from===topLine.number&&(trappedBoundaryLine(state,topLine)||findAtomicBlock(state,topLine.from,topLine.from)))||(leadingHidden&&(next.head===range.head||to<from))){
         view.dispatch({changes:{from:topLine.from,insert:'\n'},selection:EditorSelection.cursor(topLine.from),scrollIntoView:true,userEvent:'input'});
         return true;
       }
@@ -1440,6 +1458,13 @@ function stepCaret(view,forward,extend) {
   if(state.selection.ranges.length!==1)return false;
   const range=state.selection.main;
   if(!extend&&!range.empty)return false;
+  if(forward&&!extend&&range.empty&&!state.readOnly){
+    const cur=state.doc.lineAt(range.head);
+    if(range.head===cur.to&&allHiddenAfter(state,cur.number)){
+      view.dispatch({changes:{from:state.doc.length,insert:'\n'},selection:EditorSelection.cursor(state.doc.length+1),scrollIntoView:true,userEvent:'input'});
+      return true;
+    }
+  }
   let pos=range.head;
   for(let step=0;step<8;step++) {
     let next=view.moveByChar(EditorSelection.cursor(pos),forward).head;
@@ -1532,8 +1557,12 @@ function deleteDivider(view,forward) {
   const line=state.doc.lineAt(range.head);
   let divider=false;const tree=ensureSyntaxTree(state,Math.min(state.doc.length,line.to+256),30)||syntaxTree(state);
   tree.iterate({from:line.from,to:line.to,enter(node){if(node.name==='HorizontalRule'||node.name==='ThematicBreak')divider=true;}});
-  if(!divider)return false;
-  view.dispatch({changes:{from:line.from,to:line.to},selection:{anchor:line.from},userEvent:forward?'delete.forward':'delete.backward'});return true;
+  if(divider){view.dispatch({changes:{from:line.from,to:line.to},selection:{anchor:line.from},userEvent:forward?'delete.forward':'delete.backward'});return true;}
+  if(!forward&&range.head===line.from&&line.number>1){
+    const prev=state.doc.line(line.number-1);
+    if(dividerLine(state,prev)){view.dispatch({changes:{from:prev.from,to:line.from},selection:{anchor:prev.from},userEvent:'delete.backward'});return true;}
+  }
+  return false;
 }
 function deleteAroundBold(view,forward) {
   const {state}=view,range=state.selection.main;
@@ -1541,7 +1570,8 @@ function deleteAroundBold(view,forward) {
   const delimiters=state.field(boldDelimiterField);let cursor=range.head,crossed=false;
   for(;;) {
     let adjacent=null;
-    delimiters.between(Math.max(0,cursor-1),Math.min(state.doc.length,cursor+1),(from,to)=>{
+    delimiters.between(Math.max(0,cursor-1),Math.min(state.doc.length,cursor+1),(from,to,mark)=>{
+      if(mark.spec.kind==='prefix')return;
       if(forward?from<=cursor&&to>cursor:from<cursor&&to>=cursor)adjacent={from,to};
     });
     if(!adjacent)break;
@@ -1559,6 +1589,14 @@ function deleteAroundBold(view,forward) {
   });
   if(emptyPair){from=emptyPair.boldFrom;to=emptyPair.boldTo;}
   if(!crossed&&!emptyPair)return false;
+  if(!forward){const pEnd=visiblePrefixEnd(state,range.head);if(pEnd!==null&&from<pEnd)return false;}
+  if(inTable(state,range.head)){
+    const slice=state.sliceDoc(from,to);
+    if(slice.includes('|')||slice.includes('\n'))return false;
+    let hitsTable=false;
+    state.field(liveField).between(from,to,(bFrom,bTo,d)=>{if(bFrom<to&&bTo>from&&/cm-table-syntax/.test(d.spec.class||''))hitsTable=true;});
+    if(hitsTable)return false;
+  }
   const changes=state.changes({from,to});
   view.dispatch({changes,selection:EditorSelection.cursor(changes.mapPos(range.head,-1)),scrollIntoView:true,userEvent:forward?'delete.forward':'delete.backward'});
   return true;
@@ -1574,7 +1612,7 @@ const boldDelimiterField=StateField.define({
   provide:field=>[
     EditorView.decorations.from(field),
     EditorView.atomicRanges.of(view=>view.state.field(field)),
-    keymap.of([{key:'Backspace',run:view=>guardHiddenFrontMatter(view)||codeBlockEdge(view,false)||deleteDivider(view,false)||selectAtomicBlock(view,false)||removeBlockPrefix(view)||deleteAroundBold(view,false)||joinAcrossSeparator(view,false)},{key:'Delete',run:view=>codeBlockEdge(view,true)||deleteDivider(view,true)||selectAtomicBlock(view,true)||deleteAroundBold(view,true)||joinAcrossSeparator(view,true)}])
+    keymap.of([{key:'Backspace',run:view=>deleteDivider(view,false)||guardHiddenFrontMatter(view)||codeBlockEdge(view,false)||selectAtomicBlock(view,false)||simpleListBackspace(view)||removeBlockPrefix(view)||deleteAroundBold(view,false)||joinAcrossSeparator(view,false)},{key:'Delete',run:view=>codeBlockEdge(view,true)||deleteDivider(view,true)||selectAtomicBlock(view,true)||deleteAroundBold(view,true)||joinAcrossSeparator(view,true)}])
   ]
 });
 
@@ -1582,7 +1620,7 @@ function simpleListEnter(view) {
   const range=view.state.selection.main;if(!range.empty)return false;
   if(inCode(view.state,range.head))return false;
   const line=view.state.doc.lineAt(range.head);
-  if(/^\s*(?:>\s?)+$/.test(line.text)&&range.head===line.to)return leaveEmptyBlock(view,line);
+  if(/^\s*(?:>[ \t]*)+$/.test(line.text)&&range.head===line.to)return leaveEmptyBlock(view,line);
   const match=/^((?: {0,3}(?:>[ \t]+)+)?\s*)([-+*]|\d+[.)])\s+(?:\[([ xX])\]\s*)?/.exec(line.text);
   if(!match||range.head<line.from+match[0].length)return false;
   if(!line.text.slice(match[0].length).trim()){
@@ -1629,12 +1667,39 @@ function codeBlockEdge(view,forward) {
   const {state}=view,range=state.selection.main;
   if(state.readOnly||state.selection.ranges.length!==1||!range.empty)return false;
   const tree=ensureSyntaxTree(state,Math.min(state.doc.length,range.head+16384),35)||syntaxTree(state);
-  let block=null;
-  for(let node=tree.resolveInner(range.head,forward?-1:1);node;node=node.parent)if(node.name==='FencedCode'){block=node;break;}
-  if(!block)return false;
+  const fencedAt=(pos,side)=>{for(let node=tree.resolveInner(pos,side);node;node=node.parent)if(node.name==='FencedCode')return node;return null;};
+  const line=state.doc.lineAt(range.head);
+  let block=fencedAt(range.head,forward?-1:1);
+  if(!block){
+    if(!forward&&range.head===line.from&&line.number>1){
+      const prev=state.doc.line(line.number-1),adj=hiddenSourceLine(state,prev)?fencedAt(prev.from,1):null;
+      if(!adj)return false;
+      const first=state.doc.lineAt(adj.from),last=state.doc.lineAt(adj.to),close=adj.lastChild;
+      if(close?.name!=='CodeMark'||state.doc.lineAt(close.from).number!==last.number||last.number!==prev.number||last.number<=first.number)return false;
+      if(last.number===first.number+1){
+        view.dispatch({changes:{from:first.from,to:line.from},selection:{anchor:first.from},scrollIntoView:true,userEvent:'delete.backward'});
+        return true;
+      }
+      view.dispatch({selection:EditorSelection.cursor(state.doc.line(last.number-1).to),scrollIntoView:true,userEvent:'select'});
+      return true;
+    }
+    if(forward&&range.head===line.to&&line.number<state.doc.lines){
+      const next=state.doc.line(line.number+1),adj=hiddenSourceLine(state,next)?fencedAt(next.from,1):null;
+      if(!adj)return false;
+      const first=state.doc.lineAt(adj.from),last=state.doc.lineAt(adj.to),close=adj.lastChild;
+      if(first.number!==next.number||close?.name!=='CodeMark'||state.doc.lineAt(close.from).number!==last.number||last.number<=first.number)return false;
+      if(last.number===first.number+1){
+        const hasBelow=last.number<state.doc.lines;
+        view.dispatch({changes:{from:hasBelow?next.from:line.to,to:hasBelow?last.to+1:last.to},selection:{anchor:line.to},scrollIntoView:true,userEvent:'delete.forward'});
+        return true;
+      }
+      view.dispatch({selection:EditorSelection.cursor(state.doc.line(first.number+1).from),scrollIntoView:true,userEvent:'select'});
+      return true;
+    }
+    return false;
+  }
   const first=state.doc.lineAt(block.from),last=state.doc.lineAt(block.to),close=block.lastChild;
   if(close?.name!=='CodeMark'||state.doc.lineAt(close.from).number!==last.number||last.number<=first.number)return false;
-  const line=state.doc.lineAt(range.head);
   const edge=forward?line.number===last.number-1&&range.head===line.to:line.number===first.number+1&&range.head===line.from;
   if(!edge)return false;
   if(state.doc.sliceString(state.doc.line(first.number+1).from,state.doc.line(last.number-1).to).trim())return true;
@@ -1668,7 +1733,7 @@ function formatSpans(state,pos) {
 }
 function splitFormatting(view) {
   const {state}=view,range=state.selection.main;
-  if(state.readOnly||state.selection.ranges.length!==1||!range.empty||view.composing||inCode(state,range.head))return false;
+  if(state.readOnly||state.selection.ranges.length!==1||!range.empty||view.composing||inCode(state,range.head)||inTable(state,range.head))return false;
   const line=state.doc.lineAt(range.head);
   if(/^\s*(?:[-+*]|\d+[.)])\s/.test(line.text)||/^ {0,3}>/.test(line.text))return false;
   const spans=formatSpans(state,range.head).filter(span=>span.boldFrom>=line.from&&span.boldTo<=line.to);
@@ -1687,15 +1752,21 @@ function splitFormatting(view) {
   return true;
 }
 function simpleListBackspace(view) {
-  const range=view.state.selection.main;if(!range.empty)return false;
-  if(inCode(view.state,range.head))return false;
-  const line=view.state.doc.lineAt(range.head),match=/^((?: {0,3}(?:>[ \t]+)+)?\s*)(?:[-+*]|\d+[.)])\s+(?:\[[ xX]\]\s*)?/.exec(line.text);
-  if(!match||range.head!==line.from+match[0].length)return false;
-  view.dispatch({changes:{from:line.from,to:range.head,insert:match[1]},selection:{anchor:line.from+match[1].length},userEvent:'delete.backward'});return true;
+  const {state}=view,range=state.selection.main;if(state.readOnly||!range.empty||state.selection.ranges.length!==1)return false;
+  if(inCode(state,range.head))return false;
+  const line=state.doc.lineAt(range.head),match=/^((?: {0,3}(?:>[ \t]+)+)?\s*)(?:[-+*]|\d+[.)])\s+(?:\[[ xX]\]\s*)?/.exec(line.text);
+  if(!match)return false;
+  const prefixEnd=line.from+match[0].length;
+  if(range.head>syntaxAfter(state,prefixEnd))return false;
+  const anchor=line.from+match[1].length+Math.max(0,range.head-prefixEnd);
+  view.dispatch({changes:{from:line.from,to:prefixEnd,insert:match[1]},selection:{anchor},userEvent:'delete.backward'});return true;
 }
 function inCode(state,pos){for(let node=syntaxTree(state).resolveInner(pos,-1);node;node=node.parent)if(node.name==='FencedCode'||node.name==='CodeBlock')return true;return false;}
-function extensions() {return [
-  boundaryCaretFilter,EditorView.scrollMargins.of(view=>{const height=view.scrollDOM.clientHeight;return {top:Math.min(56,height*.08),bottom:Math.min(96,height*.12)};}),history(),drawSelection({drawRangeCursor:false}),EditorView.lineWrapping,markdown({extensions:[GFM,cjkEmphasis,frontMatterExt],codeLanguages}),codeHighlight,syntaxHighlighting(defaultHighlightStyle),folding,windowField,windowTracker,boldDelimiterField,inputBlankField,tableWidthField,codePrefs,comments({post,path:()=>metadata.currentPath}),liveField,dividerCaret,tableSelectionFilter,tableColumnResize,tableAddControls,formatSelectionFilter,listClickFilter,leftBlankFilter,emptiedLineFilter,blankSelectionFilter,blockPrefixReplaceFilter,blankTypingFilter,blankTypingComposition,
+function inTable(state,pos){for(let node=syntaxTree(state).resolveInner(pos,-1);node;node=node.parent)if(node.name==='Table')return true;return false;}
+function extensions() {
+  const commentsExt=comments({post,path:()=>metadata.currentPath}),commentsPlugin=commentsExt.find(ext=>ext instanceof ViewPlugin);
+  return [
+  boundaryCaretFilter,EditorView.scrollMargins.of(view=>{const height=view.scrollDOM.clientHeight;return {top:Math.min(56,height*.08),bottom:Math.min(96,height*.12)};}),history(),drawSelection({drawRangeCursor:false}),EditorView.lineWrapping,markdown({extensions:[GFM,cjkEmphasis,frontMatterExt],codeLanguages}),codeHighlight,syntaxHighlighting(defaultHighlightStyle),folding,windowField,windowTracker,boldDelimiterField,inputBlankField,tableWidthField,codePrefs,commentsExt,...(commentsPlugin?[commentsPluginFacet.of(commentsPlugin)]:[]),liveField,dividerCaret,tableSelectionFilter,tableColumnResize,tableAddControls,formatSelectionFilter,listClickFilter,leftBlankFilter,emptiedLineFilter,blankSelectionFilter,blockPrefixReplaceFilter,blankTypingFilter,blankTypingComposition,
   slashCommands({image:()=>post({type:'pickImage',currentPath:metadata.currentPath}),template:()=>post({type:'openCommands',query:'template:',currentPath:metadata.currentPath})}),tablePaste,editorExtras(post,()=>metadata.currentPath),formatToolbar(),touchInput(post),compositionEndWatcher,Prec.highest(keymap.of([{key:'Enter',run:view=>editSelectedBlock(view)||enterAbove(view)||splitFormatting(view)},{key:'Mod-a',run:selectBodyAll}])),markdownInput(),
   localization.of(localeExtensions()),
   editability.of([EditorView.editable.of(metadata.editable),EditorState.readOnly.of(!metadata.editable)]),
@@ -1705,6 +1776,10 @@ function extensions() {return [
     if(!applyingExternal&&(update.selectionSet||update.docChanged))scheduleCodeCaretVisible();
     if(applyingExternal)return;
     if(update.docChanged){for(const tr of update.transactions)if(tr.docChanged){applyRawChanges(tr);revision++;}lastSource=rawSource;const selection=update.state.selection.main;post({type:'change',text:rawSource,currentPath:metadata.currentPath,revision,selectionAnchor:selection.anchor,selectionHead:selection.head});}
+    if(pendingDiskRefresh&&!update.view.composing&&update.transactions.some(tr=>tr.effects.some(e=>e.is(compositionDone)))){
+      const pending=pendingDiskRefresh;pendingDiskRefresh=null;
+      queueMicrotask(()=>{if(!view.composing&&pending.path===metadata.currentPath&&pending.documentID===metadata.documentID&&pending.base===rawSource)refreshFromDisk(pending.text);});
+    }
   }),
   EditorView.domEventHandlers({paste(event){const data=event.clipboardData;if(!metadata.editable||!data||!(data.files?.length||[...data.types].includes('Files')))return false;event.preventDefault();post({type:'paste',currentPath:metadata.currentPath});return true;}}),
   EditorView.domEventHandlers({click(event,view){
@@ -1920,7 +1995,9 @@ function installDocument(text,remembered,savedComments) {
   scheduleCodeWidths();
   setTimeout(scheduleCodeWidths,60);
 }
-function refreshFromDisk(text) {
+function refreshFromDisk(text,base) {
+  if(view.composing){pendingDiskRefresh={text,base:base??rawSource,path:metadata.currentPath,documentID:metadata.documentID};return;}
+  pendingDiskRefresh=null;
   const next=canonical(text),current=view.state.doc.toString();
   applyingExternal=true;
   if(next!==current)view.dispatch({changes:lineChanges(current,next),annotations:Transaction.addToHistory.of(false)});
@@ -1955,6 +2032,8 @@ function lineChanges(a,b) {
 }
 window.acdianSetDocument=payload=>{
   const previousPath=metadata.currentPath,previousToken=metadata.resetToken,previousDocument=metadata.documentID,previousTab=metadata.tabID;
+  const switchingDoc=(typeof payload.documentID==='string'&&payload.documentID!==previousDocument)||(typeof payload.currentPath==='string'&&payload.currentPath!==previousPath);
+  if(switchingDoc){const cp=view.state.facet(commentsPluginFacet);if(cp)view.plugin(cp)?.save?.();pendingDiskRefresh=null;}
   if(typeof payload.currentPath==='string')metadata.currentPath=payload.currentPath;
   if(typeof payload.documentID==='string')metadata.documentID=payload.documentID;
   if(typeof payload.tabID==='string')metadata.tabID=payload.tabID;
@@ -1976,8 +2055,8 @@ window.acdianSetDocument=payload=>{
   if(switched&&previousDocument)stashSession(previousTab,previousPath);
   if(Array.isArray(payload.openTabs))for(const id of [...sessions.keys()])if(!payload.openTabs.includes(id))sessions.delete(id);
   const hasText=typeof payload.text==='string';
-  if(hasText&&payload.refresh&&!switched&&previousPath===metadata.currentPath){if(payload.refresh.base===rawSource)refreshFromDisk(payload.text);if(filesUpdated)view.dispatch({effects:vaultFilesEffect.of(null)});}
-  else if(hasText&&(switched||payload.text!==rawSource||(!metadata.documentID&&previousPath!==metadata.currentPath)||previousToken!==metadata.resetToken)){installDocument(payload.text,switched?payload.view:null,payload.comments);if(switched&&previousDocument)animatePageTurn();}
+  if(hasText&&payload.refresh&&!switched&&previousPath===metadata.currentPath){if(payload.refresh.base===rawSource)refreshFromDisk(payload.text,payload.refresh.base);if(filesUpdated)view.dispatch({effects:vaultFilesEffect.of(null)});}
+  else if(hasText&&(switched||payload.text!==rawSource||(!metadata.documentID&&previousPath!==metadata.currentPath)||previousToken!==metadata.resetToken)){pendingDiskRefresh=null;installDocument(payload.text,switched?payload.view:null,payload.comments);if(switched&&previousDocument)animatePageTurn();}
   else view.dispatch({effects:[editability.reconfigure([EditorView.editable.of(metadata.editable),EditorState.readOnly.of(!metadata.editable)]),localization.reconfigure(localeExtensions()),...(filesUpdated?[vaultFilesEffect.of(null)]:[])]});
   paintDateStamp(hasText?payload.text:rawSource);
   if(!switched&&typeof payload.commentsReload==='string')view.dispatch({effects:reloadComments(view.state,payload.commentsReload),annotations:Transaction.addToHistory.of(false)});

@@ -92,11 +92,11 @@ function tableAt(state,pos) {
   for(const side of [1,-1])for(let node=tree.resolveInner(clamped,side);node;node=node.parent)if(node.name==='Table')return modelFor(state,node.node);
   return null;
 }
-function locate(state,pos,preferredColumn=0) {
+function locate(state,pos,preferredColumn=0,direction=1) {
   const table=tableAt(state,pos);if(!table)return null;
   const line=state.doc.lineAt(clamp(pos,0,state.doc.length));
   let row=table.rows.find(candidate=>candidate.line.number===line.number);
-  if(!row&&line.number===table.separator.line.number)row=table.rows[1]||table.rows[0];
+  if(!row&&line.number===table.separator.line.number)row=direction<0?table.rows[0]:(table.rows[1]||table.rows[0]);
   if(!row)return null;
   if(line.number===table.separator.line.number)return {table,row,cell:row.cells[Math.min(preferredColumn,row.cells.length-1)]};
   let cell=row.cells[0],distance=Infinity;
@@ -146,9 +146,16 @@ export function tableDecorations(state,tree) {
 export const tableSelectionFilter=EditorState.transactionFilter.of(transaction=>{
   if(transaction.docChanged||!transaction.selection||transaction.newSelection.ranges.length!==1||!transaction.newSelection.main.empty)return transaction;
   const state=transaction.state,pos=transaction.newSelection.main.head;
-  const old=locate(transaction.startState,transaction.startState.selection.main.head);
-  const context=locate(state,pos,old?.cell.index||0);
+  const prevHead=transaction.startState.selection.main.head;
+  const direction=pos<prevHead?-1:1;
+  const old=locate(transaction.startState,prevHead);
+  const context=locate(state,pos,old?.cell.index||0,direction);
   if(!context)return transaction;
+  const line=state.doc.lineAt(clamp(pos,0,state.doc.length));
+  if(line.number===context.table.separator.line.number&&direction>0&&!context.table.rows[1]) {
+    const exitPos=context.table.separator.line.number<state.doc.lines?state.doc.line(context.table.separator.line.number+1).from:context.table.rows[0].cells.at(-1).contentTo;
+    return exitPos===pos?transaction:[transaction,{selection:EditorSelection.cursor(exitPos),sequential:true}];
+  }
   const target=clamp(pos,context.cell.contentFrom,context.cell.contentTo);
   return target===pos?transaction:[transaction,{selection:EditorSelection.cursor(target),sequential:true}];
 });
@@ -208,8 +215,8 @@ function eraseSelection(view,context) {
   const {range,table}=context;
   if(range.empty||range.from<table.from||range.to>table.to)return false;
   const start=locate(view.state,range.from),end=locate(view.state,range.to);
-  if(!start||!end||start.table!==table||end.table!==table)return false;
-  if(start.row===end.row&&start.cell===end.cell&&range.from>=start.cell.contentFrom&&range.to<=start.cell.contentTo)return false;
+  if(!start||!end||start.table.from!==table.from||end.table.from!==table.from)return false;
+  if(start.row.from===end.row.from&&start.cell.rawFrom===end.cell.rawFrom&&range.from>=start.cell.contentFrom&&range.to<=start.cell.contentTo)return false;
   const changes=[];
   for(const row of table.rows)for(const cell of row.cells) {
     const from=Math.max(range.from,cell.contentFrom),to=Math.min(range.to,cell.contentTo);
@@ -222,15 +229,46 @@ function isRowBlank(state,row) {
   return row.cells.every(cell=>!state.doc.sliceString(cell.contentFrom,cell.contentTo).replace(/[\s\u200B-\u200D\uFEFF\u00A0]/g,''));
 }
 function protectDelete(view,forward) {
-  const context=selectedContext(view);if(!context||view.state.readOnly)return false;
-  if(!context.range.empty)return eraseSelection(view,context);
-  const boundary=forward?context.cell.contentTo:context.cell.contentFrom;
-  if(!forward&&!context.row.header&&isRowBlank(view.state,context.row)&&context.range.head<=context.cell.contentTo) {
-    const rowIndex=context.table.rows.indexOf(context.row);
-    if(rowIndex>0)return deleteRow(view,context.table,rowIndex);
+  if(view.composing||view.state.readOnly||view.state.selection.ranges.length!==1)return false;
+  const range=view.state.selection.main;
+  const context=locate(view.state,range.head);
+  if(!context) {
+    if(!range.empty)return false;
+    const line=view.state.doc.lineAt(range.head);
+    if(!forward&&range.head===line.from&&line.number>1) {
+      const prevTable=tableAt(view.state,line.from-1);
+      if(prevTable) {
+        const target=prevTable.rows.at(-1).cells.at(-1).contentTo;
+        if(!line.text.trim()) {
+          view.dispatch({changes:{from:line.from-1,to:line.to,insert:''},selection:EditorSelection.cursor(target),scrollIntoView:true,userEvent:'delete.backward'});
+          return true;
+        }
+        return select(view,target);
+      }
+    }
+    if(forward&&range.head===line.to&&line.number<view.state.doc.lines) {
+      const nextTable=tableAt(view.state,line.to+1);
+      if(nextTable)return select(view,nextTable.rows[0].cells[0].contentFrom);
+    }
+    return false;
   }
-  if(forward?context.range.head<boundary:context.range.head>boundary)return false;
-  const next=neighboring(context,forward?1:-1);
+  const full={...context,range};
+  if(!range.empty)return eraseSelection(view,full);
+  if(isRowBlank(view.state,context.row)) {
+    if(!context.row.header) {
+      const rowIndex=context.table.rows.indexOf(context.row);
+      if(rowIndex>0)return deleteRow(view,context.table,rowIndex);
+    } else if(context.table.rows.length===1) {
+      return deleteRow(view,context.table,0);
+    } else if(context.table.rows.every(r=>isRowBlank(view.state,r))) {
+      const change={...tableLines(view.state,context.table),insert:''};
+      view.dispatch({changes:change,selection:EditorSelection.cursor(change.from),scrollIntoView:true,userEvent:'delete.table-row'});
+      view.focus();return true;
+    }
+  }
+  const boundary=forward?context.cell.contentTo:context.cell.contentFrom;
+  if(forward?range.head<boundary:range.head>boundary)return false;
+  const next=neighboring(full,forward?1:-1);
   return next?select(view,forward?next.contentFrom:next.contentTo):true;
 }
 function insertPipe(view) {
@@ -653,7 +691,7 @@ export function parseClipboardTable(html,plain,win=globalThis) {
   return null;
 }
 
-export const tablePaste=EditorView.domEventHandlers({
+const tablePasteHandler=EditorView.domEventHandlers({
   paste(event,view) {
     const data=event.clipboardData;
     if(!data||!view.state.facet(EditorView.editable)||view.state.readOnly)return false;
@@ -661,18 +699,41 @@ export const tablePaste=EditorView.domEventHandlers({
     const range=view.state.selection.main;
     if(view.state.selection.ranges.length!==1)return false;
     const html=data.getData('text/html')||'',plain=data.getData('text/plain')||'';
+    let inInlineCode=false;
     for(let node=syntaxTree(view.state).resolveInner(range.from,-1);node;node=node.parent) {
-      if(['FencedCode','CodeBlock','InlineCode'].includes(node.name))return false;
+      if(['FencedCode','CodeBlock'].includes(node.name))return false;
+      if(node.name==='InlineCode')inInlineCode=true;
       if(node.name==='Table') {
-        if(!plain||!/[\r\n|]/.test(plain))return false;
         const start=locate(view.state,range.from),end=range.empty?start:locate(view.state,range.to);
-        if(!start||!end||start.table.from!==end.table.from||start.cell.contentFrom!==end.cell.contentFrom||range.from<start.cell.contentFrom||range.to>start.cell.contentTo)return false;
+        if(!start||!end||start.table.from!==end.table.from)return false;
+        const multiCell=start.row.from!==end.row.from||start.cell.rawFrom!==end.cell.rawFrom;
+        if(!plain||(!multiCell&&!/[\r\n|]/.test(plain)))return false;
+        if(!multiCell&&(range.from<start.cell.contentFrom||range.to>start.cell.contentTo))return false;
         event.preventDefault();
-        const insert=escapePipes(plain.replace(/\r?\n/g,'<br>'));
+        const insert=escapePipes(plain.replace(/\r\n|\r|\n/g,'<br>'));
+        if(multiCell) {
+          const changes=[];
+          let inserted=false;
+          for(const row of start.table.rows)for(const cell of row.cells) {
+            const cFrom=Math.max(range.from,cell.contentFrom),cTo=Math.min(range.to,cell.contentTo);
+            if(!inserted&&row.from===start.row.from&&cell.rawFrom===start.cell.rawFrom) {
+              const insFrom=clamp(range.from,cell.contentFrom,cell.contentTo);
+              const insTo=clamp(range.to,insFrom,cell.contentTo);
+              changes.push({from:insFrom,to:insTo,insert});
+              inserted=true;
+            } else if(cFrom<cTo) {
+              changes.push({from:cFrom,to:cTo});
+            }
+          }
+          if(!inserted)changes.unshift({from:start.cell.contentFrom,to:start.cell.contentFrom,insert});
+          view.dispatch({changes,selection:EditorSelection.cursor(changes[0].from+insert.length),scrollIntoView:true,userEvent:'input.paste'});
+          return true;
+        }
         view.dispatch({changes:{from:range.from,to:range.to,insert},selection:EditorSelection.cursor(range.from+insert.length),scrollIntoView:true,userEvent:'input.paste'});
         return true;
       }
     }
+    if(inInlineCode)return false;
     if(!html.includes('<table')&&!html.includes('<TABLE')&&!plain.includes('\t'))return false;
     const md=parseClipboardTable(html,plain,view.dom.ownerDocument.defaultView||globalThis);
     if(!md)return false;
@@ -685,5 +746,41 @@ export const tablePaste=EditorView.domEventHandlers({
     return true;
   }
 });
+
+const tableInputHandler=EditorView.inputHandler.of((view,from,to,text)=>{
+  if(!view.state.facet(EditorView.editable)||view.state.readOnly)return false;
+  const start=locate(view.state,from);if(!start)return false;
+  const end=from===to?start:locate(view.state,to);
+  if(!end||start.table.from!==end.table.from)return false;
+  const multiCell=from!==to&&(start.row.from!==end.row.from||start.cell.rawFrom!==end.cell.rawFrom);
+  if(multiCell) {
+    const insert=escapePipes(text);
+    const changes=[];
+    let inserted=false;
+    for(const row of start.table.rows)for(const cell of row.cells) {
+      const cFrom=Math.max(from,cell.contentFrom),cTo=Math.min(to,cell.contentTo);
+      if(!inserted&&row.from===start.row.from&&cell.rawFrom===start.cell.rawFrom) {
+        const insFrom=clamp(from,cell.contentFrom,cell.contentTo);
+        const insTo=clamp(to,insFrom,cell.contentTo);
+        changes.push({from:insFrom,to:insTo,insert});
+        inserted=true;
+      } else if(cFrom<cTo) {
+        changes.push({from:cFrom,to:cTo});
+      }
+    }
+    if(!inserted)changes.unshift({from:start.cell.contentFrom,to:start.cell.contentFrom,insert});
+    view.dispatch({changes,selection:EditorSelection.cursor(changes[0].from+insert.length),scrollIntoView:true,userEvent:'input.type'});
+    return true;
+  }
+  if(text.includes('|')&&from>=start.cell.contentFrom&&to<=start.cell.contentTo) {
+    const insert=escapePipes(text);
+    if(insert===text)return false;
+    view.dispatch({changes:{from,to,insert},selection:EditorSelection.cursor(from+insert.length),scrollIntoView:true,userEvent:'input.type'});
+    return true;
+  }
+  return false;
+});
+
+export const tablePaste=[tablePasteHandler,tableInputHandler];
 
 export const tableTest={appendColumn,deleteRow,deleteColumn,moveRow,moveColumn,alignColumn,insertRowAt,insertColumnAt,parseClipboardTable,models};

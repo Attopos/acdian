@@ -470,6 +470,7 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
       this.promptBox.hidden=true;
     });
     input.addEventListener('keydown',event=>{
+      if(event.isComposing||event.keyCode===229)return;
       if(event.key==='Escape'){event.preventDefault();this.promptBox.hidden=true;}
       else if(event.key==='Enter'&&(event.metaKey||event.ctrlKey)){event.preventDefault();save.click();}
     });
@@ -647,6 +648,11 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     card.input.parentElement.dataset.time=strings.justNow;
     card.input.setAttribute('aria-label',card.input.placeholder);
     if(document.activeElement!==card.input)card.input.value=this.drafts.get(thread.id)||'';
+    const activeEditor=card.dom.querySelector('.cm-comment-editor');
+    if(this.editing?.thread===thread.id&&activeEditor&&(document.activeElement===activeEditor||activeEditor.contains(document.activeElement))) {
+      autosize(card.input);
+      return;
+    }
     const items=[];
     for(const reply of thread.replies) {
       const parsed=splitAuthor(reply.text);
