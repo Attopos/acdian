@@ -322,7 +322,7 @@ struct SettingsSheet: View {
             Form {
                 Section {
                     HStack {
-                        Label(model.localized("外观"),systemImage:"circle.lefthalf.filled")
+                        settingsLabel(model.localized("外观"),systemImage:"circle.lefthalf.filled")
                         Spacer()
                         HStack(spacing:2) {
                             ForEach(AppAppearance.allCases) { option in
@@ -337,7 +337,7 @@ struct SettingsSheet: View {
                                         .background(selected ? Color.acPink.opacity(0.14) : .clear,in:RoundedRectangle(cornerRadius:7,style:.continuous))
                                         .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.borderless)
                                 .accessibilityLabel(model.localized(option.title))
                             }
                         }
@@ -348,12 +348,12 @@ struct SettingsSheet: View {
                     Picker(selection:$model.language) {
                         ForEach(AppLanguage.allCases) { Text($0.name).tag($0) }
                     } label: {
-                        Label(model.localized("语言"),systemImage:"globe")
+                        settingsLabel(model.localized("语言"),systemImage:"globe")
                     }
                     .pickerStyle(.menu)
 
                     HStack {
-                        Label(model.localized("图标"),systemImage:"app.badge")
+                        settingsLabel(model.localized("图标"),systemImage:"app.badge")
                         Spacer()
                         HStack(spacing:8) {
                             ForEach(AppIconStyle.allCases) { style in
@@ -373,7 +373,7 @@ struct SettingsSheet: View {
                                     .padding(2)
                                     .overlay(RoundedRectangle(cornerRadius:7,style:.continuous).strokeBorder(selected ? Color.acPink : .clear,lineWidth:1.5))
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.borderless)
                                 .accessibilityLabel(model.localized(style.title))
                             }
                         }
@@ -398,7 +398,7 @@ struct SettingsSheet: View {
                     LabeledContent {
                         Text(isCloud ? "iCloud Drive" : model.localized("本机"))
                     } label: {
-                        Label("iCloud",systemImage:isCloud ? "icloud" : "icloud.slash")
+                        settingsLabel("iCloud",systemImage:isCloud ? "icloud" : "icloud.slash")
                     }
                 }
             }
@@ -414,6 +414,17 @@ struct SettingsSheet: View {
                     Button(model.localized("好")) { dismiss() }
                 }
             }
+        }
+    }
+
+    private func settingsLabel(_ title: String, systemImage: String) -> some View {
+        HStack(spacing:10) {
+            Image(systemName:systemImage)
+                .font(.system(size:15,weight:.medium))
+                .foregroundStyle(Color.acPink)
+                .frame(width:22,alignment:.center)
+            Text(title)
+                .foregroundStyle(Color.ink)
         }
     }
 
