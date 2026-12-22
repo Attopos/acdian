@@ -3,9 +3,57 @@ import UIKit
 import WebKit
 import Metal
 
-final class IOSEPUBNativeWebView: WKWebView {
+final class IOSEPUBNativeWebView: WKWebView, UIEditMenuInteractionDelegate {
     var highlightActionTitle = "Highlight"
+    var copyActionTitle = "Copy"
+    var deleteHighlightActionTitle = "Delete"
     var onHighlightAction: (() -> Void)?
+    var onDeleteHighlightAction: ((String) -> Void)?
+    private var highlightEditMenu: UIEditMenuInteraction?
+    private var activeHighlightMenu: (id: String, text: String)?
+
+    override init(frame: CGRect, configuration: WKWebViewConfiguration) {
+        super.init(frame:frame,configuration:configuration)
+        let interaction = UIEditMenuInteraction(delegate:self)
+        addInteraction(interaction)
+        self.highlightEditMenu = interaction
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) not supported")
+    }
+
+    func presentHighlightMenu(id: String, text: String, at point: CGPoint) {
+        activeHighlightMenu = (id, text)
+        let clampedX = min(max(24,point.x),max(24,bounds.width - 24))
+        let clampedY = min(max(44,point.y),max(44,bounds.height - 44))
+        let config = UIEditMenuConfiguration(identifier:id as NSString,sourcePoint:CGPoint(x:clampedX,y:clampedY))
+        highlightEditMenu?.presentEditMenu(with:config)
+    }
+
+    func dismissHighlightMenu() {
+        activeHighlightMenu = nil
+        highlightEditMenu?.dismissMenu()
+    }
+
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration, suggestedActions: [UIMenuElement]) -> UIMenu? {
+        guard let hl = activeHighlightMenu else { return nil }
+        let copyAction = UIAction(title:copyActionTitle,image:UIImage(systemName:"doc.on.doc")) { [weak self] _ in
+            if !hl.text.isEmpty { UIPasteboard.general.string = hl.text }
+            UIImpactFeedbackGenerator(style:.light).impactOccurred()
+            self?.activeHighlightMenu = nil
+        }
+        let deleteAction = UIAction(title:deleteHighlightActionTitle,image:UIImage(systemName:"trash"),attributes:.destructive) { [weak self] _ in
+            UIImpactFeedbackGenerator(style:.medium).impactOccurred()
+            self?.onDeleteHighlightAction?(hl.id)
+            self?.activeHighlightMenu = nil
+        }
+        return UIMenu(children:[copyAction,deleteAction])
+    }
+
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, willDismissMenuFor configuration: UIEditMenuConfiguration, animator: any UIEditMenuInteractionAnimating) {
+        activeHighlightMenu = nil
+    }
 
     override func buildMenu(with builder: any UIMenuBuilder) {
         super.buildMenu(with:builder)
@@ -144,8 +192,13 @@ struct IOSEPUBWebView: UIViewRepresentable {
 
         let host = IOSEPUBHostView(configuration:config)
         host.webView.highlightActionTitle = uiLabels["highlight"] ?? "Highlight"
+        host.webView.copyActionTitle = uiLabels["copy"] ?? "Copy"
+        host.webView.deleteHighlightActionTitle = uiLabels["delete"] ?? "Delete"
         host.webView.onHighlightAction = { [weak wv = host.webView] in
             wv?.evaluateJavaScript("window.acdianEpubHighlightSelection && window.acdianEpubHighlightSelection()")
+        }
+        host.webView.onDeleteHighlightAction = { [weak coord = context.coordinator] id in
+            coord?.parent.onHighlightDelete(id)
         }
         host.webView.navigationDelegate = context.coordinator
         host.webView.scrollView.isScrollEnabled = prefs.layout == .scroll
@@ -165,6 +218,7 @@ struct IOSEPUBWebView: UIViewRepresentable {
 
         let tap = UITapGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.handleTap(_:)))
         tap.delegate = context.coordinator
+        tap.cancelsTouchesInView = false
         tap.require(toFail:pan)
         host.addGestureRecognizer(tap)
 
@@ -186,6 +240,8 @@ struct IOSEPUBWebView: UIViewRepresentable {
         c.schemeHandler?.bookTitle = book.title
         c.schemeHandler?.uiLabels = uiLabels
         host.webView.highlightActionTitle = uiLabels["highlight"] ?? "Highlight"
+        host.webView.copyActionTitle = uiLabels["copy"] ?? "Copy"
+        host.webView.deleteHighlightActionTitle = uiLabels["delete"] ?? "Delete"
         host.webView.scrollView.isScrollEnabled = prefs.layout == .scroll
         host.webView.scrollView.bounces = prefs.layout == .scroll
 
@@ -296,6 +352,7 @@ struct IOSEPUBWebView: UIViewRepresentable {
         private let pageHaptic = UIImpactFeedbackGenerator(style:.light)
 
         private var isReady = false
+        private var hasActiveSelection = false
         private var pendingSafeArea: (CGFloat, CGFloat)?
         private var curlSessionID = 0
         private var lastReportedPage = 0
@@ -438,6 +495,8 @@ struct IOSEPUBWebView: UIViewRepresentable {
             loadedBookKey = key
             pendingJumpAfterReady = (initialJump.elementID != nil || initialJump.highlightID != nil) ? initialJump : nil
             isReady = false
+            hasActiveSelection = false
+            (webView as? IOSEPUBNativeWebView)?.dismissHighlightMenu()
             latestAnchor = nil
             latestFraction = nil
             lastHotCenter = -1
@@ -542,6 +601,7 @@ struct IOSEPUBWebView: UIViewRepresentable {
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            if hasActiveSelection { return false }
             if let pan = gestureRecognizer as? UIPanGestureRecognizer {
                 guard parent.prefs.layout != .scroll else { return false }
                 let vel = pan.velocity(in:hostView)
@@ -589,6 +649,7 @@ struct IOSEPUBWebView: UIViewRepresentable {
 
             switch gr.state {
             case .began:
+                (webView as? IOSEPUBNativeWebView)?.dismissHighlightMenu()
                 let forward = vx <= 0
                 let wasActive = (activePan != nil) || !curlView.isHidden
                 if wasActive {
@@ -1031,10 +1092,21 @@ struct IOSEPUBWebView: UIViewRepresentable {
                 let color = EPUBHighlightColor(rawValue:body["color"] as? String ?? "pink") ?? .pink
                 let note = body["note"] as? String ?? ""
                 parent.onHighlightAdd(customID,chHref,txtAnchor,chIdx,startOff,endOff,ctxPrefix,pageNum,text,color,note)
+            case "selectionState":
+                hasActiveSelection = body["active"] as? Bool ?? false
+                if hasActiveSelection {
+                    (webView as? IOSEPUBNativeWebView)?.dismissHighlightMenu()
+                }
             case "highlightTap":
                 if let id = body["id"] as? String {
                     let text = body["text"] as? String ?? ""
-                    parent.onHighlightTap(id,text)
+                    if let nativeWebView = webView as? IOSEPUBNativeWebView {
+                        let x = body["x"] as? Double ?? Double(nativeWebView.bounds.midX)
+                        let y = body["y"] as? Double ?? Double(nativeWebView.bounds.midY)
+                        nativeWebView.presentHighlightMenu(id:id,text:text,at:CGPoint(x:x,y:y))
+                    } else {
+                        parent.onHighlightTap(id,text)
+                    }
                 }
             case "highlightDelete":
                 if let id = body["id"] as? String {

@@ -1884,12 +1884,19 @@
   }
 
   var hadActiveSelection = false;
+  function setActiveSelectionState(active) {
+    var next = !!active;
+    if (hadActiveSelection === next) return false;
+    hadActiveSelection = next;
+    post({ type: 'selectionState', active: next });
+    return true;
+  }
+
   function renderSelOverlay() {
     var sel = window.getSelection && window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
       if (state.pendingSel) hideHighlightPopover();
-      if (hadActiveSelection) {
-        hadActiveSelection = false;
+      if (setActiveSelectionState(false)) {
         renderHighlightOverlay();
       }
       return;
@@ -1897,13 +1904,12 @@
     var range = sel.getRangeAt(0);
     var startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
     if (!startEl || !startEl.closest || !startEl.closest('#ac-epub-content')) {
-      if (hadActiveSelection) {
-        hadActiveSelection = false;
+      if (setActiveSelectionState(false)) {
         renderHighlightOverlay();
       }
       return;
     }
-    hadActiveSelection = true;
+    setActiveSelectionState(true);
     var jumped = false;
     if (state.prefs.layout !== 'scroll' && els.frame) {
       var rr = range.getBoundingClientRect();
@@ -1936,6 +1942,7 @@
     var info = chapterOffsetsForRange(s.getRangeAt(0));
     if (!info || !info.text.trim().length) return false;
     s.removeAllRanges();
+    setActiveSelectionState(false);
     clearSelOverlay();
     hideHighlightPopover();
     post({
@@ -2301,12 +2308,26 @@
         var hid = mark.getAttribute('data-hl-id');
         if (hid) {
           e.stopPropagation();
-          if ('ontouchstart' in window) {
+          if ('ontouchstart' in window || (navigator.maxTouchPoints && navigator.maxTouchPoints > 0)) {
             var hlText = '';
             for (var k = 0; k < state.highlights.length; k++) {
               if (state.highlights[k].id === hid) { hlText = state.highlights[k].text || ''; break; }
             }
-            post({ type: 'highlightTap', id: hid, text: hlText });
+            var rect = mark.getBoundingClientRect();
+            var lineRects = mark.getClientRects ? mark.getClientRects() : [];
+            var anchorX = rect.left + rect.width * 0.5;
+            var anchorY = rect.top;
+            if (typeof e.clientX === 'number' && typeof e.clientY === 'number') {
+              for (var li = 0; li < lineRects.length; li++) {
+                var lr = lineRects[li];
+                if (e.clientY >= lr.top - 8 && e.clientY <= lr.bottom + 8) {
+                  anchorX = Math.max(lr.left, Math.min(lr.right, e.clientX));
+                  anchorY = lr.top;
+                  break;
+                }
+              }
+            }
+            post({ type: 'highlightTap', id: hid, text: hlText, x: anchorX, y: anchorY });
           } else {
             showExistingHighlightPopover(hid, mark.getBoundingClientRect(), false);
           }
