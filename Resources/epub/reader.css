@@ -46,8 +46,8 @@ html.ac-mode-scroll #ac-epub-frame {
   box-sizing: border-box;
   font-family: var(--ac-font) !important;
   font-size: var(--ac-font-size) !important;
-  font-weight: 500;
-  -webkit-text-stroke: 0.16px currentColor;
+  font-weight: 400;
+  -webkit-text-stroke: 0;
   line-height: var(--ac-line-height) !important;
   letter-spacing: var(--ac-letter-spacing) !important;
   text-align: var(--ac-align) !important;
@@ -137,7 +137,7 @@ html.ac-mode-scroll .ac-chapter {
   margin: 0 0 var(--ac-para-gap) 0 !important;
   padding: 0 !important;
   font-size: var(--ac-font-size) !important;
-  font-weight: 500 !important;
+  font-weight: 400 !important;
   line-height: var(--ac-line-height) !important;
   letter-spacing: var(--ac-letter-spacing) !important;
   text-indent: var(--ac-indent) !important;
@@ -149,8 +149,8 @@ html.ac-mode-scroll .ac-chapter {
   line-break: strict;
 }
 html.ac-bold .ac-flow, html.ac-bold .ac-flow p, html.ac-bold .ac-flow li {
-  font-weight: 700 !important;
-  -webkit-text-stroke: 0.34px currentColor;
+  font-weight: 600 !important;
+  -webkit-text-stroke: 0;
 }
 html.ac-lang-latin .ac-flow,
 html.ac-lang-latin .ac-flow p,

@@ -187,7 +187,7 @@ final class EPUBFontLoader: ObservableObject {
         var rules: [String] = []
         for fam in targets {
             guard let face = fam.customFaceName, resolveLocalURL(for:fam) != nil else { continue }
-            rules.append("@font-face { font-family: \"\(face)\"; src: url(\"acdian-epub://book/__acdian_font__/\(fam.rawValue)?v=\(revision)\"); font-weight: 100 900; font-style: normal; font-display: block; }")
+            rules.append("@font-face { font-family: \"\(face)\"; src: url(\"acdian-epub://book/__acdian_font__/\(fam.rawValue)?v=\(revision)\"); font-weight: 400; font-style: normal; font-display: block; }")
         }
         return rules.joined(separator:"\n")
     }
