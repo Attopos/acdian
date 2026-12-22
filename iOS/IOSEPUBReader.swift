@@ -1559,19 +1559,33 @@ struct IOSEPUBReaderScreen: View {
         let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
         let fg: Color = isDarkTheme ? Color(white:0.92) : Color(red:0.18,green:0.15,blue:0.12)
         let stroke: Color = isDarkTheme ? Color.white.opacity(0.14) : Color.black.opacity(0.08)
-        return ZStack {
+        return HStack(spacing:10) {
+            Button {
+                (model.services as? IOSPlatformServices)?.readerStatusBarHidden = false
+                model.openBookLibrary()
+            } label: {
+                Image(systemName:"xmark")
+                    .font(.system(size:14,weight:.semibold))
+                    .foregroundStyle(fg)
+                    .frame(width:38,height:38)
+                    .background(.ultraThinMaterial,in:Circle())
+                    .overlay(Circle().strokeBorder(stroke,lineWidth:0.6))
+                    .shadow(color:.black.opacity(isDarkTheme ? 0.28 : 0.08),radius:8,y:2)
+            }
+            .buttonStyle(.plain)
+
             Text(book.title)
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(fg.opacity(0.72))
                 .lineLimit(1)
-                .padding(.horizontal,64)
+                .frame(maxWidth:.infinity,alignment:.leading)
 
-            HStack {
+            HStack(spacing:8) {
                 Button {
-                    (model.services as? IOSPlatformServices)?.readerStatusBarHidden = false
-                    model.openBookLibrary()
+                    UIImpactFeedbackGenerator(style:.light).impactOccurred()
+                    prefs.theme = isDarkTheme ? .white : .night
                 } label: {
-                    Image(systemName:"xmark")
+                    Image(systemName:isDarkTheme ? "sun.max" : "moon")
                         .font(.system(size:14,weight:.semibold))
                         .foregroundStyle(fg)
                         .frame(width:38,height:38)
@@ -1581,37 +1595,33 @@ struct IOSEPUBReaderScreen: View {
                 }
                 .buttonStyle(.plain)
 
-                Spacer()
+                Button {
+                    showSearch = true
+                } label: {
+                    Image(systemName:"magnifyingglass")
+                        .font(.system(size:14,weight:.semibold))
+                        .foregroundStyle(fg)
+                        .frame(width:38,height:38)
+                        .background(.ultraThinMaterial,in:Circle())
+                        .overlay(Circle().strokeBorder(stroke,lineWidth:0.6))
+                        .shadow(color:.black.opacity(isDarkTheme ? 0.28 : 0.08),radius:8,y:2)
+                }
+                .buttonStyle(.plain)
 
-                HStack(spacing:10) {
-                    Button {
-                        showSearch = true
-                    } label: {
-                        Image(systemName:"magnifyingglass")
+                Button {
+                    showHighlights = true
+                } label: {
+                    ZStack(alignment:.topTrailing) {
+                        Image(systemName:highlights.isEmpty ? "bookmark" : "bookmark.fill")
                             .font(.system(size:14,weight:.semibold))
-                            .foregroundStyle(fg)
+                            .foregroundStyle(highlights.isEmpty ? fg : model.accentColor)
                             .frame(width:38,height:38)
                             .background(.ultraThinMaterial,in:Circle())
                             .overlay(Circle().strokeBorder(stroke,lineWidth:0.6))
                             .shadow(color:.black.opacity(isDarkTheme ? 0.28 : 0.08),radius:8,y:2)
                     }
-                    .buttonStyle(.plain)
-
-                    Button {
-                        showHighlights = true
-                    } label: {
-                        ZStack(alignment:.topTrailing) {
-                            Image(systemName:highlights.isEmpty ? "bookmark" : "bookmark.fill")
-                                .font(.system(size:14,weight:.semibold))
-                                .foregroundStyle(highlights.isEmpty ? fg : model.accentColor)
-                                .frame(width:38,height:38)
-                                .background(.ultraThinMaterial,in:Circle())
-                                .overlay(Circle().strokeBorder(stroke,lineWidth:0.6))
-                                .shadow(color:.black.opacity(isDarkTheme ? 0.28 : 0.08),radius:8,y:2)
-                        }
-                    }
-                    .buttonStyle(.plain)
                 }
+                .buttonStyle(.plain)
             }
         }
         .padding(.horizontal,18)
@@ -2101,7 +2111,7 @@ struct IOSEPUBReaderScreen: View {
                                             .strokeBorder(on ? accent : cardBorder,lineWidth:on ? 2 : 0.8)
                                     )
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.borderless)
                             }
                         }
                         .listRowInsets(EdgeInsets(top:10,leading:12,bottom:10,trailing:12))

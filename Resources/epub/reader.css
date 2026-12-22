@@ -152,6 +152,65 @@ html.ac-bold .ac-flow, html.ac-bold .ac-flow p, html.ac-bold .ac-flow li {
   font-weight: 700 !important;
   -webkit-text-stroke: 0.34px currentColor;
 }
+html.ac-lang-latin .ac-flow,
+html.ac-lang-latin .ac-flow p,
+html.ac-lang-latin .ac-flow li,
+html.ac-lang-latin .ac-flow dd,
+html.ac-lang-latin .ac-flow blockquote {
+  font-weight: 400 !important;
+  -webkit-text-stroke: 0 !important;
+  letter-spacing: 0 !important;
+  line-height: max(1.42, calc(var(--ac-line-height) * 0.85)) !important;
+  font-kerning: normal;
+  font-variant-ligatures: common-ligatures;
+  text-rendering: optimizeLegibility;
+  -webkit-hyphens: auto !important;
+  hyphens: auto !important;
+  -webkit-hyphenate-limit-lines: 2;
+  -webkit-hyphenate-limit-chars: 6 3 2;
+  word-break: normal !important;
+  overflow-wrap: break-word;
+  hanging-punctuation: first allow-end;
+  line-break: auto;
+  orphans: 2 !important;
+  widows: 2 !important;
+}
+html.ac-lang-latin .ac-flow p {
+  margin: 0 0 calc(var(--ac-para-gap) * 0.62) 0 !important;
+  text-indent: var(--ac-latin-indent, 1.25em) !important;
+}
+html.ac-lang-latin .ac-flow section.ac-chapter > p:first-of-type,
+html.ac-lang-latin .ac-flow h1 + p,
+html.ac-lang-latin .ac-flow h2 + p,
+html.ac-lang-latin .ac-flow h3 + p,
+html.ac-lang-latin .ac-flow h4 + p,
+html.ac-lang-latin .ac-flow hr + p,
+html.ac-lang-latin .ac-flow blockquote + p,
+html.ac-lang-latin .ac-flow blockquote p {
+  text-indent: 0 !important;
+}
+html.ac-lang-latin .ac-flow h1,
+html.ac-lang-latin .ac-flow h2,
+html.ac-lang-latin .ac-flow h3,
+html.ac-lang-latin .ac-flow h4 {
+  letter-spacing: -0.012em !important;
+  line-height: 1.28 !important;
+  -webkit-hyphens: none !important;
+  hyphens: none !important;
+  margin: 0.55em 0 0.75em 0 !important;
+}
+html.ac-lang-latin .ac-flow h1 { font-size: 1.48em !important; }
+html.ac-lang-latin .ac-flow h2 { font-size: 1.24em !important; }
+html.ac-lang-latin .ac-flow em,
+html.ac-lang-latin .ac-flow i {
+  font-style: italic !important;
+}
+html.ac-lang-latin.ac-bold .ac-flow,
+html.ac-lang-latin.ac-bold .ac-flow p,
+html.ac-lang-latin.ac-bold .ac-flow li {
+  font-weight: 600 !important;
+  -webkit-text-stroke: 0 !important;
+}
 .ac-flow h1, .ac-flow h2, .ac-flow h3, .ac-flow h4, .ac-flow h5, .ac-flow h6 {
   color: var(--ac-heading) !important;
   background-color: transparent !important;

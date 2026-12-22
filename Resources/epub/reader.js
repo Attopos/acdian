@@ -239,11 +239,28 @@
     r.setProperty('--ac-para-gap', (p.paragraphSpacing || 1.02) + 'em');
     r.setProperty('--ac-margin-x', (p.margin || 86) + 'px');
     r.setProperty('--ac-indent', p.indent ? '2em' : '0');
+    r.setProperty('--ac-latin-indent', p.indent ? '1.25em' : '0');
     r.setProperty('--ac-align', p.justify ? 'justify' : 'left');
     document.documentElement.classList.toggle('ac-dark', !!p.dark);
     document.documentElement.classList.toggle('ac-bold', !!p.bold);
     document.documentElement.classList.toggle('ac-touch', 'ontouchstart' in window || !!(navigator.maxTouchPoints && navigator.maxTouchPoints > 0));
     if (els.topTitle) els.topTitle.textContent = p.bookTitle || '';
+    detectBookLanguage();
+  }
+
+  function detectBookLanguage() {
+    var raw = (els.content && els.content.textContent) ? els.content.textContent.slice(0, 3200) : '';
+    var sample = raw.trim().length > 40 ? raw : ((state.prefs && state.prefs.bookTitle) || '');
+    if (!sample) return;
+    var cjk = (sample.match(/[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/g) || []).length;
+    var latin = (sample.match(/[A-Za-z]/g) || []).length;
+    var isLatin = (raw.trim().length > 40) ? (latin > 40 && latin > cjk * 3) : (cjk === 0 && latin >= 6);
+    document.documentElement.classList.toggle('ac-lang-latin', isLatin);
+    if (isLatin) {
+      if (!document.documentElement.getAttribute('lang')) {
+        document.documentElement.setAttribute('lang', 'en');
+      }
+    }
   }
 
   function clampWideElements(container, colW) {
@@ -1422,6 +1439,7 @@
     state.windowRange = [start, end];
     state.activeChapterIndex = center;
     refreshMountedChaptersList();
+    detectBookLanguage();
     renderAllHighlights();
     layoutContentWithAnchor(anchor);
 
