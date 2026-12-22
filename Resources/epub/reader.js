@@ -242,6 +242,7 @@
     r.setProperty('--ac-align', p.justify ? 'justify' : 'left');
     document.documentElement.classList.toggle('ac-dark', !!p.dark);
     document.documentElement.classList.toggle('ac-bold', !!p.bold);
+    document.documentElement.classList.toggle('ac-touch', 'ontouchstart' in window || !!(navigator.maxTouchPoints && navigator.maxTouchPoints > 0));
     if (els.topTitle) els.topTitle.textContent = p.bookTitle || '';
   }
 
@@ -1782,6 +1783,65 @@
     return out;
   }
 
+  function activeSelectionRects(bounds) {
+    var sel = window.getSelection && window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) return [];
+    var range = sel.getRangeAt(0);
+    var startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+    if (!startEl || !startEl.closest || !startEl.closest('#ac-epub-content')) return [];
+    var raw = range.getClientRects ? range.getClientRects() : [];
+    var out = [];
+    for (var i = 0; i < raw.length; i++) {
+      var r = raw[i];
+      if (r.width < 1 || r.height < 1) continue;
+      if (r.right <= bounds.left + 1 || r.left >= bounds.right - 1) continue;
+      if (r.bottom <= bounds.top + 1 || r.top >= bounds.bottom - 1) continue;
+      out.push({
+        left: Math.max(bounds.left, r.left) - 3,
+        right: Math.min(bounds.right, r.right) + 3,
+        top: r.top,
+        bottom: r.bottom
+      });
+    }
+    return out;
+  }
+
+  function subtractSelectionRects(boxes, selRects) {
+    if (!selRects || !selRects.length) return boxes;
+    var out = [];
+    for (var i = 0; i < boxes.length; i++) {
+      var bx = boxes[i];
+      var bTop = bx.top;
+      var bBot = bx.top + bx.height;
+      var segs = [[bx.left, bx.left + bx.width]];
+      for (var j = 0; j < selRects.length; j++) {
+        var sr = selRects[j];
+        var vOverlap = Math.min(bBot, sr.bottom) - Math.max(bTop, sr.top);
+        if (vOverlap <= 2) continue;
+        var nextSegs = [];
+        for (var k = 0; k < segs.length; k++) {
+          var sL = segs[k][0];
+          var sR = segs[k][1];
+          if (sr.right <= sL || sr.left >= sR) {
+            nextSegs.push([sL, sR]);
+          } else {
+            if (sr.left > sL + 2) nextSegs.push([sL, sr.left]);
+            if (sr.right < sR - 2) nextSegs.push([sr.right, sR]);
+          }
+        }
+        segs = nextSegs;
+        if (!segs.length) break;
+      }
+      for (var m = 0; m < segs.length; m++) {
+        var w = segs[m][1] - segs[m][0];
+        if (w >= 2) {
+          out.push({ left: segs[m][0], top: bx.top, width: w, height: bx.height });
+        }
+      }
+    }
+    return out;
+  }
+
   function renderHighlightOverlay() {
     if (!els.hlLayer || !els.content) return;
     var marks = els.content.querySelectorAll('mark.ac-hl');
@@ -1790,6 +1850,7 @@
       return;
     }
     var bounds = visibleOverlayBounds();
+    var selRects = activeSelectionRects(bounds);
     var groups = {};
     var order = [];
     for (var i = 0; i < marks.length; i++) {
@@ -1806,7 +1867,7 @@
     var frag = document.createDocumentFragment();
     for (var g = 0; g < order.length; g++) {
       var grp = order[g];
-      var boxes = buildUniformRects(grp.rects, grp.fs, bounds);
+      var boxes = subtractSelectionRects(buildUniformRects(grp.rects, grp.fs, bounds), selRects);
       var isFlash = state.flashHlId && state.flashHlId === grp.id;
       for (var b = 0; b < boxes.length; b++) {
         var bx = boxes[b];
@@ -1822,22 +1883,28 @@
     els.hlLayer.replaceChildren(frag);
   }
 
-  var touchSelTimer = null;
+  var hadActiveSelection = false;
   function renderSelOverlay() {
-    if (!els.selLayer) return;
     var sel = window.getSelection && window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
-      els.selLayer.replaceChildren();
-      if (touchSelTimer) { clearTimeout(touchSelTimer); touchSelTimer = null; }
       if (state.pendingSel) hideHighlightPopover();
+      if (hadActiveSelection) {
+        hadActiveSelection = false;
+        renderHighlightOverlay();
+      }
       return;
     }
     var range = sel.getRangeAt(0);
     var startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
     if (!startEl || !startEl.closest || !startEl.closest('#ac-epub-content')) {
-      els.selLayer.replaceChildren();
+      if (hadActiveSelection) {
+        hadActiveSelection = false;
+        renderHighlightOverlay();
+      }
       return;
     }
+    hadActiveSelection = true;
+    var jumped = false;
     if (state.prefs.layout !== 'scroll' && els.frame) {
       var rr = range.getBoundingClientRect();
       var fb = els.frame.getBoundingClientRect();
@@ -1854,27 +1921,13 @@
           updatePageNumbers(state.isSpread ? targetSpread * 2 : targetSpread);
           renderHighlightOverlay();
           reportMetrics();
+          jumped = true;
         }
       }
     }
-    if ('ontouchstart' in window || (navigator.maxTouchPoints && navigator.maxTouchPoints > 0)) {
-      els.selLayer.replaceChildren();
-      return;
+    if (!jumped && els.content && els.content.querySelector('mark.ac-hl')) {
+      renderHighlightOverlay();
     }
-    var fs = parseFloat(getComputedStyle(startEl).fontSize) || state.prefs.fontSize || 18;
-    var boxes = buildUniformRects(range.getClientRects(), fs, visibleOverlayBounds());
-    var frag = document.createDocumentFragment();
-    for (var i = 0; i < boxes.length; i++) {
-      var bx = boxes[i];
-      var box = document.createElement('div');
-      box.className = 'ac-sel-rect';
-      box.style.left = bx.left.toFixed(1) + 'px';
-      box.style.top = bx.top.toFixed(1) + 'px';
-      box.style.width = bx.width.toFixed(1) + 'px';
-      box.style.height = bx.height.toFixed(1) + 'px';
-      frag.appendChild(box);
-    }
-    els.selLayer.replaceChildren(frag);
   }
 
   window.acdianEpubHighlightSelection = function() {

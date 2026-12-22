@@ -325,7 +325,19 @@ html.ac-mode-scroll .ac-page-num { display: none !important; }
   pointer-events: none;
 }
 ::selection {
+  background: rgba(224, 114, 146, 0.24);
+}
+html.ac-dark ::selection {
+  background: rgba(218, 108, 140, 0.26);
+}
+html.ac-ios ::selection,
+html.ac-touch ::selection {
   background: transparent !important;
+}
+@media (hover: none), (pointer: coarse) {
+  ::selection {
+    background: transparent !important;
+  }
 }
 #ac-hl-layer {
   position: fixed;
@@ -366,19 +378,6 @@ html.ac-dark .ac-search-rect {
   inset: 0;
   pointer-events: none;
   z-index: 20;
-}
-.ac-sel-rect {
-  position: fixed;
-  border-radius: 3px;
-  background: rgba(224, 114, 146, 0.24);
-  mix-blend-mode: multiply;
-  pointer-events: none;
-  border: none;
-  box-shadow: none;
-}
-html.ac-dark .ac-sel-rect {
-  background: rgba(218, 108, 140, 0.26);
-  mix-blend-mode: normal;
 }
 mark.ac-hl, mark.ac-hl *, .ac-flow mark.ac-hl, .ac-flow mark.ac-hl * {
   color: inherit !important;

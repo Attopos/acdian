@@ -1417,11 +1417,13 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
 
         #if os(iOS)
         let fontFaceRules = EPUBFontLoader.shared.fontFaceCSS(for:prefs.font)
+        let htmlClasses = fontFaceRules.isEmpty ? "ac-ios" : "ac-ios ac-font-loading"
         #else
         let fontFaceRules = ""
+        let htmlClasses = ""
         #endif
 
-        let htmlClass = fontFaceRules.isEmpty ? "" : " class=\"ac-font-loading\""
+        let htmlClass = htmlClasses.isEmpty ? "" : " class=\"\(htmlClasses)\""
         return """
         <!DOCTYPE html>
         <html\(htmlClass)>

@@ -393,3 +393,7 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 ## 2026-12-19 DocumentKernel 微内核插件化与 SQLite FTS5 分层搜索
 - 背景：主界面多处硬编码文档类型分支，三章按需挂载后全书搜索无法再依赖全量 DOM。
 - 决定：引入 `DocumentKernel` 与双端插件注册表解耦文档渲染与生命周期；新增 `TieredSearchEngine`（热 LRU 遮蔽系统 `SQLite3` FTS5 trigram + `<3` 字符 `LIKE`）后台流式建索引。
+
+## 2026-12-22 EPUB 划词选区与已保存高亮拆分为两套独立视觉层
+- 背景：原 `.ac-sel-rect` 复用了高亮的紧贴文字矩形，与 iOS 原生整行选区叠在一起，且拖选已高亮段落时会把两层背景叠加显示。
+- 决定：彻底移除 `.ac-sel-rect`；选区态统一走整行背景填充（iOS 靠 `ac-ios`/`ac-touch` 透明化 `::selection` 交由 UIKit 单层绘制，Mac 走 `::selection`），高亮态仅在点击高亮后由 `.ac-hl-rect` 贴合文字渲染，并在存在活跃选区时从高亮层裁剪重叠区间。
