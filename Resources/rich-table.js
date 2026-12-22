@@ -218,10 +218,17 @@ function eraseSelection(view,context) {
   if(!changes.length)return select(view,start.cell.contentFrom);
   view.dispatch({changes,selection:EditorSelection.cursor(changes[0].from),scrollIntoView:true,userEvent:'delete.table-content'});return true;
 }
+function isRowBlank(state,row) {
+  return row.cells.every(cell=>!state.doc.sliceString(cell.contentFrom,cell.contentTo).replace(/[\s\u200B-\u200D\uFEFF\u00A0]/g,''));
+}
 function protectDelete(view,forward) {
   const context=selectedContext(view);if(!context||view.state.readOnly)return false;
   if(!context.range.empty)return eraseSelection(view,context);
   const boundary=forward?context.cell.contentTo:context.cell.contentFrom;
+  if(!forward&&!context.row.header&&isRowBlank(view.state,context.row)&&context.range.head<=context.cell.contentTo) {
+    const rowIndex=context.table.rows.indexOf(context.row);
+    if(rowIndex>0)return deleteRow(view,context.table,rowIndex);
+  }
   if(forward?context.range.head<boundary:context.range.head>boundary)return false;
   const next=neighboring(context,forward?1:-1);
   return next?select(view,forward?next.contentFrom:next.contentTo):true;
