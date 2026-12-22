@@ -1,17 +1,17 @@
 # 状态
 
-更新：2026-12-21
+更新：2026-12-22
 
 ## 现在
 
-Mac 和 iOS / iPadOS 版 **1.9.6**（TestFlight 最新已上传 **1.9.6 Build 1**）。
-- **iOS Share Extension（`ACdianShare`）与全链路加固**：支持从微信/文件/Safari 系统分享面板直入书库与 `wandering-wondering/`，内置黑粉品牌专属动效；修复微信 `.pic_hd` 魔数归一化为 `.jpg/.png`、纯图片静默入 `Attachments/`、未下载 iCloud 文件协调读、`.icloud` 占位符去重防覆写、`Documents/Inbox` 临时副本清理、多附件单点容错、长中文名 180B 截断防 `ENAMETOOLONG` 与 120MB 内存安全兜底。
-- **书库 & EPUB/PDF 阅读器系统性排雷**：修复加载失败/下载中无返回键死胡同、未下载 iCloud 进度/高亮 sidecar 覆写清零、未下载 iCloud 书籍不可见与封面刷新、`WKWebView` 后台被杀白屏自愈、冷启动进度同步、`BookItem.id` 重复冲突、滑屏翻页与高亮坐标错位、点按/拖动手势竞态、双页跨章卡住、字体快调位置漂移、`.mincho` 回退、PDF 切换残留与查找栏误弹，以及 iPad 自适应列宽。
-- **iOS 交互打磨**：移除 44pt 拦截层恢复 Library 返回与 `+`；书库与主界面统一原地撑开的 Spotify 风格下拉搜索栏；书库导入呼吸占位动效；书库/素材库/垃圾桶/阅读器自动隐藏语音悬浮按钮。
+Mac 和 iOS / iPadOS 版 **1.9.7**（TestFlight 最新已上传 **1.9.7 Build 1**）。
+- **iPhone 主页重做与 120fps 下拉搜索**：顶部单行续读条 + 两张等高 `82pt` 高频主卡（`wandering-wondering` / `书库`）+ 两列等高 `54pt` 无数量轻卡片分组；移除右上角重复搜索项，下拉搜索改用零每帧状态刷新的 120fps 橡皮筋跟手动画；主页 `presentModules` 持久化缓存实现 0ms 瞬开，启动等待页采用 ACdian 原版曲线字标连续手绘笔迹动画。
+- **每日卡片与阅读高亮统一**：每日卡片（小盲盒）直接复用 `EditorHost.preview` 正文 live-editor 渲染管线并拉高默认展示高度（`.fraction(0.75)`），修复 Mac 端 popover 无限高度闪退；EPUB 选区与高亮合并为纯净单层（消除 iOS 选区双层叠加）；EPUB 书摘直接平铺存入 `wandering-wondering/`。
+- **Share Extension 与全链路稳定**：`ACdianShare` 黑粉品牌动效、微信 `.pic_hd` 归一化、纯图片静默入 `Attachments/`、iCloud 协调读与防覆写、书库与 EPUB/PDF 系统性排雷。
 
 ## 下一步
 
-- 在 iPhone / iPad 通过 TestFlight 1.9.6 Build 1 实测分享链路与书库阅读体验。
+- 通过 TestFlight 1.9.7 Build 1 在 iPhone / iPad 验收新版主页排版、120fps 下拉搜索、手绘启动动画与统一排版每日卡片。
 
 ## 注意
 
