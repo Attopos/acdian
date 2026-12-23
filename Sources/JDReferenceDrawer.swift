@@ -28,6 +28,28 @@ struct RefDocItem: Identifiable {
         }
         return found
     }
+
+    static func canCreateJD(for file: VaultEntry, existing: [RefDocItem]) -> Bool {
+        guard !existing.contains(where: { $0.key == "JD" }) else { return false }
+        let parts = file.relativePath.split(separator:"/").map(String.init)
+        guard parts.count >= 3, parts[0] == "Arena", parts[1] != "Lib" else { return false }
+        return file.name != "JD.md"
+    }
+
+    @discardableResult
+    static func createJD(for file: VaultEntry, root: URL) -> Bool {
+        let dir = (file.relativePath as NSString).deletingLastPathComponent
+        guard !dir.isEmpty else { return false }
+        let dest = root.appendingPathComponent(dir,isDirectory:true).appendingPathComponent("JD.md")
+        guard !FileManager.default.fileExists(atPath:dest.path) else { return true }
+        let starter = "## 岗位职责\n\n## 任职要求\n"
+        do {
+            try FileCoordination.write(Data(starter.utf8),to:dest)
+            return true
+        } catch {
+            return false
+        }
+    }
 }
 
 struct JDReferenceDrawer: View {

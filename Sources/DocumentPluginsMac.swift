@@ -66,11 +66,13 @@ private struct MarkdownPrimaryPane: View {
                             )
                             .id(model.editorDocumentID)
                         }
+                        let canAddJD = model.selected.map { !model.selectedIsReadOnly && RefDocItem.canCreateJD(for:$0,existing:refs) } ?? false
+                        let pillWidth = refs.reduce(0) { $0 + $1.key.count * 8 + 40 } + (canAddJD ? 64 : 0)
                         LiveMarkdownEditor(
                             model: model,
                             centerShift: layout.shift,
                             leftEdge: layout.edge,
-                            topRightInset: (!showRefDrawer && !refs.isEmpty) ? CGFloat(refs.reduce(0) { $0 + $1.key.count * 8 + 40 } + 12) : 0
+                            topRightInset: (!showRefDrawer && (!refs.isEmpty || canAddJD)) ? CGFloat(pillWidth + 12) : 0
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
@@ -79,7 +81,8 @@ private struct MarkdownPrimaryPane: View {
                         let lead = textLeft >= 312 ? textLeft - 296 : max(48, textLeft - 252)
                         FloatingOutline(model: model, title: title, onLeft: true, leading: lead, height: geometry.size.height)
                     }
-                    if !showRefDrawer, !refs.isEmpty, !model.imageViewerOpen {
+                    let canAddJD = model.selected.map { !model.selectedIsReadOnly && RefDocItem.canCreateJD(for:$0,existing:refs) } ?? false
+                    if !showRefDrawer, (!refs.isEmpty || canAddJD), !model.imageViewerOpen {
                         HStack(spacing: 6) {
                             Spacer()
                             ForEach(refs) { item in
@@ -100,6 +103,27 @@ private struct MarkdownPrimaryPane: View {
                                 }
                                 .buttonStyle(.plain)
                                 .help(item.title)
+                            }
+                            if canAddJD, let sel = model.selected, let root = model.index?.root {
+                                Button {
+                                    if RefDocItem.createJD(for:sel,root:root) {
+                                        model.refresh()
+                                        withAnimation(.easeOut(duration: 0.18)) {
+                                            refDrawerKey = "JD"
+                                            showRefDrawer = true
+                                        }
+                                    }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "plus").font(.system(size: 10, weight: .semibold))
+                                        Text("JD").font(.system(size: 11.5, weight: .semibold))
+                                    }
+                                    .foregroundStyle(Color.secondary)
+                                    .padding(.horizontal, 9).padding(.vertical, 5)
+                                    .background(Color.wash, in: Capsule())
+                                    .overlay(Capsule().strokeBorder(Color.faint, lineWidth: 1))
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                         .padding(.top, 12)

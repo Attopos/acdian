@@ -841,13 +841,22 @@ struct DetailBody: View {
                             }
                             .accessibilityIdentifier("teachingPencil")
                         }
-                        if !refs.isEmpty {
+                        let canAddJD = !model.selectedIsReadOnly && RefDocItem.canCreateJD(for:selected,existing:refs)
+                        if !refs.isEmpty || canAddJD {
                             Button {
-                                if !refs.contains(where: { $0.key == refDrawerKey }), let first = refs.first { refDrawerKey = first.key }
-                                withAnimation(.easeOut(duration:0.18)) { showRefDrawer.toggle() }
+                                if refs.isEmpty, let root = model.index?.root {
+                                    if RefDocItem.createJD(for:selected,root:root) {
+                                        model.refresh()
+                                        refDrawerKey = "JD"
+                                        withAnimation(.easeOut(duration:0.18)) { showRefDrawer = true }
+                                    }
+                                } else {
+                                    if !refs.contains(where: { $0.key == refDrawerKey }), let first = refs.first { refDrawerKey = first.key }
+                                    withAnimation(.easeOut(duration:0.18)) { showRefDrawer.toggle() }
+                                }
                             } label: {
                                 Image(systemName:"doc.text.magnifyingglass")
-                                    .foregroundStyle(showRefDrawer ? Color.acPink : Color.primary)
+                                    .foregroundStyle(showRefDrawer ? Color.acPink : (refs.isEmpty ? Color.secondary : Color.primary))
                             }
                             .accessibilityIdentifier("refDrawer")
                         }
