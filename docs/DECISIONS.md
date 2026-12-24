@@ -397,3 +397,8 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 ## 2026-12-22 EPUB 划词选区与已保存高亮拆分为两套独立视觉层
 - 背景：原 `.ac-sel-rect` 复用了高亮的紧贴文字矩形，与 iOS 原生整行选区叠在一起，且拖选已高亮段落时会把两层背景叠加显示。
 - 决定：彻底移除 `.ac-sel-rect`；选区态统一走整行背景填充（iOS 靠 `ac-ios`/`ac-touch` 透明化 `::selection` 交由 UIKit 单层绘制，Mac 走 `::selection`），高亮态仅在点击高亮后由 `.ac-hl-rect` 贴合文字渲染，并在存在活跃选区时从高亮层裁剪重叠区间。
+
+## 2026-12-24 外部文章抓取统一走 `acdian-clip`
+
+- 所有向 ACdian 抓取网页/公众号文章的操作强制收口到 `acdian-clip`（`~/.local/bin/acdian-clip` → `scripts/clip.py`），并配跨 Agent `acdian-clip` skill 与 `AGENTS.md` 硬规则，避免不同 Agent 临时手写脚本导致漏图、重复 H1 或封面重复。
+- 遇到需登录或 JS 渲染页面时，也不绕过管线，而是取得渲染后 HTML 喂给 `acdian-clip --html-file`，保证图片落盘与 Markdown 格式一致。

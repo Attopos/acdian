@@ -391,9 +391,15 @@ def main():
     parser.add_argument("--title", default="", help="Optional custom note title")
     parser.add_argument("--no-cover", action="store_true", help="Do not embed cover image")
     parser.add_argument("--overwrite", action="store_true", help="Overwrite existing note with the same title")
+    parser.add_argument("--html-file", default="", help="Read pre-fetched HTML from file path (or '-' for stdin) instead of fetching URL")
     args = parser.parse_args()
 
-    raw_html = curl_get(args.url).decode("utf-8", "ignore")
+    if args.html_file == "-":
+        raw_html = sys.stdin.read()
+    elif args.html_file:
+        raw_html = pathlib.Path(args.html_file).read_text(encoding="utf-8", errors="ignore")
+    else:
+        raw_html = curl_get(args.url).decode("utf-8", "ignore")
     meta = extract_meta(raw_html, args.url)
 
     is_wechat = "mp.weixin.qq.com" in args.url

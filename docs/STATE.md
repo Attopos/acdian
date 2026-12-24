@@ -5,7 +5,7 @@
 ## 现在
 
 Mac 和 iOS / iPadOS 版 **1.9.9**（TestFlight 最新已上传 **1.9.9 Build 1**）。
-- **外部文章一键剪藏脚本**：新增 `scripts/clip.py`（纯 Python stdlib + `curl`，支持公众号与通用网页，自动并发下载封面/正文图片至 `Attachments/` 并生成无重复 H1 的 ACdian Markdown），已用公众号文章试点入库。
+- **外部文章统一剪藏入口**：`scripts/clip.py` 已接入 `$PATH`（`acdian-clip`，支持 `--html-file` 兜底动态页），并配跨 Agent `acdian-clip` skill 与 `AGENTS.md` 硬约束，强制所有抓文章命令走同一管线。
 - **实时编辑器系统性排雷加固**：修复 `rich-table.js`、`live-editor.js`、`comments.js` 中 17 个编辑/删除/光标/IME 边界问题。
 - **EPUB 排版与 iPhone 主页**：英文书对齐 Apple Books 标准、中文正文去描边、顶栏 Light/Dark 切换、120fps 下拉搜索与完整 `ACdianShare` 系统分享扩展。
 
