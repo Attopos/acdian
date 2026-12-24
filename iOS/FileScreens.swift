@@ -7,17 +7,29 @@ struct PDFScreen: UIViewRepresentable {
     let data: Data
     var fragment = ""
     var findSignal = 0
+    var relativePath: String? = nil
+    var vaultRoot: URL? = nil
+    @Environment(\.colorScheme) private var colorScheme
+
+    private static func backgroundColor(for scheme: ColorScheme) -> UIColor {
+        scheme == .light
+            ? UIColor(red:0.973,green:0.961,blue:0.933,alpha:1)
+            : UIColor(red:0.090,green:0.082,blue:0.075,alpha:1)
+    }
+
     func makeUIView(context: Context) -> PDFView {
         let view = PDFView()
         view.autoScales = true
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
         view.isFindInteractionEnabled = true
-        view.backgroundColor = UIColor(red:0.090,green:0.082,blue:0.075,alpha:1)
+        view.backgroundColor = Self.backgroundColor(for:colorScheme)
+        context.coordinator.observe(view)
         return view
     }
     func updateUIView(_ view: PDFView, context: Context) {
         let c = context.coordinator
+        view.backgroundColor = Self.backgroundColor(for:colorScheme)
         if c.lastFindSignal != findSignal {
             c.lastFindSignal = findSignal
             view.findInteraction.presentFindNavigator(showingReplace:false)
@@ -27,17 +39,61 @@ struct PDFScreen: UIViewRepresentable {
         c.shownFingerprint = fp
         c.generation &+= 1
         let gen = c.generation, raw = data, frag = fragment
+        let rel = relativePath, root = vaultRoot
+        let isLibraryBook = rel?.hasPrefix(BookStore.folderPath + "/") == true && root != nil
         c.view = view
+        c.restoring = true
+        c.bookID = nil
+        c.relativePath = rel
+        c.vaultRoot = root
+        c.lastSavedPage = nil
         DispatchQueue.global(qos:.userInitiated).async {
             let doc = PDFDocument(data:raw)
+            var resolvedBookID: String?
+            var savedProgress: BookReadingProgress?
+            if isLibraryBook, let rel, let root {
+                BookStore.syncProgressFromVault(root:root)
+                let bid = BookStore.resolvedBookID(for:rel,root:root)
+                resolvedBookID = bid
+                savedProgress = BookStore.progress(for:bid,legacyRelativePath:rel,root:root)
+            }
             DispatchQueue.main.async {
                 guard c.generation == gen, let pdfView = c.view else { return }
+                c.bookID = resolvedBookID
+                c.restoring = true
                 pdfView.document = doc
-                if frag.hasPrefix("page="), let n = Int(frag.dropFirst(5).prefix(while:{ $0.isNumber })), let page = doc?.page(at:max(0,n-1)) {
+                var targetPageIndex: Int?
+                if frag.hasPrefix("page="), let n = Int(frag.dropFirst(5).prefix(while:{ $0.isNumber })) {
+                    targetPageIndex = max(0,n - 1)
+                } else if let saved = savedProgress, let doc, doc.pageCount > 0 {
+                    let rawIdx = saved.chapterIndex > 0
+                        ? saved.chapterIndex
+                        : (saved.overallFraction > 0 && doc.pageCount > 1 ? Int((saved.overallFraction * Double(doc.pageCount - 1)).rounded()) : 0)
+                    if rawIdx > 0 {
+                        targetPageIndex = min(rawIdx,doc.pageCount - 1)
+                    }
+                }
+                if let idx = targetPageIndex, let page = doc?.page(at:idx) {
                     pdfView.go(to:page)
+                    DispatchQueue.main.async {
+                        guard c.generation == gen, let pdfView = c.view, let page = pdfView.document?.page(at:idx) else { return }
+                        if pdfView.currentPage.flatMap({ pdfView.document?.index(for:$0) }) != idx {
+                            pdfView.go(to:page)
+                        }
+                        c.lastSavedPage = idx
+                        c.restoring = false
+                    }
+                } else {
+                    DispatchQueue.main.async {
+                        guard c.generation == gen else { return }
+                        c.restoring = false
+                    }
                 }
             }
         }
+    }
+    static func dismantleUIView(_ uiView: PDFView, coordinator: Coordinator) {
+        coordinator.flush()
     }
     private static func fingerprint(_ data: Data) -> String {
         let head = data.prefix(32).base64EncodedString()
@@ -45,13 +101,59 @@ struct PDFScreen: UIViewRepresentable {
         return "\(data.count)|\(head)|\(tail)"
     }
     func makeCoordinator() -> Coordinator { Coordinator(findSignal:findSignal) }
-    final class Coordinator {
+    final class Coordinator: NSObject {
         var shownFingerprint = ""
         var lastFindSignal: Int
         var generation = 0
         weak var view: PDFView?
+        var bookID: String?
+        var relativePath: String?
+        var vaultRoot: URL?
+        var restoring = false
+        var lastSavedPage: Int?
         init(findSignal: Int) {
             self.lastFindSignal = findSignal
+        }
+        deinit {
+            NotificationCenter.default.removeObserver(self)
+            flush()
+        }
+        func observe(_ pdfView: PDFView) {
+            NotificationCenter.default.addObserver(
+                self,
+                selector:#selector(pageChanged(_:)),
+                name:.PDFViewPageChanged,
+                object:pdfView
+            )
+        }
+        func flush() {
+            if let bid = bookID {
+                BookStore.flushPendingProgress(for:bid,sync:false)
+            }
+        }
+        @objc func pageChanged(_ notification: Notification) {
+            guard !restoring,
+                  let pdfView = view,
+                  let doc = pdfView.document,
+                  doc.pageCount > 0,
+                  let page = pdfView.currentPage,
+                  let bookID,
+                  let relativePath,
+                  let vaultRoot else { return }
+            let pageIdx = doc.index(for:page)
+            guard pageIdx != NSNotFound, pageIdx != lastSavedPage else { return }
+            lastSavedPage = pageIdx
+            let total = doc.pageCount
+            let fraction = Double(pageIdx) / Double(max(1,total - 1))
+            let prog = BookReadingProgress(
+                bookID:bookID,
+                chapterIndex:pageIdx,
+                scrollFraction:0,
+                chapterCount:total,
+                lastReadAt:Date(),
+                fractionFallback:fraction
+            )
+            BookStore.saveProgress(prog,for:bookID,legacyRelativePath:relativePath,root:vaultRoot)
         }
     }
 }

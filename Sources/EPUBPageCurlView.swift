@@ -15,8 +15,12 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
         var angle: Float
         var isSpread: Float
         var isDark: Float
+        var paperR: Float
+        var paperG: Float
+        var paperB: Float
         var pad0: Float
         var pad1: Float
+        var pad2: Float
     }
 
     private var commandQueue: MTLCommandQueue?
@@ -29,6 +33,7 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
     private var curlAngle: Float = -0.10
     private var isSpread: Bool = true
     private var isDark: Bool = false
+    private var paperColor: SIMD3<Float> = SIMD3<Float>(1, 1, 1)
 
     #if os(iOS)
     private var displayLink: CADisplayLink?
@@ -43,7 +48,7 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
     private var animCompletion: (() -> Void)?
     private var animToken: UInt64 = 0
     private var isReleasing = false
-    private var textureLoader: MTKTextureLoader?
+    private let textureLock = NSLock()
 
     private static let shaderSource = """
     #include <metal_stdlib>
@@ -56,14 +61,22 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
         float angle;
         float isSpread;
         float isDark;
+        float paperR;
+        float paperG;
+        float paperB;
         float pad0;
         float pad1;
+        float pad2;
     };
 
     struct VSOut {
         float4 position [[position]];
         float2 uv;
     };
+
+    inline float3 compositePaper(float4 s, float3 paper) {
+        return clamp(s.rgb + paper * (1.0 - s.a), 0.0, 1.0);
+    }
 
     vertex VSOut curl_vertex(uint vid [[vertex_id]]) {
         float2 pos[4] = {
@@ -97,12 +110,13 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
         float spread = u.isSpread > 0.5 ? 1.0 : 0.0;
         float spineX = spread * 0.5 * aspect;
         float darkScale = u.isDark > 0.5 ? 1.55 : 1.0;
+        float3 paper = float3(u.paperR, u.paperG, u.paperB);
 
         if (t <= 0.0005) {
-            return frontTex.sample(samp, in.uv);
+            return float4(compositePaper(frontTex.sample(samp, in.uv), paper), 1.0);
         }
         if (t >= 0.9995) {
-            return backTex.sample(samp, in.uv);
+            return float4(compositePaper(backTex.sample(samp, in.uv), paper), 1.0);
         }
 
         float2 P = float2(in.uv.x * aspect, in.uv.y);
@@ -123,12 +137,12 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
         float3 baseCol;
         if (spread > 0.5) {
             if (P.x < spineX) {
-                baseCol = frontTex.sample(samp, in.uv).rgb;
+                baseCol = compositePaper(frontTex.sample(samp, in.uv), paper);
             } else {
-                baseCol = backTex.sample(samp, in.uv).rgb;
+                baseCol = compositePaper(backTex.sample(samp, in.uv), paper);
             }
         } else {
-            baseCol = backTex.sample(samp, in.uv).rgb;
+            baseCol = compositePaper(backTex.sample(samp, in.uv), paper);
         }
 
         if (d > R) {
@@ -148,15 +162,14 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
 
             if (backIn) {
                 float2 uvFrontGhost = float2(clamp(Qback.x / aspect, 0.0, 1.0), clamp(Qback.y, 0.0, 1.0));
-                float3 ghostCol = frontTex.sample(samp, uvFrontGhost).rgb;
+                float3 ghostCol = compositePaper(frontTex.sample(samp, uvFrontGhost), paper);
                 float3 col;
                 if (spread > 0.5) {
                     float2 uvBack = float2(clamp(1.0 - Qback.x / aspect, 0.0, 0.5), clamp(Qback.y, 0.0, 1.0));
-                    float3 backCol = backTex.sample(samp, uvBack).rgb;
+                    float3 backCol = compositePaper(backTex.sample(samp, uvBack), paper);
                     col = mix(backCol, ghostCol, 0.055);
                 } else {
-                    float3 paperBack = frontTex.sample(samp, float2(0.015, 0.015)).rgb;
-                    col = mix(paperBack, ghostCol, 0.14);
+                    col = mix(paper, ghostCol, 0.14);
                 }
 
                 float crestSpec = pow(max(0.0, sinA), 2.4) * (u.isDark > 0.5 ? 0.09 : 0.14);
@@ -170,7 +183,7 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
             bool frontIn = (Qfront.x >= spineX && Qfront.x <= aspect && Qfront.y >= 0.0 && Qfront.y <= 1.0);
             if (frontIn) {
                 float2 uvFront = float2(clamp(Qfront.x / aspect, 0.0, 1.0), clamp(Qfront.y, 0.0, 1.0));
-                float3 col = frontTex.sample(samp, uvFront).rgb;
+                float3 col = compositePaper(frontTex.sample(samp, uvFront), paper);
                 float foldDark = pow(sinA, 1.8) * 0.22 * darkScale;
                 float gentleHi = sin(alpha * 2.0) * (u.isDark > 0.5 ? 0.025 : 0.05);
                 col = col * (1.0 - foldDark) + float3(gentleHi);
@@ -185,24 +198,23 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
         bool flatBackIn = (Qflat.x >= spineX && Qflat.x <= aspect && Qflat.y >= 0.0 && Qflat.y <= 1.0);
         if (flatBackIn) {
             float2 uvFrontGhost = float2(clamp(Qflat.x / aspect, 0.0, 1.0), clamp(Qflat.y, 0.0, 1.0));
-            float3 ghostCol = frontTex.sample(samp, uvFrontGhost).rgb;
+            float3 ghostCol = compositePaper(frontTex.sample(samp, uvFrontGhost), paper);
             float3 col;
             if (spread > 0.5) {
                 float2 uvBack = float2(clamp(1.0 - Qflat.x / aspect, 0.0, 0.5), clamp(Qflat.y, 0.0, 1.0));
-                float3 backCol = backTex.sample(samp, uvBack).rgb;
+                float3 backCol = compositePaper(backTex.sample(samp, uvBack), paper);
                 col = mix(backCol, ghostCol, 0.045 * lift);
             } else {
-                float3 paperBack = frontTex.sample(samp, float2(0.015, 0.015)).rgb;
-                col = mix(paperBack, ghostCol, 0.14);
+                col = mix(paper, ghostCol, 0.14);
             }
 
-            float nearRoll = exp(d / (R * 1.5)) * 0.095 * darkScale * lift;
+            float nearRoll = exp(d / (R * 1.5)) * 0.095 * darkScale * lift * smoothstep(0.0, R * 0.28, -d);
             col *= (1.0 - nearRoll);
             return float4(clamp(col, 0.0, 1.0), 1.0);
         }
 
         if (P.x >= spineX) {
-            float3 col = frontTex.sample(samp, in.uv).rgb;
+            float3 col = compositePaper(frontTex.sample(samp, in.uv), paper);
             float rollShadow = exp(d / (R * 1.8)) * 0.14 * darkScale * lift;
             return float4(col * (1.0 - rollShadow), 1.0);
         }
@@ -220,14 +232,16 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
         self.isPaused = true
         self.enableSetNeedsDisplay = true
         self.preferredFramesPerSecond = 120
-        self.clearColor = MTLClearColor(red:0,green:0,blue:0,alpha:0)
+        self.clearColor = MTLClearColor(red:1,green:1,blue:1,alpha:1)
         self.colorPixelFormat = .bgra8Unorm
-        if let dev { self.textureLoader = MTKTextureLoader(device:dev) }
         #if os(macOS)
         self.layer?.isOpaque = false
         #else
-        self.isOpaque = false
-        self.backgroundColor = .clear
+        if let metalLayer = self.layer as? CAMetalLayer {
+            metalLayer.colorspace = CGColorSpace(name:CGColorSpace.displayP3)
+            metalLayer.presentsWithTransaction = true
+        }
+        self.isOpaque = true
         self.isUserInteractionEnabled = false
         #endif
         self.isHidden = true
@@ -272,35 +286,54 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
 
     var isReady: Bool { pipeline != nil && commandQueue != nil }
 
+    func makePaperTexture(color: SIMD3<Float>) -> MTLTexture? {
+        guard let dev = device else { return nil }
+        let r = UInt8(max(0,min(255,Int((color.x * 255.0).rounded()))))
+        let g = UInt8(max(0,min(255,Int((color.y * 255.0).rounded()))))
+        let b = UInt8(max(0,min(255,Int((color.z * 255.0).rounded()))))
+        let pixels: [UInt8] = [
+            b,g,r,255, b,g,r,255,
+            b,g,r,255, b,g,r,255
+        ]
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:2,height:2,mipmapped:false)
+        desc.usage = .shaderRead
+        textureLock.lock()
+        let tex = dev.makeTexture(descriptor:desc)
+        textureLock.unlock()
+        guard let tex else { return nil }
+        tex.replace(region:MTLRegionMake2D(0,0,2,2),mipmapLevel:0,withBytes:pixels,bytesPerRow:8)
+        return tex
+    }
+
     func makeTexture(from image: PlatformBookImage) -> MTLTexture? {
         guard let dev = device else { return nil }
         #if os(macOS)
         var rect = NSRect(origin:.zero,size:image.size)
         guard let cg = image.cgImage(forProposedRect:&rect,context:nil,hints:nil) else { return nil }
+        let cs = CGColorSpace(name:CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         #else
         guard let cg = image.cgImage else { return nil }
+        let cs = CGColorSpace(name:CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
         #endif
-        if let loader = textureLoader,
-           let tex = try? loader.newTexture(cgImage:cg,options:[.SRGB:false,.textureUsage:NSNumber(value:MTLTextureUsage.shaderRead.rawValue)]) {
-            return tex
-        }
         let width = cg.width
         let height = cg.height
         guard width > 0, height > 0 else { return nil }
         let bytesPerRow = width * 4
         var raw = [UInt8](repeating:0,count:bytesPerRow * height)
-        let cs = CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
         guard let ctx = CGContext(data:&raw,width:width,height:height,bitsPerComponent:8,bytesPerRow:bytesPerRow,space:cs,bitmapInfo:bitmapInfo) else { return nil }
         ctx.draw(cg,in:CGRect(x:0,y:0,width:width,height:height))
         let texDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:width,height:height,mipmapped:false)
         texDesc.usage = .shaderRead
-        guard let tex = dev.makeTexture(descriptor:texDesc) else { return nil }
+        textureLock.lock()
+        let tex = dev.makeTexture(descriptor:texDesc)
+        textureLock.unlock()
+        guard let tex else { return nil }
         tex.replace(region:MTLRegionMake2D(0,0,width,height),mipmapLevel:0,withBytes:raw,bytesPerRow:bytesPerRow)
         return tex
     }
 
-    func prepare(front: MTLTexture, back: MTLTexture, initialProgress: Float, angle: Float, isSpread: Bool, isDark: Bool) {
+    func prepare(front: MTLTexture, back: MTLTexture, initialProgress: Float, angle: Float, isSpread: Bool, isDark: Bool, paperColor: SIMD3<Float> = SIMD3<Float>(1, 1, 1)) {
         stopAnimation()
         self.frontTexture = front
         self.backTexture = back
@@ -308,8 +341,23 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
         self.curlAngle = angle
         self.isSpread = isSpread
         self.isDark = isDark
+        self.paperColor = paperColor
+        self.clearColor = MTLClearColor(red:Double(paperColor.x),green:Double(paperColor.y),blue:Double(paperColor.z),alpha:1.0)
         self.isHidden = false
+        #if os(iOS)
+        draw()
+        #else
         triggerRedraw()
+        #endif
+    }
+
+    func setBackTexture(_ tex: MTLTexture) {
+        self.backTexture = tex
+        #if os(iOS)
+        if !isHidden { draw() }
+        #else
+        triggerRedraw()
+        #endif
     }
 
     func updateInteractive(progress: Float, angle: Float) {
@@ -385,7 +433,7 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
         let elapsed = CACurrentMediaTime() - animStartTime
         let raw = Float(min(1.0,max(0.0,elapsed / animDuration)))
         let eased: Float = 1.0 - pow(1.0 - raw, 3.0)
-        progress = animFrom + (animTo - animFrom) * eased
+        progress = raw >= 1.0 ? animTo : (animFrom + (animTo - animFrom) * eased)
         curlAngle = animStartAngle * (1.0 - eased * 0.45)
         #if os(iOS)
         draw()
@@ -395,7 +443,11 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
         if raw >= 1.0 {
             let done = animCompletion
             stopAnimation()
-            done?()
+            if let done {
+                DispatchQueue.main.async {
+                    done()
+                }
+            }
         }
     }
 
@@ -424,8 +476,12 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
             angle:curlAngle,
             isSpread:isSpread ? 1.0 : 0.0,
             isDark:isDark ? 1.0 : 0.0,
+            paperR:paperColor.x,
+            paperG:paperColor.y,
+            paperB:paperColor.z,
             pad0:0,
-            pad1:0
+            pad1:0,
+            pad2:0
         )
         enc.setRenderPipelineState(pipeline)
         enc.setFragmentBytes(&uniforms,length:MemoryLayout<Uniforms>.stride,index:0)
@@ -434,7 +490,18 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
         enc.setFragmentSamplerState(sampler,index:0)
         enc.drawPrimitives(type:.triangleStrip,vertexStart:0,vertexCount:4)
         enc.endEncoding()
+        #if os(iOS)
+        if (layer as? CAMetalLayer)?.presentsWithTransaction == true {
+            cmd.commit()
+            cmd.waitUntilScheduled()
+            drawable.present()
+        } else {
+            cmd.present(drawable)
+            cmd.commit()
+        }
+        #else
         cmd.present(drawable)
         cmd.commit()
+        #endif
     }
 }

@@ -177,6 +177,10 @@ enum ReaderFiles {
         }
     }
     static func materialize(_ url: URL, timeout: TimeInterval = 300) async throws {
+        if FileManager.default.fileExists(atPath:url.path) {
+            let status = try? url.resourceValues(forKeys:[.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus
+            if status == nil || status == .current { return }
+        }
         try await detached { try coordinatedRead(url,timeout:timeout) { actual in
             guard FileManager.default.fileExists(atPath:actual.path) else { throw ReadError.notAvailable }
         } }

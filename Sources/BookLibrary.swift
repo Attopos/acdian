@@ -262,18 +262,27 @@ struct BookReadingProgress: Codable, Equatable {
 }
 
 enum BookStore {
+    private struct CachedBookIdentity: Codable {
+        var stamp: String
+        var bookID: String
+        var title: String
+    }
+
     static let folderPath = "Attachments/books"
     static let bookExtensions: Set<String> = ["epub","pdf"]
     private static let progressPrefix = "acdian.bookProgress."
+    private static let identityCachePrefix = "acdian.bookIdentityCache.v1:"
     private static let progressFileName = ".acdian-reading-progress.json"
     private static let titlesFileName = ".acdian-book-titles.json"
     private static let metaLock = NSLock()
     private static var metaCache: [String:(stamp: String, item: BookItem)] = [:]
     private static var identityStampCache: [String:(stamp: String, bookID: String)] = [:]
     private static var relativePathToBookID: [String:String] = [:]
+    private static var persistedIdentityCache: [String:[String:CachedBookIdentity]] = [:]
     private static var progressRoot: URL?
     private static var pendingWrites: [String:(token: UUID, work: DispatchWorkItem, progress: BookReadingProgress, relativePath: String?, root: URL)] = [:]
     private static let progressIOQueue = DispatchQueue(label:"acdian.book.progress",qos:.utility)
+    private static var lastSyncedVaultStamp: (rootPath: String, stamp: String)?
     private static var cachedVaultProgress: (rootPath: String, stamp: String, map: [String:BookReadingProgress])?
 
     private static func progressFileURL(root: URL) -> URL {
@@ -287,7 +296,48 @@ enum BookStore {
     private static func fileStamp(for url: URL) -> String {
         var st = stat()
         guard lstat(url.path,&st) == 0 else { return "missing" }
-        return "\(st.st_size)|\(st.st_mtimespec.tv_sec).\(st.st_mtimespec.tv_nsec)"
+        return "\(st.st_ino)|\(st.st_size)|\(st.st_mtimespec.tv_sec).\(st.st_mtimespec.tv_nsec)"
+    }
+
+    private static func loadedPersistedIdentitiesLocked(rootPath: String) -> [String:CachedBookIdentity] {
+        if let hit = persistedIdentityCache[rootPath] { return hit }
+        var map: [String:CachedBookIdentity] = [:]
+        if let data = UserDefaults.standard.data(forKey:identityCachePrefix + rootPath),
+           let decoded = try? JSONDecoder().decode([String:CachedBookIdentity].self,from:data) {
+            map = decoded
+        }
+        persistedIdentityCache[rootPath] = map
+        return map
+    }
+
+    private static func updatePersistedIdentity(relativePath: String, stamp: String, bookID: String, title: String?, rootPath: String) {
+        metaLock.lock()
+        var map = loadedPersistedIdentitiesLocked(rootPath:rootPath)
+        let existingTitle = map[relativePath]?.title ?? ""
+        let nextTitle = (title?.isEmpty == false) ? title! : existingTitle
+        let entry = CachedBookIdentity(stamp:stamp,bookID:bookID,title:nextTitle)
+        let changed = map[relativePath]?.stamp != entry.stamp
+            || map[relativePath]?.bookID != entry.bookID
+            || map[relativePath]?.title != entry.title
+        map[relativePath] = entry
+        persistedIdentityCache[rootPath] = map
+        let snapshot = changed ? map : nil
+        metaLock.unlock()
+        if let snapshot, let encoded = try? JSONEncoder().encode(snapshot) {
+            UserDefaults.standard.set(encoded,forKey:identityCachePrefix + rootPath)
+        }
+    }
+
+    private static func removePersistedIdentity(relativePath: String, rootPath: String) {
+        metaLock.lock()
+        var map = loadedPersistedIdentitiesLocked(rootPath:rootPath)
+        let removed = map.removeValue(forKey:relativePath) != nil
+        persistedIdentityCache[rootPath] = map
+        let snapshot = removed ? map : nil
+        metaLock.unlock()
+        if let snapshot, let encoded = try? JSONEncoder().encode(snapshot) {
+            UserDefaults.standard.set(encoded,forKey:identityCachePrefix + rootPath)
+        }
     }
 
     private static func stripPathPrefix(_ key: String) -> String? {
@@ -317,11 +367,21 @@ enum BookStore {
                let cachedStamp, cachedStamp.bookID == cachedID, cachedStamp.stamp == currentStamp {
                 return cachedID
             }
+            metaLock.lock()
+            let persistedEntry = loadedPersistedIdentitiesLocked(rootPath:baseRoot.path)[lookupRel]
+            if let persistedEntry, persistedEntry.stamp == currentStamp, persistedEntry.bookID.hasPrefix("b1:") {
+                relativePathToBookID[lookupRel] = persistedEntry.bookID
+                identityStampCache[lookupRel] = (currentStamp,persistedEntry.bookID)
+                metaLock.unlock()
+                return persistedEntry.bookID
+            }
+            metaLock.unlock()
             if let computed = BookIdentity.computeBookIDIfLocal(for:fileURL) {
                 metaLock.lock()
                 relativePathToBookID[lookupRel] = computed
                 identityStampCache[lookupRel] = (currentStamp,computed)
                 metaLock.unlock()
+                updatePersistedIdentity(relativePath:lookupRel,stamp:currentStamp,bookID:computed,title:nil,rootPath:baseRoot.path)
                 return computed
             }
             metaLock.lock()
@@ -388,7 +448,7 @@ enum BookStore {
         return decodedMap
     }
 
-    static func syncProgressFromVault(root: URL) {
+    static func syncProgressFromVault(root: URL, force: Bool = false) {
         metaLock.lock()
         progressRoot = root
         metaLock.unlock()
@@ -397,7 +457,11 @@ enum BookStore {
             CloudFiles.requestDownload(url)
             return
         }
-        let syncedMap: [String:BookReadingProgress] = progressIOQueue.sync {
+        let syncedMap: [String:BookReadingProgress]? = progressIOQueue.sync {
+            let currentStamp = fileStamp(for:url)
+            if !force, let last = lastSyncedVaultStamp, last.rootPath == root.path, last.stamp == currentStamp {
+                return nil
+            }
             guard FileManager.default.fileExists(atPath:url.path) else {
                 var emptyMap: [String:BookReadingProgress] = [:]
                 metaLock.lock()
@@ -406,6 +470,7 @@ enum BookStore {
                 }
                 cachedVaultProgress = (root.path,"missing",emptyMap)
                 metaLock.unlock()
+                lastSyncedVaultStamp = (root.path,"missing")
                 return emptyMap
             }
             var merged: [String:BookReadingProgress] = [:]
@@ -438,6 +503,7 @@ enum BookStore {
                     try? NSFileVersion.removeOtherVersionsOfItem(at:url)
                 }
             }
+            let finalStamp = fileStamp(for:url)
             var cachedMap = merged
             metaLock.lock()
             for (key, entry) in pendingWrites where entry.root.path == root.path {
@@ -446,10 +512,12 @@ enum BookStore {
                 }
                 cachedMap[key] = entry.progress
             }
-            cachedVaultProgress = (root.path,fileStamp(for:url),cachedMap)
+            cachedVaultProgress = (root.path,finalStamp,cachedMap)
             metaLock.unlock()
+            lastSyncedVaultStamp = (root.path,finalStamp)
             return merged
         }
+        guard let syncedMap else { return }
         for (key, remote) in syncedMap {
             let resolvedKey = key.hasPrefix("b1:") ? key : resolvedBookID(for:key,root:root)
             var local = decodeUserDefaultsProgress(forKey:resolvedKey)
@@ -541,6 +609,40 @@ enum BookStore {
         return result
     }
 
+    private static func cachedProgressInMemory(for resolvedID: String, bookID: String, legacyRelativePath: String?, root: URL?) -> BookReadingProgress? {
+        var best = decodeUserDefaultsProgress(forKey:resolvedID)
+        if bookID != resolvedID { best = maxProgress(best,decodeUserDefaultsProgress(forKey:bookID)) }
+        if let rel = legacyRelativePath, rel != resolvedID, rel != bookID {
+            best = maxProgress(best,decodeUserDefaultsProgress(forKey:rel))
+        }
+        if let rel = legacyRelativePath {
+            let pathKey = "path:" + rel
+            if pathKey != resolvedID && pathKey != bookID {
+                best = maxProgress(best,decodeUserDefaultsProgress(forKey:pathKey))
+            }
+        }
+        metaLock.lock()
+        let targetRoot = root ?? progressRoot
+        if let targetRoot, let cached = cachedVaultProgress, cached.rootPath == targetRoot.path {
+            best = maxProgress(best,cached.map[resolvedID])
+            if bookID != resolvedID { best = maxProgress(best,cached.map[bookID]) }
+            if let rel = legacyRelativePath, rel != resolvedID, rel != bookID {
+                best = maxProgress(best,cached.map[rel])
+            }
+            if let rel = legacyRelativePath {
+                let pathKey = "path:" + rel
+                if pathKey != resolvedID && pathKey != bookID {
+                    best = maxProgress(best,cached.map[pathKey])
+                }
+            }
+        }
+        if let pending = pendingWrites[resolvedID] {
+            best = maxProgress(best,pending.progress)
+        }
+        metaLock.unlock()
+        return best
+    }
+
     static func saveProgress(_ progress: BookReadingProgress, for bookID: String, legacyRelativePath: String? = nil, root: URL? = nil) {
         let strippedInput = stripPathPrefix(bookID)
         let effectiveLegacy: String? = legacyRelativePath ?? (bookID.hasPrefix("b1:") ? nil : (strippedInput ?? bookID))
@@ -548,18 +650,29 @@ enum BookStore {
         if bookID.hasPrefix("b1:") {
             resolvedID = bookID
         } else {
-            resolvedID = resolvedBookID(for:effectiveLegacy ?? bookID,root:root)
+            let lookupRel = effectiveLegacy ?? bookID
+            metaLock.lock()
+            let cachedID = relativePathToBookID[lookupRel]
+            metaLock.unlock()
+            if let cachedID, cachedID.hasPrefix("b1:") {
+                resolvedID = cachedID
+            } else {
+                resolvedID = resolvedBookID(for:lookupRel,root:root)
+            }
         }
 
         metaLock.lock()
         if let root { progressRoot = root }
         let targetRoot = root ?? progressRoot
+        if resolvedID.hasPrefix("b1:"), let rel = effectiveLegacy {
+            relativePathToBookID[rel] = resolvedID
+        }
         metaLock.unlock()
 
         var incoming = progress
         incoming.bookID = resolvedID
 
-        if let existing = Self.progress(for:resolvedID,legacyRelativePath:effectiveLegacy,root:targetRoot),
+        if let existing = cachedProgressInMemory(for:resolvedID,bookID:bookID,legacyRelativePath:effectiveLegacy,root:targetRoot),
            existing.lastReadAt > incoming.lastReadAt {
             var adopted = existing
             if resolvedID.hasPrefix("b1:") { adopted.bookID = resolvedID }
@@ -571,22 +684,21 @@ enum BookStore {
 
         guard let targetRoot else { return }
 
-        var baseMap = vaultProgressMap(root:targetRoot)
-        baseMap[resolvedID] = incoming
-        if resolvedID.hasPrefix("b1:"), let rel = effectiveLegacy, rel != resolvedID {
-            if let leg = baseMap[rel], leg.lastReadAt <= incoming.lastReadAt {
-                baseMap.removeValue(forKey:rel)
-            }
-            let pathKey = "path:" + rel
-            if let pLeg = baseMap[pathKey], pLeg.lastReadAt <= incoming.lastReadAt {
-                baseMap.removeValue(forKey:pathKey)
-            }
-        }
-
         let token = UUID()
-        let currentStamp = fileStamp(for:progressFileURL(root:targetRoot))
         metaLock.lock()
-        cachedVaultProgress = (targetRoot.path,currentStamp,baseMap)
+        if var cached = cachedVaultProgress, cached.rootPath == targetRoot.path {
+            cached.map[resolvedID] = incoming
+            if resolvedID.hasPrefix("b1:"), let rel = effectiveLegacy, rel != resolvedID {
+                if let leg = cached.map[rel], leg.lastReadAt <= incoming.lastReadAt {
+                    cached.map.removeValue(forKey:rel)
+                }
+                let pathKey = "path:" + rel
+                if let pLeg = cached.map[pathKey], pLeg.lastReadAt <= incoming.lastReadAt {
+                    cached.map.removeValue(forKey:pathKey)
+                }
+            }
+            cachedVaultProgress = cached
+        }
         pendingWrites[resolvedID]?.work.cancel()
         if resolvedID.hasPrefix("b1:") {
             if bookID != resolvedID, let prev = pendingWrites[bookID], prev.progress.lastReadAt <= incoming.lastReadAt {
@@ -770,6 +882,7 @@ enum BookStore {
         }
         if let writtenMap {
             let newStamp = fileStamp(for:url)
+            lastSyncedVaultStamp = (root.path,newStamp)
             metaLock.lock()
             var cachedMap = writtenMap
             for (k, pending) in pendingWrites where pending.root.path == root.path {
@@ -780,6 +893,14 @@ enum BookStore {
             }
             cachedVaultProgress = (root.path,newStamp,cachedMap)
             metaLock.unlock()
+            for (k, _, rel) in batch where k.hasPrefix("b1:") {
+                if let rel {
+                    let fStamp = fileStamp(for:root.appendingPathComponent(rel))
+                    if fStamp != "missing" {
+                        updatePersistedIdentity(relativePath:rel,stamp:fStamp,bookID:k,title:nil,rootPath:root.path)
+                    }
+                }
+            }
             for (k, newer) in newerLocalUpdates {
                 var normalized = newer
                 if k.hasPrefix("b1:") { normalized.bookID = k }
@@ -889,6 +1010,7 @@ enum BookStore {
                         }
                     }
                     let newStamp = fileStamp(for:pURL)
+                    lastSyncedVaultStamp = (root.path,newStamp)
                     metaLock.lock()
                     var cachedMap = map
                     for (k, pending) in pendingWrites where pending.root.path == root.path {
@@ -966,6 +1088,7 @@ enum BookStore {
             metaLock.lock()
             let cachedMeta = metaCache[rel]
             let cachedIdent = identityStampCache[rel]
+            let persistedIdent = loadedPersistedIdentitiesLocked(rootPath:root.path)[rel]
             metaLock.unlock()
 
             let bookID: String
@@ -979,6 +1102,12 @@ enum BookStore {
                 bookID = cachedIdent.bookID
                 metaLock.lock()
                 relativePathToBookID[rel] = cachedIdent.bookID
+                metaLock.unlock()
+            } else if let persistedIdent, persistedIdent.stamp == stamp, persistedIdent.bookID.hasPrefix("b1:") {
+                bookID = persistedIdent.bookID
+                metaLock.lock()
+                identityStampCache[rel] = (stamp,persistedIdent.bookID)
+                relativePathToBookID[rel] = persistedIdent.bookID
                 metaLock.unlock()
             } else if let localID = BookIdentity.computeBookIDIfLocal(for:url) {
                 bookID = localID
@@ -1041,6 +1170,9 @@ enum BookStore {
             if metaCache.count > 256 { metaCache.removeAll() }
             metaCache[rel] = (stamp,item)
             metaLock.unlock()
+            if bookID.hasPrefix("b1:") {
+                updatePersistedIdentity(relativePath:rel,stamp:stamp,bookID:bookID,title:item.title,rootPath:root.path)
+            }
             return item
         }
         migrateLegacyRecords(books:items,root:root)
@@ -1050,6 +1182,126 @@ enum BookStore {
             if lDate != rDate { return lDate > rDate }
             return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
         }
+    }
+
+    static func latestProgressRecord(root: URL) -> (relativePath: String, title: String, progress: BookReadingProgress)? {
+        syncProgressFromVault(root:root)
+        var combined = vaultProgressMap(root:root)
+        for (rawKey, rawValue) in UserDefaults.standard.dictionaryRepresentation() where rawKey.hasPrefix(progressPrefix) {
+            guard let data = rawValue as? Data,
+                  let decoded = try? JSONDecoder().decode(BookReadingProgress.self,from:data) else { continue }
+            let key = String(rawKey.dropFirst(progressPrefix.count))
+            if let existing = combined[key], existing.lastReadAt >= decoded.lastReadAt { continue }
+            combined[key] = decoded
+        }
+        guard !combined.isEmpty else { return nil }
+        let sorted = combined
+            .filter { $0.value.lastReadAt > .distantPast }
+            .sorted { $0.value.lastReadAt > $1.value.lastReadAt }
+        guard !sorted.isEmpty else { return nil }
+
+        let customTitleMap = customTitles(root:root)
+        metaLock.lock()
+        let persisted = loadedPersistedIdentitiesLocked(rootPath:root.path)
+        var idToRel: [String:String] = [:]
+        for (rel, entry) in persisted where entry.bookID.hasPrefix("b1:") {
+            idToRel[entry.bookID] = rel
+        }
+        for (rel, bid) in relativePathToBookID where bid.hasPrefix("b1:") {
+            idToRel[bid] = rel
+        }
+        metaLock.unlock()
+
+        func bookExists(_ rel: String) -> Bool {
+            let ext = URL(fileURLWithPath:rel).pathExtension.lowercased()
+            guard rel.hasPrefix(folderPath + "/"), bookExtensions.contains(ext) else { return false }
+            let url = root.appendingPathComponent(rel)
+            if FileManager.default.fileExists(atPath:url.path) { return true }
+            let ph = url.deletingLastPathComponent().appendingPathComponent("." + url.lastPathComponent + ".icloud")
+            return FileManager.default.fileExists(atPath:ph.path)
+        }
+
+        func titleFor(bookID: String, relativePath rel: String) -> String {
+            if let custom = (customTitleMap[bookID] ?? customTitleMap[rel] ?? customTitleMap["path:" + rel])?.trimmingCharacters(in:.whitespacesAndNewlines),
+               !custom.isEmpty {
+                return custom
+            }
+            metaLock.lock()
+            let cachedMetaTitle = metaCache[rel]?.item.title
+            let cachedPersistedTitle = persistedIdentityCache[root.path]?[rel]?.title
+            metaLock.unlock()
+            if let cachedMetaTitle, !cachedMetaTitle.isEmpty { return cachedMetaTitle }
+            if let cachedPersistedTitle, !cachedPersistedTitle.isEmpty { return cachedPersistedTitle }
+            let url = root.appendingPathComponent(rel)
+            let fallback = cleanFilenameTitle(url.deletingPathExtension().lastPathComponent)
+            if url.pathExtension.lowercased() == "epub", !CloudFiles.isNotDownloaded(url),
+               let meta = EPUBParser.quickMetadata(at:url), !meta.title.isEmpty {
+                if bookID.hasPrefix("b1:") {
+                    let fStamp = fileStamp(for:url)
+                    if fStamp != "missing" {
+                        updatePersistedIdentity(relativePath:rel,stamp:fStamp,bookID:bookID,title:meta.title,rootPath:root.path)
+                    }
+                }
+                return meta.title
+            }
+            return fallback
+        }
+
+        func pickBest(using mapping: [String:String]) -> (relativePath: String, title: String, progress: BookReadingProgress)? {
+            for (key, prog) in sorted {
+                let rel: String?
+                if key.hasPrefix("b1:") {
+                    rel = mapping[key]
+                } else {
+                    rel = stripPathPrefix(key) ?? key
+                }
+                if let rel, bookExists(rel) {
+                    return (rel,titleFor(bookID:key,relativePath:rel),prog)
+                }
+            }
+            return nil
+        }
+
+        if let hit = pickBest(using:idToRel) {
+            return hit
+        }
+
+        let neededB1 = Set(sorted.map(\.key).filter { $0.hasPrefix("b1:") && idToRel[$0] == nil })
+        guard !neededB1.isEmpty else { return nil }
+        let dir = root.appendingPathComponent(folderPath,isDirectory:true)
+        guard let entries = try? FileManager.default.contentsOfDirectory(
+            at:dir,
+            includingPropertiesForKeys:[.isRegularFileKey,.contentModificationDateKey],
+            options:[]
+        ) else { return nil }
+        let orderedEntries = entries.sorted { lhs, rhs in
+            let lMod = (try? lhs.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let rMod = (try? rhs.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            return lMod > rMod
+        }
+        let targetTopID = sorted.first(where: { neededB1.contains($0.key) })?.key
+        for entryURL in orderedEntries {
+            let name = entryURL.lastPathComponent
+            guard !name.hasPrefix("."), !CloudFiles.isNotDownloaded(entryURL) else { continue }
+            let ext = entryURL.pathExtension.lowercased()
+            guard bookExtensions.contains(ext) else { continue }
+            let rel = "\(folderPath)/\(name)"
+            let stamp = fileStamp(for:entryURL)
+            if let existing = persisted[rel], existing.stamp == stamp, existing.bookID.hasPrefix("b1:") {
+                idToRel[existing.bookID] = rel
+                continue
+            }
+            if let localID = BookIdentity.computeBookIDIfLocal(for:entryURL) {
+                metaLock.lock()
+                identityStampCache[rel] = (stamp,localID)
+                relativePathToBookID[rel] = localID
+                metaLock.unlock()
+                updatePersistedIdentity(relativePath:rel,stamp:stamp,bookID:localID,title:nil,rootPath:root.path)
+                idToRel[localID] = rel
+                if localID == targetTopID { break }
+            }
+        }
+        return pickBest(using:idToRel)
     }
 
     static func cleanFilenameTitle(_ raw: String) -> String {
@@ -1170,6 +1422,7 @@ enum BookStore {
         identityStampCache.removeValue(forKey:relativePath)
         relativePathToBookID.removeValue(forKey:relativePath)
         metaLock.unlock()
+        removePersistedIdentity(relativePath:relativePath,rootPath:root.path)
 
         for key in keysToClear {
             UserDefaults.standard.removeObject(forKey:progressPrefix + key)
@@ -1193,6 +1446,7 @@ enum BookStore {
                         }
                     }
                     let newStamp = fileStamp(for:pURL)
+                    lastSyncedVaultStamp = (root.path,newStamp)
                     metaLock.lock()
                     cachedVaultProgress = (root.path,newStamp,map)
                     metaLock.unlock()

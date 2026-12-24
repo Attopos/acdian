@@ -3,6 +3,27 @@ import UIKit
 import WebKit
 import Metal
 
+private func readerRGBComponents(hex: String) -> (r: CGFloat, g: CGFloat, b: CGFloat) {
+    var s = hex.trimmingCharacters(in:.whitespacesAndNewlines)
+    if s.hasPrefix("#") { s.removeFirst() }
+    guard s.count == 6, let val = UInt32(s,radix:16) else { return (1, 1, 1) }
+    return (
+        CGFloat((val >> 16) & 0xFF) / 255.0,
+        CGFloat((val >> 8) & 0xFF) / 255.0,
+        CGFloat(val & 0xFF) / 255.0
+    )
+}
+
+private func readerUIColor(hex: String) -> UIColor {
+    let c = readerRGBComponents(hex:hex)
+    return UIColor(red:c.r,green:c.g,blue:c.b,alpha:1)
+}
+
+private func readerPaperRGB(hex: String) -> SIMD3<Float> {
+    let c = readerRGBComponents(hex:hex)
+    return SIMD3<Float>(Float(c.r),Float(c.g),Float(c.b))
+}
+
 final class IOSEPUBNativeWebView: WKWebView, UIEditMenuInteractionDelegate {
     var highlightActionTitle = "Highlight"
     var copyActionTitle = "Copy"
@@ -93,9 +114,7 @@ final class IOSEPUBHostView: UIView {
         self.webView = IOSEPUBNativeWebView(frame:.zero,configuration:configuration)
         self.curlView = EPUBPageCurlView(frame:.zero)
         super.init(frame:.zero)
-        webView.isOpaque = false
-        webView.backgroundColor = .clear
-        webView.scrollView.backgroundColor = .clear
+        webView.isOpaque = true
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.allowsBackForwardNavigationGestures = false
         webView.isFindInteractionEnabled = true
@@ -103,6 +122,13 @@ final class IOSEPUBHostView: UIView {
         curlView.autoresizingMask = [.flexibleWidth,.flexibleHeight]
         addSubview(webView)
         addSubview(curlView)
+    }
+
+    func applyBackgroundColor(_ color: UIColor) {
+        backgroundColor = color
+        webView.isOpaque = true
+        webView.backgroundColor = color
+        webView.scrollView.backgroundColor = color
     }
 
     required init?(coder: NSCoder) {
@@ -132,9 +158,9 @@ final class IOSEPUBHostView: UIView {
             stableSafeTop = 0
             stableSafeBot = 0
         }
-        if safeAreaInsets.top > 0.5 { stableSafeTop = max(stableSafeTop,safeAreaInsets.top) }
+        if safeAreaInsets.top >= 40 { stableSafeTop = max(stableSafeTop,safeAreaInsets.top) }
         if safeAreaInsets.bottom > 0.5 { stableSafeBot = max(stableSafeBot,safeAreaInsets.bottom) }
-        let top = stableSafeTop > 0 ? stableSafeTop : safeAreaInsets.top
+        let top = stableSafeTop
         let bot = stableSafeBot > 0 ? stableSafeBot : safeAreaInsets.bottom
         if abs(top - lastSafeTop) > 0.5 || abs(bot - lastSafeBot) > 0.5 {
             lastSafeTop = top
@@ -148,6 +174,8 @@ struct IOSEPUBWebView: UIViewRepresentable {
     let book: EPUBBook
     let initialAnchor: SemanticAnchor?
     let initialFraction: Double
+    let initialHighlights: [EPUBHighlight]
+    let initialHighlightID: String?
     let jumpSignal: (id: Int, elementID: String?, fraction: Double?, highlightID: String?)
     let searchJumpSignal: (id: Int, chapterIndex: Int, matchQuote: String, matchPrefix: String, textOffset: Int)
     let highlightsJSON: String
@@ -166,11 +194,26 @@ struct IOSEPUBWebView: UIViewRepresentable {
     let onHighlightAdd: (String?, String, String, Int, Int, Int, String, Int, String, EPUBHighlightColor, String) -> Void
     let onHighlightDelete: (String) -> Void
 
+    static func resolvedInitialSafeArea() -> (top: Int, bottom: Int) {
+        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+              let win = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first else {
+            return (0, 0)
+        }
+        let rawTop = win.safeAreaInsets.top
+        let rawBot = win.safeAreaInsets.bottom
+        let top = rawTop >= 40 ? Int(rawTop.rounded()) : 0
+        let bot = Int(rawBot.rounded())
+        return (top, bot)
+    }
+
     func makeCoordinator() -> Coordinator { Coordinator(parent:self) }
 
     func makeUIView(context: Context) -> IOSEPUBHostView {
         let config = WKWebViewConfiguration()
         let handler = EPUBSchemeHandler()
+        let initSafe = Self.resolvedInitialSafeArea()
+        let bgHex = prefs.theme.palette(systemDark:systemDark).bg
+        let bgColor = readerUIColor(hex:bgHex)
         handler.book = book
         handler.bookRoot = book.sourceURL
         handler.prefs = prefs
@@ -180,17 +223,19 @@ struct IOSEPUBWebView: UIViewRepresentable {
         handler.uiLabels = uiLabels
         handler.initialAnchor = initialAnchor
         handler.initialFraction = initialFraction
+        handler.initialHighlights = initialHighlights
+        handler.initialHighlightID = initialHighlightID
         handler.initialChromeVisible = showChrome
-        if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-           let win = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first {
-            handler.initialSafeTop = Int(win.safeAreaInsets.top.rounded())
-            handler.initialSafeBot = Int(win.safeAreaInsets.bottom.rounded())
-        }
+        handler.initialSafeTop = initSafe.top
+        handler.initialSafeBot = initSafe.bottom
         context.coordinator.schemeHandler = handler
+        context.coordinator.lastPushedSafeArea = initSafe
+        context.coordinator.lastThemeBgHex = bgHex
         config.setURLSchemeHandler(handler,forURLScheme:"acdian-epub")
         config.userContentController.add(context.coordinator,name:"acdianEpub")
 
         let host = IOSEPUBHostView(configuration:config)
+        host.applyBackgroundColor(bgColor)
         host.webView.highlightActionTitle = uiLabels["highlight"] ?? "Highlight"
         host.webView.copyActionTitle = uiLabels["copy"] ?? "Copy"
         host.webView.deleteHighlightActionTitle = uiLabels["delete"] ?? "Delete"
@@ -239,6 +284,12 @@ struct IOSEPUBWebView: UIViewRepresentable {
         c.schemeHandler?.accentHex = accentHex
         c.schemeHandler?.bookTitle = book.title
         c.schemeHandler?.uiLabels = uiLabels
+        let bgHex = prefs.theme.palette(systemDark:systemDark).bg
+        if c.lastThemeBgHex != bgHex {
+            c.lastThemeBgHex = bgHex
+            host.applyBackgroundColor(readerUIColor(hex:bgHex))
+            c.invalidatePaperTexture()
+        }
         host.webView.highlightActionTitle = uiLabels["highlight"] ?? "Highlight"
         host.webView.copyActionTitle = uiLabels["copy"] ?? "Copy"
         host.webView.deleteHighlightActionTitle = uiLabels["delete"] ?? "Delete"
@@ -288,8 +339,12 @@ struct IOSEPUBWebView: UIViewRepresentable {
             }
             if c.lastHighlightsJSON != highlightsJSON {
                 c.lastHighlightsJSON = highlightsJSON
-                c.invalidatePrecache()
-                c.pushHighlights(highlightsJSON)
+                if c.isReady {
+                    c.invalidatePrecache()
+                    c.pushHighlights(highlightsJSON)
+                } else {
+                    c.highlightsDirtyBeforeReady = true
+                }
             }
             if c.lastJumpID != jumpSignal.id {
                 c.lastJumpID = jumpSignal.id
@@ -349,9 +404,12 @@ struct IOSEPUBWebView: UIViewRepresentable {
         var lastShowChrome: Bool
         var lastFontRevision: Int
         var lastFindSignal: Int
+        var lastThemeBgHex: String
+        var lastPushedSafeArea: (top: Int, bottom: Int)?
+        var isReady = false
+        var highlightsDirtyBeforeReady = false
         private let pageHaptic = UIImpactFeedbackGenerator(style:.light)
 
-        private var isReady = false
         private var hasActiveSelection = false
         private var pendingSafeArea: (CGFloat, CGFloat)?
         private var curlSessionID = 0
@@ -360,13 +418,50 @@ struct IOSEPUBWebView: UIViewRepresentable {
         private var latestFraction: Double?
         private var lastHotCenter = -1
         private var cachedCurTex: (page: Int, size: CGSize, tex: MTLTexture)?
+        private var cachedPaperTex: (hex: String, tex: MTLTexture)?
         private var precacheWork: DispatchWorkItem?
         private let precacheQueue = DispatchQueue(label:"acdian.epub.precache",qos:.utility)
         private let hotTierQueue = DispatchQueue(label:"acdian.epub.hottier",qos:.utility)
         private var snapshotWatchdog: DispatchWorkItem?
+        private var pendingPanSettleSID: Int?
+        private var panSettleFallbackWork: DispatchWorkItem?
         private var activePan: ActivePanState?
         private var activeJSSessionId: Int?
+        private var slidePanActive = false
         private var lifecycleObservers: [NSObjectProtocol] = []
+
+        private var currentPaperRGB: SIMD3<Float> {
+            readerPaperRGB(hex:parent.prefs.theme.palette(systemDark:parent.systemDark).bg)
+        }
+
+        func invalidatePaperTexture() {
+            cachedPaperTex = nil
+        }
+
+        private func paperTexture(for curlView: EPUBPageCurlView) -> MTLTexture? {
+            let hex = parent.prefs.theme.palette(systemDark:parent.systemDark).bg
+            if let hit = cachedPaperTex, hit.hex == hex {
+                return hit.tex
+            }
+            guard let tex = curlView.makePaperTexture(color:readerPaperRGB(hex:hex)) else { return nil }
+            cachedPaperTex = (hex, tex)
+            return tex
+        }
+
+        private func clearPanSettle() {
+            panSettleFallbackWork?.cancel()
+            panSettleFallbackWork = nil
+            pendingPanSettleSID = nil
+        }
+
+        private func completePanSettle(expectedSID: Int? = nil) {
+            guard let pendingSID = pendingPanSettleSID else { return }
+            if let expectedSID, expectedSID != pendingSID { return }
+            clearPanSettle()
+            guard curlSessionID == pendingSID else { return }
+            curlView?.hideAndRelease()
+            schedulePrecache()
+        }
 
         func invalidatePrecache() {
             precacheWork?.cancel()
@@ -376,11 +471,12 @@ struct IOSEPUBWebView: UIViewRepresentable {
 
         func schedulePrecache(forPage page: Int? = nil) {
             precacheWork?.cancel()
-            guard isReady, parent.prefs.animation == .curl, parent.prefs.layout != .scroll, !parent.showChrome, activePan == nil else { return }
+            guard isReady, parent.prefs.animation == .curl, parent.prefs.layout != .scroll,
+                  !parent.showChrome, activePan == nil, activeJSSessionId == nil, pendingPanSettleSID == nil else { return }
             let targetPage = page ?? lastReportedPage
             let work = DispatchWorkItem { [weak self] in
                 guard let self, self.isReady, self.parent.prefs.animation == .curl, self.parent.prefs.layout != .scroll,
-                      !self.parent.showChrome, self.activePan == nil,
+                      !self.parent.showChrome, self.activePan == nil, self.activeJSSessionId == nil, self.pendingPanSettleSID == nil,
                       let webView = self.webView, let curlView = self.curlView,
                       curlView.isReady, curlView.isHidden else { return }
                 let snapSize = webView.bounds.size
@@ -388,12 +484,14 @@ struct IOSEPUBWebView: UIViewRepresentable {
                 let cfg = WKSnapshotConfiguration()
                 cfg.afterScreenUpdates = false
                 webView.takeSnapshot(with:cfg) { [weak self, weak curlView] img, _ in
-                    guard let self, let curlView, !self.parent.showChrome, self.activePan == nil,
+                    guard let self, let curlView, self.isReady, !self.parent.showChrome,
+                          self.activePan == nil, self.activeJSSessionId == nil, self.pendingPanSettleSID == nil,
                           curlView.isHidden, self.lastReportedPage == targetPage, let img else { return }
                     self.precacheQueue.async { [weak self, weak curlView] in
                         guard let curlView, let tex = curlView.makeTexture(from:img) else { return }
                         DispatchQueue.main.async { [weak self] in
-                            guard let self, !self.parent.showChrome, self.activePan == nil,
+                            guard let self, self.isReady, !self.parent.showChrome,
+                                  self.activePan == nil, self.activeJSSessionId == nil, self.pendingPanSettleSID == nil,
                                   self.curlView?.isHidden == true, self.lastReportedPage == targetPage else { return }
                             self.cachedCurTex = (targetPage, snapSize, tex)
                         }
@@ -416,6 +514,7 @@ struct IOSEPUBWebView: UIViewRepresentable {
             self.lastShowChrome = parent.showChrome
             self.lastFontRevision = parent.fontRevision
             self.lastFindSignal = parent.findSignal
+            self.lastThemeBgHex = parent.prefs.theme.palette(systemDark:parent.systemDark).bg
             super.init()
             let nc = NotificationCenter.default
             lifecycleObservers.append(
@@ -452,13 +551,13 @@ struct IOSEPUBWebView: UIViewRepresentable {
             let item = DispatchWorkItem { [weak self] in
                 guard let self, self.curlSessionID == sid else { return }
                 self.snapshotWatchdog = nil
+                self.clearPanSettle()
                 self.curlSessionID += 1
                 self.activePan?.destFallbackWork?.cancel()
                 self.activePan = nil
                 self.activeJSSessionId = nil
                 self.curlView?.hideAndRelease()
                 self.finishJS(target:finishTarget,report:true,jsSessionId:jsSessionId)
-                self.schedulePrecache()
             }
             snapshotWatchdog = item
             DispatchQueue.main.asyncAfter(deadline:.now() + 0.50,execute:item)
@@ -466,6 +565,8 @@ struct IOSEPUBWebView: UIViewRepresentable {
 
         func cancelActiveCurl() {
             clearSnapshotWatchdog()
+            clearPanSettle()
+            slidePanActive = false
             activePan?.destFallbackWork?.cancel()
             activePan = nil
             activeJSSessionId = nil
@@ -495,21 +596,31 @@ struct IOSEPUBWebView: UIViewRepresentable {
             loadedBookKey = key
             pendingJumpAfterReady = (initialJump.elementID != nil || initialJump.highlightID != nil) ? initialJump : nil
             isReady = false
+            highlightsDirtyBeforeReady = false
             hasActiveSelection = false
+            slidePanActive = false
             (webView as? IOSEPUBNativeWebView)?.dismissHighlightMenu()
             latestAnchor = nil
             latestFraction = nil
             lastHotCenter = -1
             invalidatePrecache()
+            clearPanSettle()
             activePan?.destFallbackWork?.cancel()
             activePan = nil
             activeJSSessionId = nil
             clearSnapshotWatchdog()
+            let initSafe = IOSEPUBWebView.resolvedInitialSafeArea()
+            lastPushedSafeArea = initSafe
+            pendingSafeArea = nil
             schemeHandler?.book = book
             schemeHandler?.bookRoot = book.sourceURL
             schemeHandler?.initialAnchor = parent.initialAnchor
             schemeHandler?.initialFraction = parent.initialFraction
+            schemeHandler?.initialHighlights = parent.initialHighlights
+            schemeHandler?.initialHighlightID = parent.initialHighlightID
             schemeHandler?.initialChromeVisible = parent.showChrome
+            schemeHandler?.initialSafeTop = initSafe.top
+            schemeHandler?.initialSafeBot = initSafe.bottom
             lastPrefs = parent.prefs
             lastSystemDark = parent.systemDark
             lastAccent = parent.accentHex
@@ -528,20 +639,36 @@ struct IOSEPUBWebView: UIViewRepresentable {
             cancelActiveCurl()
             invalidatePrecache()
             isReady = false
+            highlightsDirtyBeforeReady = false
             lastHotCenter = -1
             let saved = BookStore.progress(for:parent.book.bookID)
+            let initSafe = IOSEPUBWebView.resolvedInitialSafeArea()
+            lastPushedSafeArea = initSafe
+            pendingSafeArea = nil
             schemeHandler?.initialAnchor = saved?.semanticAnchor ?? latestAnchor ?? parent.initialAnchor
             schemeHandler?.initialFraction = saved?.overallFraction ?? latestFraction ?? parent.initialFraction
+            schemeHandler?.initialHighlights = parent.initialHighlights
+            schemeHandler?.initialHighlightID = nil
             schemeHandler?.initialChromeVisible = parent.showChrome
+            schemeHandler?.initialSafeTop = initSafe.top
+            schemeHandler?.initialSafeBot = initSafe.bottom
             if let url = URL(string:"acdian-epub://book/\(EPUBBook.readerEntryPath)") {
                 webView.load(URLRequest(url:url))
             }
         }
 
         func pushSafeArea(top: CGFloat, bottom: CGFloat) {
+            let t = Int(top.rounded())
+            let b = Int(bottom.rounded())
+            if let last = lastPushedSafeArea, abs(last.top - t) <= 1 && abs(last.bottom - b) <= 1 {
+                pendingSafeArea = nil
+                return
+            }
             pendingSafeArea = (top,bottom)
             guard isReady else { return }
-            webView?.evaluateJavaScript("window.acdianEpubSetSafeArea && window.acdianEpubSetSafeArea(\(Int(top.rounded())),\(Int(bottom.rounded())))")
+            lastPushedSafeArea = (t,b)
+            pendingSafeArea = nil
+            webView?.evaluateJavaScript("window.acdianEpubSetSafeArea && window.acdianEpubSetSafeArea(\(t),\(b))")
         }
 
         func pushHighlights(_ json: String) {
@@ -605,7 +732,7 @@ struct IOSEPUBWebView: UIViewRepresentable {
             if let pan = gestureRecognizer as? UIPanGestureRecognizer {
                 guard parent.prefs.layout != .scroll else { return false }
                 let vel = pan.velocity(in:hostView)
-                return abs(vel.x) > abs(vel.y) * 1.15 && abs(vel.x) > 10
+                return abs(vel.x) > 18 && abs(vel.x) > abs(vel.y) * 1.4
             }
             return true
         }
@@ -616,7 +743,7 @@ struct IOSEPUBWebView: UIViewRepresentable {
         }
 
         @objc func handleTap(_ gr: UITapGestureRecognizer) {
-            guard gr.state == .ended, let hostView, let webView, activePan == nil else { return }
+            guard gr.state == .ended, let hostView, let webView, activePan == nil, !slidePanActive else { return }
             let loc = gr.location(in:hostView)
             let w = max(1,hostView.bounds.width)
             let h = max(1,hostView.bounds.height)
@@ -651,12 +778,13 @@ struct IOSEPUBWebView: UIViewRepresentable {
             case .began:
                 (webView as? IOSEPUBNativeWebView)?.dismissHighlightMenu()
                 let forward = vx <= 0
-                let wasActive = (activePan != nil) || !curlView.isHidden
+                let wasActive = (activePan != nil) || !curlView.isHidden || pendingPanSettleSID != nil
                 if wasActive {
                     let prev = activePan
                     prev?.destFallbackWork?.cancel()
                     activePan = nil
                     clearSnapshotWatchdog()
+                    clearPanSettle()
                     curlSessionID += 1
                     curlView.hideAndRelease()
                     precacheWork?.cancel()
@@ -664,6 +792,11 @@ struct IOSEPUBWebView: UIViewRepresentable {
                     if let prev, prev.animatingCommit == false {
                         finishJS(target:prev.origin,report:false,jsSessionId:prev.jsSessionId)
                     }
+                }
+                if parent.prefs.animation == .slide {
+                    slidePanActive = true
+                    webView.evaluateJavaScript("window.acdianEpubSlideDrag && window.acdianEpubSlideDrag(\(tx))")
+                    return
                 }
                 if parent.prefs.animation != .curl {
                     return
@@ -677,7 +810,11 @@ struct IOSEPUBWebView: UIViewRepresentable {
                 let approxSpread = parent.prefs.layout == .spread && hostView.bounds.width >= 980
                 let approxDark = parent.prefs.theme.palette(systemDark:parent.systemDark).dark
                 if let curTex = cachedHit, !isInstant {
-                    curlView.prepare(front:curTex,back:curTex,initialProgress:initP,angle:angle,isSpread:approxSpread,isDark:approxDark)
+                    let paperRGB = currentPaperRGB
+                    let paperTex = paperTexture(for:curlView) ?? curTex
+                    let initFront = forward ? curTex : paperTex
+                    let initBack = forward ? paperTex : curTex
+                    curlView.prepare(front:initFront,back:initBack,initialProgress:initP,angle:angle,isSpread:approxSpread,isDark:approxDark,paperColor:paperRGB)
                 }
                 activePan = ActivePanState(
                     sid:sid,
@@ -746,6 +883,11 @@ struct IOSEPUBWebView: UIViewRepresentable {
                 }
 
             case .changed:
+                if parent.prefs.animation == .slide {
+                    guard slidePanActive else { return }
+                    webView.evaluateJavaScript("window.acdianEpubSlideDrag && window.acdianEpubSlideDrag(\(tx))")
+                    return
+                }
                 guard var pan = activePan else { return }
                 let span = max(180,w * 0.72)
                 let moved = pan.forward ? Float(min(1,max(0,-tx / span))) : Float(min(1,max(0,tx / span)))
@@ -757,6 +899,18 @@ struct IOSEPUBWebView: UIViewRepresentable {
                 }
 
             case .ended, .cancelled, .failed:
+                if parent.prefs.animation == .slide {
+                    guard slidePanActive else { return }
+                    slidePanActive = false
+                    let commit = (gr.state == .ended) && (abs(tx) > w * 0.16 || abs(vx) > 280)
+                    let forward = abs(tx) > 10 ? (tx < 0) : (vx < 0)
+                    let delta = forward ? 1 : -1
+                    if commit {
+                        pageHaptic.impactOccurred(intensity:0.45)
+                    }
+                    webView.evaluateJavaScript("window.acdianEpubSlideEnd && window.acdianEpubSlideEnd(\(commit ? "true" : "false"), \(delta))")
+                    return
+                }
                 if parent.prefs.animation != .curl {
                     guard gr.state == .ended else { return }
                     guard abs(tx) > 40 || abs(vx) > 300 else { return }
@@ -796,14 +950,26 @@ struct IOSEPUBWebView: UIViewRepresentable {
                     pan.destFallbackWork?.cancel()
                     activePan = nil
                     activeJSSessionId = nil
-                    curlSessionID += 1
-                    curlView.hideAndRelease()
-                    if let jsSid = pan.jsSessionId {
+                    if let jsSid = pan.jsSessionId, !curlView.isHidden {
+                        pendingPanSettleSID = pan.sid
+                        panSettleFallbackWork?.cancel()
+                        let sid = pan.sid
+                        let fallback = DispatchWorkItem { [weak self] in
+                            self?.completePanSettle(expectedSID:sid)
+                        }
+                        panSettleFallbackWork = fallback
+                        DispatchQueue.main.asyncAfter(deadline:.now() + 0.09,execute:fallback)
                         finishJS(target:pan.origin,report:false,jsSessionId:jsSid)
                     } else {
-                        webView.evaluateJavaScript("window.acdianEpubCancelFlip && window.acdianEpubCancelFlip()")
+                        curlSessionID += 1
+                        curlView.hideAndRelease()
+                        if let jsSid = pan.jsSessionId {
+                            finishJS(target:pan.origin,report:false,jsSessionId:jsSid)
+                        } else {
+                            webView.evaluateJavaScript("window.acdianEpubCancelFlip && window.acdianEpubCancelFlip()")
+                        }
+                        schedulePrecache()
                     }
-                    schedulePrecache()
                 } else {
                     pan.pendingEnd = true
                     pan.pendingCommit = true
@@ -825,11 +991,10 @@ struct IOSEPUBWebView: UIViewRepresentable {
                             let delta = p.forward ? 1 : -1
                             self.webView?.evaluateJavaScript("window.acdianEpubCancelFlip && window.acdianEpubCancelFlip(); window.acdianEpubTurn && window.acdianEpubTurn(\(delta), true)")
                         }
-                        self.schedulePrecache()
                     }
                     pan.destFallbackWork = fallback
                     activePan = pan
-                    DispatchQueue.main.asyncAfter(deadline:.now() + 0.08,execute:fallback)
+                    DispatchQueue.main.asyncAfter(deadline:.now() + 0.18,execute:fallback)
                 }
 
             default:
@@ -852,8 +1017,8 @@ struct IOSEPUBWebView: UIViewRepresentable {
                 webView?.evaluateJavaScript("window.acdianEpubFinishCurl && window.acdianEpubFinishCurl(\(pan.origin), false, \(jsSid)); window.acdianEpubTurn && window.acdianEpubTurn(\(delta), true)")
             } else {
                 finishJS(target:pan.origin,report:false,jsSessionId:jsSid)
+                schedulePrecache()
             }
-            schedulePrecache()
         }
 
         private func captureDestinationForPan(sid: Int, curTex: MTLTexture, forward: Bool, origin: Int, target: Int, isSpread: Bool, isDark: Bool, jsSessionId: Int?) {
@@ -864,26 +1029,48 @@ struct IOSEPUBWebView: UIViewRepresentable {
                     guard let self, self.curlSessionID == sid else { return }
                     let destCfg = WKSnapshotConfiguration()
                     destCfg.afterScreenUpdates = true
-                    webView.takeSnapshot(with:destCfg) { [weak self] destImg, _ in
-                        guard let self, self.curlSessionID == sid, var pan = self.activePan, pan.sid == sid else { return }
-                        pan.destFallbackWork?.cancel()
-                        pan.destFallbackWork = nil
-                        guard let destImg, let destTex = curlView.makeTexture(from:destImg) else {
-                            curlView.hideAndRelease()
-                            self.activePan = nil
-                            self.activeJSSessionId = nil
-                            let shouldCommit = pan.pendingEnd && pan.pendingCommit
-                            self.finishJS(target:shouldCommit ? target : origin,report:shouldCommit,jsSessionId:jsSessionId)
-                            self.schedulePrecache()
+                    webView.takeSnapshot(with:destCfg) { [weak self, weak curlView] destImg, _ in
+                        guard let self, let curlView, self.curlSessionID == sid else { return }
+                        guard let destImg else {
+                            if var pan = self.activePan, pan.sid == sid {
+                                pan.destFallbackWork?.cancel()
+                                pan.destFallbackWork = nil
+                                curlView.hideAndRelease()
+                                self.activePan = nil
+                                self.activeJSSessionId = nil
+                                let shouldCommit = pan.pendingEnd && pan.pendingCommit
+                                self.finishJS(target:shouldCommit ? target : origin,report:shouldCommit,jsSessionId:jsSessionId)
+                                if !shouldCommit { self.schedulePrecache() }
+                            }
                             return
                         }
-                        let front = forward ? curTex : destTex
-                        let back = forward ? destTex : curTex
-                        curlView.prepare(front:front,back:back,initialProgress:pan.progress,angle:pan.angle,isSpread:isSpread,isDark:isDark)
-                        pan.ready = true
-                        self.activePan = pan
-                        if pan.pendingEnd {
-                            self.finishPan(pan:pan,commit:pan.pendingCommit,velocityX:pan.pendingVelocity)
+                        self.precacheQueue.async { [weak self, weak curlView] in
+                            guard let curlView else { return }
+                            let destTex = curlView.makeTexture(from:destImg)
+                            DispatchQueue.main.async { [weak self, weak curlView] in
+                                guard let self, let curlView, self.curlSessionID == sid, var pan = self.activePan, pan.sid == sid else { return }
+                                pan.destFallbackWork?.cancel()
+                                pan.destFallbackWork = nil
+                                guard let destTex else {
+                                    curlView.hideAndRelease()
+                                    self.activePan = nil
+                                    self.activeJSSessionId = nil
+                                    let shouldCommit = pan.pendingEnd && pan.pendingCommit
+                                    self.finishJS(target:shouldCommit ? target : origin,report:shouldCommit,jsSessionId:jsSessionId)
+                                    if !shouldCommit { self.schedulePrecache() }
+                                    return
+                                }
+                                if forward {
+                                    curlView.setBackTexture(destTex)
+                                } else {
+                                    curlView.prepare(front:destTex,back:curTex,initialProgress:pan.progress,angle:pan.angle,isSpread:isSpread,isDark:isDark,paperColor:self.currentPaperRGB)
+                                }
+                                pan.ready = true
+                                self.activePan = pan
+                                if pan.pendingEnd {
+                                    self.finishPan(pan:pan,commit:pan.pendingCommit,velocityX:pan.pendingVelocity)
+                                }
+                            }
                         }
                     }
                 }
@@ -911,15 +1098,15 @@ struct IOSEPUBWebView: UIViewRepresentable {
                     self.pageHaptic.impactOccurred(intensity:0.55)
                     curlView.hideAndRelease()
                     self.finishJS(target:pan.target,report:true,jsSessionId:pan.jsSessionId)
-                    self.schedulePrecache()
                 } else {
-                    self.finishJS(target:pan.origin,report:false,jsSessionId:pan.jsSessionId) { [weak self] in
-                        DispatchQueue.main.asyncAfter(deadline:.now() + 0.012) { [weak self] in
-                            guard let self, self.curlSessionID == pan.sid else { return }
-                            curlView.hideAndRelease()
-                            self.schedulePrecache()
-                        }
+                    self.pendingPanSettleSID = pan.sid
+                    self.panSettleFallbackWork?.cancel()
+                    let fallback = DispatchWorkItem { [weak self] in
+                        self?.completePanSettle(expectedSID:pan.sid)
                     }
+                    self.panSettleFallbackWork = fallback
+                    DispatchQueue.main.asyncAfter(deadline:.now() + 0.09,execute:fallback)
+                    self.finishJS(target:pan.origin,report:false,jsSessionId:pan.jsSessionId)
                 }
             }
         }
@@ -931,11 +1118,11 @@ struct IOSEPUBWebView: UIViewRepresentable {
             }
             guard let webView, let curlView, curlView.isReady, curlView.isHidden else {
                 clearSnapshotWatchdog()
+                clearPanSettle()
                 activeJSSessionId = nil
                 curlSessionID += 1
                 curlView?.hideAndRelease()
                 finishJS(target:target,report:true,jsSessionId:jsSessionId)
-                schedulePrecache()
                 return
             }
             curlSessionID += 1
@@ -946,35 +1133,49 @@ struct IOSEPUBWebView: UIViewRepresentable {
 
             let startTurnWithFront: (MTLTexture) -> Void = { [weak self] curTex in
                 guard let self, self.curlSessionID == sid else { return }
-                curlView.prepare(front:curTex,back:curTex,initialProgress:0,angle:0,isSpread:isSpread,isDark:isDark)
+                let paperRGB = self.currentPaperRGB
+                let paperTex = self.paperTexture(for:curlView) ?? curTex
+                curlView.prepare(front:curTex,back:paperTex,initialProgress:0,angle:0,isSpread:isSpread,isDark:isDark,paperColor:paperRGB)
                 webView.evaluateJavaScript("window.acdianEpubPreviewSpread && window.acdianEpubPreviewSpread(\(target))") { [weak self] _, _ in
                     DispatchQueue.main.asyncAfter(deadline:.now() + 0.004) { [weak self] in
                         guard let self, self.curlSessionID == sid else { return }
                         let destCfg = WKSnapshotConfiguration()
                         destCfg.afterScreenUpdates = true
-                        webView.takeSnapshot(with:destCfg) { [weak self] destImg, _ in
-                            guard let self, self.curlSessionID == sid else { return }
-                            self.clearSnapshotWatchdog()
-                            guard let destImg, let destTex = curlView.makeTexture(from:destImg) else {
+                        webView.takeSnapshot(with:destCfg) { [weak self, weak curlView] destImg, _ in
+                            guard let self, let curlView, self.curlSessionID == sid else { return }
+                            guard let destImg else {
+                                self.clearSnapshotWatchdog()
                                 curlView.hideAndRelease()
                                 self.activeJSSessionId = nil
                                 self.finishJS(target:target,report:true,jsSessionId:jsSessionId)
-                                self.schedulePrecache()
                                 return
                             }
-                            let front = forward ? curTex : destTex
-                            let back = forward ? destTex : curTex
-                            let startP: Float = forward ? 0.0 : 1.0
-                            let endP: Float = forward ? 1.0 : 0.0
-                            let angle: Float = forward ? -0.09 : 0.07
-                            curlView.prepare(front:front,back:back,initialProgress:startP,angle:angle,isSpread:isSpread,isDark:isDark)
-                            curlView.animate(to:endP,duration:0.26) { [weak self] in
-                                guard let self, self.curlSessionID == sid else { return }
-                                self.activeJSSessionId = nil
-                                self.pageHaptic.impactOccurred(intensity:0.5)
-                                curlView.hideAndRelease()
-                                self.finishJS(target:target,report:true,jsSessionId:jsSessionId)
-                                self.schedulePrecache()
+                            self.precacheQueue.async { [weak self, weak curlView] in
+                                guard let curlView else { return }
+                                let destTex = curlView.makeTexture(from:destImg)
+                                DispatchQueue.main.async { [weak self, weak curlView] in
+                                    guard let self, let curlView, self.curlSessionID == sid else { return }
+                                    self.clearSnapshotWatchdog()
+                                    guard let destTex else {
+                                        curlView.hideAndRelease()
+                                        self.activeJSSessionId = nil
+                                        self.finishJS(target:target,report:true,jsSessionId:jsSessionId)
+                                        return
+                                    }
+                                    let front = forward ? curTex : destTex
+                                    let back = forward ? destTex : curTex
+                                    let startP: Float = forward ? 0.0 : 1.0
+                                    let endP: Float = forward ? 1.0 : 0.0
+                                    let angle: Float = forward ? -0.09 : 0.07
+                                    curlView.prepare(front:front,back:back,initialProgress:startP,angle:angle,isSpread:isSpread,isDark:isDark,paperColor:self.currentPaperRGB)
+                                    curlView.animate(to:endP,duration:0.26) { [weak self] in
+                                        guard let self, self.curlSessionID == sid else { return }
+                                        self.activeJSSessionId = nil
+                                        self.pageHaptic.impactOccurred(intensity:0.5)
+                                        curlView.hideAndRelease()
+                                        self.finishJS(target:target,report:true,jsSessionId:jsSessionId)
+                                    }
+                                }
                             }
                         }
                     }
@@ -988,17 +1189,30 @@ struct IOSEPUBWebView: UIViewRepresentable {
 
             let curCfg = WKSnapshotConfiguration()
             curCfg.afterScreenUpdates = false
-            webView.takeSnapshot(with:curCfg) { [weak self] img, _ in
-                guard let self, self.curlSessionID == sid else { return }
-                guard let img, let curTex = curlView.makeTexture(from:img) else {
+            webView.takeSnapshot(with:curCfg) { [weak self, weak curlView] img, _ in
+                guard let self, let curlView, self.curlSessionID == sid else { return }
+                guard let img else {
                     self.clearSnapshotWatchdog()
                     self.activeJSSessionId = nil
                     curlView.hideAndRelease()
                     self.finishJS(target:target,report:true,jsSessionId:jsSessionId)
-                    self.schedulePrecache()
                     return
                 }
-                startTurnWithFront(curTex)
+                self.precacheQueue.async { [weak self, weak curlView] in
+                    guard let curlView else { return }
+                    let curTex = curlView.makeTexture(from:img)
+                    DispatchQueue.main.async { [weak self, weak curlView] in
+                        guard let self, let curlView, self.curlSessionID == sid else { return }
+                        guard let curTex else {
+                            self.clearSnapshotWatchdog()
+                            self.activeJSSessionId = nil
+                            curlView.hideAndRelease()
+                            self.finishJS(target:target,report:true,jsSessionId:jsSessionId)
+                            return
+                        }
+                        startTurnWithFront(curTex)
+                    }
+                }
             }
         }
 
@@ -1028,13 +1242,18 @@ struct IOSEPUBWebView: UIViewRepresentable {
             case "ready":
                 isReady = true
                 if let sa = pendingSafeArea { pushSafeArea(top:sa.0,bottom:sa.1) }
-                if lastHighlightsJSON != "[]" { pushHighlights(lastHighlightsJSON) }
+                if highlightsDirtyBeforeReady {
+                    highlightsDirtyBeforeReady = false
+                    pushHighlights(lastHighlightsJSON)
+                }
                 if let jump = pendingJumpAfterReady {
                     pendingJumpAfterReady = nil
                     applyJump(jump)
                 }
                 schedulePrecache()
                 parent.onReady()
+            case "panSettled":
+                completePanSettle()
             case "metrics":
                 let pIdx = body["pageIndex"] as? Int ?? 0
                 let pCnt = max(1,body["pageCount"] as? Int ?? 1)
@@ -1066,6 +1285,7 @@ struct IOSEPUBWebView: UIViewRepresentable {
                     return
                 }
                 clearSnapshotWatchdog()
+                clearPanSettle()
                 activePan?.destFallbackWork?.cancel()
                 activePan = nil
                 activeJSSessionId = nil
@@ -1176,6 +1396,7 @@ struct IOSEPUBReaderScreen: View {
     @State private var pageCount = 1
     @State private var overallFraction: Double = 0
     @State private var initialAnchor: SemanticAnchor?
+    @State private var initialHighlightID: String?
     @State private var jumpSignal: (id: Int, elementID: String?, fraction: Double?, highlightID: String?) = (0, nil, nil, nil)
     @State private var searchJumpSignal: (id: Int, chapterIndex: Int, matchQuote: String, matchPrefix: String, textOffset: Int) = (0, 0, "", "", 0)
     @State private var highlights: [EPUBHighlight] = []
@@ -1210,6 +1431,24 @@ struct IOSEPUBReaderScreen: View {
         return p
     }
 
+    private var currentPalette: EPUBThemePalette {
+        prefs.theme.palette(systemDark:scheme == .dark)
+    }
+
+    private var openingBookTitle: String {
+        if let title = book?.title, !title.isEmpty { return title }
+        return BookStore.cleanFilenameTitle(url.deletingPathExtension().lastPathComponent)
+    }
+
+    private func closeReader() {
+        (model.services as? IOSPlatformServices)?.readerStatusBarHidden = false
+        if model.activeModuleID == nil {
+            model.goHome()
+        } else {
+            model.openBookLibrary()
+        }
+    }
+
     private var readerBackground: Color {
         switch prefs.theme {
         case .paper: return Color(red:0.937,green:0.890,blue:0.808)
@@ -1241,6 +1480,8 @@ struct IOSEPUBReaderScreen: View {
                     book:book,
                     initialAnchor:initialAnchor,
                     initialFraction:overallFraction,
+                    initialHighlights:highlights,
+                    initialHighlightID:initialHighlightID,
                     jumpSignal:jumpSignal,
                     searchJumpSignal:searchJumpSignal,
                     highlightsJSON:highlightsJSON,
@@ -1258,7 +1499,7 @@ struct IOSEPUBReaderScreen: View {
                     fontRevision:fontLoader.revision,
                     findSignal:findSignal,
                     onReady:{
-                        withAnimation(.easeOut(duration:0.16)) { webReady = true }
+                        withAnimation(.easeOut(duration:0.24)) { webReady = true }
                     },
                     onMetrics:{ pIdx, pCnt, chIdx, frac, anchor in
                         pageIndex = pIdx
@@ -1313,14 +1554,7 @@ struct IOSEPUBReaderScreen: View {
                 )
                 .ignoresSafeArea()
                 .opacity(webReady ? 1 : 0)
-
-                if !webReady {
-                    BookOpeningShimmer()
-                        .transition(.opacity)
-                    if !showChrome {
-                        fallbackCloseOverlay
-                    }
-                }
+                .scaleEffect(webReady ? 1.0 : 0.992)
 
                 if showChrome {
                     VStack(spacing:0) {
@@ -1404,9 +1638,19 @@ struct IOSEPUBReaderScreen: View {
                 }
                 .padding(24)
                 fallbackCloseOverlay
-            } else {
-                BookOpeningShimmer()
-                fallbackCloseOverlay
+                    .transition(.opacity)
+            }
+
+            if loadError == nil && !webReady {
+                BookOpeningShimmer(palette:currentPalette,bookTitle:openingBookTitle)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+                    .zIndex(20)
+                if !showChrome {
+                    fallbackCloseOverlay
+                        .transition(.opacity)
+                        .zIndex(21)
+                }
             }
         }
         .animation(.spring(response:0.24,dampingFraction:0.82),value:tappedHighlight?.id)
@@ -1422,7 +1666,6 @@ struct IOSEPUBReaderScreen: View {
         }
         .onAppear {
             (model.services as? IOSPlatformServices)?.readerStatusBarHidden = !showChrome
-            fontLoader.preloadCommonFonts()
             fontLoader.ensureFont(prefs.font)
         }
         .onDisappear {
@@ -1447,6 +1690,10 @@ struct IOSEPUBReaderScreen: View {
         .onChange(of:model.anchor) { _, next in
             if next.hasPrefix("hl=") {
                 let hlID = String(next.dropFirst(3))
+                jumpSignal = (jumpSignal.id + 1, nil, nil, hlID)
+                model.anchor = ""
+            } else if next.hasPrefix("#hl=") {
+                let hlID = String(next.dropFirst(4))
                 jumpSignal = (jumpSignal.id + 1, nil, nil, hlID)
                 model.anchor = ""
             }
@@ -1489,6 +1736,7 @@ struct IOSEPUBReaderScreen: View {
         .task(id:url) {
             loadError = nil
             webReady = false
+            initialHighlightID = nil
             fontLoader.ensureFont(prefs.font)
             do {
                 try await ReaderFiles.materialize(url)
@@ -1505,16 +1753,20 @@ struct IOSEPUBReaderScreen: View {
                     return (parsed, hl, prog)
                 }.value
                 highlights = loadedHighlights
-                let anchorHL: String? = model.anchor.hasPrefix("hl=") ? String(model.anchor.dropFirst(3)) : nil
-                if anchorHL != nil { model.anchor = "" }
-                let startFrac = saved?.overallFraction ?? 0
-                overallFraction = startFrac
-                initialAnchor = saved?.semanticAnchor
-                if let anchorHL {
-                    jumpSignal = (jumpSignal.id + 1, nil, nil, anchorHL)
-                } else if startFrac > 0.001 || saved?.semanticAnchor != nil {
-                    jumpSignal = (jumpSignal.id + 1, nil, startFrac > 0.001 ? startFrac : nil, nil)
+                highlightsJSON = EPUBHighlightStore.jsonString(for:loadedHighlights)
+                let rawAnchor = model.anchor
+                let anchorHL: String?
+                if rawAnchor.hasPrefix("hl=") {
+                    anchorHL = String(rawAnchor.dropFirst(3))
+                } else if rawAnchor.hasPrefix("#hl=") {
+                    anchorHL = String(rawAnchor.dropFirst(4))
+                } else {
+                    anchorHL = nil
                 }
+                if anchorHL != nil { model.anchor = "" }
+                initialHighlightID = anchorHL
+                overallFraction = saved?.overallFraction ?? 0
+                initialAnchor = saved?.semanticAnchor
                 book = loaded
                 let searchInput = loaded.tieredSearchInput()
                 DispatchQueue.global(qos:.utility).async {
@@ -1535,8 +1787,7 @@ struct IOSEPUBReaderScreen: View {
         return VStack {
             HStack {
                 Button {
-                    (model.services as? IOSPlatformServices)?.readerStatusBarHidden = false
-                    model.openBookLibrary()
+                    closeReader()
                 } label: {
                     Image(systemName:"xmark")
                         .font(.system(size:14,weight:.semibold))
@@ -1561,8 +1812,7 @@ struct IOSEPUBReaderScreen: View {
         let stroke: Color = isDarkTheme ? Color.white.opacity(0.14) : Color.black.opacity(0.08)
         return HStack(spacing:10) {
             Button {
-                (model.services as? IOSPlatformServices)?.readerStatusBarHidden = false
-                model.openBookLibrary()
+                closeReader()
             } label: {
                 Image(systemName:"xmark")
                     .font(.system(size:14,weight:.semibold))
@@ -2274,18 +2524,24 @@ private final class IOSEPUBPreviewSchemeHandler: NSObject, WKURLSchemeHandler {
         if rel.hasPrefix("/") { rel.removeFirst() }
         if rel.hasPrefix("__acdian_font__/") {
             let key = String(rel.dropFirst("__acdian_font__/".count))
-            guard let fam = EPUBFontFamily(rawValue:key),
-                  let fontURL = EPUBFontLoader.shared.fontFileURL(for:fam) else {
+            guard let fam = EPUBFontFamily(rawValue:key) else {
                 urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
                 return
             }
-            let ext = fontURL.pathExtension.lowercased()
-            let mime = ext == "ttc" ? "font/collection" : (ext == "otf" ? "font/otf" : "font/ttf")
             let taskID = ObjectIdentifier(urlSchemeTask as AnyObject)
             activeTasks.insert(taskID)
             let pending = PendingTask(task:urlSchemeTask)
-            let cacheKey = fontURL.path as NSString
             DispatchQueue.global(qos:.userInitiated).async {
+                guard let fontURL = EPUBFontLoader.shared.fontFileURL(for:fam) else {
+                    DispatchQueue.main.async {
+                        guard self.activeTasks.remove(taskID) != nil else { return }
+                        pending.task.didFailWithError(URLError(.fileDoesNotExist))
+                    }
+                    return
+                }
+                let ext = fontURL.pathExtension.lowercased()
+                let mime = ext == "ttc" ? "font/collection" : (ext == "otf" ? "font/otf" : "font/ttf")
+                let cacheKey = fontURL.path as NSString
                 let data: Data?
                 if let hit = EPUBSchemeHandler.fontDataCache.object(forKey:cacheKey) {
                     data = hit as Data
@@ -2434,9 +2690,10 @@ private struct IOSEPUBPreviewWebView: UIViewRepresentable {
         context.coordinator.handler = handler
         config.setURLSchemeHandler(handler,forURLScheme:"acdian-epub")
         let wv = WKWebView(frame:.zero,configuration:config)
-        wv.isOpaque = false
-        wv.backgroundColor = .clear
-        wv.scrollView.backgroundColor = .clear
+        let bgColor = readerUIColor(hex:prefs.theme.palette(systemDark:systemDark).bg)
+        wv.isOpaque = true
+        wv.backgroundColor = bgColor
+        wv.scrollView.backgroundColor = bgColor
         wv.scrollView.isScrollEnabled = false
         wv.scrollView.bounces = false
         wv.isUserInteractionEnabled = false
@@ -2455,6 +2712,9 @@ private struct IOSEPUBPreviewWebView: UIViewRepresentable {
         c.lastPrefs = prefs
         c.lastDark = systemDark
         c.lastRev = fontRevision
+        let bgColor = readerUIColor(hex:prefs.theme.palette(systemDark:systemDark).bg)
+        wv.backgroundColor = bgColor
+        wv.scrollView.backgroundColor = bgColor
         let json = previewPayloadJSON()
         wv.evaluateJavaScript("window.applyPreview && window.applyPreview(\(json))")
     }

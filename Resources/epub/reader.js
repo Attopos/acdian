@@ -53,6 +53,10 @@
     wheelAccum: 0,
     chromeShown: false,
     chromeVisible: false,
+    initialReadyPosted: false,
+    safeTop: 0,
+    safeBot: 0,
+    slideDragging: false,
     prefsRaf: 0,
     highlights: [],
     pendingSel: null,
@@ -346,25 +350,44 @@
     var colStart = frameLeft + (colIndex - (colShift || 0)) * state.colStep + 2;
     var colEnd = colStart + state.colW;
     var doc = document;
+    var lastDesc = els.content;
+    while (lastDesc.lastChild) lastDesc = lastDesc.lastChild;
     var walker = doc.createTreeWalker(els.content, NodeFilter.SHOW_TEXT, null);
-    var node;
-    while ((node = walker.nextNode())) {
-      if (!node.nodeValue || !node.nodeValue.trim()) continue;
-      var range = doc.createRange();
-      range.selectNodeContents(node);
-      var rects = range.getClientRects ? range.getClientRects() : [];
-      for (var i = 0; i < rects.length; i++) {
-        var r = rects[i];
-        if (r.width > 0.5 && r.height > 0.5 && r.right > colStart && r.left < colEnd) {
-          return true;
+    walker.currentNode = lastDesc;
+    var node = lastDesc.nodeType === 3 ? lastDesc : walker.previousNode();
+    var behindCount = 0;
+    while (node) {
+      if (node.nodeValue && node.nodeValue.trim()) {
+        var range = doc.createRange();
+        range.selectNodeContents(node);
+        var rects = range.getClientRects ? range.getClientRects() : [];
+        var maxRight = -Infinity;
+        for (var i = 0; i < rects.length; i++) {
+          var r = rects[i];
+          if (r.width > 0.5 && r.height > 0.5) {
+            if (r.right > colStart && r.left < colEnd) {
+              return true;
+            }
+            if (r.right > maxRight) maxRight = r.right;
+          }
+        }
+        if (maxRight !== -Infinity && maxRight < colStart - 4) {
+          behindCount += 1;
+          if (behindCount >= 3) break;
         }
       }
+      node = walker.previousNode();
     }
     var media = els.content.querySelectorAll('img, svg, video, canvas, table, hr');
-    for (var m = 0; m < media.length; m++) {
+    for (var m = media.length - 1; m >= 0; m--) {
       var mr = media[m].getBoundingClientRect ? media[m].getBoundingClientRect() : null;
-      if (mr && mr.width > 0.5 && mr.height > 0.5 && mr.right > colStart && mr.left < colEnd) {
-        return true;
+      if (mr && mr.width > 0.5 && mr.height > 0.5) {
+        if (mr.right > colStart && mr.left < colEnd) {
+          return true;
+        }
+        if (mr.right < colStart - 4) {
+          break;
+        }
       }
     }
     return false;
@@ -811,15 +834,44 @@
     if (anchor.cfi) {
       var res = resolveCfiPath(sec, anchor.cfi);
       if (res && res.node && res.node.nodeType === 3) {
-        try {
-          var r = document.createRange();
-          var maxOff = res.node.nodeValue ? res.node.nodeValue.length : 0;
-          var startO = Math.max(0, Math.min(maxOff, res.offset));
-          r.setStart(res.node, startO);
-          r.setEnd(res.node, Math.min(maxOff, startO + 1));
-          var br = r.getBoundingClientRect();
-          if (br && (br.width > 0 || br.height > 0)) return br;
-        } catch (e) {}
+        var cfiValid = true;
+        if (anchor.quoteExact) {
+          var needle = String(anchor.quoteExact).slice(0, 24).replace(/\s+/g, ' ').trim();
+          if (needle) {
+            var rawVal = res.node.nodeValue || '';
+            var clampedOff = Math.max(0, Math.min(rawVal.length, res.offset));
+            var startSlice = Math.max(0, clampedOff - 8);
+            var snippet = rawVal.slice(startSlice);
+            if (snippet.length < needle.length + 16) {
+              var blockEl = res.node.parentElement && res.node.parentElement.closest
+                ? res.node.parentElement.closest('p, li, blockquote, h1, h2, h3, h4, h5, h6, td, th, dd, dt')
+                : null;
+              var walkRoot = (blockEl && sec.contains(blockEl)) ? blockEl : sec;
+              var tw = document.createTreeWalker(walkRoot, NodeFilter.SHOW_TEXT, null);
+              tw.currentNode = res.node;
+              var nxt;
+              while (snippet.length < needle.length + 32 && (nxt = tw.nextNode())) {
+                snippet += (nxt.nodeValue || '');
+              }
+            }
+            var normSnippet = snippet.replace(/\s+/g, ' ').replace(/^\s+/, '');
+            var matchIdx = normSnippet.indexOf(needle);
+            if (matchIdx === -1 || matchIdx > 12) {
+              cfiValid = false;
+            }
+          }
+        }
+        if (cfiValid) {
+          try {
+            var r = document.createRange();
+            var maxOff = res.node.nodeValue ? res.node.nodeValue.length : 0;
+            var startO = Math.max(0, Math.min(maxOff, res.offset));
+            r.setStart(res.node, startO);
+            r.setEnd(res.node, Math.min(maxOff, startO + 1));
+            var br = r.getBoundingClientRect();
+            if (br && (br.width > 0 || br.height > 0)) return br;
+          } catch (e) {}
+        }
       }
     }
 
@@ -880,7 +932,9 @@
 
     if (target.type === 'highlight' && target.highlightId) {
       var mark = els.content.querySelector('mark.ac-hl[data-hl-id="' + target.highlightId + '"]');
-      if (!mark) return false;
+      if (!mark) {
+        return target.fallback ? restoreTargetPosition(target.fallback) : false;
+      }
       if (state.prefs.layout === 'scroll') {
         mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
       } else {
@@ -1080,9 +1134,12 @@
       els.topTitle.style.padding = '0 160px';
     }
     var rawFrameH = Math.max(160, vh - topY - botY);
-    var linePx = Math.max(12, (p.fontSize || 18) * (p.lineHeight || 1.92));
-    var linesFit = Math.max(4, Math.floor(rawFrameH / linePx));
-    var frameH = Math.round(linesFit * linePx);
+    var computedLH = els.content ? parseFloat(getComputedStyle(els.content).lineHeight) : NaN;
+    var isLatinDoc = document.documentElement.classList.contains('ac-lang-latin');
+    var fallbackLH = isLatinDoc ? ((!p.lineHeight || Math.abs(p.lineHeight - 1.92) < 0.01) ? 1.70 : p.lineHeight) : (p.lineHeight || 1.92);
+    var linePx = Math.max(12, (!isNaN(computedLH) && computedLH >= 12) ? computedLH : ((p.fontSize || 18) * fallbackLH));
+    var linesFit = Math.max(4, Math.floor((rawFrameH - 2) / linePx));
+    var frameH = Math.min(rawFrameH, Math.ceil(linesFit * linePx) + 2);
     var extraSlack = Math.max(0, rawFrameH - frameH);
     if (extraSlack > 0) {
       var addTop = Math.floor(extraSlack / 2);
@@ -1535,9 +1592,13 @@
       state.activeChapterIndex = newActiveChapter;
       return;
     }
+    if (state.flipping || state.slideTimer || state.slideDragging) {
+      state.pendingWindowTarget = newActiveChapter;
+      return;
+    }
     state.windowSlideTimer = setTimeout(function(){
       state.windowSlideTimer = null;
-      if (state.flipping) {
+      if (state.flipping || state.slideTimer || state.slideDragging) {
         state.pendingWindowTarget = newActiveChapter;
         return;
       }
@@ -1549,9 +1610,21 @@
     if (state.prefs.layout === 'scroll' || !state.spine.length) return;
     var leftCol = state.isSpread ? state.spreadIndex * 2 : state.spreadIndex;
     var activeCh = chapterForCol(leftCol);
+    if (state.flipping || state.slideTimer || state.slideDragging) {
+      var targetStart = Math.max(0, activeCh - 1);
+      var targetEnd = Math.min(Math.max(0, state.spine.length - 1), activeCh + 1);
+      if (state.windowRange[0] !== targetStart || state.windowRange[1] !== targetEnd) {
+        state.pendingWindowTarget = activeCh;
+      }
+      return;
+    }
     if (activeCh !== state.activeChapterIndex) {
       state.activeChapterIndex = activeCh;
       scheduleWindowSlide(activeCh);
+    } else if (state.pendingWindowTarget !== null) {
+      var pending = state.pendingWindowTarget;
+      state.pendingWindowTarget = null;
+      scheduleWindowSlide(pending);
     }
   }
 
@@ -1587,6 +1660,7 @@
 
   function cancelFlip(silent) {
     drag = null;
+    state.slideDragging = false;
     clearPendingSlide();
     if (state.animFrame) { cancelAnimationFrame(state.animFrame); state.animFrame = 0; }
     if (state.flipWatchdog) { clearTimeout(state.flipWatchdog); state.flipWatchdog = null; }
@@ -1667,8 +1741,10 @@
         if (slideDone) return;
         slideDone = true;
         clearPendingSlide();
+        els.content.style.transition = 'none';
         renderHighlightOverlay();
         reportMetrics();
+        maybeSlideWindowAfterTurn();
       };
       state.slideEndHandler = function(e) {
         if (e && e.target !== els.content) return;
@@ -1679,7 +1755,6 @@
       els.content.style.transition = 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)';
       els.content.style.transform = 'translate3d(' + (-leftCol * state.colStep) + 'px, 0, 0)';
       updatePageNumbers(leftCol);
-      maybeSlideWindowAfterTurn();
       return;
     }
 
@@ -1705,6 +1780,125 @@
     syncStaticSpread();
   };
 
+  window.acdianEpubSlideDrag = function(dx) {
+    if (state.prefs.layout === 'scroll' || !els.content) return;
+    var numDx = Number(dx) || 0;
+    if (!state.slideDragging) {
+      clearPendingSlide();
+      hideHighlightPopover();
+      clearSelOverlay();
+      if (els.hlLayer) els.hlLayer.replaceChildren();
+      state.slideDragging = true;
+    }
+    var canPrev = state.spreadIndex > 0 || state.windowRange[0] > 0;
+    var canNext = (state.spreadIndex + 1 < state.spreadCount) || (state.windowRange[1] + 1 < state.spine.length);
+    var effDx = numDx;
+    if ((numDx > 0 && !canPrev) || (numDx < 0 && !canNext)) {
+      effDx = numDx * 0.25;
+    }
+    var spreadPx = (state.isSpread ? 2 : 1) * state.colStep;
+    if (effDx > spreadPx) effDx = spreadPx;
+    if (effDx < -spreadPx) effDx = -spreadPx;
+    var leftCol = state.isSpread ? state.spreadIndex * 2 : state.spreadIndex;
+    var baseX = -leftCol * state.colStep;
+    els.content.style.transition = 'none';
+    els.content.style.transform = 'translate3d(' + (baseX + effDx) + 'px, 0, 0)';
+  };
+
+  window.acdianEpubSlideEnd = function(commit, delta) {
+    if (state.prefs.layout === 'scroll' || !els.content) return;
+    state.slideDragging = false;
+    clearPendingSlide();
+    var dir = delta > 0 ? 1 : (delta < 0 ? -1 : 0);
+    var shouldCommit = !!commit && dir !== 0;
+    var target = state.spreadIndex;
+    if (shouldCommit) {
+      var cand = state.spreadIndex + dir;
+      if (cand < 0) {
+        if (state.windowRange[0] > 0) {
+          var prevCh = state.windowRange[0] - 1;
+          state.pendingWindowTarget = null;
+          ensureWindow(prevCh, { chapterIndex: prevCh, edge: 'end' });
+          return;
+        }
+        shouldCommit = false;
+      } else if (cand >= state.spreadCount) {
+        if (state.windowRange[1] + 1 < state.spine.length) {
+          var nextCh = state.windowRange[1] + 1;
+          state.pendingWindowTarget = null;
+          ensureWindow(nextCh, { chapterIndex: nextCh, edge: 'start' });
+          return;
+        }
+        shouldCommit = false;
+      } else {
+        target = cand;
+      }
+    }
+    state.spreadIndex = target;
+    var leftCol = state.isSpread ? target * 2 : target;
+    state.renderedLeftCol = leftCol;
+    var slideDone = false;
+    var finishSlide = function() {
+      if (slideDone) return;
+      slideDone = true;
+      clearPendingSlide();
+      els.content.style.transition = 'none';
+      renderHighlightOverlay();
+      if (shouldCommit) reportMetrics();
+      maybeSlideWindowAfterTurn();
+    };
+    state.slideEndHandler = function(e) {
+      if (e && e.target !== els.content) return;
+      finishSlide();
+    };
+    els.content.addEventListener('transitionend', state.slideEndHandler);
+    state.slideTimer = setTimeout(finishSlide, 280);
+    els.content.style.transition = 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)';
+    els.content.style.transform = 'translate3d(' + (-leftCol * state.colStep) + 'px, 0, 0)';
+    if (shouldCommit) updatePageNumbers(leftCol);
+  };
+
+  window.acdianEpubFinishPan = function(commit, target, sessionId) {
+    if (typeof sessionId === 'number' && sessionId !== state.flipSessionId) {
+      return;
+    }
+    if (state.flipWatchdog) { clearTimeout(state.flipWatchdog); state.flipWatchdog = null; }
+    var originSpread = state.flipOriginSpread !== null ? state.flipOriginSpread : state.spreadIndex;
+    var destSpread = typeof target === 'number'
+      ? target
+      : (commit ? (state.flipTargetSpread !== null ? state.flipTargetSpread : state.spreadIndex) : originSpread);
+    state.flipping = false;
+    state.flipTargetSpread = null;
+    state.flipOriginSpread = null;
+    var clampedTarget = Math.max(0, Math.min(state.spreadCount - 1, destSpread));
+    state.spreadIndex = clampedTarget;
+    syncStaticSpread();
+    if (commit) {
+      reportMetrics();
+      maybeSlideWindowAfterTurn();
+      if (state.pendingRelayoutAnchor) {
+        var a = state.pendingRelayoutAnchor;
+        state.pendingRelayoutAnchor = null;
+        if (clampedTarget !== originSpread) {
+          relayoutPreservingAnchor(captureSemanticAnchor());
+        } else {
+          relayoutPreservingAnchor(a);
+        }
+      }
+    } else {
+      if (state.pendingRelayoutAnchor) {
+        var a2 = state.pendingRelayoutAnchor;
+        state.pendingRelayoutAnchor = null;
+        relayoutPreservingAnchor(a2);
+      }
+      requestAnimationFrame(function(){
+        requestAnimationFrame(function(){
+          post({ type: 'panSettled' });
+        });
+      });
+    }
+  };
+
   window.acdianEpubFinishCurl = function(target, report, sessionId) {
     if (typeof sessionId === 'number' && sessionId !== state.flipSessionId) {
       return;
@@ -1727,6 +1921,13 @@
       } else {
         relayoutPreservingAnchor(a);
       }
+    }
+    if (!report) {
+      requestAnimationFrame(function(){
+        requestAnimationFrame(function(){
+          post({ type: 'panSettled' });
+        });
+      });
     }
   };
 
@@ -2381,6 +2582,7 @@
   }
 
   function reportMetrics() {
+    if (!state.initialReadyPosted) return;
     var m = bookMetrics();
     var anchor = captureSemanticAnchor();
     if (anchor && anchor.cfi) {
@@ -2404,12 +2606,12 @@
   };
 
   window.acdianEpubSetSafeArea = function(topPx, botPx) {
-    var r = document.documentElement.style;
     var nt = Math.round(topPx || 0);
     var nb = Math.round(botPx || 0);
-    var ct = parseInt(r.getPropertyValue('--ac-safe-top') || '0', 10) || 0;
-    var cb = parseInt(r.getPropertyValue('--ac-safe-bottom') || '0', 10) || 0;
-    if (Math.abs(nt - ct) <= 1 && Math.abs(nb - cb) <= 1) return;
+    if (nt === state.safeTop && nb === state.safeBot) return;
+    state.safeTop = nt;
+    state.safeBot = nb;
+    var r = document.documentElement.style;
     var captured = captureSemanticAnchor();
     r.setProperty('--ac-safe-top', nt + 'px');
     r.setProperty('--ac-safe-bottom', nb + 'px');
@@ -2656,11 +2858,23 @@
     ensureShell();
     var p = state.prefs || {};
     var r = document.documentElement.style;
-    if (typeof p.safeTop === 'number' && p.safeTop > 0) r.setProperty('--ac-safe-top', Math.round(p.safeTop) + 'px');
-    if (typeof p.safeBot === 'number' && p.safeBot > 0) r.setProperty('--ac-safe-bottom', Math.round(p.safeBot) + 'px');
+    if (typeof p.safeTop === 'number' && p.safeTop > 0) {
+      state.safeTop = Math.round(p.safeTop);
+      r.setProperty('--ac-safe-top', state.safeTop + 'px');
+    }
+    if (typeof p.safeBot === 'number' && p.safeBot > 0) {
+      state.safeBot = Math.round(p.safeBot);
+      r.setProperty('--ac-safe-bottom', state.safeBot + 'px');
+    }
+    if (Array.isArray(p.initialHighlights)) {
+      state.highlights = p.initialHighlights.slice();
+    }
     state.chromeVisible = !!p.chromeVisible;
     document.documentElement.classList.toggle('ac-chrome-shown', state.chromeVisible);
     applyCSSVars();
+
+    var hasInitialHighlightID = typeof p.initialHighlightID === 'string' && p.initialHighlightID.length > 0;
+    var initialRestoreTarget = null;
 
     if (p.initialWindow && Array.isArray(p.initialWindow.chapters) && p.initialWindow.chapters.length) {
       initEstimatesFromSpine();
@@ -2675,62 +2889,84 @@
         if (cp.chapterIndex > maxIdx) maxIdx = cp.chapterIndex;
       }
       var center = typeof p.initialWindow.centerIndex === 'number' ? p.initialWindow.centerIndex : minIdx;
-      var restoreTarget = null;
+      var baseTarget = null;
       if (p.initialAnchor) {
-        restoreTarget = p.initialAnchor;
+        baseTarget = p.initialAnchor;
       } else if (typeof p.initialFraction === 'number' && p.initialFraction > 0) {
         var mapped = chapterAndFractionForOverallFraction(p.initialFraction);
-        restoreTarget = { type: 'chapterFraction', chapterIndex: mapped.chapterIndex, chapterFraction: mapped.chapterFraction };
+        baseTarget = { type: 'chapterFraction', chapterIndex: mapped.chapterIndex, chapterFraction: mapped.chapterFraction };
       } else {
-        restoreTarget = { legacyFraction: 0 };
+        baseTarget = { legacyFraction: 0 };
       }
-      applyWindow(minIdx, maxIdx, center, payloadsByIdx, restoreTarget);
+      initialRestoreTarget = hasInitialHighlightID
+        ? { type: 'highlight', highlightId: p.initialHighlightID, fallback: baseTarget }
+        : baseTarget;
+      applyWindow(minIdx, maxIdx, center, payloadsByIdx, initialRestoreTarget);
     } else {
       bootstrapFromExistingDOM();
-      var startFrac = (typeof p.initialFraction === 'number' && p.initialFraction > 0) ? Math.min(1, p.initialFraction) : 0;
-      if (p.initialAnchor) {
-        layoutContentWithAnchor(p.initialAnchor);
-      } else {
-        layoutContent(startFrac);
+      if (state.highlights.length) {
+        renderAllHighlights();
       }
+      var startFrac = (typeof p.initialFraction === 'number' && p.initialFraction > 0) ? Math.min(1, p.initialFraction) : 0;
+      var domBaseTarget = p.initialAnchor ? p.initialAnchor : { legacyFraction: startFrac };
+      initialRestoreTarget = hasInitialHighlightID
+        ? { type: 'highlight', highlightId: p.initialHighlightID, fallback: domBaseTarget }
+        : domBaseTarget;
+      layoutContentWithAnchor(initialRestoreTarget);
     }
 
-    var revealed = false;
-    function revealAfterFonts() {
-      if (revealed) return;
-      revealed = true;
+    var readyStarted = false;
+    function finishInitialReady() {
+      if (readyStarted) return;
+      readyStarted = true;
+      var wasLoading = document.documentElement.classList.contains('ac-font-loading');
       document.documentElement.classList.remove('ac-font-loading');
+      var scrollChanged = els.content && Math.abs(els.content.scrollWidth - (state.lastScrollW || 0)) >= 2;
+      if (wasLoading || scrollChanged) {
+        layoutContentWithAnchor(initialRestoreTarget || captureSemanticAnchor());
+      }
+      renderHighlightOverlay();
+      requestAnimationFrame(function(){
+        requestAnimationFrame(function(){
+          if (state.initialReadyPosted) return;
+          state.initialReadyPosted = true;
+          reportMetrics();
+          post({ type: 'ready' });
+        });
+      });
     }
 
+    var fontTimeoutId = null;
+    var fontRace;
     if (document.fonts) {
       if (typeof document.fonts.addEventListener === 'function') {
         document.fonts.addEventListener('loadingdone', function(){
-          scheduleReflowPreservingAnchor(80);
+          if (state.initialReadyPosted) {
+            scheduleReflowPreservingAnchor(80);
+          }
         });
       }
       if (document.fonts.ready && typeof document.fonts.ready.then === 'function') {
-        var fontRevealTimer = setTimeout(revealAfterFonts, 320);
-        document.fonts.ready.then(function(){
-          clearTimeout(fontRevealTimer);
-          var wasHidden = document.documentElement.classList.contains('ac-font-loading');
-          if (wasHidden) {
-            relayoutPreservingAnchor(captureSemanticAnchor());
-            requestAnimationFrame(revealAfterFonts);
-          } else {
-            scheduleReflowPreservingAnchor(80);
-          }
-        }).catch(function(){
-          clearTimeout(fontRevealTimer);
-          revealAfterFonts();
-        });
+        fontRace = Promise.race([
+          document.fonts.ready.catch(function(){}),
+          new Promise(function(resolve){
+            fontTimeoutId = setTimeout(resolve, 650);
+          })
+        ]);
       } else {
-        revealAfterFonts();
+        fontRace = Promise.resolve();
       }
     } else {
-      revealAfterFonts();
+      fontRace = Promise.resolve();
     }
 
-    requestAnimationFrame(function(){ post({ type: 'ready' }); });
+    fontRace.then(function(){
+      if (fontTimeoutId) {
+        clearTimeout(fontTimeoutId);
+        fontTimeoutId = null;
+      }
+      finishInitialReady();
+    });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

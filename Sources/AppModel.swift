@@ -434,6 +434,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         refresh()
     }
     #endif
+    var vaultRoot: URL? { index?.root ?? pageStorageRoot }
     var booksModule: PageModule? { modules.first { $0.kind == .books } }
     var isShowingBookLibrary: Bool { activeModule?.kind == .books && selected == nil && !showingTrash && !showingMarket }
     func openBookLibrary() {
@@ -444,7 +445,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         showModuleHome(mod.id)
     }
     func openBook(_ relativePath: String) {
-        guard let root = index?.root else { return }
+        guard let root = index?.root ?? pageStorageRoot else { return }
         let entry = index?.files.first(where: { $0.relativePath == relativePath }) ?? Self.createdEntry(relativePath,at:root.appendingPathComponent(relativePath),root:root)
         open(entry)
     }
@@ -982,6 +983,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             let bookURL = url.appendingPathComponent(savedBook)
             if FileManager.default.fileExists(atPath:bookURL.path) {
                 restoringSession = true
+                let storedMod = preferences.string(forKey:"activeModule:" + url.path)
+                if let storedMod, modules.contains(where: { $0.id == storedMod }) {
+                    activeModuleID = storedMod
+                }
                 selected = Self.createdEntry(savedBook,at:bookURL,root:url)
                 restoringSession = false
             }
@@ -992,20 +997,24 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 let newIndex = try VaultIndex(root:url)
                 DispatchQueue.main.async {
                     guard self.loadID == request else { return }
-                    let preservedBook = (self.selected?.ext == "epub") ? self.selected : nil
+                    let preservedBook = (self.selected?.ext == "epub" || self.selected?.ext == "pdf") ? self.selected : nil
                     self.restoringSession = true
                     self.index = newIndex
                     if preservedBook == nil {
                         self.selected = nil; self.text = ""; self.originalText = ""; self.clearDraftState(); self.editorDocumentID = UUID()
                     }
                     self.query = ""; self.insertion = nil; self.loading = false
-                    self.showingTrash = false; self.showingMarket = false; self.loadModules(); self.rebuildSearch(); self.statusValue = .openedPages(newIndex.files.count)
+                    self.showingTrash = false; self.showingMarket = false; self.loadModules(preserveActiveModule:preservedBook != nil); self.rebuildSearch(); self.statusValue = .openedPages(newIndex.files.count)
                     self.refreshTrash(); self.restoreTabs(openActive:preservedBook == nil)
                     if let preservedBook {
-                        self.selected = preservedBook
+                        if self.selected?.id != preservedBook.id {
+                            self.selected = preservedBook
+                        }
+                        #if os(macOS)
                         if self.activeModuleID == nil {
                             self.activeModuleID = self.booksModule?.id
                         }
+                        #endif
                         if !self.tabs.contains(where: { $0.path == preservedBook.relativePath }) {
                             let tab = PageTab(path:preservedBook.relativePath)
                             self.tabs.append(tab)
@@ -1674,7 +1683,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         showInTab(tab,path:entry.relativePath)
         followModule(to:entry.relativePath)
         selected = entry; text = Self.body(content,entry); originalText = content; typedTitle = nil; clearDraftState(); anchor = fragment
-        if entry.ext == "md" { rememberBase(content,of:entry) }
+        if entry.ext == "md" {
+            rememberBase(content,of:entry)
+            if !restoringSession { recordOpenedMarkdown(entry.relativePath) }
+        }
         pdfPage = fragment.hasPrefix("page=") ? (Int(fragment.dropFirst(5)) ?? 1) : (activeTabID.flatMap { tabMemory[$0]?.pdfPage } ?? 1)
         pdfPageCount = 0; pdfZoomAction = 0; imageViewerOpen = false; activeHeading = -1; commentTextLeft = nil
         insertion = nil; loading = false; status = entry.relativePath; editorDocumentID = UUID()
@@ -1726,8 +1738,23 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     private var tabViewsKey: String { "tabViews:" + (index?.root.path ?? "") }
     private var appStageKey: String { "appStage:" + ((index?.root ?? pageStorageRoot)?.path ?? "") }
     private var lastBookKey: String { "lastOpenBook:" + ((index?.root ?? pageStorageRoot)?.path ?? "") }
+    private var lastMarkdownPathKey: String { "lastOpenedMarkdownPath:" + ((index?.root ?? pageStorageRoot)?.path ?? "") }
+    private var lastMarkdownDateKey: String { "lastOpenedMarkdownAt:" + ((index?.root ?? pageStorageRoot)?.path ?? "") }
     private var splitStateKey: String { "splitState:" + (index?.root.path ?? "") }
     private var restoringSession = false
+
+    var lastOpenedMarkdown: (path: String, date: Date)? {
+        guard let path = preferences.string(forKey:lastMarkdownPathKey), !path.isEmpty else { return nil }
+        let ts = preferences.double(forKey:lastMarkdownDateKey)
+        guard ts > 0 else { return nil }
+        return (path,Date(timeIntervalSince1970:ts))
+    }
+
+    private func recordOpenedMarkdown(_ path: String, at date: Date = Date()) {
+        guard index != nil || pageStorageRoot != nil else { return }
+        preferences.set(path,forKey:lastMarkdownPathKey)
+        preferences.set(date.timeIntervalSince1970,forKey:lastMarkdownDateKey)
+    }
 
     private func saveAppStage() {
         guard index != nil || pageStorageRoot != nil, !loading, !restoringSession else { return }
@@ -1903,6 +1930,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             attachmentsChanged(from:originalText,to:text,page:selected.relativePath)
             originalText = text; searchSaved(selected.id,text); keepFrontText(text,stamp:nil); statusValue = .saved(Date()); lastAutosaveError = nil
             rememberBase(text,of:selected)
+            recordOpenedMarkdown(selected.relativePath)
             return true
         } catch { reportSaveFailure(error,automatically:automatically); return false }
     }
@@ -2370,12 +2398,18 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         modules.filter { $0.contains(path) }.max { $0.folder.count < $1.folder.count }
     }
     private var moduleBase: [PageModule] = []
-    private func loadModules() {
+    private func loadModules(preserveActiveModule: Bool = false) {
         guard let root = index?.root else { return }
         modules = ModuleStore.load(root:root); moduleBase = modules
         stickers = StickerStore.load(root:root)
-        let stored = preferences.string(forKey:activeModuleKey)
-        activeModuleID = modules.contains { $0.id == stored } ? stored : nil
+        if preserveActiveModule {
+            if let current = activeModuleID, !modules.contains(where: { $0.id == current }) {
+                activeModuleID = nil
+            }
+        } else {
+            let stored = preferences.string(forKey:activeModuleKey)
+            activeModuleID = modules.contains { $0.id == stored } ? stored : nil
+        }
         let visible = presentModules
         if let encoded = try? JSONEncoder().encode(visible) {
             UserDefaults.standard.set(encoded,forKey:Self.cachedModulesKey)

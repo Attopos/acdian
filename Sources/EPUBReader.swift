@@ -145,15 +145,22 @@ final class EPUBFontLoader: ObservableObject {
     @Published var downloading: Set<EPUBFontFamily> = []
     @Published var revision: Int = 0
     private let lock = NSLock()
+    private let resolveQueue = DispatchQueue(label:"acdian.epub.fontresolve",qos:.userInitiated)
     private var resolvedURLs: [EPUBFontFamily:URL] = [:]
+    private var resolving: Set<EPUBFontFamily> = []
+    private var pendingRefresh: Set<EPUBFontFamily> = []
 
-    private func resolveLocalURL(for family: EPUBFontFamily) -> URL? {
+    private func cachedLocalURL(for family: EPUBFontFamily) -> URL? {
         lock.lock()
-        if let cached = resolvedURLs[family] {
-            lock.unlock()
+        let url = resolvedURLs[family]
+        lock.unlock()
+        return url
+    }
+
+    private func resolveLocalURLOffMain(for family: EPUBFontFamily) -> URL? {
+        if let cached = cachedLocalURL(for:family) {
             return cached
         }
-        lock.unlock()
         guard let ps = family.iosPostScriptName else { return nil }
         let attrs: [CFString:Any] = [kCTFontNameAttribute: ps]
         let desc = CTFontDescriptorCreateWithAttributes(attrs as CFDictionary)
@@ -167,26 +174,50 @@ final class EPUBFontLoader: ObservableObject {
         return nil
     }
 
+    private func warmMappedFontData(at url: URL) {
+        let key = url.path as NSString
+        if EPUBSchemeHandler.fontDataCache.object(forKey:key) != nil { return }
+        if let loaded = try? Data(contentsOf:url,options:.mappedIfSafe) {
+            EPUBSchemeHandler.fontDataCache.setObject(loaded as NSData,forKey:key,cost:loaded.count)
+        }
+    }
+
     func fontFileURL(for family: EPUBFontFamily) -> URL? {
-        resolveLocalURL(for:family)
+        if let cached = cachedLocalURL(for:family) {
+            return cached
+        }
+        if Thread.isMainThread {
+            return nil
+        }
+        return resolveLocalURLOffMain(for:family)
     }
 
     func warmFontData(for family: EPUBFontFamily) {
         DispatchQueue.global(qos:.utility).async { [weak self] in
-            guard let self, let url = self.resolveLocalURL(for:family) else { return }
-            let key = url.path as NSString
-            if EPUBSchemeHandler.fontDataCache.object(forKey:key) != nil { return }
-            if let loaded = try? Data(contentsOf:url,options:.mappedIfSafe) {
-                EPUBSchemeHandler.fontDataCache.setObject(loaded as NSData,forKey:key,cost:loaded.count)
-            }
+            guard let self, let url = self.resolveLocalURLOffMain(for:family) else { return }
+            self.warmMappedFontData(at:url)
         }
     }
 
     func fontFaceCSS(for activeFamily: EPUBFontFamily? = nil) -> String {
         let targets: [EPUBFontFamily] = activeFamily.map { [$0] } ?? EPUBFontFamily.allCases
+        let onMain = Thread.isMainThread
         var rules: [String] = []
         for fam in targets {
-            guard let face = fam.customFaceName, resolveLocalURL(for:fam) != nil else { continue }
+            guard let face = fam.customFaceName else { continue }
+            let url: URL?
+            if onMain {
+                url = cachedLocalURL(for:fam)
+                if url == nil && fam.iosPostScriptName != nil {
+                    lock.lock()
+                    pendingRefresh.insert(fam)
+                    lock.unlock()
+                    ensureFont(fam)
+                }
+            } else {
+                url = resolveLocalURLOffMain(for:fam)
+            }
+            guard url != nil else { continue }
             rules.append("@font-face { font-family: \"\(face)\"; src: url(\"acdian-epub://book/__acdian_font__/\(fam.rawValue)?v=\(revision)\"); font-weight: 400; font-style: normal; font-display: block; }")
         }
         return rules.joined(separator:"\n")
@@ -194,39 +225,75 @@ final class EPUBFontLoader: ObservableObject {
 
     func isInstalled(_ family: EPUBFontFamily) -> Bool {
         guard family.iosPostScriptName != nil else { return true }
-        return resolveLocalURL(for:family) != nil
+        if cachedLocalURL(for:family) != nil { return true }
+        if Thread.isMainThread { return false }
+        return resolveLocalURLOffMain(for:family) != nil
     }
 
     func ensureFont(_ family: EPUBFontFamily) {
         guard let ps = family.iosPostScriptName else { return }
-        if isInstalled(family) {
+        if cachedLocalURL(for:family) != nil {
             warmFontData(for:family)
             return
         }
-        if downloading.contains(family) { return }
-        downloading.insert(family)
-        let attrs: [CFString:Any] = [kCTFontNameAttribute: ps]
-        let desc = CTFontDescriptorCreateWithAttributes(attrs as CFDictionary)
-        CTFontDescriptorMatchFontDescriptorsWithProgressHandler([desc] as CFArray, nil) { [weak self] state, _ in
-            if state == .didFinish {
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    self.downloading.remove(family)
-                    _ = self.resolveLocalURL(for:family)
-                    self.warmFontData(for:family)
-                    self.revision += 1
+        lock.lock()
+        if resolving.contains(family) {
+            lock.unlock()
+            return
+        }
+        resolving.insert(family)
+        lock.unlock()
+
+        resolveQueue.async { [weak self] in
+            guard let self else { return }
+            let url = self.resolveLocalURLOffMain(for:family)
+            self.lock.lock()
+            self.resolving.remove(family)
+            let needsRefresh = self.pendingRefresh.remove(family) != nil
+            self.lock.unlock()
+
+            if let url {
+                self.warmMappedFontData(at:url)
+                if needsRefresh {
+                    DispatchQueue.main.async {
+                        self.revision += 1
+                    }
                 }
-            } else if state == .didFailWithError {
-                DispatchQueue.main.async {
-                    self?.downloading.remove(family)
+                return
+            }
+
+            DispatchQueue.main.async {
+                if self.downloading.contains(family) { return }
+                self.downloading.insert(family)
+                let attrs: [CFString:Any] = [kCTFontNameAttribute: ps]
+                let desc = CTFontDescriptorCreateWithAttributes(attrs as CFDictionary)
+                CTFontDescriptorMatchFontDescriptorsWithProgressHandler([desc] as CFArray, nil) { [weak self] state, _ in
+                    if state == .didFinish {
+                        self?.resolveQueue.async {
+                            guard let self else { return }
+                            if let downloadedURL = self.resolveLocalURLOffMain(for:family) {
+                                self.warmMappedFontData(at:downloadedURL)
+                            }
+                            DispatchQueue.main.async {
+                                self.downloading.remove(family)
+                                self.revision += 1
+                            }
+                        }
+                    } else if state == .didFailWithError {
+                        DispatchQueue.main.async {
+                            self?.downloading.remove(family)
+                        }
+                    }
+                    return true
                 }
             }
-            return true
         }
     }
 
-    func preloadCommonFonts() {
-        ensureFont(.songti)
+    func preloadCommonFonts(_ family: EPUBFontFamily? = nil) {
+        if let family {
+            ensureFont(family)
+        }
     }
 
     func swiftUIFont(for family: EPUBFontFamily, size: CGFloat, bold: Bool) -> Font {
@@ -285,6 +352,8 @@ enum EPUBPageAnimation: String, CaseIterable, Codable, Identifiable {
     }
 }
 
+typealias EPUBThemePalette = (bg: String, ink: String, heading: String, muted: String, faint: String, dark: Bool)
+
 enum EPUBThemeMode: String, CaseIterable, Codable, Identifiable {
     case paper, auto, white, night
     var id: String { rawValue }
@@ -304,7 +373,7 @@ enum EPUBThemeMode: String, CaseIterable, Codable, Identifiable {
         case .night: return Color(red:0.090,green:0.090,blue:0.086)
         }
     }
-    func palette(systemDark: Bool) -> (bg: String, ink: String, heading: String, muted: String, faint: String, dark: Bool) {
+    func palette(systemDark: Bool) -> EPUBThemePalette {
         switch self {
         case .paper:
             return ("#EFE3CE","#362F29","#486B83","#8A7B68","rgba(54,47,41,0.12)",false)
@@ -391,6 +460,11 @@ struct EPUBPreferences: Codable, Equatable {
 }
 
 enum EPUBParser {
+    private static let bookCacheLock = NSLock()
+    private static var bookCache: [String:EPUBBook] = [:]
+    private static var bookCacheOrder: [String] = []
+    private static let maxBookCacheCount = 8
+
     static func extractEntryData(epubURL: URL, entryPath: String) -> Data? {
         EPUBZipArchive.extractEntry(at:epubURL,entryPath:entryPath)
     }
@@ -422,6 +496,21 @@ enum EPUBParser {
     }
 
     static func openBook(at url: URL) throws -> EPUBBook {
+        let stamp = EPUBArchiveIndex.fileStamp(for:url)
+        let cacheKey = "\(url.standardizedFileURL.path)|\(stamp)"
+        if stamp != "missing" {
+            bookCacheLock.lock()
+            if let hit = bookCache[cacheKey] {
+                if let idx = bookCacheOrder.firstIndex(of:cacheKey) {
+                    bookCacheOrder.remove(at:idx)
+                }
+                bookCacheOrder.append(cacheKey)
+                bookCacheLock.unlock()
+                return hit
+            }
+            bookCacheLock.unlock()
+        }
+
         let archive = try EPUBArchiveIndex.cached(for:url)
         guard let containerData = archive.data(for:"META-INF/container.xml"),
               let opfPath = containerOPFPath(from:containerData),
@@ -505,7 +594,7 @@ enum EPUBParser {
 
         let bookID = BookIdentity.computeBookID(for:url)
         let bookTitle = parsed.title.isEmpty ? BookStore.cleanFilenameTitle(url.deletingPathExtension().lastPathComponent) : parsed.title
-        return EPUBBook(
+        let book = EPUBBook(
             bookID:bookID,
             sourceURL:url,
             title:bookTitle,
@@ -519,6 +608,18 @@ enum EPUBParser {
             spineWeights:spineWeights,
             stamp:archive.stamp
         )
+        if stamp != "missing" {
+            bookCacheLock.lock()
+            bookCache[cacheKey] = book
+            bookCacheOrder.removeAll { $0 == cacheKey }
+            bookCacheOrder.append(cacheKey)
+            while bookCacheOrder.count > maxBookCacheCount {
+                let oldest = bookCacheOrder.removeFirst()
+                bookCache.removeValue(forKey:oldest)
+            }
+            bookCacheLock.unlock()
+        }
+        return book
     }
 
     private static let bodyExtractRegex = try? NSRegularExpression(pattern:#"<body\b[^>]*>([\s\S]*?)</body>"#,options:[.caseInsensitive])
@@ -610,6 +711,21 @@ enum EPUBParser {
             "scopedCSS": scopedCSS,
             "html": body
         ]
+    }
+
+    static func cachedChapterPayloadObject(book: EPUBBook, archive: EPUBArchiveIndex, chapterIndex: Int, pathToIndex: [String:Int]? = nil) -> [String:Any]? {
+        let cacheKey = "chjson:\(book.bookID):\(chapterIndex)"
+        if let hit = archive.cachedPayload(forKey:cacheKey),
+           let obj = try? JSONSerialization.jsonObject(with:hit) as? [String:Any] {
+            return obj
+        }
+        guard let obj = chapterPayloadObject(book:book,archive:archive,chapterIndex:chapterIndex,pathToIndex:pathToIndex) else {
+            return nil
+        }
+        if let data = try? JSONSerialization.data(withJSONObject:obj) {
+            archive.storePayload(data,forKey:cacheKey)
+        }
+        return obj
     }
 
     static func chapterPayloadJSONData(book: EPUBBook, archive: EPUBArchiveIndex, chapterIndex: Int) -> Data? {
@@ -1042,6 +1158,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     var uiLabels: [String:String] = [:]
     var initialFraction: Double = 0
     var initialAnchor: SemanticAnchor?
+    var initialHighlights: [EPUBHighlight] = []
+    var initialHighlightID: String? = nil
     var initialSafeTop: Int = 0
     var initialSafeBot: Int = 0
     var initialChromeVisible: Bool = false
@@ -1100,15 +1218,21 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         #if os(iOS)
         if rel.hasPrefix("__acdian_font__/") {
             let key = String(rel.dropFirst("__acdian_font__/".count))
-            guard let fam = EPUBFontFamily(rawValue:key),
-                  let fontURL = EPUBFontLoader.shared.fontFileURL(for:fam) else {
+            guard let fam = EPUBFontFamily(rawValue:key) else {
                 activeTasks.remove(taskID)
                 urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
                 return
             }
-            let mime = Self.mimeType(for:fontURL.pathExtension.lowercased())
-            let cacheKey = fontURL.path as NSString
             DispatchQueue.global(qos:.userInitiated).async {
+                guard let fontURL = EPUBFontLoader.shared.fontFileURL(for:fam) else {
+                    DispatchQueue.main.async {
+                        guard self.activeTasks.remove(taskID) != nil else { return }
+                        pending.task.didFailWithError(URLError(.fileDoesNotExist))
+                    }
+                    return
+                }
+                let mime = Self.mimeType(for:fontURL.pathExtension.lowercased())
+                let cacheKey = fontURL.path as NSString
                 let data: Data?
                 if let hit = Self.fontDataCache.object(forKey:cacheKey) {
                     data = hit as Data
@@ -1145,6 +1269,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         let snapLabels = uiLabels
         let snapFrac = initialFraction
         let snapAnchor = initialAnchor
+        let snapHighlights = initialHighlights
+        let snapHighlightID = initialHighlightID
         let snapSafeTop = initialSafeTop
         let snapSafeBot = initialSafeBot
         let snapChrome = initialChromeVisible
@@ -1185,7 +1311,9 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
                     initialAnchor:snapAnchor,
                     initialSafeTop:snapSafeTop,
                     initialSafeBot:snapSafeBot,
-                    initialChromeVisible:snapChrome
+                    initialChromeVisible:snapChrome,
+                    initialHighlights:snapHighlights,
+                    initialHighlightID:snapHighlightID
                 )
                 let payload = Data(html.utf8)
                 DispatchQueue.main.async {
@@ -1330,7 +1458,9 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         initialAnchor: SemanticAnchor?,
         initialSafeTop: Int,
         initialSafeBot: Int,
-        initialChromeVisible: Bool
+        initialChromeVisible: Bool,
+        initialHighlights: [EPUBHighlight] = [],
+        initialHighlightID: String? = nil
     ) -> String {
         let pal = prefs.theme.palette(systemDark:systemDark)
         var initialObj = prefsDict(
@@ -1360,7 +1490,14 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         }
 
         let centerIndex: Int
-        if let anchor = initialAnchor {
+        if let hlID = initialHighlightID, !hlID.isEmpty,
+           let hl = initialHighlights.first(where: { $0.id == hlID }) {
+            if let href = hl.chapterHref, !href.isEmpty, let byHref = book.chapterIndex(forHref:href) {
+                centerIndex = byHref
+            } else {
+                centerIndex = max(0, min(max(0, book.chapters.count - 1), hl.chapterIndex))
+            }
+        } else if let anchor = initialAnchor {
             if let byHref = book.chapterIndex(forHref:anchor.chapterHref) {
                 centerIndex = byHref
             } else {
@@ -1383,7 +1520,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             let winStart = max(0, centerIndex - 1)
             let winEnd = min(book.chapters.count - 1, centerIndex + 1)
             for idx in winStart...winEnd {
-                if let payload = EPUBParser.chapterPayloadObject(book:book,archive:archive,chapterIndex:idx,pathToIndex:pathLookup) {
+                if let payload = EPUBParser.cachedChapterPayloadObject(book:book,archive:archive,chapterIndex:idx,pathToIndex:pathLookup) {
                     initialChapters.append(payload)
                 }
             }
@@ -1395,6 +1532,24 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             "centerIndex": centerIndex,
             "chapters": initialChapters
         ]
+        initialObj["initialHighlights"] = initialHighlights.map { h -> [String:Any] in
+            [
+                "id": h.id,
+                "chapterIndex": h.chapterIndex,
+                "chapterTitle": h.chapterTitle,
+                "chapterHref": h.chapterHref ?? "",
+                "textAnchor": h.textAnchor ?? "",
+                "pageNumber": h.pageNumber,
+                "startOffset": h.startOffset,
+                "endOffset": h.endOffset,
+                "text": h.text,
+                "note": h.note,
+                "color": h.color.rawValue
+            ]
+        }
+        if let hlID = initialHighlightID, !hlID.isEmpty {
+            initialObj["initialHighlightID"] = hlID
+        }
         if let anchor = initialAnchor {
             initialObj["initialAnchor"] = [
                 "chapterHref": anchor.chapterHref,
@@ -1491,22 +1646,60 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
 }
 
 struct BookOpeningShimmer: View {
+    var palette: EPUBThemePalette? = nil
+    var bookTitle: String = ""
     @State private var breathe = false
+    @State private var sweep = false
+
+    private static func colorFromHex(_ hex: String) -> Color? {
+        var s = hex.trimmingCharacters(in:.whitespacesAndNewlines)
+        if s.hasPrefix("#") { s.removeFirst() }
+        guard s.count == 6, let val = UInt32(s,radix:16) else { return nil }
+        let r = Double((val >> 16) & 0xFF) / 255.0
+        let g = Double((val >> 8) & 0xFF) / 255.0
+        let b = Double(val & 0xFF) / 255.0
+        return Color(red:r,green:g,blue:b)
+    }
+
     var body: some View {
-        VStack(alignment:.leading,spacing:14) {
-            Capsule().fill(Color.primary.opacity(0.10)).frame(width:120,height:10)
-                .padding(.bottom,6)
-            ForEach(0..<6,id:\.self) { i in
-                Capsule()
-                    .fill(Color.primary.opacity(0.07))
-                    .frame(maxWidth:i == 5 ? 150 : (i == 2 ? 210 : 250))
-                    .frame(height:8)
+        let bgColor = palette.flatMap { Self.colorFromHex($0.bg) }
+        let inkColor = palette.flatMap { Self.colorFromHex($0.ink) } ?? Color.primary
+        ZStack {
+            if let bgColor {
+                bgColor.ignoresSafeArea()
+            }
+            VStack(spacing:20) {
+                if !bookTitle.isEmpty {
+                    Text(bookTitle)
+                        .font(.system(size:17,weight:.medium,design:.serif))
+                        .foregroundStyle(inkColor.opacity(breathe ? 0.56 : 0.34))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .padding(.horizontal,40)
+                }
+                ZStack(alignment:.leading) {
+                    Capsule()
+                        .fill(inkColor.opacity(0.08))
+                        .frame(width:72,height:2.5)
+                    Capsule()
+                        .fill(inkColor.opacity(0.28))
+                        .frame(width:28,height:2.5)
+                        .offset(x:sweep ? 44 : 0)
+                }
+                .clipShape(Capsule())
+                .opacity(breathe ? 0.92 : 0.45)
+            }
+            .padding(32)
+        }
+        .frame(maxWidth:.infinity,maxHeight:.infinity)
+        .onAppear {
+            withAnimation(.easeInOut(duration:1.15).repeatForever(autoreverses:true)) {
+                breathe = true
+            }
+            withAnimation(.easeInOut(duration:1.05).repeatForever(autoreverses:true)) {
+                sweep = true
             }
         }
-        .padding(32)
-        .opacity(breathe ? 0.92 : 0.35)
-        .animation(.easeInOut(duration:0.85).repeatForever(autoreverses:true),value:breathe)
-        .onAppear { breathe = true }
     }
 }
 

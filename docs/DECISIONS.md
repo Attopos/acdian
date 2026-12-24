@@ -402,3 +402,8 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - 所有向 ACdian 抓取网页/公众号文章的操作强制收口到 `acdian-clip`（`~/.local/bin/acdian-clip` → `scripts/clip.py`），并配跨 Agent `acdian-clip` skill 与 `AGENTS.md` 硬规则，避免不同 Agent 临时手写脚本导致漏图、重复 H1 或封面重复。
 - 遇到需登录或 JS 渲染页面时，也不绕过管线，而是取得渲染后 HTML 喂给 `acdian-clip --html-file`，保证图片落盘与 Markdown 格式一致。
+
+## 2026-12-24 iOS 翻页去黑点与统一就绪开场幕布
+
+- 翻页黑点根因来自非不透明 `WKWebView` 快照在 Metal 着色器丢弃 alpha 变实黑、单页卷页背面采样角点 `(0.015, 0.015)`、WebKit 点击灰黑高亮以及多列 `hanging-punctuation` 边缘裁切；现统一用不透明主题色 `WKWebView` + P3/同步提交 Metal 纸色合成消除所有黑点与色差。
+- 续读开书改为「单闸门幕布」：预嵌高亮与 `#hl=` 目标、等字体与锚点落稳后再撤去主题配色幕布，配合主页首帧续读缓存、冷启动防双重跳栈、本地直读与 `EPUBBook` LRU 缓存，消除白纸闪现与二次重排。

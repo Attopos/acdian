@@ -4,14 +4,14 @@
 
 ## 现在
 
-Mac 和 iOS / iPadOS 版 **1.9.9**（TestFlight 最新已上传 **1.9.9 Build 1**）。
-- **外部文章统一剪藏入口**：`scripts/clip.py` 已接入 `$PATH`（`acdian-clip`，支持 `--html-file` 兜底动态页），并配跨 Agent `acdian-clip` skill 与 `AGENTS.md` 硬约束，强制所有抓文章命令走同一管线。
-- **实时编辑器系统性排雷加固**：修复 `rich-table.js`、`live-editor.js`、`comments.js` 中 17 个编辑/删除/光标/IME 边界问题。
-- **EPUB 排版与 iPhone 主页**：英文书对齐 Apple Books 标准、中文正文去描边、顶栏 Light/Dark 切换、120fps 下拉搜索与完整 `ACdianShare` 系统分享扩展。
+Mac 和 iOS / iPadOS 版 **1.9.9**（TestFlight 最新已上传 **1.9.9 Build 1**；最新翻页与续读优化已装入真机 `Hermes 🪽` 与本机 Mac）。
+- **iOS 翻页零黑点与 120fps 跟手**：全局关闭 WebKit 点击灰黑高亮、去多列悬挂标点并规范列表缩进；`WKWebView`/宿主改不透明主题色；Metal 卷页改为 Display P3 + `presentsWithTransaction` 同步覆盖、透明像素按纸色合成、单页背面用纯纸色并抹平 `d=0` 折痕、拖页先用纸色底图再无缝切换目标页、取消拖页等 `panSettled` 双 rAF 再隐藏；`.slide` 接入 1:1 跟手拖动；`isColumnOccupied` 改为 O(1) 逆向扫描。
+- **零摩擦续读与统一就绪幕布**：主页续读条首帧缓存零跳动、按书籍/笔记真实时间排序；修掉冷启动双重跳栈重载与导航栏闪烁；高亮与 `#hl=` 深链预嵌首帧并等字体落稳后再以主题配色幕布揭幕；本地文件直读与 `EPUBBook`/章节缓存免重算；PDF 接入 `BookStore` 续读页码恢复与明暗背景同步。
+- **外部文章统一剪藏入口**：`scripts/clip.py` 已接入 `$PATH`（`acdian-clip`），升级为 DOM Readability 打分、表格/代码块语言、图片宽高去噪与跨 Agent skill 硬约束。
 
 ## 下一步
 
-- 评估是否将剪藏流程进一步下沉到 iOS `ACdianShare`（分享链接直接后台抓全文+图）或 Mac 快捷指令 / Raycast 一键剪藏。
+- 真机验收 iOS 翻页（卷页/滑动）无黑点、续读无跳动与开场幕布衔接；确认满意后按需发 1.9.10 TestFlight。
 
 ## 注意
 

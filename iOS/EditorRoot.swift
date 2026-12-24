@@ -618,6 +618,15 @@ private struct SidebarFooterModifier: ViewModifier {
     }
 }
 
+private func epubDestinationBackground(scheme: ColorScheme) -> Color {
+    switch EPUBPreferences.load().theme {
+    case .paper: return Color(red:0.937,green:0.890,blue:0.808)
+    case .auto: return scheme == .dark ? Color(red:0.090,green:0.086,blue:0.078) : Color(red:0.980,green:0.973,blue:0.953)
+    case .white: return .white
+    case .night: return Color(red:0.078,green:0.078,blue:0.075)
+    }
+}
+
 private enum CompactRoute: Hashable {
     case module(String)
     case page(String)
@@ -640,6 +649,7 @@ private struct IOSCompactWorkspace: View {
     @State private var syncingFromModel = false
     @State private var searchScope: SearchScope = .all
     @FocusState private var searchFocused: Bool
+    @Environment(\.colorScheme) private var colorScheme
 
     init(
         model: AppModel,
@@ -695,7 +705,8 @@ private struct IOSCompactWorkspace: View {
                     switch route {
                     case .module(let moduleID):
                         compactModuleDestination(moduleID)
-                    case .page(_):
+                    case .page(let pageID):
+                        let isEPUB = pageID.lowercased().hasSuffix(".epub") || (!model.showingTrash && model.selected?.ext == "epub")
                         DetailBody(
                             model:model,
                             sheet:$sheet,
@@ -703,6 +714,8 @@ private struct IOSCompactWorkspace: View {
                             showingFiles:$showingFiles,
                             showingOutline:$showingOutline
                         )
+                        .toolbar(isEPUB ? .hidden : .automatic,for:.navigationBar)
+                        .background(isEPUB ? epubDestinationBackground(scheme:colorScheme) : Color.canvas)
                     case .trash:
                         TrashList(model:model)
                             .navigationTitle(model.localized("垃圾桶"))
@@ -732,6 +745,13 @@ private struct IOSCompactWorkspace: View {
 
     private func syncPathFromModel() {
         let desired = Self.routePath(for:model)
+        if case .page(let currentID) = path.last,
+           case .page(let desiredID) = desired.last,
+           currentID == desiredID,
+           path.count == 1,
+           desired.count == 2 {
+            return
+        }
         guard path != desired else { return }
         syncingFromModel = true
         path = desired
@@ -792,6 +812,7 @@ struct DetailBody: View {
     @Binding var showingFiles: Bool
     @Binding var showingOutline: Bool
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.colorScheme) private var colorScheme
     @State private var shareURL: URL?
     @State private var copiedImage = false
     @State private var showRefDrawer = false
@@ -800,6 +821,9 @@ struct DetailBody: View {
     @State private var pencilClearSignal = 0
     @State private var pdfFindSignal = 0
     @ObservedObject private var host = EditorHost.shared
+    private var isEPUBSelected: Bool {
+        !model.showingTrash && model.selected?.ext == "epub"
+    }
     private var isTeachingPad: Bool {
         UIDevice.current.userInterfaceIdiom == .pad
             && model.selected?.ext == "md"
@@ -817,7 +841,8 @@ struct DetailBody: View {
             }
             content.frame(maxWidth:.infinity,maxHeight:.infinity)
         }
-        .background(Color.canvas)
+        .background(isEPUBSelected ? epubDestinationBackground(scheme:colorScheme) : Color.canvas)
+        .toolbar(isEPUBSelected ? .hidden : .automatic,for:.navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let selected = model.selected, !model.showingTrash {
@@ -1105,7 +1130,7 @@ struct AttachmentPreview: View {
     @State private var quickLookURL: URL?
     var body: some View {
         Group {
-            if let data, file.ext == "pdf" { PDFScreen(data:data,fragment:model.anchor,findSignal:pdfFindSignal).ignoresSafeArea(edges:.bottom) }
+            if let data, file.ext == "pdf" { PDFScreen(data:data,fragment:model.anchor,findSignal:pdfFindSignal,relativePath:file.relativePath,vaultRoot:model.vaultRoot).ignoresSafeArea(edges:.bottom) }
             else if let data, file.ext == "svg" { SVGScreen(data:data) }
             else if let data, MediaKinds.images.contains(file.ext) {
                 ImageScreen(data:data)

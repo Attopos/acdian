@@ -1,3 +1,7 @@
+html, body, #ac-epub-viewport, #ac-epub-frame, #ac-epub-frame * {
+  -webkit-tap-highlight-color: transparent !important;
+  -webkit-touch-callout: none;
+}
 html, body {
   background-color: var(--ac-bg) !important;
   color: var(--ac-ink) !important;
@@ -33,7 +37,6 @@ html.ac-mode-scroll #ac-epub-viewport {
 #ac-epub-frame {
   position: absolute;
   overflow: hidden;
-  transition: opacity 110ms ease-out;
 }
 html.ac-font-loading #ac-epub-frame {
   opacity: 0 !important;
@@ -54,7 +57,6 @@ html.ac-mode-scroll #ac-epub-frame {
   color: var(--ac-ink) !important;
   word-break: break-word;
   overflow-wrap: break-word;
-  hanging-punctuation: allow-end;
   line-break: strict;
 }
 html.ac-mode-paged .ac-flow {
@@ -129,6 +131,9 @@ html.ac-mode-scroll .ac-chapter {
   line-height: 0 !important;
   font-size: 0.72em !important;
 }
+.ac-flow ul, .ac-flow ol {
+  padding-inline-start: 1.35em !important;
+}
 .ac-flow li, .ac-flow dd, .ac-flow blockquote {
   font-size: var(--ac-font-size) !important;
   letter-spacing: var(--ac-letter-spacing) !important;
@@ -145,7 +150,6 @@ html.ac-mode-scroll .ac-chapter {
   border: none !important;
   orphans: 1 !important;
   widows: 1 !important;
-  hanging-punctuation: allow-end;
   line-break: strict;
 }
 html.ac-bold .ac-flow, html.ac-bold .ac-flow p, html.ac-bold .ac-flow li {
@@ -170,7 +174,6 @@ html.ac-lang-latin .ac-flow blockquote {
   hyphens: none !important;
   word-break: normal !important;
   overflow-wrap: break-word;
-  hanging-punctuation: first allow-end;
   line-break: auto;
   orphans: 2 !important;
   widows: 2 !important;

@@ -2,7 +2,17 @@ import SwiftUI
 import UIKit
 
 struct IOSLauncherView: View {
-    private enum ResumeTarget: Equatable {
+    private static let resumeCacheKey = "acdian.ios.lastResumeTarget.v1"
+
+    private struct ResumeSnapshot: Codable {
+        let kind: String
+        let relativePath: String
+        let title: String
+        let subtitle: String
+        let percent: Int
+    }
+
+    private enum ResumeTarget: Equatable, Sendable {
         case book(relativePath: String, title: String, percent: Int)
         case page(relativePath: String, title: String, moduleName: String)
     }
@@ -13,8 +23,38 @@ struct IOSLauncherView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var showHidden = false
     @State private var pullTriggered = false
-    @State private var resumeTarget: ResumeTarget?
+    @State private var resumeTarget: ResumeTarget? = Self.loadCachedResumeTarget()
     @FocusState private var searchFocused: Bool
+
+    private static func loadCachedResumeTarget() -> ResumeTarget? {
+        guard let data = UserDefaults.standard.data(forKey:resumeCacheKey),
+              let snap = try? JSONDecoder().decode(ResumeSnapshot.self,from:data),
+              !snap.relativePath.isEmpty, !snap.title.isEmpty else { return nil }
+        if snap.kind == "book" {
+            return .book(relativePath:snap.relativePath,title:snap.title,percent:snap.percent)
+        }
+        if snap.kind == "page" {
+            return .page(relativePath:snap.relativePath,title:snap.title,moduleName:snap.subtitle)
+        }
+        return nil
+    }
+
+    private static func saveCachedResumeTarget(_ target: ResumeTarget?) {
+        guard let target else {
+            UserDefaults.standard.removeObject(forKey:resumeCacheKey)
+            return
+        }
+        let snap: ResumeSnapshot
+        switch target {
+        case .book(let path, let title, let percent):
+            snap = ResumeSnapshot(kind:"book",relativePath:path,title:title,subtitle:percent > 0 ? "\(percent)%" : "",percent:percent)
+        case .page(let path, let title, let moduleName):
+            snap = ResumeSnapshot(kind:"page",relativePath:path,title:title,subtitle:moduleName,percent:0)
+        }
+        if let data = try? JSONEncoder().encode(snap) {
+            UserDefaults.standard.set(data,forKey:resumeCacheKey)
+        }
+    }
 
     private var isSearching: Bool {
         searching?.wrappedValue ?? false
@@ -157,11 +197,17 @@ struct IOSLauncherView: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .animation(.spring(response:0.32,dampingFraction:0.88),value:isSearching)
+        .onAppear {
+            if sizeClass == .compact { Task { await refreshResumeTarget() } }
+        }
         .task(id:model.bookLibraryRevision) {
             if sizeClass == .compact { await refreshResumeTarget() }
         }
         .onChange(of:model.indexGeneration) { _,_ in
             if sizeClass == .compact { Task { await refreshResumeTarget() } }
+        }
+        .onChange(of:model.selected?.id) { _, nextID in
+            if sizeClass == .compact && nextID == nil { Task { await refreshResumeTarget() } }
         }
         .onChange(of:isSearching) { _, active in
             if active {
@@ -244,6 +290,11 @@ struct IOSLauncherView: View {
             case .page(let path, _, _):
                 if let entry = model.index?.files.first(where: { $0.relativePath == path }) {
                     model.open(entry)
+                } else if let root = model.vaultRoot {
+                    let url = root.appendingPathComponent(path)
+                    if FileManager.default.fileExists(atPath:url.path) {
+                        model.open(VaultEntry(relativePath:path,url:url,name:url.lastPathComponent,isDirectory:false,children:nil,modified:nil,size:0))
+                    }
                 }
             }
         } label: {
@@ -384,31 +435,56 @@ struct IOSLauncherView: View {
     }
 
     private func refreshResumeTarget() async {
-        guard let root = model.index?.root else { return }
-        let bookResult: ResumeTarget? = await Task.detached(priority:.utility) {
-            let books = BookStore.libraryBooks(root:root)
-            var best: (book: BookItem, date: Date, pct: Int)?
-            for book in books {
-                if let prog = BookStore.progress(for:book.bookID,legacyRelativePath:book.relativePath,root:root) {
-                    let pct = Int((prog.overallFraction * 100).rounded())
-                    if best == nil || prog.lastReadAt > best!.date {
-                        best = (book,prog.lastReadAt,pct)
-                    }
-                }
-            }
-            if let best {
-                return .book(relativePath:best.book.relativePath,title:best.book.title,percent:best.pct)
-            }
-            return nil
+        guard let index = model.index else { return }
+        let root = index.root
+        let bookCandidate: (target: ResumeTarget, date: Date)? = await Task.detached(priority:.utility) {
+            guard let latest = BookStore.latestProgressRecord(root:root) else { return nil }
+            let pct = Int((latest.progress.overallFraction * 100).rounded())
+            return (.book(relativePath:latest.relativePath,title:latest.title,percent:pct),latest.progress.lastReadAt)
         }.value
-        if let bookResult {
-            resumeTarget = bookResult
-            return
+
+        var pageCandidate: (target: ResumeTarget, date: Date)?
+        func considerPage(_ entry: VaultEntry, date: Date) {
+            guard entry.ext == "md", date > .distantPast else { return }
+            if pageCandidate == nil || date > pageCandidate!.date {
+                let modName = model.module(containing:entry.relativePath)?.name ?? ""
+                pageCandidate = (.page(relativePath:entry.relativePath,title:AppModel.editableName(entry),moduleName:modName),date)
+            }
+        }
+
+        if let opened = model.lastOpenedMarkdown,
+           let entry = index.files.first(where: { $0.relativePath == opened.path && $0.ext == "md" }) {
+            let bestDate = max(opened.date,entry.modified ?? .distantPast)
+            considerPage(entry,date:bestDate)
         }
         if let tab = model.tabs.first(where: { $0.id == model.activeTabID }) ?? model.tabs.last,
-           let entry = model.index?.files.first(where: { $0.relativePath == tab.path && $0.ext == "md" }) {
-            let modName = model.module(containing:entry.relativePath)?.name ?? ""
-            resumeTarget = .page(relativePath:entry.relativePath,title:AppModel.editableName(entry),moduleName:modName)
+           let entry = index.files.first(where: { $0.relativePath == tab.path && $0.ext == "md" }) {
+            considerPage(entry,date:entry.modified ?? .distantPast)
+        }
+        let homes = model.moduleHomes
+        if let newest = index.files
+            .filter({ $0.ext == "md" && !$0.relativePath.hasPrefix("Attachments/") && !homes.contains($0.relativePath) && !model.isReadOnly($0.relativePath) })
+            .max(by: { ($0.modified ?? .distantPast) < ($1.modified ?? .distantPast) }) {
+            considerPage(newest,date:newest.modified ?? .distantPast)
+        }
+
+        let nextTarget: ResumeTarget?
+        switch (bookCandidate, pageCandidate) {
+        case (let b?, let p?):
+            nextTarget = b.date >= p.date ? b.target : p.target
+        case (let b?, nil):
+            nextTarget = b.target
+        case (nil, let p?):
+            nextTarget = p.target
+        case (nil, nil):
+            nextTarget = nil
+        }
+
+        Self.saveCachedResumeTarget(nextTarget)
+        if nextTarget != resumeTarget {
+            withAnimation(.easeOut(duration:0.18)) {
+                resumeTarget = nextTarget
+            }
         }
     }
 
