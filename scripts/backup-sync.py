@@ -62,6 +62,7 @@ def purge_old():
 
 def main():
     dry = "--dry-run" in sys.argv
+    force = "--force" in sys.argv
     source_files, source_folders, dataless = listing(SOURCE) if os.path.isdir(SOURCE) else (set(), set(), [])
     if len(source_files) < MIN_FILES:
         log(f"stopped: the iCloud folder has only {len(source_files)} files; it may not be mounted")
@@ -76,8 +77,8 @@ def main():
     backup_files, backup_folders, _ = listing(BACKUP)
     gone_files = sorted(backup_files - source_files)
     gone_folders = sorted(backup_folders - source_folders)
-    if backup_files and len(gone_files) > MAX_DELETE * len(backup_files):
-        log(f"stopped: {len(gone_files)} of {len(backup_files)} backup files would be deleted (over {MAX_DELETE:.0%})")
+    if backup_files and not force and len(gone_files) > MAX_DELETE * len(backup_files):
+        log(f"stopped: {len(gone_files)} of {len(backup_files)} backup files would be deleted (over {MAX_DELETE:.0%}); rerun with --force if expected")
         return 1
     log(f"{len(source_files - backup_files)} new, {len(gone_files)} to delete, {len(gone_folders)} folders to delete")
     if dry:

@@ -605,7 +605,16 @@ private struct SubtagRailRow: View {
     let action: () -> Void
     @State private var hovered = false
 
+    private var labelParts: (primary: String, secondary: String?) {
+        guard let range = label.range(of:" · ") else { return (label, nil) }
+        let first = String(label[..<range.lowerBound]).trimmingCharacters(in:.whitespaces)
+        let second = String(label[range.upperBound...]).trimmingCharacters(in:.whitespaces)
+        guard !first.isEmpty, !second.isEmpty else { return (label, nil) }
+        return (first, second)
+    }
+
     var body: some View {
+        let parts = labelParts
         Button(action:action) {
             HStack(alignment:.firstTextBaseline,spacing:0) {
                 if active {
@@ -615,18 +624,27 @@ private struct SubtagRailRow: View {
                         .offset(y:-3.5)
                         .padding(.trailing,7)
                 }
-                Group {
-                    Text(label)
-                        .font(.editorial(indented ? 12.5 : 13.5,weight:active ? .medium : .regular))
-                        .foregroundStyle(active ? accent : (hovered ? Color.ink : Color.secondary.opacity(indented ? 0.68 : 0.78)))
-                    + Text(" \(count)")
-                        .font(.editorial(9.5,weight:.regular))
-                        .baselineOffset(4)
-                        .foregroundStyle(active ? accent.opacity(0.72) : Color.secondary.opacity(hovered ? 0.62 : 0.38))
+                VStack(alignment:.leading,spacing:1.5) {
+                    Group {
+                        Text(parts.primary)
+                            .font(.editorial(indented ? 12.5 : 13.5,weight:active ? .medium : .regular))
+                            .foregroundStyle(active ? accent : (hovered ? Color.ink : Color.secondary.opacity(indented ? 0.68 : 0.78)))
+                        + Text(" \(count)")
+                            .font(.editorial(9.5,weight:.regular))
+                            .baselineOffset(4)
+                            .foregroundStyle(active ? accent.opacity(0.72) : Color.secondary.opacity(hovered ? 0.62 : 0.38))
+                    }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    if let secondary = parts.secondary {
+                        Text(secondary)
+                            .font(.editorial(indented ? 10.5 : 11.5,weight:.regular))
+                            .foregroundStyle(active ? accent.opacity(0.72) : Color.secondary.opacity(hovered ? 0.68 : 0.50))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    }
                 }
-                .lineLimit(2)
                 .multilineTextAlignment(.leading)
-                .fixedSize(horizontal:false,vertical:true)
                 Spacer(minLength:0)
             }
             .padding(.vertical,indented ? 4.5 : 5.5)
@@ -781,15 +799,19 @@ struct AttachmentsView: View {
         let totalBytes: Int64 = model.memo("mediaBytes:" + module.folder) {
             Int64(media.reduce(0) { $0 + $1.size })
         }
+        let stickerFiles = Set(model.stickers.map(\.file))
+        let isProtected: (String) -> Bool = { path in
+            Self.isProtectedSubfolder(path) || stickerFiles.contains(path)
+        }
         let unusedFiles: [VaultEntry] = (counted && model.allPagesSearched)
-            ? media.filter { usage[$0.relativePath] == nil && !Self.isProtectedSubfolder($0.relativePath) }
+            ? media.filter { usage[$0.relativePath] == nil && !isProtected($0.relativePath) }
             : []
         let shown = media.filter { file in
             switch filter {
             case .all: return true
             case .images: return MediaKinds.images.contains(file.ext)
             case .videos: return MediaKinds.videos.contains(file.ext)
-            case .unused: return counted && model.allPagesSearched && usage[file.relativePath] == nil && !Self.isProtectedSubfolder(file.relativePath)
+            case .unused: return counted && model.allPagesSearched && usage[file.relativePath] == nil && !isProtected(file.relativePath)
             }
         }
         let accent = ModuleStyle.accentColor(module.color)
@@ -821,7 +843,7 @@ struct AttachmentsView: View {
                 }
                 LazyVGrid(columns:columns,spacing:18) {
                     ForEach(shown) { file in
-                        AttachmentCard(file:file,pages:usage[file.relativePath] ?? [],counted:counted,protected:Self.isProtectedSubfolder(file.relativePath))
+                        AttachmentCard(file:file,pages:usage[file.relativePath] ?? [],counted:counted,protected:isProtected(file.relativePath))
                     }
                 }
                 .padding(.top,4)

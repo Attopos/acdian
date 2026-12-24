@@ -405,7 +405,7 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
     }
 
     final class StageView: NSView {
-        private static let minRatio: Double = 0.16
+        private static let minRatio: Double = 0.06
         private static let maxRatio: Double = 1.80
         private static let maxMarginScale: CGFloat = 1.65
 
@@ -577,7 +577,7 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
             let sideWidth = sticker.side == .left ? leftMarginWidth : rightMarginWidth
             let baseMargin = max(64,sideWidth)
             let cap = max(44,baseMargin * Self.maxMarginScale)
-            return min(cap,max(44,rightMarginWidth * CGFloat(ratio)))
+            return min(cap,max(20,rightMarginWidth * CGFloat(ratio)))
         }
 
         private func horizontalBounds(side: HomepageSticker.Side, size: CGFloat) -> (minX: CGFloat, maxX: CGFloat) {
@@ -620,7 +620,7 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
             let side: HomepageSticker.Side = (raw.x < canvasSize.width / 2 && leftMarginWidth >= 64) ? .left : .right
             let sideWidth = side == .left ? leftMarginWidth : rightMarginWidth
             let cap = max(44,max(64,sideWidth) * Self.maxMarginScale)
-            let size = min(cap,max(44,rightMarginWidth * CGFloat(ratio)))
+            let size = min(cap,max(20,rightMarginWidth * CGFloat(ratio)))
             let result = clampedPoint(raw,side:side,size:size)
             return (result.point,side,result.relX,result.relY)
         }

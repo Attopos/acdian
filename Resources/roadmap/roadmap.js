@@ -776,9 +776,7 @@ svg.on('dblclick', event => { const hit = rasterOn() && S.zoom !== 'far' && node
 
 const themed = url => /\.svg(\?|$)/i.test(url.split('#')[0]) && url.startsWith('acdian-resource:') ? `${url.split('#')[0]}${url.includes('?') ? '&' : '?'}appearance=${S.theme}#acdian-${S.theme}` : url;
 function titleParts(title) {
-  const tags = [];
-  const rest = String(title || '').replace(/【([^【】]*)】/g, (match, inner) => { const tag = inner.trim(); if (!tag) return match; if (!tags.includes(tag)) tags.push(tag); return ' '; }).replace(/\s+/g, ' ').trim();
-  return { tags, rest: tags.length ? rest : String(title || '') };
+  return { tags: [], rest: String(title || '') };
 }
 const tagged = title => { const { tags, rest } = titleParts(title); return tags.map(tag => `<span class="ttag">${esc(tag)}</span>`).join('') + esc(rest); };
 const figuresOf = node => (node.d.pages || []).flatMap(key => S.pages.get(key)?.figures || []);
