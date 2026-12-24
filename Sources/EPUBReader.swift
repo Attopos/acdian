@@ -48,6 +48,7 @@ struct EPUBBook: Equatable {
     let title: String
     let author: String
     let publisher: String
+    let language: String
     let extractedRoot: URL
     let opfDirectory: String
     let chapters: [EPUBChapter]
@@ -55,6 +56,36 @@ struct EPUBBook: Equatable {
     let totalByteWeight: Int
     let spineWeights: [Double]
     let stamp: String
+
+    init(
+        bookID: String,
+        sourceURL: URL,
+        title: String,
+        author: String,
+        publisher: String,
+        language: String = "",
+        extractedRoot: URL,
+        opfDirectory: String,
+        chapters: [EPUBChapter],
+        toc: [EPUBTOCItem],
+        totalByteWeight: Int,
+        spineWeights: [Double],
+        stamp: String
+    ) {
+        self.bookID = bookID
+        self.sourceURL = sourceURL
+        self.title = title
+        self.author = author
+        self.publisher = publisher
+        self.language = language
+        self.extractedRoot = extractedRoot
+        self.opfDirectory = opfDirectory
+        self.chapters = chapters
+        self.toc = toc
+        self.totalByteWeight = totalByteWeight
+        self.spineWeights = spineWeights
+        self.stamp = stamp
+    }
 
     var unifiedHTMLPath: String { Self.readerEntryPath }
 
@@ -114,27 +145,365 @@ enum EPUBFontFamily: String, CaseIterable, Codable, Identifiable {
     }
     var cssStack: String {
         switch self {
-        case .songti: return "Georgia, \"Iowan Old Style\", \"New York\", \"Charter\", \"ACSongti\", \"Songti SC\", \"STSong\", \"Noto Serif CJK SC\", \"PingFang SC\", serif"
-        case .mincho: return "Georgia, \"Charter\", \"Iowan Old Style\", \"New York\", \"ACSongti\", \"Songti SC\", \"PingFang SC\", serif"
-        case .kaiti: return "\"Palatino\", \"Baskerville\", Georgia, \"ACKaiti\", \"Kaiti SC\", \"STKaiti\", \"BiauKai\", \"PingFang SC\", serif"
+        case .songti: return "\"ACSongti\", Georgia, \"Iowan Old Style\", ui-serif, \"Songti SC\", \"STSong\", \"Noto Serif CJK SC\", \"PingFang SC\", serif"
+        case .mincho: return "\"ACMincho\", \"Charter\", \"Iowan Old Style\", ui-serif, Georgia, \"Hiragino Mincho ProN\", \"Songti SC\", \"PingFang SC\", serif"
+        case .kaiti: return "\"ACKaiti\", \"Palatino\", \"Baskerville\", Georgia, ui-serif, \"Kaiti SC\", \"STKaiti\", \"BiauKai\", \"PingFang SC\", serif"
         case .pingfang: return "-apple-system, \"SF Pro Text\", \"PingFang SC\", \"Hiragino Sans GB\", BlinkMacSystemFont, sans-serif"
-        case .yuanti: return "\"SF Pro Rounded\", -apple-system, \"ACYuanti\", \"Yuanti SC\", \"STYuanti-SC-Regular\", \"PingFang SC\", sans-serif"
+        case .yuanti: return "\"ACYuanti\", ui-rounded, -apple-system, \"Yuanti SC\", \"PingFang SC\", sans-serif"
+        }
+    }
+    var latinCssStack: String {
+        switch self {
+        case .songti: return "Georgia, \"Iowan Old Style\", ui-serif, \"ACSongti\", \"Songti SC\", \"PingFang SC\", serif"
+        case .mincho: return "\"Charter\", \"Iowan Old Style\", ui-serif, Georgia, \"ACMincho\", \"Songti SC\", \"PingFang SC\", serif"
+        case .kaiti: return "\"Palatino\", \"Baskerville\", Georgia, ui-serif, \"ACKaiti\", \"Kaiti SC\", \"PingFang SC\", serif"
+        case .pingfang: return "-apple-system, \"SF Pro Text\", \"PingFang SC\", \"Hiragino Sans GB\", sans-serif"
+        case .yuanti: return "ui-rounded, -apple-system, \"ACYuanti\", \"Yuanti SC\", \"PingFang SC\", sans-serif"
         }
     }
     var customFaceName: String? {
         switch self {
-        case .songti, .mincho: return "ACSongti"
+        case .songti: return "ACSongti"
+        case .mincho: return "ACMincho"
         case .kaiti: return "ACKaiti"
         case .yuanti: return "ACYuanti"
         case .pingfang: return nil
         }
     }
-    var iosPostScriptName: String? {
+    var iosRegularPostScriptName: String? {
         switch self {
-        case .songti, .mincho: return "STSongti-SC-Regular"
-        case .kaiti: return "STKaitiSC-Regular"
+        case .songti: return "STSongti-SC-Regular"
+        case .mincho: return "STSongti-SC-Light"
+        case .kaiti: return "STKaitiSC-Bold"
+        case .yuanti: return "STYuanti-SC-Light"
+        case .pingfang: return nil
+        }
+    }
+    var iosBoldPostScriptName: String? {
+        switch self {
+        case .songti: return "STSongti-SC-Bold"
+        case .mincho: return "STSongti-SC-Bold"
+        case .kaiti: return "STKaitiSC-Black"
         case .yuanti: return "STYuanti-SC-Regular"
         case .pingfang: return nil
+        }
+    }
+    var iosPostScriptName: String? { iosRegularPostScriptName }
+
+    #if os(macOS)
+    func macSwiftUIFont(size: CGFloat, bold: Bool) -> Font {
+        let weight: Font.Weight = bold ? .semibold : .regular
+        let candidates: [String]
+        switch self {
+        case .songti:
+            candidates = bold ? ["STSongti-SC-Bold", "Songti SC Bold", "STSong"] : ["STSongti-SC-Regular", "Songti SC", "STSong"]
+        case .mincho:
+            candidates = bold ? ["STSongti-SC-Bold", "Hiragino Mincho ProN W6", "STSongti-SC-Regular"] : ["STSongti-SC-Light", "Hiragino Mincho ProN W3", "STSongti-SC-Regular"]
+        case .kaiti:
+            candidates = bold ? ["STKaitiSC-Black", "STKaitiSC-Bold", "Kaiti SC Bold"] : ["STKaitiSC-Bold", "STKaitiSC-Regular", "Kaiti SC"]
+        case .pingfang:
+            return .system(size:size,weight:weight,design:.default)
+        case .yuanti:
+            candidates = bold ? ["STYuanti-SC-Regular", "STYuanti-SC-Bold", "Yuanti SC"] : ["STYuanti-SC-Light", "STYuanti-SC-Regular", "Yuanti SC"]
+        }
+        for name in candidates {
+            if NSFont(name:name,size:size) != nil {
+                return .custom(name,size:size)
+            }
+        }
+        switch self {
+        case .pingfang:
+            return .system(size:size,weight:weight,design:.default)
+        case .yuanti:
+            return .system(size:size,weight:weight,design:.rounded)
+        case .songti, .mincho, .kaiti:
+            return .system(size:size,weight:weight,design:.serif)
+        }
+    }
+    #endif
+}
+
+enum TTCFaceExtractor {
+    private static let tagTTCF: UInt32 = 0x74746366
+    private static let tagName: UInt32 = 0x6E616D65
+    private static let tagOS2: UInt32 = 0x4F532F32
+    private static let tagHead: UInt32 = 0x68656164
+
+    static func extractStandaloneTTF(from url: URL, postScriptName: String, targetWeightClass: UInt16?) -> Data? {
+        let fm = FileManager.default
+        let cacheURL = cachedFileURL(for:url,postScriptName:postScriptName,targetWeightClass:targetWeightClass,fileManager:fm)
+        if let cacheURL,
+           let attrs = try? fm.attributesOfItem(atPath:cacheURL.path),
+           let sz = attrs[.size] as? Int, sz > 0,
+           let cached = try? Data(contentsOf:cacheURL,options:.mappedIfSafe),
+           !cached.isEmpty {
+            return cached
+        }
+
+        guard let source = try? Data(contentsOf:url,options:.mappedIfSafe), source.count >= 12 else {
+            return nil
+        }
+
+        let extracted: Data? = source.withUnsafeBytes { buf in
+            guard let magic = readU32(buf,0) else { return nil }
+            if magic != tagTTCF {
+                guard targetWeightClass != nil else { return source }
+                return repackFace(from:buf,faceOffset:0,targetWeightClass:targetWeightClass) ?? source
+            }
+            guard let numFontsU32 = readU32(buf,8) else { return nil }
+            let numFonts = Int(numFontsU32)
+            guard numFonts > 0, numFonts <= 1024, 12 + numFonts * 4 <= buf.count else { return nil }
+
+            var faceOffsets: [Int] = []
+            faceOffsets.reserveCapacity(numFonts)
+            for i in 0..<numFonts {
+                guard let off = readU32(buf,12 + i * 4) else { return nil }
+                faceOffsets.append(Int(off))
+            }
+
+            var exactMatchOffset: Int?
+            var ciMatchOffset: Int?
+            for off in faceOffsets {
+                let psNames = postScriptNames(in:buf,faceOffset:off)
+                if psNames.contains(postScriptName) {
+                    exactMatchOffset = off
+                    break
+                }
+                if ciMatchOffset == nil,
+                   psNames.contains(where: { $0.caseInsensitiveCompare(postScriptName) == .orderedSame }) {
+                    ciMatchOffset = off
+                }
+            }
+
+            let chosenOffset = exactMatchOffset ?? ciMatchOffset ?? faceOffsets[0]
+            return repackFace(from:buf,faceOffset:chosenOffset,targetWeightClass:targetWeightClass)
+        }
+
+        guard let result = extracted, !result.isEmpty else { return nil }
+        if let cacheURL {
+            let dir = cacheURL.deletingLastPathComponent()
+            try? fm.createDirectory(at:dir,withIntermediateDirectories:true)
+            try? result.write(to:cacheURL,options:.atomic)
+        }
+        return result
+    }
+
+    private static func cachedFileURL(for url: URL, postScriptName: String, targetWeightClass: UInt16?, fileManager fm: FileManager) -> URL? {
+        guard let cachesDir = fm.urls(for:.cachesDirectory,in:.userDomainMask).first else { return nil }
+        let dir = cachesDir.appendingPathComponent("acdian-fonts",isDirectory:true)
+        let attrs = try? fm.attributesOfItem(atPath:url.path)
+        let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+        let mtime = Int64(((attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0).rounded())
+        let stamp = "\(size)|\(mtime)"
+        let rawKey = "\(postScriptName)_\(targetWeightClass ?? 0)_\(stamp)"
+        let safeKey = String(rawKey.map { ch -> Character in
+            (ch.isASCII && (ch.isLetter || ch.isNumber || ch == "-" || ch == "_")) ? ch : "_"
+        })
+        return dir.appendingPathComponent("\(safeKey).ttf",isDirectory:false)
+    }
+
+    private static func postScriptNames(in buf: UnsafeRawBufferPointer, faceOffset: Int) -> [String] {
+        guard let base = buf.baseAddress,
+              faceOffset >= 0,
+              let numTablesU16 = readU16(buf,faceOffset + 4) else { return [] }
+        let numTables = Int(numTablesU16)
+        guard faceOffset + 12 + numTables * 16 <= buf.count else { return [] }
+
+        var nameTableOffset = 0
+        var nameTableLength = 0
+        for i in 0..<numTables {
+            let rec = faceOffset + 12 + i * 16
+            guard let tag = readU32(buf,rec),
+                  let off = readU32(buf,rec + 8),
+                  let len = readU32(buf,rec + 12) else { continue }
+            if tag == tagName {
+                nameTableOffset = Int(off)
+                nameTableLength = Int(len)
+                break
+            }
+        }
+        guard nameTableLength >= 6,
+              nameTableOffset + nameTableLength <= buf.count,
+              let countU16 = readU16(buf,nameTableOffset + 2),
+              let stringStorageOffU16 = readU16(buf,nameTableOffset + 4) else { return [] }
+
+        let count = Int(countU16)
+        let stringStorageBase = nameTableOffset + Int(stringStorageOffU16)
+        guard nameTableOffset + 6 + count * 12 <= nameTableOffset + nameTableLength else { return [] }
+
+        var names: [String] = []
+        for i in 0..<count {
+            let nr = nameTableOffset + 6 + i * 12
+            guard let platformID = readU16(buf,nr),
+                  let nameID = readU16(buf,nr + 6),
+                  let strLen = readU16(buf,nr + 8),
+                  let strOff = readU16(buf,nr + 10) else { continue }
+            guard nameID == 6, strLen > 0 else { continue }
+            let start = stringStorageBase + Int(strOff)
+            let end = start + Int(strLen)
+            guard start >= nameTableOffset, end <= nameTableOffset + nameTableLength, end <= buf.count else { continue }
+            let slice = Data(bytes:base.advanced(by:start),count:Int(strLen))
+            if platformID == 3 || platformID == 0 {
+                if let s = String(data:slice,encoding:.utf16BigEndian), !s.isEmpty {
+                    names.append(s)
+                }
+            } else if platformID == 1 {
+                if let s = String(data:slice,encoding:.macOSRoman), !s.isEmpty {
+                    names.append(s)
+                }
+            }
+        }
+        return names
+    }
+
+    private static func repackFace(from buf: UnsafeRawBufferPointer, faceOffset: Int, targetWeightClass: UInt16?) -> Data? {
+        guard let base = buf.baseAddress,
+              faceOffset >= 0,
+              faceOffset + 12 <= buf.count,
+              let numTablesU16 = readU16(buf,faceOffset + 4) else { return nil }
+        let numTables = Int(numTablesU16)
+        guard numTables > 0, faceOffset + 12 + numTables * 16 <= buf.count else { return nil }
+
+        struct TableRec {
+            let tag: UInt32
+            let checksum: UInt32
+            let offset: Int
+            let length: Int
+        }
+
+        var tables: [TableRec] = []
+        tables.reserveCapacity(numTables)
+        var totalPayload = 0
+        for i in 0..<numTables {
+            let rec = faceOffset + 12 + i * 16
+            guard let tag = readU32(buf,rec),
+                  let checksum = readU32(buf,rec + 4),
+                  let off = readU32(buf,rec + 8),
+                  let len = readU32(buf,rec + 12) else { return nil }
+            let offInt = Int(off)
+            let lenInt = Int(len)
+            guard offInt >= 0, lenInt >= 0, offInt + lenInt <= buf.count else { return nil }
+            tables.append(TableRec(tag:tag,checksum:checksum,offset:offInt,length:lenInt))
+            totalPayload += (lenInt + 3) & ~3
+        }
+
+        let dirSize = 12 + numTables * 16
+        var out = [UInt8](repeating:0,count:dirSize + totalPayload)
+
+        for i in 0..<12 {
+            out[i] = buf[faceOffset + i]
+        }
+
+        var cursor = dirSize
+        var headOutOffset: Int?
+
+        for (idx, tbl) in tables.enumerated() {
+            let newOffset = cursor
+            if tbl.length > 0 {
+                out.withUnsafeMutableBytes { dst in
+                    if let dstBase = dst.baseAddress {
+                        dstBase.advanced(by:newOffset).copyMemory(from:base.advanced(by:tbl.offset),byteCount:tbl.length)
+                    }
+                }
+            }
+
+            var finalChecksum = tbl.checksum
+            if tbl.tag == tagOS2, let w = targetWeightClass, tbl.length >= 6 {
+                writeU16(&out,newOffset + 4,w)
+                if tbl.length >= 64 {
+                    var fs = (UInt16(out[newOffset + 62]) << 8) | UInt16(out[newOffset + 63])
+                    if w >= 600 {
+                        fs = (fs | 0x0020) & ~0x0040
+                    } else if w == 400 {
+                        fs = (fs | 0x0040) & ~0x0020
+                    }
+                    writeU16(&out,newOffset + 62,fs)
+                }
+                finalChecksum = sfntChecksum(out,offset:newOffset,length:tbl.length)
+            } else if tbl.tag == tagHead, tbl.length >= 12 {
+                headOutOffset = newOffset
+                writeU32(&out,newOffset + 8,0)
+                if let w = targetWeightClass, tbl.length >= 46 {
+                    var macStyle = (UInt16(out[newOffset + 44]) << 8) | UInt16(out[newOffset + 45])
+                    if w >= 600 {
+                        macStyle |= 0x0001
+                    } else if w == 400 {
+                        macStyle &= ~0x0001
+                    }
+                    writeU16(&out,newOffset + 44,macStyle)
+                }
+                finalChecksum = sfntChecksum(out,offset:newOffset,length:tbl.length)
+            }
+
+            let recPos = 12 + idx * 16
+            writeU32(&out,recPos,tbl.tag)
+            writeU32(&out,recPos + 4,finalChecksum)
+            writeU32(&out,recPos + 8,UInt32(newOffset))
+            writeU32(&out,recPos + 12,UInt32(tbl.length))
+
+            cursor += (tbl.length + 3) & ~3
+        }
+
+        if let headOff = headOutOffset {
+            let wholeSum = sfntChecksum(out,offset:0,length:out.count)
+            let adj: UInt32 = 0xB1B0AFBA &- wholeSum
+            writeU32(&out,headOff + 8,adj)
+        }
+
+        return Data(out)
+    }
+
+    private static func readU16(_ buf: UnsafeRawBufferPointer, _ offset: Int) -> UInt16? {
+        guard offset >= 0, offset + 2 <= buf.count else { return nil }
+        return (UInt16(buf[offset]) << 8) | UInt16(buf[offset + 1])
+    }
+
+    private static func readU32(_ buf: UnsafeRawBufferPointer, _ offset: Int) -> UInt32? {
+        guard offset >= 0, offset + 4 <= buf.count else { return nil }
+        return (UInt32(buf[offset]) << 24)
+            | (UInt32(buf[offset + 1]) << 16)
+            | (UInt32(buf[offset + 2]) << 8)
+            | UInt32(buf[offset + 3])
+    }
+
+    private static func writeU16(_ bytes: inout [UInt8], _ offset: Int, _ value: UInt16) {
+        bytes[offset] = UInt8((value >> 8) & 0xFF)
+        bytes[offset + 1] = UInt8(value & 0xFF)
+    }
+
+    private static func writeU32(_ bytes: inout [UInt8], _ offset: Int, _ value: UInt32) {
+        bytes[offset] = UInt8((value >> 24) & 0xFF)
+        bytes[offset + 1] = UInt8((value >> 16) & 0xFF)
+        bytes[offset + 2] = UInt8((value >> 8) & 0xFF)
+        bytes[offset + 3] = UInt8(value & 0xFF)
+    }
+
+    private static func sfntChecksum(_ bytes: [UInt8], offset: Int, length: Int) -> UInt32 {
+        bytes.withUnsafeBytes { buf -> UInt32 in
+            guard let base = buf.baseAddress, offset >= 0, offset + length <= buf.count else { return 0 }
+            let ptr = base.assumingMemoryBound(to:UInt8.self).advanced(by:offset)
+            var sum: UInt32 = 0
+            let fullWords = length & ~3
+            var i = 0
+            while i < fullWords {
+                let w = (UInt32(ptr[i]) << 24)
+                    | (UInt32(ptr[i + 1]) << 16)
+                    | (UInt32(ptr[i + 2]) << 8)
+                    | UInt32(ptr[i + 3])
+                sum &+= w
+                i += 4
+            }
+            if i < length {
+                var tail: UInt32 = 0
+                var shift: UInt32 = 24
+                while i < length {
+                    tail |= UInt32(ptr[i]) << shift
+                    shift &-= 8
+                    i += 1
+                }
+                sum &+= tail
+            }
+            return sum
         }
     }
 }
@@ -142,6 +511,7 @@ enum EPUBFontFamily: String, CaseIterable, Codable, Identifiable {
 #if os(iOS)
 final class EPUBFontLoader: ObservableObject {
     static let shared = EPUBFontLoader()
+    private static let cjkUnicodeRange = "U+2010-2027, U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FE10-FE6F, U+FF00-FFEF"
     @Published var downloading: Set<EPUBFontFamily> = []
     @Published var revision: Int = 0
     private let lock = NSLock()
@@ -149,6 +519,7 @@ final class EPUBFontLoader: ObservableObject {
     private var resolvedURLs: [EPUBFontFamily:URL] = [:]
     private var resolving: Set<EPUBFontFamily> = []
     private var pendingRefresh: Set<EPUBFontFamily> = []
+    private var lockedRevision: Int = 0
 
     private func cachedLocalURL(for family: EPUBFontFamily) -> URL? {
         lock.lock()
@@ -157,28 +528,65 @@ final class EPUBFontLoader: ObservableObject {
         return url
     }
 
+    private func currentRevision() -> Int {
+        lock.lock()
+        let ver = lockedRevision
+        lock.unlock()
+        return ver
+    }
+
+    private func bumpRevisionOnMain() {
+        lock.lock()
+        lockedRevision += 1
+        let nextRev = lockedRevision
+        lock.unlock()
+        DispatchQueue.main.async {
+            self.revision = nextRev
+        }
+    }
+
     private func resolveLocalURLOffMain(for family: EPUBFontFamily) -> URL? {
         if let cached = cachedLocalURL(for:family) {
             return cached
         }
-        guard let ps = family.iosPostScriptName else { return nil }
-        let attrs: [CFString:Any] = [kCTFontNameAttribute: ps]
-        let desc = CTFontDescriptorCreateWithAttributes(attrs as CFDictionary)
-        if let matched = CTFontDescriptorCreateMatchingFontDescriptor(desc, nil),
-           let url = CTFontDescriptorCopyAttribute(matched, kCTFontURLAttribute) as? URL {
-            lock.lock()
-            resolvedURLs[family] = url
-            lock.unlock()
-            return url
+        let candidates = [family.iosRegularPostScriptName, family.iosBoldPostScriptName].compactMap { $0 }
+        guard !candidates.isEmpty else { return nil }
+        for ps in candidates {
+            let attrs: [CFString:Any] = [kCTFontNameAttribute: ps]
+            let desc = CTFontDescriptorCreateWithAttributes(attrs as CFDictionary)
+            if let matched = CTFontDescriptorCreateMatchingFontDescriptor(desc, nil),
+               let url = CTFontDescriptorCopyAttribute(matched, kCTFontURLAttribute) as? URL {
+                lock.lock()
+                resolvedURLs[family] = url
+                lock.unlock()
+                return url
+            }
         }
         return nil
     }
 
-    private func warmMappedFontData(at url: URL) {
-        let key = url.path as NSString
-        if EPUBSchemeHandler.fontDataCache.object(forKey:key) != nil { return }
-        if let loaded = try? Data(contentsOf:url,options:.mappedIfSafe) {
-            EPUBSchemeHandler.fontDataCache.setObject(loaded as NSData,forKey:key,cost:loaded.count)
+    func extractedFontData(for family: EPUBFontFamily, bold: Bool) -> Data? {
+        guard let ps = bold ? (family.iosBoldPostScriptName ?? family.iosRegularPostScriptName) : family.iosRegularPostScriptName else {
+            return nil
+        }
+        guard let url = cachedLocalURL(for:family) ?? resolveLocalURLOffMain(for:family) else {
+            return nil
+        }
+        return TTCFaceExtractor.extractStandaloneTTF(from:url,postScriptName:ps,targetWeightClass:bold ? 700 : 400)
+    }
+
+    private func warmExtractedFontData(for family: EPUBFontFamily) {
+        let regKey = "\(family.rawValue):regular" as NSString
+        if EPUBSchemeHandler.fontDataCache.object(forKey:regKey) == nil,
+           let regData = extractedFontData(for:family,bold:false) {
+            EPUBSchemeHandler.fontDataCache.setObject(regData as NSData,forKey:regKey,cost:regData.count)
+        }
+        if family.iosBoldPostScriptName != nil {
+            let boldKey = "\(family.rawValue):bold" as NSString
+            if EPUBSchemeHandler.fontDataCache.object(forKey:boldKey) == nil,
+               let boldData = extractedFontData(for:family,bold:true) {
+                EPUBSchemeHandler.fontDataCache.setObject(boldData as NSData,forKey:boldKey,cost:boldData.count)
+            }
         }
     }
 
@@ -194,44 +602,62 @@ final class EPUBFontLoader: ObservableObject {
 
     func warmFontData(for family: EPUBFontFamily) {
         DispatchQueue.global(qos:.utility).async { [weak self] in
-            guard let self, let url = self.resolveLocalURLOffMain(for:family) else { return }
-            self.warmMappedFontData(at:url)
+            guard let self, self.resolveLocalURLOffMain(for:family) != nil else { return }
+            self.warmExtractedFontData(for:family)
         }
     }
 
     func fontFaceCSS(for activeFamily: EPUBFontFamily? = nil) -> String {
         let targets: [EPUBFontFamily] = activeFamily.map { [$0] } ?? EPUBFontFamily.allCases
         let onMain = Thread.isMainThread
+        let ver = currentRevision()
+        var seenFaces = Set<String>()
         var rules: [String] = []
         for fam in targets {
             guard let face = fam.customFaceName else { continue }
+            guard seenFaces.insert(face).inserted else { continue }
             let url: URL?
-            if onMain {
-                url = cachedLocalURL(for:fam)
-                if url == nil && fam.iosPostScriptName != nil {
-                    lock.lock()
-                    pendingRefresh.insert(fam)
-                    lock.unlock()
-                    ensureFont(fam)
+            if let active = activeFamily, active == fam {
+                if onMain {
+                    url = cachedLocalURL(for:fam)
+                    if url == nil && fam.iosRegularPostScriptName != nil {
+                        lock.lock()
+                        pendingRefresh.insert(fam)
+                        lock.unlock()
+                        ensureFont(fam)
+                    }
+                } else {
+                    url = resolveLocalURLOffMain(for:fam)
+                    if url == nil && fam.iosRegularPostScriptName != nil {
+                        lock.lock()
+                        pendingRefresh.insert(fam)
+                        lock.unlock()
+                        ensureFont(fam)
+                    }
                 }
             } else {
-                url = resolveLocalURLOffMain(for:fam)
+                url = onMain ? cachedLocalURL(for:fam) : (cachedLocalURL(for:fam) ?? resolveLocalURLOffMain(for:fam))
             }
             guard url != nil else { continue }
-            rules.append("@font-face { font-family: \"\(face)\"; src: url(\"acdian-epub://book/__acdian_font__/\(fam.rawValue)?v=\(revision)\"); font-weight: 400; font-style: normal; font-display: block; }")
+            let ur = Self.cjkUnicodeRange
+            rules.append("@font-face { font-family: \"\(face)\"; src: url(\"acdian-epub://book/__acdian_font__/\(fam.rawValue)/regular?v=\(ver)\"); font-weight: 400; font-style: normal; font-display: block; unicode-range: \(ur); }")
+            if fam.iosBoldPostScriptName != nil {
+                rules.append("@font-face { font-family: \"\(face)\"; src: url(\"acdian-epub://book/__acdian_font__/\(fam.rawValue)/bold?v=\(ver)\"); font-weight: 600; font-style: normal; font-display: block; unicode-range: \(ur); }")
+                rules.append("@font-face { font-family: \"\(face)\"; src: url(\"acdian-epub://book/__acdian_font__/\(fam.rawValue)/bold?v=\(ver)\"); font-weight: 700; font-style: normal; font-display: block; unicode-range: \(ur); }")
+            }
         }
         return rules.joined(separator:"\n")
     }
 
     func isInstalled(_ family: EPUBFontFamily) -> Bool {
-        guard family.iosPostScriptName != nil else { return true }
+        guard family.iosRegularPostScriptName != nil else { return true }
         if cachedLocalURL(for:family) != nil { return true }
         if Thread.isMainThread { return false }
         return resolveLocalURLOffMain(for:family) != nil
     }
 
     func ensureFont(_ family: EPUBFontFamily) {
-        guard let ps = family.iosPostScriptName else { return }
+        guard let ps = family.iosRegularPostScriptName else { return }
         if cachedLocalURL(for:family) != nil {
             warmFontData(for:family)
             return
@@ -252,12 +678,10 @@ final class EPUBFontLoader: ObservableObject {
             let needsRefresh = self.pendingRefresh.remove(family) != nil
             self.lock.unlock()
 
-            if let url {
-                self.warmMappedFontData(at:url)
+            if url != nil {
+                self.warmExtractedFontData(for:family)
                 if needsRefresh {
-                    DispatchQueue.main.async {
-                        self.revision += 1
-                    }
+                    self.bumpRevisionOnMain()
                 }
                 return
             }
@@ -271,12 +695,16 @@ final class EPUBFontLoader: ObservableObject {
                     if state == .didFinish {
                         self?.resolveQueue.async {
                             guard let self else { return }
-                            if let downloadedURL = self.resolveLocalURLOffMain(for:family) {
-                                self.warmMappedFontData(at:downloadedURL)
+                            if self.resolveLocalURLOffMain(for:family) != nil {
+                                self.warmExtractedFontData(for:family)
                             }
+                            self.lock.lock()
+                            self.lockedRevision += 1
+                            let nextRev = self.lockedRevision
+                            self.lock.unlock()
                             DispatchQueue.main.async {
                                 self.downloading.remove(family)
-                                self.revision += 1
+                                self.revision = nextRev
                             }
                         }
                     } else if state == .didFailWithError {
@@ -298,24 +726,19 @@ final class EPUBFontLoader: ObservableObject {
 
     func swiftUIFont(for family: EPUBFontFamily, size: CGFloat, bold: Bool) -> Font {
         let weight: Font.Weight = bold ? .semibold : .regular
+        if bold, let boldPS = family.iosBoldPostScriptName, UIFont(name:boldPS,size:size) != nil {
+            return .custom(boldPS,size:size)
+        }
+        if let regPS = family.iosRegularPostScriptName, UIFont(name:regPS,size:size) != nil {
+            return .custom(regPS,size:size)
+        }
         switch family {
-        case .songti, .mincho:
-            if UIFont(name:"STSongti-SC-Regular",size:size) != nil {
-                return .custom(bold ? "STSongti-SC-Bold" : "STSongti-SC-Regular",size:size)
-            }
-            return .system(size:size,weight:weight,design:.serif)
-        case .kaiti:
-            if UIFont(name:"STKaitiSC-Regular",size:size) != nil {
-                return .custom(bold ? "STKaitiSC-Bold" : "STKaitiSC-Regular",size:size)
-            }
-            return .system(size:size,weight:weight,design:.serif)
         case .pingfang:
             return .system(size:size,weight:weight,design:.default)
         case .yuanti:
-            if UIFont(name:"STYuanti-SC-Regular",size:size) != nil {
-                return .custom(bold ? "STYuanti-SC-Bold" : "STYuanti-SC-Regular",size:size)
-            }
             return .system(size:size,weight:weight,design:.rounded)
+        case .songti, .mincho, .kaiti:
+            return .system(size:size,weight:weight,design:.serif)
         }
     }
 }
@@ -600,6 +1023,7 @@ enum EPUBParser {
             title:bookTitle,
             author:parsed.author,
             publisher:parsed.publisher,
+            language:parsed.language,
             extractedRoot:url,
             opfDirectory:opfDir,
             chapters:titledChapters,
@@ -1016,6 +1440,7 @@ private struct OPFResult {
     var author = ""
     var publisher = ""
     var descriptionText = ""
+    var language = ""
     var coverMetaID: String?
     var spineTOC: String?
     var manifest: [String:OPFManifestItem] = [:]
@@ -1026,6 +1451,7 @@ private final class OPFXMLParser: NSObject, XMLParserDelegate {
     private var result = OPFResult()
     private var currentElement = ""
     private var buffer = ""
+    private var inMetadata = false
 
     static func parse(data: Data) -> OPFResult {
         let delegate = OPFXMLParser()
@@ -1039,7 +1465,9 @@ private final class OPFXMLParser: NSObject, XMLParserDelegate {
         let local = elementName.components(separatedBy:":").last?.lowercased() ?? elementName.lowercased()
         currentElement = local
         buffer = ""
-        if local == "meta" {
+        if local == "metadata" {
+            inMetadata = true
+        } else if local == "meta" {
             let name = (attributeDict["name"] ?? "").lowercased()
             let content = attributeDict["content"] ?? ""
             if name == "cover", !content.isEmpty {
@@ -1069,7 +1497,7 @@ private final class OPFXMLParser: NSObject, XMLParserDelegate {
     }
 
     func parser(_ parser: XMLParser, foundCharacters string: String) {
-        if currentElement == "title" || currentElement == "creator" || currentElement == "publisher" || currentElement == "description" {
+        if currentElement == "title" || currentElement == "creator" || currentElement == "publisher" || currentElement == "description" || (inMetadata && currentElement == "language") {
             buffer += string
         }
     }
@@ -1082,6 +1510,10 @@ private final class OPFXMLParser: NSObject, XMLParserDelegate {
             else if local == "creator", result.author.isEmpty { result.author = trimmed }
             else if local == "publisher", result.publisher.isEmpty { result.publisher = trimmed }
             else if local == "description", result.descriptionText.isEmpty { result.descriptionText = trimmed }
+            else if local == "language", inMetadata, result.language.isEmpty { result.language = trimmed }
+        }
+        if local == "metadata" {
+            inMetadata = false
         }
         currentElement = ""
         buffer = ""
@@ -1169,7 +1601,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     private struct PendingTask: @unchecked Sendable { let task: WKURLSchemeTask }
     static let fontDataCache: NSCache<NSString, NSData> = {
         let cache = NSCache<NSString, NSData>()
-        cache.totalCostLimit = 96_000_000
+        cache.totalCostLimit = 160_000_000
         return cache
     }()
 
@@ -1217,34 +1649,30 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
 
         #if os(iOS)
         if rel.hasPrefix("__acdian_font__/") {
-            let key = String(rel.dropFirst("__acdian_font__/".count))
-            guard let fam = EPUBFontFamily(rawValue:key) else {
+            let remainder = String(rel.dropFirst("__acdian_font__/".count))
+            let parts = remainder.split(separator:"/").map(String.init)
+            guard let famKey = parts.first, let fam = EPUBFontFamily(rawValue:famKey) else {
                 activeTasks.remove(taskID)
                 urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
                 return
             }
+            let weightPart = parts.count > 1 ? parts[1].lowercased() : "regular"
+            let isBold = (weightPart == "bold")
+            let cacheKey = "\(fam.rawValue):\(isBold ? "bold" : "regular")" as NSString
             DispatchQueue.global(qos:.userInitiated).async {
-                guard let fontURL = EPUBFontLoader.shared.fontFileURL(for:fam) else {
-                    DispatchQueue.main.async {
-                        guard self.activeTasks.remove(taskID) != nil else { return }
-                        pending.task.didFailWithError(URLError(.fileDoesNotExist))
-                    }
-                    return
-                }
-                let mime = Self.mimeType(for:fontURL.pathExtension.lowercased())
-                let cacheKey = fontURL.path as NSString
                 let data: Data?
                 if let hit = Self.fontDataCache.object(forKey:cacheKey) {
                     data = hit as Data
-                } else if let loaded = try? Data(contentsOf:fontURL,options:.mappedIfSafe) {
-                    Self.fontDataCache.setObject(loaded as NSData,forKey:cacheKey,cost:loaded.count)
-                    data = loaded
+                } else if let extracted = EPUBFontLoader.shared.extractedFontData(for:fam,bold:isBold) {
+                    Self.fontDataCache.setObject(extracted as NSData,forKey:cacheKey,cost:extracted.count)
+                    data = extracted
                 } else {
                     data = nil
                 }
                 DispatchQueue.main.async {
                     guard self.activeTasks.remove(taskID) != nil else { return }
                     guard let fontData = data else { pending.task.didFailWithError(URLError(.fileDoesNotExist)); return }
+                    let mime = "font/ttf"
                     let headers = ["Content-Type":mime,"Cache-Control":"public, max-age=3600"]
                     let response: URLResponse = HTTPURLResponse(url:reqURL,statusCode:200,httpVersion:"HTTP/1.1",headerFields:headers) ?? URLResponse(url:reqURL,mimeType:mime,expectedContentLength:fontData.count,textEncodingName:nil)
                     pending.task.didReceive(response)
@@ -1386,6 +1814,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             systemDark:systemDark,
             accentHex:accentHex,
             bookTitle:bookTitle,
+            bookLang:book?.language ?? "",
             uiLabels:uiLabels,
             initialFraction:initialFraction,
             initialSafeTop:initialSafeTop,
@@ -1402,6 +1831,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         systemDark: Bool,
         accentHex: String,
         bookTitle: String,
+        bookLang: String = "",
         uiLabels: [String:String],
         initialFraction: Double,
         initialSafeTop: Int,
@@ -1418,6 +1848,9 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             "dark": pal.dark,
             "accent": accentHex,
             "font": prefs.font.cssStack,
+            "latinFont": prefs.font.latinCssStack,
+            "fontKey": prefs.font.rawValue,
+            "bookLang": bookLang,
             "fontSize": Int(prefs.fontSize),
             "lineHeight": prefs.lineHeight,
             "letterSpacing": prefs.letterSpacing,
@@ -1468,6 +1901,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             systemDark:systemDark,
             accentHex:accentHex,
             bookTitle:bookTitle,
+            bookLang:book.language,
             uiLabels:uiLabels,
             initialFraction:initialFraction,
             initialSafeTop:initialSafeTop,
@@ -1596,6 +2030,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
           --ac-faint: \(pal.faint);
           --ac-accent: \(accentHex);
           --ac-font: \(prefs.font.cssStack);
+          --ac-font-latin: \(prefs.font.latinCssStack);
           --ac-font-size: \(Int(prefs.fontSize))px;
           --ac-line-height: \(prefs.lineHeight);
           --ac-letter-spacing: \(prefs.letterSpacing)em;
@@ -3359,14 +3794,14 @@ struct EPUBPane: View {
                     }
 
                     HStack(alignment:.firstTextBaseline,spacing:2) {
-                        Text(model.localized("大")).font(.system(size:26,weight:prefs.boldText ? .bold : .medium,design:.serif))
-                        Text(model.localized("小")).font(.system(size:14,weight:prefs.boldText ? .semibold : .regular,design:.serif))
+                        Text(model.localized("大")).font(prefs.font.macSwiftUIFont(size:26,bold:prefs.boldText))
+                        Text(model.localized("小")).font(prefs.font.macSwiftUIFont(size:14,bold:prefs.boldText))
                     }
                     .foregroundStyle(pal.fg)
                     .padding(.top,4)
 
                     Text("历史总是表现为细节的，而对历史细节的考证，也为我们理解更宏大的时代脉络提供了坚实的基础。")
-                        .font(.system(size:min(22,max(14,prefs.fontSize * 0.92)),weight:prefs.boldText ? .semibold : .regular,design:.serif))
+                        .font(prefs.font.macSwiftUIFont(size:min(22,max(14,prefs.fontSize * 0.92)),bold:prefs.boldText))
                         .tracking(prefs.letterSpacing * 10)
                         .lineSpacing(max(2,(prefs.lineHeight - 1.2) * 10))
                         .foregroundStyle(pal.fg)

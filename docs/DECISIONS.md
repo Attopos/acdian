@@ -407,3 +407,8 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - 翻页黑点根因来自非不透明 `WKWebView` 快照在 Metal 着色器丢弃 alpha 变实黑、单页卷页背面采样角点 `(0.015, 0.015)`、WebKit 点击灰黑高亮以及多列 `hanging-punctuation` 边缘裁切；现统一用不透明主题色 `WKWebView` + P3/同步提交 Metal 纸色合成消除所有黑点与色差。
 - 续读开书改为「单闸门幕布」：预嵌高亮与 `#hl=` 目标、等字体与锚点落稳后再撤去主题配色幕布，配合主页首帧续读缓存、冷启动防双重跳栈、本地直读与 `EPUBBook` LRU 缓存，消除白纸闪现与二次重排。
+
+## 2026-12-24 iOS 中英文字体单字重提取与光学字重校准
+
+- WebKit `@font-face` 加载整包 `.ttc` 强制读取第 0 号字重（`Songti.ttc[0]` 为 900 超黑且仅 8,535 字）；现用纯 Swift `TTCFaceExtractor` 按 PostScript 名拆出独立常规/粗体 `.ttf` 并缓存落盘，同时按实测墨度统一校准 5 套书体（楷体用 `Bold`/`Black`、圆体用 `Light`/`Regular`、明朝用 `Songti-Light` + `Charter`）。
+- 关闭 `font-synthesis` 避免汉字伪斜/苹方伪粗，通过 `unicode-range` 隔离中英标点，并把 iOS 笔记编辑器与 `Font.editorial` 统一到匹配的字重与字体族。

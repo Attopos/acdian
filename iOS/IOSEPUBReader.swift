@@ -299,20 +299,27 @@ struct IOSEPUBWebView: UIViewRepresentable {
         let loaded = c.loadBookIfNeeded(book:book,initialJump:jumpSignal)
         if !loaded {
             let fontChanged = c.lastPrefs.font != prefs.font
+            var refreshedFontsInPrefs = false
             if c.lastPrefs != prefs || c.lastSystemDark != systemDark || c.lastAccent != accentHex || c.lastUILabels != uiLabels {
                 c.lastPrefs = prefs
                 c.lastSystemDark = systemDark
                 c.lastAccent = accentHex
                 c.lastUILabels = uiLabels
                 c.invalidatePrecache()
-                if fontChanged {
-                    let css = EPUBFontLoader.shared.fontFaceCSS(for:prefs.font)
-                    if let data = try? JSONSerialization.data(withJSONObject:[css]),
-                       let arr = String(data:data,encoding:.utf8) {
-                        host.webView.evaluateJavaScript("window.acdianEpubRefreshFonts && window.acdianEpubRefreshFonts((\(arr))[0])")
+                if let rawJSON = c.schemeHandler?.prefsJSON(),
+                   let rawData = rawJSON.data(using:.utf8),
+                   var dict = (try? JSONSerialization.jsonObject(with:rawData)) as? [String:Any] {
+                    dict["latinFont"] = prefs.font.latinCssStack
+                    dict["fontKey"] = prefs.font.rawValue
+                    if fontChanged {
+                        dict["fontCSS"] = EPUBFontLoader.shared.fontFaceCSS(for:prefs.font)
+                        refreshedFontsInPrefs = true
                     }
-                }
-                if let json = c.schemeHandler?.prefsJSON() {
+                    if let mergedData = try? JSONSerialization.data(withJSONObject:dict),
+                       let mergedJSON = String(data:mergedData,encoding:.utf8) {
+                        host.webView.evaluateJavaScript("window.acdianEpubApplyPrefs && window.acdianEpubApplyPrefs(\(mergedJSON))")
+                    }
+                } else if let json = c.schemeHandler?.prefsJSON() {
                     host.webView.evaluateJavaScript("window.acdianEpubApplyPrefs && window.acdianEpubApplyPrefs(\(json))")
                 }
             }
@@ -324,13 +331,15 @@ struct IOSEPUBWebView: UIViewRepresentable {
             }
             if c.lastFontRevision != fontRevision {
                 c.lastFontRevision = fontRevision
-                c.invalidatePrecache()
-                let css = EPUBFontLoader.shared.fontFaceCSS(for:prefs.font)
-                if let data = try? JSONSerialization.data(withJSONObject:[css]),
-                   let arr = String(data:data,encoding:.utf8) {
-                    host.webView.evaluateJavaScript("window.acdianEpubRefreshFonts && window.acdianEpubRefreshFonts((\(arr))[0])")
-                } else {
-                    host.webView.evaluateJavaScript("window.acdianEpubRefreshFonts && window.acdianEpubRefreshFonts()")
+                if !refreshedFontsInPrefs {
+                    c.invalidatePrecache()
+                    let css = EPUBFontLoader.shared.fontFaceCSS(for:prefs.font)
+                    if let data = try? JSONSerialization.data(withJSONObject:[css]),
+                       let arr = String(data:data,encoding:.utf8) {
+                        host.webView.evaluateJavaScript("window.acdianEpubRefreshFonts && window.acdianEpubRefreshFonts((\(arr))[0])")
+                    } else {
+                        host.webView.evaluateJavaScript("window.acdianEpubRefreshFonts && window.acdianEpubRefreshFonts()")
+                    }
                 }
             }
             if c.lastFindSignal != findSignal {
@@ -2284,6 +2293,9 @@ struct IOSEPUBReaderScreen: View {
         let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
         let cardBorder: Color = isDarkTheme ? Color.white.opacity(0.14) : Color.black.opacity(0.12)
         let isCJKBook: Bool = {
+            let lang = (book?.language ?? "").trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
+            if lang.hasPrefix("zh") || lang.hasPrefix("ja") || lang.hasPrefix("ko") { return true }
+            if lang.hasPrefix("en") || lang.hasPrefix("fr") || lang.hasPrefix("de") || lang.hasPrefix("es") || lang.hasPrefix("it") || lang.hasPrefix("pt") || lang.hasPrefix("nl") || lang.hasPrefix("sv") || lang.hasPrefix("ru") { return false }
             let sample = (book?.title ?? "") + (book?.chapters.prefix(3).map(\.title).joined() ?? "")
             return sample.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
         }()
@@ -2523,37 +2535,22 @@ private final class IOSEPUBPreviewSchemeHandler: NSObject, WKURLSchemeHandler {
         var rel = reqURL.path
         if rel.hasPrefix("/") { rel.removeFirst() }
         if rel.hasPrefix("__acdian_font__/") {
-            let key = String(rel.dropFirst("__acdian_font__/".count))
-            guard let fam = EPUBFontFamily(rawValue:key) else {
+            let rest = String(rel.dropFirst("__acdian_font__/".count))
+            let parts = rest.split(separator:"/")
+            guard let first = parts.first, let fam = EPUBFontFamily(rawValue:String(first)) else {
                 urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
                 return
             }
+            let isBold = parts.count > 1 && parts[1] == "bold"
             let taskID = ObjectIdentifier(urlSchemeTask as AnyObject)
             activeTasks.insert(taskID)
             let pending = PendingTask(task:urlSchemeTask)
             DispatchQueue.global(qos:.userInitiated).async {
-                guard let fontURL = EPUBFontLoader.shared.fontFileURL(for:fam) else {
-                    DispatchQueue.main.async {
-                        guard self.activeTasks.remove(taskID) != nil else { return }
-                        pending.task.didFailWithError(URLError(.fileDoesNotExist))
-                    }
-                    return
-                }
-                let ext = fontURL.pathExtension.lowercased()
-                let mime = ext == "ttc" ? "font/collection" : (ext == "otf" ? "font/otf" : "font/ttf")
-                let cacheKey = fontURL.path as NSString
-                let data: Data?
-                if let hit = EPUBSchemeHandler.fontDataCache.object(forKey:cacheKey) {
-                    data = hit as Data
-                } else if let loaded = try? Data(contentsOf:fontURL,options:.mappedIfSafe) {
-                    EPUBSchemeHandler.fontDataCache.setObject(loaded as NSData,forKey:cacheKey,cost:loaded.count)
-                    data = loaded
-                } else {
-                    data = nil
-                }
+                let data = EPUBFontLoader.shared.extractedFontData(for:fam,bold:isBold)
                 DispatchQueue.main.async {
                     guard self.activeTasks.remove(taskID) != nil else { return }
                     guard let fontData = data else { pending.task.didFailWithError(URLError(.fileDoesNotExist)); return }
+                    let mime = "font/ttf"
                     let headers = ["Content-Type":mime,"Cache-Control":"public, max-age=3600"]
                     let resp: URLResponse = HTTPURLResponse(url:reqURL,statusCode:200,httpVersion:"HTTP/1.1",headerFields:headers) ?? URLResponse(url:reqURL,mimeType:mime,expectedContentLength:fontData.count,textEncodingName:nil)
                     pending.task.didReceive(resp)
@@ -2601,6 +2598,9 @@ private struct IOSEPUBPreviewWebView: UIViewRepresentable {
             "bg": pal.bg,
             "ink": pal.ink,
             "font": prefs.font.cssStack,
+            "latinFont": prefs.font.latinCssStack,
+            "fontKey": prefs.font.rawValue,
+            "isLatin": !isCJK,
             "fontSize": Int(prefs.fontSize.rounded()),
             "lineHeight": prefs.lineHeight,
             "letterSpacing": prefs.letterSpacing,
@@ -2610,7 +2610,7 @@ private struct IOSEPUBPreviewWebView: UIViewRepresentable {
             "indent": prefs.firstLineIndent,
             "justify": prefs.justify,
             "bold": prefs.boldText,
-            "fontCSS": EPUBFontLoader.shared.fontFaceCSS()
+            "fontCSS": EPUBFontLoader.shared.fontFaceCSS(for:prefs.font)
         ]
         guard let data = try? JSONSerialization.data(withJSONObject:obj),
               let str = String(data:data,encoding:.utf8) else { return "{}" }
@@ -2641,11 +2641,11 @@ private struct IOSEPUBPreviewWebView: UIViewRepresentable {
           box-sizing: border-box;
           padding-top: 6px;
           padding-bottom: 12px;
+          font-synthesis: none;
         }
         p {
           margin: 0;
           padding: 0;
-          word-break: break-word;
           overflow-wrap: break-word;
         }
         p:last-child { margin-bottom: 0 !important; }
@@ -2656,6 +2656,8 @@ private struct IOSEPUBPreviewWebView: UIViewRepresentable {
         window.applyPreview = function(p) {
           var fs = document.getElementById('pv-fonts');
           if (fs && typeof p.fontCSS === 'string' && fs.textContent !== p.fontCSS) fs.textContent = p.fontCSS;
+          var isLatin = !!p.isLatin;
+          document.documentElement.lang = isLatin ? 'en' : 'zh-Hans';
           document.documentElement.style.background = p.bg;
           document.body.style.background = p.bg;
           var wrap = document.getElementById('pv-wrap');
@@ -2663,18 +2665,29 @@ private struct IOSEPUBPreviewWebView: UIViewRepresentable {
           wrap.style.paddingRight = p.margin + 'px';
           wrap.style.paddingTop = (p.vMargin || 12) + 'px';
           wrap.style.paddingBottom = (p.vMargin || 12) + 'px';
-          wrap.style.fontFamily = p.font;
+          wrap.style.fontFamily = isLatin ? (p.latinFont || p.font) : p.font;
           wrap.style.fontSize = p.fontSize + 'px';
-          wrap.style.lineHeight = String(p.lineHeight);
-          wrap.style.letterSpacing = p.letterSpacing + 'em';
+          var baseLH = (typeof p.lineHeight === 'number' && !isNaN(p.lineHeight)) ? p.lineHeight : 1.92;
+          var effLH = isLatin ? Math.max(1.2, Math.min(2.4, Number((baseLH - 0.22).toFixed(2)))) : baseLH;
+          wrap.style.lineHeight = String(effLH);
+          var rawLS = typeof p.letterSpacing === 'number' ? p.letterSpacing : 0;
+          var effLS = isLatin ? ((rawLS && Math.abs(rawLS - 0.02) > 0.001) ? (rawLS + 'em') : '0') : (rawLS + 'em');
+          wrap.style.letterSpacing = effLS;
           wrap.style.color = p.ink;
-          wrap.style.textAlign = p.justify ? 'justify' : 'left';
-          wrap.style.fontWeight = p.bold ? '700' : '500';
-          wrap.style.webkitTextStroke = (p.bold ? '0.34px' : '0.16px') + ' currentColor';
+          wrap.style.textAlign = isLatin ? 'left' : (p.justify ? 'justify' : 'left');
+          wrap.style.fontWeight = p.bold ? '600' : '400';
+          wrap.style.webkitTextStroke = '0';
+          wrap.style.fontSynthesis = 'none';
+          wrap.style.wordBreak = isLatin ? 'normal' : 'break-word';
+          wrap.style.lineBreak = isLatin ? 'auto' : 'strict';
+          wrap.style.fontKerning = isLatin ? 'normal' : 'auto';
+          wrap.style.fontVariantLigatures = isLatin ? 'common-ligatures' : 'normal';
+          var paraGap = isLatin ? (p.paragraphSpacing * 0.72) : p.paragraphSpacing;
+          var indentVal = p.indent ? (isLatin ? '1.25em' : '2em') : '0';
           var ps = wrap.querySelectorAll('p');
           for (var i = 0; i < ps.length; i++) {
-            ps[i].style.marginBottom = p.paragraphSpacing + 'em';
-            ps[i].style.textIndent = p.indent ? '2em' : '0';
+            ps[i].style.marginBottom = paraGap + 'em';
+            ps[i].style.textIndent = (isLatin && i === 0) ? '0' : indentVal;
           }
         };
         window.applyPreview(\(initialJSON));
@@ -2700,6 +2713,7 @@ private struct IOSEPUBPreviewWebView: UIViewRepresentable {
         context.coordinator.lastPrefs = prefs
         context.coordinator.lastDark = systemDark
         context.coordinator.lastRev = fontRevision
+        context.coordinator.lastIsCJK = isCJK
         if let url = URL(string:"acdian-epub://book/preview.html") {
             wv.load(URLRequest(url:url))
         }
@@ -2708,10 +2722,11 @@ private struct IOSEPUBPreviewWebView: UIViewRepresentable {
 
     func updateUIView(_ wv: WKWebView, context: Context) {
         let c = context.coordinator
-        guard c.lastPrefs != prefs || c.lastDark != systemDark || c.lastRev != fontRevision else { return }
+        guard c.lastPrefs != prefs || c.lastDark != systemDark || c.lastRev != fontRevision || c.lastIsCJK != isCJK else { return }
         c.lastPrefs = prefs
         c.lastDark = systemDark
         c.lastRev = fontRevision
+        c.lastIsCJK = isCJK
         let bgColor = readerUIColor(hex:prefs.theme.palette(systemDark:systemDark).bg)
         wv.backgroundColor = bgColor
         wv.scrollView.backgroundColor = bgColor
@@ -2724,5 +2739,6 @@ private struct IOSEPUBPreviewWebView: UIViewRepresentable {
         var lastPrefs: EPUBPreferences?
         var lastDark: Bool = false
         var lastRev: Int = -1
+        var lastIsCJK: Bool = true
     }
 }

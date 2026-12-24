@@ -50,6 +50,7 @@ html.ac-mode-scroll #ac-epub-frame {
   font-family: var(--ac-font) !important;
   font-size: var(--ac-font-size) !important;
   font-weight: 400;
+  font-synthesis: none;
   -webkit-text-stroke: 0;
   line-height: var(--ac-line-height) !important;
   letter-spacing: var(--ac-letter-spacing) !important;
@@ -106,14 +107,36 @@ html.ac-mode-scroll .ac-chapter {
   overflow-wrap: break-word;
   word-break: break-word;
 }
+.ac-flow pre, .ac-flow code, .ac-flow kbd, .ac-flow samp {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace !important;
+  font-size: 0.88em !important;
+  letter-spacing: 0 !important;
+  text-align: left !important;
+  text-indent: 0 !important;
+}
 .ac-flow pre {
   max-width: 100% !important;
   white-space: pre-wrap !important;
   overflow-wrap: break-word !important;
+  background-color: var(--ac-code-bg, rgba(127, 127, 127, 0.08)) !important;
+  padding: 0.75em 0.9em !important;
+  border-radius: 6px;
+  margin: 0.9em 0 !important;
+  line-height: 1.55 !important;
 }
-.ac-flow code {
+.ac-flow code, .ac-flow kbd, .ac-flow samp {
   max-width: 100% !important;
   overflow-wrap: break-word !important;
+}
+.ac-flow :not(pre) > code {
+  background-color: var(--ac-code-bg, rgba(127, 127, 127, 0.08)) !important;
+  padding: 0.08em 0.34em !important;
+  border-radius: 4px;
+}
+.ac-flow pre code {
+  font-size: 1em !important;
+  background-color: transparent !important;
+  padding: 0 !important;
 }
 .ac-flow div, .ac-flow li, .ac-flow blockquote, .ac-flow dd, .ac-flow dt {
   line-height: var(--ac-line-height) !important;
@@ -123,6 +146,9 @@ html.ac-mode-scroll .ac-chapter {
 .ac-flow span, .ac-flow a, .ac-flow em, .ac-flow strong,
 .ac-flow b, .ac-flow i, .ac-flow u, .ac-flow mark {
   line-height: inherit !important;
+}
+.ac-flow em, .ac-flow i {
+  font-style: normal !important;
 }
 .ac-flow strong, .ac-flow b {
   font-weight: 700 !important;
@@ -152,21 +178,55 @@ html.ac-mode-scroll .ac-chapter {
   widows: 1 !important;
   line-break: strict;
 }
-html.ac-bold .ac-flow, html.ac-bold .ac-flow p, html.ac-bold .ac-flow li {
+html.ac-bold .ac-flow,
+html.ac-bold .ac-flow p,
+html.ac-bold .ac-flow li,
+html.ac-bold .ac-flow dd,
+html.ac-bold .ac-flow blockquote,
+html.ac-bold .ac-flow div,
+html.ac-bold .ac-flow td,
+html.ac-bold .ac-flow th {
   font-weight: 600 !important;
   -webkit-text-stroke: 0;
 }
+.ac-flow h1, .ac-flow h2, .ac-flow h3, .ac-flow h4, .ac-flow h5, .ac-flow h6 {
+  color: var(--ac-heading) !important;
+  background-color: transparent !important;
+  font-family: inherit !important;
+  font-weight: 700 !important;
+  -webkit-text-stroke: 0;
+  line-height: 1.42 !important;
+  margin: 1.35em 0 0.55em 0 !important;
+  padding: 0 !important;
+  text-indent: 0 !important;
+  text-align: left !important;
+  letter-spacing: 0.01em;
+  break-inside: avoid;
+  -webkit-column-break-inside: avoid;
+  break-after: avoid;
+  -webkit-column-break-after: avoid;
+}
+.ac-flow h1 { font-size: 1.36em !important; margin: 0.85em 0 0.6em 0 !important; }
+.ac-flow h2 { font-size: 1.18em !important; }
+.ac-flow h3 { font-size: 1.12em !important; }
+.ac-flow h4 { font-size: 1.08em !important; }
+.ac-flow h5 { font-size: 1.02em !important; }
+.ac-flow h6 { font-size: 1.00em !important; }
+html.ac-lang-latin .ac-flow {
+  font-family: var(--ac-latin-font, var(--ac-font)) !important;
+}
 html.ac-lang-latin .ac-flow,
 html.ac-lang-latin .ac-flow p,
+html.ac-lang-latin .ac-flow div,
 html.ac-lang-latin .ac-flow li,
 html.ac-lang-latin .ac-flow dd,
 html.ac-lang-latin .ac-flow blockquote {
   font-weight: 400 !important;
   -webkit-text-stroke: 0 !important;
-  letter-spacing: 0 !important;
+  letter-spacing: var(--ac-latin-letter-spacing, 0) !important;
   word-spacing: 0 !important;
   line-height: var(--ac-latin-line-height, 1.70) !important;
-  text-align: left !important;
+  text-align: var(--ac-latin-align, left) !important;
   font-kerning: normal;
   font-variant-ligatures: common-ligatures;
   text-rendering: optimizeLegibility;
@@ -195,44 +255,55 @@ html.ac-lang-latin .ac-flow blockquote p {
 html.ac-lang-latin .ac-flow h1,
 html.ac-lang-latin .ac-flow h2,
 html.ac-lang-latin .ac-flow h3,
-html.ac-lang-latin .ac-flow h4 {
+html.ac-lang-latin .ac-flow h4,
+html.ac-lang-latin .ac-flow h5,
+html.ac-lang-latin .ac-flow h6 {
   letter-spacing: -0.012em !important;
   line-height: 1.28 !important;
   -webkit-hyphens: none !important;
   hyphens: none !important;
-  margin: 0.55em 0 0.75em 0 !important;
+  margin: 1.25em 0 0.45em 0 !important;
+  break-inside: avoid;
+  -webkit-column-break-inside: avoid;
+  break-after: avoid;
+  -webkit-column-break-after: avoid;
 }
-html.ac-lang-latin .ac-flow h1 { font-size: 1.48em !important; }
+html.ac-lang-latin .ac-flow h1 { font-size: 1.48em !important; margin: 0.8em 0 0.55em 0 !important; }
 html.ac-lang-latin .ac-flow h2 { font-size: 1.24em !important; }
+html.ac-lang-latin .ac-flow h3 { font-size: 1.14em !important; }
+html.ac-lang-latin .ac-flow h4 { font-size: 1.08em !important; }
+html.ac-lang-latin .ac-flow h5 { font-size: 1.02em !important; }
+html.ac-lang-latin .ac-flow h6 { font-size: 1.00em !important; }
 html.ac-lang-latin .ac-flow em,
 html.ac-lang-latin .ac-flow i {
   font-style: italic !important;
 }
 html.ac-lang-latin.ac-bold .ac-flow,
 html.ac-lang-latin.ac-bold .ac-flow p,
-html.ac-lang-latin.ac-bold .ac-flow li {
+html.ac-lang-latin.ac-bold .ac-flow li,
+html.ac-lang-latin.ac-bold .ac-flow dd,
+html.ac-lang-latin.ac-bold .ac-flow blockquote,
+html.ac-lang-latin.ac-bold .ac-flow div,
+html.ac-lang-latin.ac-bold .ac-flow td,
+html.ac-lang-latin.ac-bold .ac-flow th {
   font-weight: 600 !important;
   -webkit-text-stroke: 0 !important;
 }
-.ac-flow h1, .ac-flow h2, .ac-flow h3, .ac-flow h4, .ac-flow h5, .ac-flow h6 {
-  color: var(--ac-heading) !important;
-  background-color: transparent !important;
-  font-family: inherit !important;
-  font-weight: 700 !important;
-  -webkit-text-stroke: 0;
-  line-height: 1.42 !important;
-  margin: 0.4em 0 1.05em 0 !important;
-  padding: 0 !important;
-  text-indent: 0 !important;
-  text-align: left !important;
-  letter-spacing: 0.01em;
-  break-after: avoid;
-  -webkit-column-break-after: avoid;
+html.ac-font-pingfang .ac-flow strong,
+html.ac-font-pingfang .ac-flow b,
+html.ac-font-pingfang .ac-flow h1,
+html.ac-font-pingfang .ac-flow h2,
+html.ac-font-pingfang .ac-flow h3,
+html.ac-font-pingfang .ac-flow h4,
+html.ac-font-pingfang .ac-flow h5,
+html.ac-font-pingfang .ac-flow h6 {
+  font-weight: 600 !important;
 }
-.ac-flow h1 { font-size: 1.36em !important; }
-.ac-flow h2 { font-size: 1.18em !important; }
-.ac-flow h3 { font-size: 1.08em !important; }
-.ac-cover-chapter h1 { margin: 0 !important; text-align: center !important; }
+.ac-cover-chapter h1,
+html.ac-lang-latin .ac-flow .ac-cover-chapter h1 {
+  margin: 0 !important;
+  text-align: center !important;
+}
 .ac-flow a {
   color: var(--ac-heading) !important;
   text-decoration: none;
@@ -273,6 +344,8 @@ html.ac-lang-latin.ac-bold .ac-flow li {
   text-indent: 0 !important;
 }
 .ac-flow blockquote p { text-indent: 0 !important; }
+.ac-flow blockquote p:last-child,
+html.ac-lang-latin .ac-flow blockquote p:last-child { margin-bottom: 0 !important; }
 .ac-flow hr {
   border: none;
   border-top: 1px solid var(--ac-faint);

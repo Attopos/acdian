@@ -240,13 +240,19 @@ function navigate(target) {
 }
 
 const sourceEms=new Map();
-let measureContext;
+let measureContext,measureFamily='';
+function refreshMeasureFamily() {
+  const family=getComputedStyle(document.documentElement).getPropertyValue('--editorial-font').trim()||'-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif';
+  if(family!==measureFamily){measureFamily=family;sourceEms.clear();}
+  return measureFamily;
+}
 function textEms(text) {
-  const size=parseFloat(document.documentElement.style.getPropertyValue('--editor-font-size'))||16,key=size+'|'+text;
+  const size=parseFloat(document.documentElement.style.getPropertyValue('--editor-font-size'))||16;
+  const family=measureFamily||refreshMeasureFamily(),key=size+'|'+family+'|'+text;
   if(sourceEms.has(key))return sourceEms.get(key);
   measureContext??=document.createElement('canvas').getContext('2d');
   const expanded=text.replace(/ {0,3}\t/g,'    ');
-  if(measureContext)measureContext.font=size+'px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif';
+  if(measureContext)measureContext.font=size+'px '+family;
   const ems=measureContext?measureContext.measureText(expanded).width/size:expanded.length*.25;
   if(sourceEms.size>2000)sourceEms.clear();
   sourceEms.set(key,ems);return ems;
@@ -2043,10 +2049,13 @@ window.acdianSetDocument=payload=>{
   if(payload.appearance==='light'||payload.appearance==='dark'){document.documentElement.classList.toggle('light',payload.appearance==='light');document.querySelector('meta[name="color-scheme"]')?.setAttribute('content',payload.appearance);}
   if(typeof payload.editable==='boolean')metadata.editable=payload.editable;
   if(typeof payload.language==='string')metadata.language=normalizeLanguage(payload.language);
-  document.documentElement.lang=metadata.language;
+  const hasText=typeof payload.text==='string';
+  const noteSample=(metadata.pageTitle||'')+'\n'+(hasText?payload.text:rawSource).slice(0,2000);
+  document.documentElement.lang=/[\u4e00-\u9fff]/.test(noteSample)?'zh-Hans':metadata.language;
   document.getElementById('editor').setAttribute('aria-label',messagesForLanguage(metadata.language).editorLabel);
   if('resetToken'in payload)metadata.resetToken=payload.resetToken;
   if(Number.isFinite(payload.fontSize))document.documentElement.style.setProperty('--editor-font-size',Math.max(12,Math.min(28,payload.fontSize))+'px');
+  refreshMeasureFamily();
   if(typeof payload.widePage==='boolean')document.documentElement.classList.toggle('wide-page',payload.widePage);
   const filesUpdated=updateVaultFiles(payload.files);
   const switched=previousDocument!==metadata.documentID;
@@ -2054,7 +2063,6 @@ window.acdianSetDocument=payload=>{
   if(switched&&document.activeElement===titleBlock)titleBlock.blur();
   if(switched&&previousDocument)stashSession(previousTab,previousPath);
   if(Array.isArray(payload.openTabs))for(const id of [...sessions.keys()])if(!payload.openTabs.includes(id))sessions.delete(id);
-  const hasText=typeof payload.text==='string';
   if(hasText&&payload.refresh&&!switched&&previousPath===metadata.currentPath){if(payload.refresh.base===rawSource)refreshFromDisk(payload.text,payload.refresh.base);if(filesUpdated)view.dispatch({effects:vaultFilesEffect.of(null)});}
   else if(hasText&&(switched||payload.text!==rawSource||(!metadata.documentID&&previousPath!==metadata.currentPath)||previousToken!==metadata.resetToken)){pendingDiskRefresh=null;installDocument(payload.text,switched?payload.view:null,payload.comments);if(switched&&previousDocument)animatePageTurn();}
   else view.dispatch({effects:[editability.reconfigure([EditorView.editable.of(metadata.editable),EditorState.readOnly.of(!metadata.editable)]),localization.reconfigure(localeExtensions()),...(filesUpdated?[vaultFilesEffect.of(null)]:[])]});

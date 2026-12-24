@@ -42,21 +42,26 @@ extension Font {
         let key = IOSEditorialFontKey(size:Int((size * 10).rounded()),weight:Int((weight.rawValue * 1000).rounded()))
         if let cached = editorialCache[key] { return cached }
         let base = UIFont.systemFont(ofSize:size,weight:weight)
-        let serifDesc = base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor
-        let cjkName: String
-        switch weight {
-        case .bold, .heavy, .black: cjkName = "NotoSerifSC-Bold"
-        case .semibold: cjkName = "NotoSerifSC-SemiBold"
-        case .medium: cjkName = "NotoSerifSC-Medium"
-        default: cjkName = "NotoSerifSC-Regular"
+        let preferredCJK = weight.rawValue >= UIFont.Weight.semibold.rawValue ? "STSongti-SC-Bold" : "STSongti-SC-Regular"
+        let resolvedCJK: String?
+        if UIFont(name:preferredCJK,size:size) != nil {
+            resolvedCJK = preferredCJK
+        } else if preferredCJK != "STSongti-SC-Regular", UIFont(name:"STSongti-SC-Regular",size:size) != nil {
+            resolvedCJK = "STSongti-SC-Regular"
+        } else {
+            resolvedCJK = nil
         }
-        let desc = serifDesc.addingAttributes([
-            UIFontDescriptor.AttributeName.cascadeList: [
-                UIFontDescriptor(name:cjkName,size:size),
-                UIFontDescriptor(name:"Songti SC",size:size)
-            ]
-        ])
-        let font = Font(UIFont(descriptor:desc,size:size))
+        let font: Font
+        if let cjkName = resolvedCJK, let serifDesc = base.fontDescriptor.withDesign(.serif) {
+            let desc = serifDesc.addingAttributes([
+                UIFontDescriptor.AttributeName.cascadeList: [
+                    UIFontDescriptor(name:cjkName,size:size)
+                ]
+            ])
+            font = Font(UIFont(descriptor:desc,size:size))
+        } else {
+            font = Font(base)
+        }
         editorialCache[key] = font
         return font
     }

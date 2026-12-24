@@ -5,6 +5,8 @@
   var state = {
     prefs: initialData,
     bookID: initialData.bookID || '',
+    bookLang: initialData.bookLang || '',
+    bookIsLatin: null,
     spine: Array.isArray(initialData.spine) ? initialData.spine.slice() : [],
     mountedChapters: new Map(),
     chapterCache: new Map(),
@@ -237,16 +239,24 @@
     r.setProperty('--ac-faint', p.faint || 'rgba(54,47,41,0.12)');
     r.setProperty('--ac-accent', p.accent || '#d93b86');
     r.setProperty('--ac-font', p.font || '"Songti SC", Georgia, serif');
+    r.setProperty('--ac-latin-font', p.latinFont || p.font || '"Songti SC", Georgia, serif');
     r.setProperty('--ac-font-size', (p.fontSize || 18) + 'px');
-    r.setProperty('--ac-line-height', String(p.lineHeight || 1.92));
-    var latinLH = (!p.lineHeight || Math.abs(p.lineHeight - 1.92) < 0.01) ? 1.70 : p.lineHeight;
+    var baseLH = (typeof p.lineHeight === 'number' && !isNaN(p.lineHeight)) ? p.lineHeight : 1.92;
+    r.setProperty('--ac-line-height', String(baseLH));
+    var latinLH = Math.max(1.2, Math.min(2.4, Number((baseLH - 0.22).toFixed(2))));
     r.setProperty('--ac-latin-line-height', String(latinLH));
-    r.setProperty('--ac-letter-spacing', (p.letterSpacing || 0) + 'em');
+    var ls = (typeof p.letterSpacing === 'number' && !isNaN(p.letterSpacing)) ? p.letterSpacing : 0;
+    r.setProperty('--ac-letter-spacing', ls + 'em');
+    var latinLS = (ls && Math.abs(ls - 0.02) > 0.001) ? (ls + 'em') : '0';
+    r.setProperty('--ac-latin-letter-spacing', latinLS);
     r.setProperty('--ac-para-gap', (p.paragraphSpacing || 1.02) + 'em');
     r.setProperty('--ac-margin-x', (p.margin || 86) + 'px');
     r.setProperty('--ac-indent', p.indent ? '2em' : '0');
     r.setProperty('--ac-latin-indent', p.indent ? '1.25em' : '0');
     r.setProperty('--ac-align', p.justify ? 'justify' : 'left');
+    r.setProperty('--ac-latin-align', p.latinJustify ? 'justify' : 'left');
+    var isPingFang = p.fontKey === 'pingfang' || (typeof p.font === 'string' && p.font.indexOf('-apple-system') === 0);
+    document.documentElement.classList.toggle('ac-font-pingfang', isPingFang);
     document.documentElement.classList.toggle('ac-dark', !!p.dark);
     document.documentElement.classList.toggle('ac-bold', !!p.bold);
     document.documentElement.classList.toggle('ac-touch', 'ontouchstart' in window || !!(navigator.maxTouchPoints && navigator.maxTouchPoints > 0));
@@ -255,18 +265,39 @@
   }
 
   function detectBookLanguage() {
-    var raw = (els.content && els.content.textContent) ? els.content.textContent.slice(0, 3200) : '';
-    var sample = raw.trim().length > 40 ? raw : ((state.prefs && state.prefs.bookTitle) || '');
-    if (!sample) return;
-    var cjk = (sample.match(/[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/g) || []).length;
-    var latin = (sample.match(/[A-Za-z]/g) || []).length;
-    var isLatin = (raw.trim().length > 40) ? (latin > 40 && latin > cjk * 3) : (cjk === 0 && latin >= 6);
-    document.documentElement.classList.toggle('ac-lang-latin', isLatin);
-    if (isLatin) {
-      if (!document.documentElement.getAttribute('lang')) {
-        document.documentElement.setAttribute('lang', 'en');
-      }
+    if (state.bookIsLatin !== null) {
+      document.documentElement.classList.toggle('ac-lang-latin', state.bookIsLatin);
+      document.documentElement.lang = state.bookIsLatin ? 'en' : 'zh-Hans';
+      return;
     }
+    var langMeta = String(state.bookLang || (state.prefs && state.prefs.bookLang) || '').trim().toLowerCase();
+    if (/^(zh|ja|ko)([-_]|$)/.test(langMeta)) {
+      state.bookIsLatin = false;
+    } else if (/^(en|fr|de|es|it|pt|nl|sv|ru)([-_]|$)/.test(langMeta)) {
+      state.bookIsLatin = true;
+    }
+    if (state.bookIsLatin !== null) {
+      document.documentElement.classList.toggle('ac-lang-latin', state.bookIsLatin);
+      document.documentElement.lang = state.bookIsLatin ? 'en' : 'zh-Hans';
+      return;
+    }
+    var raw = (els.content && els.content.textContent) ? els.content.textContent.slice(0, 3200) : '';
+    var trimmed = raw.trim();
+    if (trimmed.length > 60) {
+      var cjk = (trimmed.match(/[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/g) || []).length;
+      var latin = (trimmed.match(/[A-Za-z]/g) || []).length;
+      state.bookIsLatin = (latin > 40 && latin > cjk * 3);
+      document.documentElement.classList.toggle('ac-lang-latin', state.bookIsLatin);
+      document.documentElement.lang = state.bookIsLatin ? 'en' : 'zh-Hans';
+      return;
+    }
+    var titleSample = (state.prefs && state.prefs.bookTitle) || '';
+    if (!titleSample) return;
+    var titleCjk = (titleSample.match(/[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/g) || []).length;
+    var titleLatin = (titleSample.match(/[A-Za-z]/g) || []).length;
+    var provisionalLatin = (titleCjk === 0 && titleLatin >= 6);
+    document.documentElement.classList.toggle('ac-lang-latin', provisionalLatin);
+    document.documentElement.lang = provisionalLatin ? 'en' : 'zh-Hans';
   }
 
   function clampWideElements(container, colW) {
@@ -1136,7 +1167,8 @@
     var rawFrameH = Math.max(160, vh - topY - botY);
     var computedLH = els.content ? parseFloat(getComputedStyle(els.content).lineHeight) : NaN;
     var isLatinDoc = document.documentElement.classList.contains('ac-lang-latin');
-    var fallbackLH = isLatinDoc ? ((!p.lineHeight || Math.abs(p.lineHeight - 1.92) < 0.01) ? 1.70 : p.lineHeight) : (p.lineHeight || 1.92);
+    var baseLHLayout = (typeof p.lineHeight === 'number' && !isNaN(p.lineHeight)) ? p.lineHeight : 1.92;
+    var fallbackLH = isLatinDoc ? Math.max(1.2, Math.min(2.4, Number((baseLHLayout - 0.22).toFixed(2)))) : baseLHLayout;
     var linePx = Math.max(12, (!isNaN(computedLH) && computedLH >= 12) ? computedLH : ((p.fontSize || 18) * fallbackLH));
     var linesFit = Math.max(4, Math.floor((rawFrameH - 2) / linePx));
     var frameH = Math.min(rawFrameH, Math.ceil(linesFit * linePx) + 2);
@@ -2693,8 +2725,20 @@
     if (!state.pendingPrefsAnchor) {
       state.pendingPrefsAnchor = captureSemanticAnchor();
     }
+    var updatedFontCSS = false;
+    if (nextPrefs && typeof nextPrefs.fontCSS === 'string') {
+      var styleEl = document.getElementById('acdian-epub-fonts');
+      if (styleEl && styleEl.textContent !== nextPrefs.fontCSS) {
+        styleEl.textContent = nextPrefs.fontCSS;
+        updatedFontCSS = true;
+      }
+    }
     state.prefs = Object.assign({}, state.prefs, nextPrefs || {});
     applyCSSVars();
+    if (updatedFontCSS && els.content) {
+      els.content.style.fontFamily = '';
+      void els.content.offsetHeight;
+    }
     resetUnmountedEstimates();
     if (state.prefsRaf) cancelAnimationFrame(state.prefsRaf);
     state.prefsRaf = requestAnimationFrame(function(){
