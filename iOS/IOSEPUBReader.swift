@@ -32,6 +32,11 @@ final class IOSEPUBNativeWebView: WKWebView, UIEditMenuInteractionDelegate {
     var onDeleteHighlightAction: ((String) -> Void)?
     private var highlightEditMenu: UIEditMenuInteraction?
     private var activeHighlightMenu: (id: String, text: String)?
+    private var highlightMenuDismissedAt: CFTimeInterval = 0
+
+    var isHighlightMenuActiveOrRecent: Bool {
+        activeHighlightMenu != nil || (CACurrentMediaTime() - highlightMenuDismissedAt) < 0.28
+    }
 
     override init(frame: CGRect, configuration: WKWebViewConfiguration) {
         super.init(frame:frame,configuration:configuration)
@@ -53,6 +58,9 @@ final class IOSEPUBNativeWebView: WKWebView, UIEditMenuInteractionDelegate {
     }
 
     func dismissHighlightMenu() {
+        if activeHighlightMenu != nil {
+            highlightMenuDismissedAt = CACurrentMediaTime()
+        }
         activeHighlightMenu = nil
         highlightEditMenu?.dismissMenu()
     }
@@ -74,6 +82,7 @@ final class IOSEPUBNativeWebView: WKWebView, UIEditMenuInteractionDelegate {
 
     func editMenuInteraction(_ interaction: UIEditMenuInteraction, willDismissMenuFor configuration: UIEditMenuConfiguration, animator: any UIEditMenuInteractionAnimating) {
         activeHighlightMenu = nil
+        highlightMenuDismissedAt = CACurrentMediaTime()
     }
 
     override func buildMenu(with builder: any UIMenuBuilder) {
@@ -95,6 +104,74 @@ final class IOSEPUBNativeWebView: WKWebView, UIEditMenuInteractionDelegate {
 
     @objc private func acdianTriggerHighlight() {
         onHighlightAction?()
+    }
+}
+
+final class IOSEPUBShortTapGestureRecognizer: UITapGestureRecognizer {
+    private var touchBeganTime: CFTimeInterval = 0
+    private var touchBeganPoint: CGPoint = .zero
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if touches.count == 1, let t = touches.first {
+            touchBeganTime = CACurrentMediaTime()
+            touchBeganPoint = t.location(in:view)
+        }
+        super.touchesBegan(touches,with:event)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let t = touches.first {
+            let p = t.location(in:view)
+            let dx = p.x - touchBeganPoint.x
+            let dy = p.y - touchBeganPoint.y
+            if dx * dx + dy * dy > 100 {
+                state = .failed
+                return
+            }
+        }
+        super.touchesMoved(touches,with:event)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        if CACurrentMediaTime() - touchBeganTime > 0.28 {
+            state = .failed
+            return
+        }
+        super.touchesEnded(touches,with:event)
+    }
+
+    override func reset() {
+        touchBeganTime = 0
+        touchBeganPoint = .zero
+        super.reset()
+    }
+}
+
+final class IOSEPUBPagePanGestureRecognizer: UIPanGestureRecognizer {
+    private(set) var touchBeganTime: CFTimeInterval = 0
+
+    var holdDuration: CFTimeInterval {
+        touchBeganTime > 0 ? (CACurrentMediaTime() - touchBeganTime) : 0
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if touches.count == 1 {
+            touchBeganTime = CACurrentMediaTime()
+        }
+        super.touchesBegan(touches,with:event)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        if state == .possible && holdDuration >= 0.22 {
+            state = .failed
+            return
+        }
+        super.touchesMoved(touches,with:event)
+    }
+
+    override func reset() {
+        touchBeganTime = 0
+        super.reset()
     }
 }
 
@@ -256,12 +333,12 @@ struct IOSEPUBWebView: UIViewRepresentable {
             coord?.cancelActiveCurl()
         }
 
-        let pan = UIPanGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.handlePan(_:)))
+        let pan = IOSEPUBPagePanGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.handlePan(_:)))
         pan.delegate = context.coordinator
         pan.maximumNumberOfTouches = 1
         host.addGestureRecognizer(pan)
 
-        let tap = UITapGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.handleTap(_:)))
+        let tap = IOSEPUBShortTapGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.handleTap(_:)))
         tap.delegate = context.coordinator
         tap.cancelsTouchesInView = false
         tap.require(toFail:pan)
@@ -736,23 +813,49 @@ struct IOSEPUBWebView: UIViewRepresentable {
             }
         }
 
+        private func hasActiveWebKitInteraction() -> Bool {
+            if hasActiveSelection { return true }
+            if (webView as? IOSEPUBNativeWebView)?.isHighlightMenuActiveOrRecent == true { return true }
+            guard let webView else { return false }
+            var stack: [UIView] = [webView]
+            while let v = stack.popLast() {
+                if let grs = v.gestureRecognizers {
+                    for gr in grs where gr is UILongPressGestureRecognizer {
+                        if gr.state == .began || gr.state == .changed {
+                            return true
+                        }
+                    }
+                }
+                stack.append(contentsOf:v.subviews)
+            }
+            return false
+        }
+
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            if hasActiveSelection { return false }
-            if let pan = gestureRecognizer as? UIPanGestureRecognizer {
+            if hasActiveWebKitInteraction() { return false }
+            if let pan = gestureRecognizer as? IOSEPUBPagePanGestureRecognizer {
                 guard parent.prefs.layout != .scroll else { return false }
+                if pan.holdDuration >= 0.22 { return false }
+                let tr = pan.translation(in:hostView)
                 let vel = pan.velocity(in:hostView)
-                return abs(vel.x) > 18 && abs(vel.x) > abs(vel.y) * 1.4
+                let horizontalIntent = abs(vel.x) > abs(vel.y) * 1.4 && (abs(tr.x) >= 8 || abs(vel.x) >= 140)
+                let horizontalDelta = abs(tr.x) >= abs(tr.y) * 1.2 || abs(tr.y) < 6
+                return horizontalIntent && horizontalDelta
             }
             return true
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-            if gestureRecognizer is UITapGestureRecognizer { return true }
+            if gestureRecognizer is UITapGestureRecognizer {
+                if otherGestureRecognizer is UILongPressGestureRecognizer { return false }
+                return true
+            }
             return false
         }
 
         @objc func handleTap(_ gr: UITapGestureRecognizer) {
             guard gr.state == .ended, let hostView, let webView, activePan == nil, !slidePanActive else { return }
+            if hasActiveWebKitInteraction() { return }
             let loc = gr.location(in:hostView)
             let w = max(1,hostView.bounds.width)
             let h = max(1,hostView.bounds.height)

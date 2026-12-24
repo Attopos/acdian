@@ -2137,9 +2137,13 @@
   }
 
   var hadActiveSelection = false;
+  var lastSelectionClearedAt = 0;
   function setActiveSelectionState(active) {
     var next = !!active;
     if (hadActiveSelection === next) return false;
+    if (hadActiveSelection && !next) {
+      lastSelectionClearedAt = performance.now();
+    }
     hadActiveSelection = next;
     post({ type: 'selectionState', active: next });
     return true;
@@ -2662,6 +2666,7 @@
   window.acdianEpubHandleTap = function(xRatio, yRatio) {
     var sel = window.getSelection && window.getSelection();
     if (sel && !sel.isCollapsed) return;
+    if (lastSelectionClearedAt && (performance.now() - lastSelectionClearedAt) < 320) return;
     if (typeof yRatio === 'number') {
       var hit = document.elementFromPoint(xRatio * state.vw, yRatio * state.vh);
       if (hit && hit.closest && hit.closest('#ac-hl-pop, mark.ac-hl, a[href]')) return;
@@ -2675,8 +2680,10 @@
       return;
     }
     if (state.prefs.layout !== 'scroll') {
-      if (xRatio >= 0.72) { turnPage(1); return; }
-      if (xRatio <= 0.28) { turnPage(-1); return; }
+      if (xRatio < 0.25) { turnPage(-1); return; }
+      var rightEdge = state.isSpread ? 0.72 : 0.65;
+      if (xRatio > rightEdge) { turnPage(1); return; }
+      if (!state.isSpread && typeof yRatio === 'number' && yRatio > 0.80) { turnPage(1); return; }
     }
     post({ type: 'toggleChrome' });
   };

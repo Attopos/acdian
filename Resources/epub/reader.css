@@ -47,6 +47,8 @@ html.ac-mode-scroll #ac-epub-frame {
 }
 .ac-flow {
   box-sizing: border-box;
+  -webkit-user-select: text;
+  user-select: text;
   font-family: var(--ac-font) !important;
   font-size: var(--ac-font-size) !important;
   font-weight: 400;
