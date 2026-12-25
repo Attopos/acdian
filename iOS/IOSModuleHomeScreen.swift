@@ -128,8 +128,8 @@ struct IOSLauncherView: View {
                             launcherMasthead(count:shown.count,isCompact:false)
 
                             LazyVGrid(columns:columns,alignment:.leading,spacing:14) {
-                                ForEach(Array(shown.enumerated()),id:\.element.id) { idx, module in
-                                    regularModuleCard(module:module,index:idx + 1)
+                                ForEach(shown) { module in
+                                    regularModuleCard(module:module)
                                 }
 
                                 Button { sheet = .module(nil) } label: {
@@ -237,7 +237,7 @@ struct IOSLauncherView: View {
         }
     }
 
-    private func regularModuleCard(module: PageModule, index: Int) -> some View {
+    private func regularModuleCard(module: PageModule) -> some View {
         let isActive = model.activeModuleID == module.id
         return Button {
             model.enterModule(module.id)
@@ -248,10 +248,9 @@ struct IOSLauncherView: View {
                         .fill(Color.acPink)
                         .frame(width:4)
                 }
-                Text(String(format:"%02d",index))
-                    .font(ACFont.tech(20,weight:.bold))
-                    .tracking(-0.8)
-                    .foregroundStyle(isActive ? Color.acPink : Color.ink.opacity(0.84))
+                Image(systemName:ModuleStyle.symbol(module.icon))
+                    .font(.system(size:17,weight:.medium))
+                    .foregroundStyle(isActive ? Color.acPink : Color.ink.opacity(0.80))
                     .frame(width:isActive ? 48 : 52)
                     .frame(maxHeight:.infinity)
                 Rectangle()
@@ -264,17 +263,12 @@ struct IOSLauncherView: View {
                         .foregroundStyle(Color.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                    HStack(spacing:5) {
-                        Image(systemName:ModuleStyle.symbol(module.icon))
-                            .font(.system(size:10.5,weight:.medium))
-                            .foregroundStyle(Color.ink.opacity(0.46))
-                        Text(module.folder.uppercased())
-                            .font(ACFont.tech(9.5,weight:.medium))
-                            .tracking(0.8)
-                            .foregroundStyle(Color.ink.opacity(0.44))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
+                    Text(module.folder.uppercased())
+                        .font(ACFont.tech(9.5,weight:.medium))
+                        .tracking(0.8)
+                        .foregroundStyle(Color.ink.opacity(0.44))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
                 .padding(.horizontal,14)
                 Spacer(minLength:0)
@@ -302,8 +296,6 @@ struct IOSLauncherView: View {
         let remaining = visible.filter { !featuredIDs.contains($0.id) }
         let knowledge = remaining.filter { $0.kind == .pages && !$0.readOnly }
         let utility = remaining.filter { $0.kind != .pages || $0.readOnly }
-        let knowledgeStart = featured.count + 1
-        let utilityStart = knowledgeStart + knowledge.count
 
         VStack(alignment:.leading,spacing:16) {
             launcherMasthead(count:visible.count,isCompact:true)
@@ -316,18 +308,18 @@ struct IOSLauncherView: View {
 
             if !featured.isEmpty {
                 HStack(spacing:10) {
-                    ForEach(Array(featured.enumerated()),id:\.element.id) { idx, module in
-                        compactFeaturedCard(module,index:idx + 1)
+                    ForEach(featured) { module in
+                        compactFeaturedCard(module)
                     }
                 }
             }
 
             if !knowledge.isEmpty {
-                compactModuleGroup(knowledge,startIndex:knowledgeStart)
+                compactModuleGroup(knowledge)
             }
 
             if !utility.isEmpty {
-                compactModuleGroup(utility,startIndex:utilityStart)
+                compactModuleGroup(utility)
             }
 
             if !hidden.isEmpty {
@@ -442,25 +434,28 @@ struct IOSLauncherView: View {
                     .fill(Color.ink)
                     .offset(x:3,y:3)
             }
+            .overlay(alignment:.topLeading) {
+                ACCollageCutout(kind:.tape,height:13,shadow:false)
+                    .rotationEffect(.degrees(-6))
+                    .offset(x:12,y:-7)
+                    .allowsHitTesting(false)
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(ACStampPressStyle(depth:2))
     }
 
-    private func compactFeaturedCard(_ module: PageModule, index: Int) -> some View {
-        Button {
+    private func compactFeaturedCard(_ module: PageModule) -> some View {
+        let isActive = model.activeModuleID == module.id
+        return Button {
             model.enterModule(module.id)
         } label: {
             VStack(alignment:.leading,spacing:10) {
                 HStack(spacing:6) {
-                    Text(String(format:"%02d",index))
-                        .font(ACFont.tech(13,weight:.bold))
-                        .tracking(0.4)
-                        .foregroundStyle(Color.acPink)
-                    Spacer(minLength:4)
                     Image(systemName:ModuleStyle.symbol(module.icon))
-                        .font(.system(size:13,weight:.semibold))
-                        .foregroundStyle(Color.ink.opacity(0.72))
+                        .font(.system(size:14,weight:.semibold))
+                        .foregroundStyle(isActive ? Color.acPink : Color.ink.opacity(0.78))
+                    Spacer(minLength:4)
                 }
                 VStack(alignment:.leading,spacing:2) {
                     Text(module.name)
@@ -495,25 +490,22 @@ struct IOSLauncherView: View {
         .accessibilityIdentifier("module-" + module.folder)
     }
 
-    private func compactModuleGroup(_ modules: [PageModule], startIndex: Int) -> some View {
+    private func compactModuleGroup(_ modules: [PageModule]) -> some View {
         let gridColumns = [
             GridItem(.flexible(),spacing:10,alignment:.top),
             GridItem(.flexible(),spacing:10,alignment:.top)
         ]
         return LazyVGrid(columns:gridColumns,spacing:10) {
-            ForEach(Array(modules.enumerated()),id:\.element.id) { offset, module in
+            ForEach(modules) { module in
                 Button {
                     model.enterModule(module.id)
                 } label: {
-                    VStack(alignment:.leading,spacing:5) {
+                    VStack(alignment:.leading,spacing:6) {
                         HStack(spacing:5) {
-                            Text(String(format:"%02d",startIndex + offset))
-                                .font(ACFont.tech(10.5,weight:.bold))
-                                .foregroundStyle(Color.ink.opacity(0.48))
-                            Spacer(minLength:4)
                             Image(systemName:ModuleStyle.symbol(module.icon))
-                                .font(.system(size:11.5,weight:.medium))
-                                .foregroundStyle(Color.ink.opacity(0.62))
+                                .font(.system(size:12.5,weight:.medium))
+                                .foregroundStyle(Color.ink.opacity(0.68))
+                            Spacer(minLength:4)
                         }
                         Text(module.name)
                             .font(.editorial(14.5,weight:.semibold))
@@ -1059,12 +1051,13 @@ struct IOSModuleHomeView: View {
                             }
                         }
                         .frame(width:railWidth,alignment:.leading)
+                        .padding(.horizontal,10)
                         .padding(.top,46)
                         .padding(.bottom,48)
                     }
-                    .frame(width:railWidth,alignment:.leading)
+                    .frame(width:railWidth + 20,alignment:.leading)
                     .frame(maxHeight:.infinity,alignment:.top)
-                    .padding(.leading,max(20,textLeft - railWidth - 36))
+                    .padding(.leading,max(10,textLeft - railWidth - 46))
                 }
             }
         }
@@ -1109,19 +1102,36 @@ struct IOSModuleHomeView: View {
         .buttonStyle(ACStampPressStyle(depth:1.5))
     }
 
+    private func stableSeed(_ text: String) -> UInt32 {
+        var h: UInt32 = 2166136261
+        for byte in text.utf8 {
+            h ^= UInt32(byte)
+            h = h &* 16777619
+        }
+        return h
+    }
+
     private func railButton(title: String, count: Int, active: Bool, accent: Color, indent: Bool, action: @escaping () -> Void) -> some View {
         Button(action:action) {
-            HStack(alignment:.firstTextBaseline,spacing:4) {
+            HStack(alignment:.firstTextBaseline,spacing:5) {
                 if active {
-                    Text("—")
-                        .font(.system(size:11,weight:.medium))
-                        .foregroundStyle(accent)
+                    Text("■")
+                        .font(ACFont.tech(7))
+                        .foregroundStyle(ACPalette.pureCarbon)
                 }
                 Text(title)
-                    .font(.editorial(indent ? 12 : 12.5,weight:active ? .semibold : .regular))
-                    .foregroundStyle(active ? accent : Color.secondary.opacity(0.78))
+                    .font(.editorial(indent ? 12 : 13,weight:active ? .bold : .regular))
+                    .foregroundStyle(active ? ACPalette.pureCarbon : Color.ink.opacity(0.76))
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
+            }
+            .padding(.horizontal,active ? 10 : 2)
+            .padding(.vertical,active ? 5.5 : 3)
+            .background {
+                if active {
+                    ACTornPaperBackground(fill:Color.acPink,stripStyle:.pink,seed:stableSeed(title))
+                        .rotationEffect(.degrees(-0.8))
+                }
             }
             .padding(.leading,indent ? 12 : 0)
             .contentShape(Rectangle())

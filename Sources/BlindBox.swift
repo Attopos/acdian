@@ -327,10 +327,10 @@ struct BlindBoxCardView: View {
                     .padding(.horizontal,16)
                     .padding(.vertical,12)
                 } else {
-                    VStack(spacing:12) {
-                        ACSpotIllustration(kind:.blindBox,height:84)
-                            .rotationEffect(.degrees(emptyRock ? 3 : -3))
-                            .animation(.easeInOut(duration:1.6).repeatForever(autoreverses:true),value:emptyRock)
+                    VStack(spacing:14) {
+                        ACSpotIllustration(kind:.blindBox,height:112)
+                            .rotationEffect(.degrees(emptyRock ? 2.5 : -2.5))
+                            .animation(.easeInOut(duration:1.8).repeatForever(autoreverses:true),value:emptyRock)
                             .onAppear { emptyRock = true }
                         ACKnockoutStamp(text:"EMPTY STACK",accent:false,size:9.5)
                     }
@@ -341,10 +341,16 @@ struct BlindBoxCardView: View {
             .background(PaperSurface())
             .clipShape(Rectangle())
             .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
+            .overlay(alignment:.top) {
+                ACCollageCutout(kind:.tape,height:20,shadow:false)
+                    .rotationEffect(.degrees(-2.5))
+                    .offset(y:-10)
+                    .allowsHitTesting(false)
+            }
             .rotation3DEffect(.degrees(dealAngle),axis:(x:0,y:1,z:0),perspective:0.45)
             .offset(x:dealOffset)
             .acStackedSheet(layers:2,step:3.5)
-            .padding(.top,10)
+            .padding(.top,14)
             .padding(.leading,10)
             .padding(.trailing,18)
             .padding(.bottom,18)

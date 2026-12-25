@@ -662,8 +662,14 @@ struct TabStrip: View {
     var body: some View {
         GeometryReader { geometry in
             let leading: CGFloat = !atWindowEdge || model.fullScreen ? 16 : 82
-            let logoReserve: CGFloat = 46
-            let rightReserve: CGFloat = 152
+            let logoReserve: CGFloat = {
+                switch model.language {
+                case .english: return 174
+                case .spanish: return 194
+                case .simplifiedChinese: return 152
+                }
+            }()
+            let rightReserve: CGFloat = 124
             let count = CGFloat(model.tabs.count)
             let room = max(ChromeTab.minWidth,geometry.size.width - leading - logoReserve - 20 - rightReserve)
             let width = model.tabs.isEmpty ? 0 : min(ChromeTab.maxWidth,max(ChromeTab.minWidth,room / count))
@@ -682,7 +688,9 @@ struct TabStrip: View {
                 .onHover { brandHovering = $0 }
                 .animation(ACMotion.gentle,value:brandHovering)
                 .help("ACdian")
-                .padding(.trailing,12)
+                .padding(.trailing,10)
+                BookLibraryNavButton()
+                    .padding(.trailing,10)
                 ACCropMark(size:8,opacity:0.45)
                     .padding(.trailing,10)
                 HStack(alignment:.bottom,spacing:0) {
@@ -697,7 +705,6 @@ struct TabStrip: View {
                 Spacer(minLength:12)
                 HStack(spacing:5) {
                     BlindBoxButton().frame(width:28,height:28)
-                    BookLibraryButton().frame(width:28,height:28)
                     StickerLibraryButton().frame(width:28,height:28)
                     SettingsButton().frame(width:28,height:28)
                 }
@@ -1009,7 +1016,8 @@ struct TrashView: View {
                 VStack(spacing:18) {
                     ACSpotIllustration(kind:.archiveCrane,height:108)
                     HStack(spacing:8) {
-                        ACCropMark(size:8,opacity:0.45)
+                        ACWildCrossMark(color:Color.ink.opacity(0.45),seed:0x22B1E704,lineWidth:1.3)
+                            .frame(width:12,height:12)
                         Text("EMPTY ARCHIVE · 15D RETENTION")
                             .font(ACFont.tech(10.5,weight:.medium))
                             .tracking(0.9)
@@ -1020,8 +1028,8 @@ struct TrashView: View {
             } else {
                 BookScrollView(accent:model.accentColor,inset:16,trailing:6) {
                     LazyVStack(spacing:0) {
-                        ForEach(Array(model.trashEntries.enumerated()),id:\.element.id) { idx, entry in
-                            TrashIndexRow(index:idx,entry:entry,model:model)
+                        ForEach(model.trashEntries) { entry in
+                            TrashIndexRow(entry:entry,model:model)
                         }
                     }
                     .padding(.bottom,24)
@@ -1038,7 +1046,6 @@ struct TrashView: View {
 }
 
 private struct TrashIndexRow: View {
-    let index: Int
     let entry: PageTrash.Entry
     @ObservedObject var model: AppModel
     @State private var hovered = false
@@ -1046,11 +1053,6 @@ private struct TrashIndexRow: View {
 
     var body: some View {
         HStack(spacing:14) {
-            Text(String(format:"%02d",index + 1))
-                .font(ACFont.tech(10.5,weight:.bold))
-                .foregroundStyle(hovered ? Color.acPink : Color.ink.opacity(0.40))
-                .frame(width:24,alignment:.leading)
-
             ZStack {
                 Rectangle().fill(Color.canvas)
                 Rectangle().strokeBorder(entry.isDirectory ? Color.acPink : Color.ink.opacity(0.35),lineWidth:1.2)
@@ -1146,9 +1148,9 @@ struct SettingsPanel: View {
         }
         var code: String {
             switch self {
-            case .general: return "01 // GENERAL"
-            case .ai: return "02 // AI"
-            case .shortcuts: return "03 // SHORTCUTS"
+            case .general: return "GENERAL"
+            case .ai: return "AI"
+            case .shortcuts: return "SHORTCUTS"
             }
         }
     }
@@ -1946,6 +1948,7 @@ private struct FrenchFoldFlapModifier: ViewModifier {
 
 struct OutlineSidebarOverlay: View {
     @ObservedObject var model: AppModel
+    @Environment(\.colorScheme) private var colorScheme
     let title: String
     let height: CGFloat
     @State private var open = false
@@ -1976,40 +1979,64 @@ struct OutlineSidebarOverlay: View {
                     syncHover()
                 }
             if open {
+                let dark = colorScheme == .dark
                 LinearGradient(
                     stops:[
-                        .init(color:Color.canvas.opacity(0.95),location:0),
-                        .init(color:Color.canvas.opacity(0.80),location:0.54),
-                        .init(color:Color.canvas.opacity(0.28),location:0.82),
-                        .init(color:Color.canvas.opacity(0),location:1)
+                        .init(color:Color.black.opacity(dark ? 0.56 : 0.18),location:0),
+                        .init(color:Color.black.opacity(dark ? 0.24 : 0.06),location:0.65),
+                        .init(color:.clear,location:1)
                     ],
                     startPoint:.trailing,
                     endPoint:.leading
                 )
-                .frame(width:356)
+                .frame(width:390)
                 .frame(maxHeight:.infinity)
                 .allowsHitTesting(false)
                 .transition(.opacity)
-                OutlineSidebarPanel(model:model,chrome:model.chrome,title:title,hovered:$hovered)
-                    .frame(width:ACLayout.drawerWidth + 12)
-                    .frame(maxHeight:.infinity)
-                    .background(PaperSurface())
-                    .shadow(color:.black.opacity(0.20),radius:22,x:-8,y:0)
-                    .contentShape(Rectangle())
-                    .onHover { inside in
-                        hoverPanel = inside
-                        syncHover()
+                let outlineW: CGFloat = ACLayout.drawerWidth + 24
+                ZStack(alignment:.leading) {
+                    ACTornVerticalEdgeView(flippedHorizontal:true,invertedY:true,castShadow:true)
+                        .frame(width:56)
+                        .opacity(0.60)
+                        .offset(x:-6)
+                        .ignoresSafeArea()
+
+                    ZStack(alignment:.leading) {
+                        HStack(spacing:0) {
+                            Color.clear
+                                .frame(width:44)
+                            PaperSurface()
+                                .frame(width:outlineW - 14)
+                        }
+                        ACTornVerticalEdgeView(flippedHorizontal:true,invertedY:false,castShadow:false)
+                            .frame(width:56)
                     }
-                    .transition(.asymmetric(
-                        insertion:.modifier(
-                            active:FrenchFoldFlapModifier(angle:-18,offsetX:24,opacity:0),
-                            identity:FrenchFoldFlapModifier(angle:0,offsetX:0,opacity:1)
-                        ),
-                        removal:.modifier(
-                            active:FrenchFoldFlapModifier(angle:-18,offsetX:18,opacity:0),
-                            identity:FrenchFoldFlapModifier(angle:0,offsetX:0,opacity:1)
-                        )
-                    ))
+                    .compositingGroup()
+                    .shadow(color:.black.opacity(dark ? 0.65 : 0.24),radius:14,x:-6,y:0)
+                    .ignoresSafeArea()
+
+                    OutlineSidebarPanel(model:model,chrome:model.chrome,title:title,hovered:$hovered)
+                        .frame(width:outlineW)
+                        .frame(maxHeight:.infinity)
+                        .padding(.leading,30)
+                }
+                .frame(width:outlineW + 30)
+                .frame(maxHeight:.infinity)
+                .contentShape(Rectangle())
+                .onHover { inside in
+                    hoverPanel = inside
+                    syncHover()
+                }
+                .transition(.asymmetric(
+                    insertion:.modifier(
+                        active:FrenchFoldFlapModifier(angle:-14,offsetX:28,opacity:0),
+                        identity:FrenchFoldFlapModifier(angle:0,offsetX:0,opacity:1)
+                    ),
+                    removal:.modifier(
+                        active:FrenchFoldFlapModifier(angle:-12,offsetX:20,opacity:0),
+                        identity:FrenchFoldFlapModifier(angle:0,offsetX:0,opacity:1)
+                    )
+                ))
             }
         }
         .frame(maxHeight:.infinity,alignment:.trailing)
@@ -2072,6 +2099,7 @@ private struct OutlineSidebarPanel: View {
     @ObservedObject var chrome: EditorChromeState
     let title: String
     @Binding var hovered: Int?
+    @Environment(\.colorScheme) private var colorScheme
     private struct Row { let index: Int; let title: String; let level: Int }
     private var rows: [Row] {
         [Row(index:-1,title:title.isEmpty ? model.localized("新建页面") : title,level:1)]
@@ -2079,36 +2107,49 @@ private struct OutlineSidebarPanel: View {
     }
 
     var body: some View {
+        let dark = colorScheme == .dark
+        let hoverFG = dark ? ACPalette.pureCarbon : ACPalette.rawCotton
+        let hoverAccent = dark
+            ? Color(red:ACPalette.magentaLight.0,green:ACPalette.magentaLight.1,blue:ACPalette.magentaLight.2)
+            : Color(red:ACPalette.magentaDark.0,green:ACPalette.magentaDark.1,blue:ACPalette.magentaDark.2)
         VStack(alignment:.leading,spacing:0) {
-            VStack(alignment:.leading,spacing:0) {
-                HStack(alignment:.center,spacing:8) {
-                    VStack(alignment:.leading,spacing:2) {
-                        Text("CONTENTS")
-                            .font(ACFont.tech(12,weight:.bold))
-                            .tracking(1.6)
-                            .foregroundStyle(Color.canvas)
-                        Text(model.localized("文章目录"))
-                            .font(.editorial(12,weight:.medium))
-                            .foregroundStyle(Color.canvas.opacity(0.72))
+            ZStack(alignment:.topLeading) {
+                VStack(alignment:.leading,spacing:0) {
+                    HStack(alignment:.center,spacing:8) {
+                        VStack(alignment:.leading,spacing:2) {
+                            Text("CONTENTS")
+                                .font(ACFont.tech(12,weight:.bold))
+                                .tracking(1.6)
+                                .foregroundStyle(Color.canvas)
+                            Text(model.localized("文章目录"))
+                                .font(.editorial(12,weight:.medium))
+                                .foregroundStyle(Color.canvas.opacity(0.72))
+                        }
+                        Spacer()
                     }
-                    Spacer()
-                }
-                .padding(.horizontal,16)
-                .padding(.vertical,14)
-                .background {
-                    ZStack {
-                        Color.ink
-                        ACWornInkOverlay(seed:0x42F911C7,opacity:0.12)
+                    .padding(.horizontal,16)
+                    .padding(.vertical,13)
+                    .background {
+                        ZStack {
+                            Color.ink
+                            ACWornInkOverlay(seed:0x42F911C7,opacity:0.12)
+                        }
                     }
+                    ACWildScribbleUnderline(color:Color.acPink,seed:0x42F911C7,lineWidth:2.5)
+                        .frame(height:8)
+                        .padding(.top,3)
                 }
-                Rectangle().fill(Color.acPink).frame(height:2.5)
+                ACCollageCutout(kind:.tape,height:16,shadow:false)
+                    .rotationEffect(.degrees(-8))
+                    .offset(x:-10,y:-7)
+                    .allowsHitTesting(false)
             }
-            .padding(.leading,22)
-            .padding(.trailing,14)
-            .padding(.top,16)
+            .padding(.leading,18)
+            .padding(.trailing,16)
+            .padding(.top,20)
             .padding(.bottom,10)
             BookScrollView(accent:Color.acPink,inset:10,trailing:4) {
-                VStack(alignment:.leading,spacing:0) {
+                VStack(alignment:.leading,spacing:4) {
                     ForEach(rows,id:\.index) { row in
                         let active = row.index == chrome.activeHeading
                         let isHover = hovered == row.index && !active
@@ -2120,35 +2161,37 @@ private struct OutlineSidebarPanel: View {
                                 if active {
                                     Text("■")
                                         .font(ACFont.tech(8))
-                                        .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063))
+                                        .foregroundStyle(ACPalette.pureCarbon)
                                 } else {
                                     Rectangle()
-                                        .fill(isHover ? Color.acPink : Color.ink.opacity(0.32))
+                                        .fill(isHover ? hoverAccent : Color.ink.opacity(0.32))
                                         .frame(width:row.level <= 2 ? 8 : 5,height:1.2)
                                 }
                                 Text(row.title)
                                     .font(.editorial(13.5,weight:active ? .bold : .regular))
-                                    .foregroundStyle(active ? Color(red:0.067,green:0.063,blue:0.063) : (isHover ? Color.canvas : Color.ink.opacity(0.84)))
+                                    .foregroundStyle(active ? ACPalette.pureCarbon : (isHover ? hoverFG : Color.ink.opacity(0.84)))
                                     .lineLimit(1)
                                     .truncationMode(.tail)
                                 Spacer(minLength:4)
                             }
-                            .padding(.leading,10 + CGFloat(max(0,row.level - 2)) * 11)
-                            .padding(.trailing,active ? 16 : 10)
-                            .padding(.vertical,7.5)
+                            .padding(.leading,12 + CGFloat(max(0,row.level - 2)) * 11)
+                            .padding(.trailing,active ? 16 : 12)
+                            .padding(.vertical,8)
                             .frame(maxWidth:.infinity,alignment:.leading)
                             .background {
                                 if active {
                                     ACTornPaperBackground(
                                         fill:Color.acPink,
-                                        seed:UInt32(0x8831A9E1 &+ max(0,row.index + 2) * 3571),
-                                        tearRight:true,
-                                        tearLeft:false,
-                                        showDeckleFiber:true
+                                        stripStyle:.pink,
+                                        seed:UInt32(0x8831A9E1 &+ max(0,row.index + 2) * 3571)
                                     )
-                                    .padding(.vertical,1.5)
+                                    .rotationEffect(.degrees(-0.8))
                                 } else if isHover {
-                                    Color.ink
+                                    ACTornPaperBackground(
+                                        fill:Color.ink,
+                                        stripStyle:dark ? .light : .dark,
+                                        seed:UInt32(0x5519E3B7 &+ max(0,row.index + 2) * 2971)
+                                    )
                                 }
                             }
                             .overlay(alignment:.bottom) {
@@ -2160,68 +2203,29 @@ private struct OutlineSidebarPanel: View {
                         }
                         .buttonStyle(.plain)
                         .onHover { hovered = $0 ? row.index : (hovered == row.index ? nil : hovered) }
+                        .zIndex(active ? 3 : (isHover ? 2 : 1))
                     }
                 }
-                .padding(.leading,22)
-                .padding(.trailing,14)
+                .padding(.leading,18)
+                .padding(.trailing,16)
+                .padding(.top,10)
                 .padding(.bottom,18)
             }
             HStack {
                 ACCropMark(size:8,opacity:0.50)
                 Spacer()
-                Text("VERNIER // R · ⌘⇧L")
+                Text("FOLIO // ⌘⇧L")
                     .font(ACFont.tech(9.5,weight:.medium))
                     .tracking(0.8)
                     .foregroundStyle(Color.ink.opacity(0.42))
             }
-            .padding(.leading,22)
-            .padding(.trailing,14)
+            .padding(.leading,18)
+            .padding(.trailing,16)
             .padding(.vertical,10)
             .overlay(alignment:.top) {
-                Rectangle().fill(Color.ink.opacity(0.22)).frame(height:1).padding(.leading,22).padding(.trailing,14)
+                Rectangle().fill(Color.ink.opacity(0.22)).frame(height:1).padding(.leading,18).padding(.trailing,16)
             }
         }
-        .overlay(alignment:.leading) {
-            OutlineVernierRuler(activeIndex:chrome.activeHeading,totalRows:rows.count)
-        }
-    }
-}
-
-private struct OutlineVernierRuler: View {
-    let activeIndex: Int
-    let totalRows: Int
-
-    var body: some View {
-        let clamped = max(0,min(max(0,totalRows - 1),activeIndex + 1))
-        let frac = totalRows > 1 ? CGFloat(clamped) / CGFloat(totalRows - 1) : 0
-        HStack(spacing:0) {
-            Rectangle().fill(Color.ink).frame(width:2)
-            Canvas { ctx, size in
-                let step: CGFloat = 6
-                var y: CGFloat = 14
-                var idx = 0
-                while y < size.height - 14 {
-                    let major = idx % 5 == 0
-                    let len: CGFloat = major ? 9 : 4.5
-                    var p = Path()
-                    p.move(to:CGPoint(x:0,y:y))
-                    p.addLine(to:CGPoint(x:len,y:y))
-                    ctx.stroke(p,with:.color(Color.ink.opacity(major ? 0.48 : 0.22)),lineWidth:major ? 1.1 : 0.75)
-                    y += step
-                    idx += 1
-                }
-                let py = 86 + (size.height - 140) * frac
-                var tri = Path()
-                tri.move(to:CGPoint(x:2,y:py))
-                tri.addLine(to:CGPoint(x:11,y:py - 4.5))
-                tri.addLine(to:CGPoint(x:11,y:py + 4.5))
-                tri.closeSubpath()
-                ctx.fill(tri,with:.color(Color.acPink))
-            }
-            .frame(width:14)
-            .animation(ACMotion.overlay,value:clamped)
-        }
-        .allowsHitTesting(false)
     }
 }
 

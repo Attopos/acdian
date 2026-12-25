@@ -358,9 +358,9 @@ struct ComponentMarketView: View {
                 }
 
                 LazyVGrid(columns:columns,alignment:.leading,spacing:16) {
-                    ForEach(Array(ComponentKind.allCases.enumerated()),id:\.element.id) { idx, kind in
-                        let count = placed.filter { $0.instance.component == kind }.count
-                        ComponentMarketCard(kind:kind,index:idx + 1,count:count) {
+                    ForEach(ComponentKind.allCases) { kind in
+                        let active = placed.contains { $0.instance.component == kind }
+                        ComponentMarketCard(kind:kind,active:active) {
                             adding = kind
                         }
                     }
@@ -397,26 +397,23 @@ struct ComponentMarketView: View {
 private struct ComponentMarketCard: View {
     @EnvironmentObject var model: AppModel
     let kind: ComponentKind
-    let index: Int
-    let count: Int
+    let active: Bool
     let add: () -> Void
     @State private var hovering = false
 
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
             HStack(alignment:.center,spacing:8) {
-                Text(String(format:"%02d",index))
-                    .font(ACFont.tech(11,weight:.bold))
-                    .foregroundStyle(hovering ? Color.acPink : Color.ink.opacity(0.50))
+                ACCropMark(size:8,opacity:hovering ? 0.85 : 0.42)
                 Spacer()
                 ACKnockoutStamp(
-                    text:count == 0 ? model.localized("未使用") : model.localized("使用中 · %@",model.language.number(count)),
-                    accent:count > 0,
+                    text:active ? model.localized("使用中") : model.localized("未使用"),
+                    accent:active,
                     size:9.5
                 )
             }
             HStack(spacing:12) {
-                ModuleTileIcon(icon:kind.icon,color:kind.color,size:40,active:count > 0,hovering:hovering)
+                ModuleTileIcon(icon:kind.icon,color:kind.color,size:40,active:active,hovering:hovering)
                 Text(model.localized(kind.title))
                     .font(.editorial(18,weight:.bold))
                     .foregroundStyle(Color.ink)

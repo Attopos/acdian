@@ -30,7 +30,6 @@ enum ACPaperMotion {
     static let sheetTurn = Animation.spring(response: 0.38, dampingFraction: 0.84, blendDuration: 0.06)
     static let flapUnfold = Animation.spring(response: 0.34, dampingFraction: 0.82, blendDuration: 0.05)
     static let stampPress = Animation.spring(response: 0.20, dampingFraction: 0.68)
-    static let posterPendulum = Animation.spring(response: 0.40, dampingFraction: 0.66)
     static let ticketTug = Animation.spring(response: 0.26, dampingFraction: 0.72)
 }
 
@@ -50,10 +49,29 @@ enum ACPalette {
 }
 
 enum ACSpotKind: String {
-    case emptyPage = "spot-empty-page"
-    case emptyLibrary = "spot-empty-library"
-    case blindBox = "spot-blindbox"
-    case archiveCrane = "spot-archive-crane"
+    case emptyPage = "collage-megaphone"
+    case emptyLibrary = "collage-reader"
+    case blindBox = "collage-blindbox"
+    case archiveCrane = "collage-monitors"
+}
+
+enum ACCollageKind: String {
+    case reader = "collage-reader"
+    case blindBox = "collage-blindbox"
+    case megaphone = "collage-megaphone"
+    case monitors = "collage-monitors"
+    case arrowScrap = "collage-arrow-scrap"
+    case scissors = "collage-scissors"
+    case starburst = "collage-starburst"
+    case tape = "collage-tape"
+    case filmstrip = "collage-filmstrip"
+    case handPoint = "collage-hand-point"
+}
+
+enum ACTornStripStyle: String {
+    case pink = "torn-strip-pink"
+    case dark = "torn-strip-dark"
+    case light = "torn-strip-light"
 }
 
 enum ACPrintAssets {
@@ -72,7 +90,20 @@ enum ACPrintAssets {
     }
 
     static func spotImage(_ kind: ACSpotKind, dark: Bool) -> NSImage? {
-        let name = "\(kind.rawValue)-\(dark ? "dark" : "light")"
+        loadImage(kind.rawValue, ext: "png")
+    }
+
+    static func collageImage(_ kind: ACCollageKind) -> NSImage? {
+        loadImage(kind.rawValue, ext: "png")
+    }
+
+    static func tornStrip(_ style: ACTornStripStyle) -> NSImage? {
+        let size = style == .pink ? NSSize(width: 340, height: 73.5) : NSSize(width: 340, height: 100)
+        return loadImage(style.rawValue, ext: "png", pointSize: size)
+    }
+
+    static func tornVerticalEdge(dark: Bool) -> NSImage? {
+        let name = dark ? "torn-edge-dark" : "torn-edge-light"
         return loadImage(name, ext: "png")
     }
 
@@ -101,8 +132,20 @@ enum ACPrintAssets {
     }
 
     static func spotImage(_ kind: ACSpotKind, dark: Bool) -> UIImage? {
-        let name = "\(kind.rawValue)-\(dark ? "dark" : "light")"
-        return loadImage(name, ext: "png")
+        loadImage(kind.rawValue, ext: "png", scale: 2)
+    }
+
+    static func collageImage(_ kind: ACCollageKind) -> UIImage? {
+        loadImage(kind.rawValue, ext: "png", scale: 2)
+    }
+
+    static func tornStrip(_ style: ACTornStripStyle) -> UIImage? {
+        loadImage(style.rawValue, ext: "png", scale: 2)
+    }
+
+    static func tornVerticalEdge(dark: Bool) -> UIImage? {
+        let name = dark ? "torn-edge-dark" : "torn-edge-light"
+        return loadImage(name, ext: "png", scale: 2)
     }
 
     private static func loadImage(_ name: String, ext: String, scale: CGFloat? = nil) -> UIImage? {
@@ -128,9 +171,37 @@ enum ACPrintAssets {
     #endif
 }
 
+struct ACCollageCutout: View {
+    let kind: ACCollageKind
+    var height: CGFloat = 104
+    var shadow: Bool = true
+
+    var body: some View {
+        #if os(macOS)
+        if let img = ACPrintAssets.collageImage(kind) {
+            Image(nsImage: img)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(height: height)
+                .shadow(color: shadow ? .black.opacity(0.28) : .clear, radius: shadow ? 5 : 0, x: 2, y: 4)
+        }
+        #else
+        if let img = ACPrintAssets.collageImage(kind) {
+            Image(uiImage: img)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(height: height)
+                .shadow(color: shadow ? .black.opacity(0.24) : .clear, radius: shadow ? 4 : 0, x: 1.5, y: 3)
+        }
+        #endif
+    }
+}
+
 struct ACSpotIllustration: View {
     let kind: ACSpotKind
-    var height: CGFloat = 96
+    var height: CGFloat = 104
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -142,6 +213,7 @@ struct ACSpotIllustration: View {
                 .interpolation(.high)
                 .scaledToFit()
                 .frame(height: height)
+                .shadow(color: .black.opacity(dark ? 0.45 : 0.22), radius: 6, x: 2, y: 4)
         }
         #else
         if let img = ACPrintAssets.spotImage(kind, dark: dark) {
@@ -150,6 +222,7 @@ struct ACSpotIllustration: View {
                 .interpolation(.high)
                 .scaledToFit()
                 .frame(height: height)
+                .shadow(color: .black.opacity(dark ? 0.42 : 0.20), radius: 5, x: 1.5, y: 3)
         }
         #endif
     }
@@ -381,29 +454,223 @@ struct ACTornPaperShape: Shape {
 
 struct ACTornPaperBackground: View {
     var fill: Color = .acPink
+    var stripStyle: ACTornStripStyle? = nil
     var seed: UInt32 = 0x71A3C91F
     var tearRight: Bool = true
     var tearLeft: Bool = false
-    var showDeckleFiber: Bool = true
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var resolvedStyle: ACTornStripStyle {
+        if let stripStyle { return stripStyle }
+        if fill == .acPink { return .pink }
+        return colorScheme == .dark ? .light : .dark
+    }
 
     var body: some View {
-        let fiber = Color(red: 0.961, green: 0.941, blue: 0.898)
-        let topShape = ACTornPaperShape(seed: seed, tearRight: tearRight, tearLeft: tearLeft, jagDepth: 5.5)
-        let fiberShape = ACTornPaperShape(seed: seed ^ 0x5A17D309, tearRight: tearRight, tearLeft: tearLeft, jagDepth: 7.5)
-        ZStack {
-            if showDeckleFiber {
-                fiberShape
-                    .fill(fiber)
-                    .padding(.trailing, tearRight ? -2.5 : 0)
-                    .padding(.leading, tearLeft ? -2.5 : 0)
-                    .padding(.vertical, -0.8)
+        let flipX: CGFloat = (seed & 1) == 0 ? 1 : -1
+        let flipY: CGFloat = (seed & 2) == 0 ? 1 : -1
+        let caps = EdgeInsets(top: 0, leading: 22, bottom: 0, trailing: 22)
+        Group {
+            #if os(macOS)
+            if let img = ACPrintAssets.tornStrip(resolvedStyle) {
+                Image(nsImage: img)
+                    .resizable(capInsets: caps, resizingMode: .stretch)
+                    .interpolation(.high)
+                    .scaleEffect(x: flipX, y: flipY)
+                    .padding(.horizontal, -7)
+                    .padding(.vertical, -5)
+            } else {
+                fallbackShape
             }
-            topShape
-                .fill(fill)
-            ACWornInkOverlay(seed: seed ^ 0x11F09A23, opacity: 0.13)
-                .clipShape(topShape)
+            #else
+            if let img = ACPrintAssets.tornStrip(resolvedStyle) {
+                Image(uiImage: img)
+                    .resizable(capInsets: caps, resizingMode: .stretch)
+                    .interpolation(.high)
+                    .scaleEffect(x: flipX, y: flipY)
+                    .padding(.horizontal, -7)
+                    .padding(.vertical, -5)
+            } else {
+                fallbackShape
+            }
+            #endif
         }
-        .shadow(color: .black.opacity(0.22), radius: 3.5, x: 1.5, y: 2.5)
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.52 : 0.24), radius: 5, x: 1.5, y: 3)
+    }
+
+    private var fallbackShape: some View {
+        ACTornPaperShape(seed: seed, tearRight: tearRight, tearLeft: tearLeft, jagDepth: 5.5)
+            .fill(fill)
+    }
+}
+
+struct ACTornVerticalEdgeView: View {
+    var flippedHorizontal: Bool = false
+    var invertedY: Bool = false
+    var castShadow: Bool = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let dark = colorScheme == .dark
+        Group {
+            #if os(macOS)
+            if let img = ACPrintAssets.tornVerticalEdge(dark: dark) {
+                Image(nsImage: img)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaleEffect(x: flippedHorizontal ? -1 : 1, y: invertedY ? -1 : 1)
+            }
+            #else
+            if let img = ACPrintAssets.tornVerticalEdge(dark: dark) {
+                Image(uiImage: img)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaleEffect(x: flippedHorizontal ? -1 : 1, y: invertedY ? -1 : 1)
+            }
+            #endif
+        }
+        .mask {
+            LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: .black, location: 0.26),
+                    .init(color: .black, location: 1)
+                ],
+                startPoint: flippedHorizontal ? .trailing : .leading,
+                endPoint: flippedHorizontal ? .leading : .trailing
+            )
+        }
+        .shadow(
+            color: castShadow ? .black.opacity(dark ? 0.56 : 0.22) : .clear,
+            radius: castShadow ? 10 : 0,
+            x: castShadow ? (flippedHorizontal ? -5 : 5) : 0,
+            y: 0
+        )
+        .allowsHitTesting(false)
+    }
+}
+
+struct ACWildScribbleUnderline: View {
+    var color: Color = .acPink
+    var seed: UInt32 = 0x91E2A7C5
+    var lineWidth: CGFloat = 2.4
+
+    var body: some View {
+        let pad: CGFloat = ceil(lineWidth + 3.5)
+        Canvas { ctx, size in
+            let w = size.width - pad * 2
+            let h = size.height - pad * 2
+            guard w > 6, h > 2 else { return }
+            ctx.translateBy(x: pad, y: pad)
+            var s = seed == 0 ? 0x91E2A7C5 : seed
+            func unit() -> CGFloat {
+                s = s &* 1664525 &+ 1013904223
+                return CGFloat((s >> 16) & 0xFFFF) / 65535.0
+            }
+            let midY = h * 0.52
+            let steps = max(6, Int(w / 16))
+            var primary = Path()
+            primary.move(to: CGPoint(x: -1.5, y: midY + (unit() - 0.5) * 2.2))
+            for i in 1...steps {
+                let t = CGFloat(i) / CGFloat(steps)
+                let x = -1.5 + (w + 3.0) * t
+                let arch = sin(t * .pi) * -1.4
+                let y = midY + arch + (unit() - 0.5) * 2.6
+                primary.addLine(to: CGPoint(x: x, y: y))
+            }
+            ctx.stroke(primary, with: .color(color), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
+
+            var second = Path()
+            let startX = w * (0.06 + unit() * 0.08)
+            let endX = w * (0.82 + unit() * 0.14)
+            let subSteps = max(4, steps - 2)
+            second.move(to: CGPoint(x: endX, y: midY + 1.2 + (unit() - 0.5) * 1.8))
+            for i in 1...subSteps {
+                let t = CGFloat(i) / CGFloat(subSteps)
+                let x = endX - (endX - startX) * t
+                let y = midY + 1.5 + (unit() - 0.5) * 2.8
+                second.addLine(to: CGPoint(x: x, y: y))
+            }
+            ctx.stroke(second, with: .color(color.opacity(0.82)), style: StrokeStyle(lineWidth: max(1.1, lineWidth * 0.58), lineCap: .round, lineJoin: .round))
+        }
+        .padding(-pad)
+        .allowsHitTesting(false)
+    }
+}
+
+struct ACWildChalkFrame: View {
+    var color: Color = .ink
+    var seed: UInt32 = 0x5C3A7F19
+    var lineWidth: CGFloat = 1.45
+    var overshoot: CGFloat = 4.5
+
+    var body: some View {
+        let pad: CGFloat = ceil(overshoot + lineWidth + 3.5)
+        Canvas { ctx, size in
+            let w = size.width - pad * 2
+            let h = size.height - pad * 2
+            guard w > 12, h > 12 else { return }
+            ctx.translateBy(x: pad, y: pad)
+            var s = seed == 0 ? 0x5C3A7F19 : seed
+            func jitter(_ amp: CGFloat) -> CGFloat {
+                s = s &* 1664525 &+ 1013904223
+                return (CGFloat((s >> 16) & 0xFFFF) / 65535.0 - 0.5) * 2 * amp
+            }
+            let o = overshoot
+            var p = Path()
+
+            p.move(to: CGPoint(x: -o * 0.6, y: jitter(1.6)))
+            p.addQuadCurve(to: CGPoint(x: w + o, y: jitter(1.8)), control: CGPoint(x: w * 0.52, y: jitter(2.2)))
+
+            p.move(to: CGPoint(x: w + jitter(1.4), y: -o * 0.5))
+            p.addQuadCurve(to: CGPoint(x: w + jitter(1.8), y: h + o * 0.8), control: CGPoint(x: w + jitter(2.2), y: h * 0.48))
+
+            p.move(to: CGPoint(x: w + o * 0.7, y: h + jitter(1.6)))
+            p.addQuadCurve(to: CGPoint(x: -o * 0.9, y: h + jitter(1.8)), control: CGPoint(x: w * 0.46, y: h + jitter(2.2)))
+
+            p.move(to: CGPoint(x: jitter(1.5), y: h + o * 0.6))
+            p.addQuadCurve(to: CGPoint(x: jitter(1.6), y: -o * 0.8), control: CGPoint(x: jitter(2.0), y: h * 0.54))
+
+            ctx.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
+
+            var accentPass = Path()
+            accentPass.move(to: CGPoint(x: w * 0.68, y: h + jitter(1.2)))
+            accentPass.addLine(to: CGPoint(x: w + o * 0.5, y: h + jitter(1.4)))
+            accentPass.move(to: CGPoint(x: -o * 0.3, y: h * 0.14))
+            accentPass.addLine(to: CGPoint(x: jitter(1.2), y: -o * 0.4))
+            ctx.stroke(accentPass, with: .color(color.opacity(0.55)), style: StrokeStyle(lineWidth: max(0.85, lineWidth * 0.62), lineCap: .round))
+        }
+        .padding(-pad)
+        .allowsHitTesting(false)
+    }
+}
+
+struct ACWildCrossMark: View {
+    var color: Color = .ink
+    var seed: UInt32 = 0x31F8B207
+    var lineWidth: CGFloat = 1.5
+
+    var body: some View {
+        let pad: CGFloat = ceil(lineWidth + 3.0)
+        Canvas { ctx, size in
+            let w = size.width - pad * 2
+            let h = size.height - pad * 2
+            guard w > 2, h > 2 else { return }
+            ctx.translateBy(x: pad, y: pad)
+            var s = seed == 0 ? 0x31F8B207 : seed
+            func jitter(_ amp: CGFloat) -> CGFloat {
+                s = s &* 1664525 &+ 1013904223
+                return (CGFloat((s >> 16) & 0xFFFF) / 65535.0 - 0.5) * 2 * amp
+            }
+            var p = Path()
+            p.move(to: CGPoint(x: jitter(1.5), y: jitter(1.5)))
+            p.addQuadCurve(to: CGPoint(x: w + jitter(1.5), y: h + jitter(1.5)), control: CGPoint(x: w * 0.5 + jitter(2), y: h * 0.5 + jitter(2)))
+            p.move(to: CGPoint(x: w + jitter(1.5), y: jitter(1.5)))
+            p.addQuadCurve(to: CGPoint(x: jitter(1.5), y: h + jitter(1.5)), control: CGPoint(x: w * 0.5 + jitter(2), y: h * 0.5 + jitter(2)))
+            ctx.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, dash: [6, 4.5]))
+        }
+        .padding(-pad)
+        .allowsHitTesting(false)
     }
 }
 

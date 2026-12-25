@@ -67,6 +67,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         "搜索": ("Search", "Buscar"),
         "组件是 ACdian 自带的界面，像页面一样放进模块里，打开后直接使用，不是可编辑的正文。": ("Components are built-in ACdian views. Add one to a module like a page; it opens as a working view, not editable text.", "Los componentes son vistas integradas de ACdian. Añade uno a un módulo como una página; se abre como una vista, no como texto editable."),
         "未使用": ("Not in use", "Sin usar"),
+        "使用中": ("In use", "En uso"),
         "使用中 · %@": ("In use · %@", "En uso · %@"),
         "添加到模块…": ("Add to a module…", "Añadir a un módulo…"),
         "已添加": ("Added", "Añadidos"),

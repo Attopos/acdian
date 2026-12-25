@@ -1460,10 +1460,8 @@ struct StickerLibraryOverlay: View {
 
                 if let root {
                     if files.isEmpty {
-                        VStack(spacing:12) {
-                            Image(systemName:"sparkles.rectangle.stack")
-                                .font(.system(size:32,weight:.ultraLight))
-                                .foregroundStyle(accent.opacity(0.55))
+                        VStack(spacing:14) {
+                            ACCollageCutout(kind:.scissors,height:112)
                             Text(model.localized("把透明 PNG、胶片照或印章拖到这里"))
                                 .font(.editorial(14.5))
                                 .foregroundStyle(Color.ink.opacity(0.75))

@@ -289,49 +289,64 @@ struct IOSBookLibraryScreen: View {
 
 }
 
-private struct IOSPosterBinderClip: View {
+private struct IOSBookSpineGroove: View {
+    var width: CGFloat = 7
+
     var body: some View {
-        ZStack(alignment:.top) {
-            Capsule()
-                .strokeBorder(Color.ink.opacity(0.76),lineWidth:1.1)
-                .frame(width:10,height:10)
+        HStack(spacing:0) {
+            LinearGradient(
+                colors:[Color.black.opacity(0.24),Color.black.opacity(0.04)],
+                startPoint:.leading,
+                endPoint:.trailing
+            )
+            .frame(width:max(3,width - 2))
             Rectangle()
-                .fill(Color.ink)
-                .frame(width:16,height:7)
-                .overlay(alignment:.top) {
-                    Rectangle()
-                        .fill(Color.canvas.opacity(0.32))
-                        .frame(height:0.9)
-                        .padding(.top,1.2)
-                        .padding(.horizontal,1.5)
-                }
-                .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:0.9))
-                .shadow(color:.black.opacity(0.22),radius:1.5,y:1.2)
-                .padding(.top,7)
+                .fill(Color.black.opacity(0.32))
+                .frame(width:1.0)
+            Rectangle()
+                .fill(Color.white.opacity(0.20))
+                .frame(width:0.8)
         }
-        .frame(width:18,height:15)
+        .frame(width:width)
         .allowsHitTesting(false)
     }
 }
 
-private struct IOSPosterFoldCrease: View {
+private struct IOSBookPageBlockEdge: View {
+    var thickness: CGFloat = 5
+
+    var body: some View {
+        ZStack(alignment:.leading) {
+            Rectangle()
+                .fill(ACPalette.rawCotton)
+            LinearGradient(
+                colors:[Color.black.opacity(0.22),Color.clear],
+                startPoint:.leading,
+                endPoint:.trailing
+            )
+            .frame(width:2)
+            Canvas { ctx, size in
+                for x in stride(from:1.8,to:size.width - 0.6,by:1.5) {
+                    var p = Path()
+                    p.move(to:CGPoint(x:x,y:1))
+                    p.addLine(to:CGPoint(x:x,y:size.height - 1))
+                    ctx.stroke(p,with:.color(ACPalette.pureCarbon.opacity(0.18)),lineWidth:0.45)
+                }
+            }
+        }
+        .frame(width:thickness)
+        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.60),lineWidth:0.75))
+        .allowsHitTesting(false)
+    }
+}
+
+private struct IOSBookCoverPatina: View {
     let seed: UInt32
 
     var body: some View {
         Canvas { ctx, size in
             var s = seed == 0 ? 0x9E3779B9 : seed
-            let foldY = size.height * (0.48 + CGFloat(s & 0x1F) / 31.0 * 0.04)
-            var shadow = Path()
-            shadow.move(to:CGPoint(x:0,y:foldY))
-            shadow.addLine(to:CGPoint(x:size.width,y:foldY))
-            ctx.stroke(shadow,with:.color(Color.black.opacity(0.11)),lineWidth:1.0)
-
-            var highlight = Path()
-            highlight.move(to:CGPoint(x:0,y:foldY + 1.0))
-            highlight.addLine(to:CGPoint(x:size.width,y:foldY + 1.0))
-            ctx.stroke(highlight,with:.color(ACPalette.rawCotton.opacity(0.24)),lineWidth:0.8)
-
-            for _ in 0..<28 {
+            for _ in 0..<24 {
                 s = s &* 1664525 &+ 1013904223
                 let rx = CGFloat(s & 0xFFFF) / 65535.0 * size.width
                 s = s &* 1664525 &+ 1013904223
@@ -341,7 +356,7 @@ private struct IOSPosterFoldCrease: View {
                 let lightSpeck = ((s >> 8) & 1) == 0
                 ctx.fill(
                     Path(CGRect(x:rx,y:ry,width:rw,height:rw)),
-                    with:.color(lightSpeck ? ACPalette.rawCotton.opacity(0.15) : Color.black.opacity(0.08))
+                    with:.color(lightSpeck ? ACPalette.rawCotton.opacity(0.13) : Color.black.opacity(0.08))
                 )
             }
         }
@@ -356,8 +371,20 @@ private struct IOSBookGridCell: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        VStack(alignment:.leading,spacing:10) {
+        VStack(alignment:.leading,spacing:0) {
             IOSBookCoverTile(book:book,progressPercent:progressPercent,accent:accent,model:model)
+                .zIndex(2)
+            VStack(spacing:0) {
+                Rectangle()
+                    .fill(Color.ink.opacity(0.88))
+                    .frame(height:1.8)
+                Rectangle()
+                    .fill(Color.rail.opacity(0.85))
+                    .frame(height:3.5)
+            }
+            .shadow(color:.black.opacity(0.16),radius:3,x:0,y:2.5)
+            .padding(.bottom,14)
+            .zIndex(1)
             VStack(alignment:.leading,spacing:4) {
                 Text(book.title)
                     .font(.editorial(13.5,weight:.semibold))
@@ -408,75 +435,75 @@ private struct IOSBookCoverTile: View {
         return h
     }
 
-    private var restAngle: Double {
-        let angles: [Double] = [-1.1, 0.85, -0.65, 1.05, -0.9, 0.55, -1.0, 1.1]
-        return angles[Int(seed % UInt32(angles.count))]
-    }
-
     var body: some View {
         let displayedCover = cover ?? BookCovers.cached(for:book.bookID,fallbackRelativePath:book.relativePath)
+        let ribbonH: CGFloat = 10 + CGFloat(min(100,max(0,progressPercent))) / 100.0 * 6
         Button {
             model.openBook(book.relativePath)
         } label: {
-            ZStack(alignment:.top) {
+            ZStack(alignment:.bottomTrailing) {
+                if progressPercent > 0 {
+                    ACBookmarkRibbonShape(notchDepth:4)
+                        .fill(Color.acPink)
+                        .overlay(ACBookmarkRibbonShape(notchDepth:4).stroke(ACPalette.pureCarbon.opacity(0.70),lineWidth:0.75))
+                        .frame(width:6,height:ribbonH)
+                        .shadow(color:.black.opacity(0.24),radius:1.5,x:1,y:1.5)
+                        .offset(x:-14,y:ribbonH - 5)
+                        .zIndex(0)
+                }
+
                 Color.clear
-                    .aspectRatio(0.68,contentMode:.fit)
+                    .aspectRatio(0.70,contentMode:.fit)
                     .overlay {
-                        ZStack {
-                            ACPalette.rawCotton
-                            GeometryReader { geo in
-                                let w = max(1,geo.size.width - 7)
-                                let h = max(1,geo.size.height - 7)
-                                ZStack(alignment:.bottom) {
+                        GeometryReader { geo in
+                            let pageBlockW: CGFloat = 5
+                            let coverW = max(1,geo.size.width - pageBlockW)
+                            let coverH = geo.size.height
+                            HStack(alignment:.bottom,spacing:0) {
+                                ZStack(alignment:.leading) {
                                     Group {
                                         if let displayedCover {
                                             Image(uiImage:displayedCover)
                                                 .resizable()
                                                 .scaledToFill()
-                                                .frame(width:w,height:h)
+                                                .frame(width:coverW,height:coverH)
                                                 .clipped()
-                                                .saturation(0.90)
+                                                .saturation(0.92)
                                                 .contrast(1.03)
                                                 .overlay {
                                                     Rectangle()
-                                                        .fill(ACPalette.rawCotton.opacity(0.09))
+                                                        .fill(ACPalette.rawCotton.opacity(0.08))
                                                         .blendMode(.multiply)
                                                 }
                                         } else {
                                             fallbackCover
-                                                .frame(width:w,height:h)
+                                                .frame(width:coverW,height:coverH)
                                         }
                                     }
-                                    IOSPosterFoldCrease(seed:seed)
-                                    if progressPercent > 0 {
-                                        ZStack(alignment:.leading) {
-                                            Rectangle().fill(Color.black.opacity(0.34))
-                                            Rectangle()
-                                                .fill(Color.acPink)
-                                                .frame(width:w * CGFloat(min(100,max(0,progressPercent))) / 100.0)
-                                        }
-                                        .frame(height:2.5)
-                                    }
+                                    IOSBookSpineGroove(width:7)
+                                    IOSBookCoverPatina(seed:seed)
+                                    LinearGradient(
+                                        colors:[.clear,Color.black.opacity(0.14)],
+                                        startPoint:UnitPoint(x:0.5,y:0.82),
+                                        endPoint:.bottom
+                                    )
+                                    .allowsHitTesting(false)
                                 }
-                                .frame(width:w,height:h)
-                                .clipped()
-                                .position(x:geo.size.width / 2,y:geo.size.height / 2)
+                                .frame(width:coverW,height:coverH)
+                                .clipShape(Rectangle())
+                                .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.55),lineWidth:1))
+                                .zIndex(2)
+
+                                IOSBookPageBlockEdge(thickness:pageBlockW)
+                                    .frame(height:max(1,coverH - 5))
+                                    .padding(.bottom,1.5)
+                                    .zIndex(1)
                             }
-                            LinearGradient(
-                                colors:[.clear,Color.black.opacity(0.08)],
-                                startPoint:UnitPoint(x:0.5,y:0.84),
-                                endPoint:.bottom
-                            )
-                            .allowsHitTesting(false)
+                            .frame(width:geo.size.width,height:coverH,alignment:.bottomLeading)
                         }
                     }
-                    .clipShape(Rectangle())
-                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.38),lineWidth:1))
-                    .shadow(color:.black.opacity(0.18),radius:6,x:1,y:4)
-                    .padding(.top,10)
-                    .rotationEffect(.degrees(restAngle),anchor:.top)
-
-                IOSPosterBinderClip()
+                    .shadow(color:.black.opacity(0.22),radius:5,x:2,y:3)
+                    .zIndex(2)
             }
             .contentShape(Rectangle())
         }
@@ -517,7 +544,7 @@ private struct IOSBookCoverTile: View {
             HStack(spacing:0) {
                 Rectangle()
                     .fill(Color.ink.opacity(0.88))
-                    .frame(width:4)
+                    .frame(width:7)
                 VStack(alignment:.leading,spacing:6) {
                     HStack {
                         Spacer()
@@ -551,32 +578,43 @@ private struct IOSBookImportingCell: View {
     @State private var pulse = false
 
     var body: some View {
-        VStack(alignment:.leading,spacing:10) {
-            ZStack(alignment:.top) {
-                Color.clear
-                    .aspectRatio(0.68,contentMode:.fit)
-                    .overlay {
-                        Rectangle()
-                            .fill(Color.canvas.opacity(0.6))
-                            .overlay {
-                                VStack(spacing:6) {
-                                    Text("++")
-                                        .font(ACFont.tech(16,weight:.bold))
-                                        .foregroundStyle(Color.acPink.opacity(pulse ? 0.95 : 0.42))
-                                    Text("IMPORTING")
-                                        .font(ACFont.tech(8.5,weight:.bold))
-                                        .tracking(1.0)
-                                        .foregroundStyle(Color.ink.opacity(pulse ? 0.72 : 0.36))
+        VStack(alignment:.leading,spacing:0) {
+            Color.clear
+                .aspectRatio(0.70,contentMode:.fit)
+                .overlay {
+                    GeometryReader { geo in
+                        let pageBlockW: CGFloat = 5
+                        let coverW = max(1,geo.size.width - pageBlockW)
+                        let coverH = geo.size.height
+                        HStack(alignment:.bottom,spacing:0) {
+                            Rectangle()
+                                .fill(Color.canvas.opacity(0.6))
+                                .frame(width:coverW,height:coverH)
+                                .overlay {
+                                    VStack(spacing:6) {
+                                        Text("++")
+                                            .font(ACFont.tech(16,weight:.bold))
+                                            .foregroundStyle(Color.acPink.opacity(pulse ? 0.95 : 0.42))
+                                        Text("IMPORTING")
+                                            .font(ACFont.tech(8.5,weight:.bold))
+                                            .tracking(1.0)
+                                            .foregroundStyle(Color.ink.opacity(pulse ? 0.72 : 0.36))
+                                    }
                                 }
-                            }
-                            .overlay(
-                                Rectangle()
-                                    .strokeBorder(Color.ink.opacity(pulse ? 0.65 : 0.28),style:StrokeStyle(lineWidth:1.1,dash:[4,3]))
-                            )
+                                .overlay {
+                                    ACWildChalkFrame(color:pulse ? Color.acPink : Color.ink.opacity(0.38),seed:0x7B2E19A4,lineWidth:1.2,overshoot:3)
+                                }
+                            Rectangle()
+                                .fill(Color.ink.opacity(0.16))
+                                .frame(width:pageBlockW,height:max(1,coverH - 5))
+                                .padding(.bottom,1.5)
+                        }
                     }
-                    .padding(.top,10)
-                IOSPosterBinderClip()
-            }
+                }
+            Rectangle()
+                .fill(Color.ink.opacity(0.88))
+                .frame(height:1.8)
+                .padding(.bottom,10)
             Rectangle()
                 .fill(Color.ink.opacity(pulse ? 0.20 : 0.10))
                 .frame(height:10)
