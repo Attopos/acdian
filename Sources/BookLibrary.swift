@@ -1729,12 +1729,13 @@ struct BookLibraryPage: View {
                             let rows = shelfRows(from:filteredBooks,perRow:perRow)
                             let needExtraAddRow = searchText.isEmpty && !rows.isEmpty && (rows.last?.count ?? 0) >= perRow
                             let shelfCount = max(1,rows.count + (needExtraAddRow ? 1 : 0))
-                            VStack(spacing:40) {
+                            VStack(spacing:48) {
                                 ForEach(0..<shelfCount,id:\.self) { rowIndex in
                                     let rowBooks = rowIndex < rows.count ? rows[rowIndex] : []
                                     let showAddSlot = rowIndex == shelfCount - 1 && rowBooks.count < perRow && searchText.isEmpty
                                     BookshelfRow(
                                         books:rowBooks,
+                                        startIndex:rowIndex * perRow,
                                         progressByBookID:progressByBookID,
                                         perRow:perRow,
                                         showAddSlot:showAddSlot,
@@ -1750,7 +1751,8 @@ struct BookLibraryPage: View {
                                     )
                                 }
                             }
-                            .padding(.bottom,64)
+                            .padding(.top,8)
+                            .padding(.bottom,68)
                         }
                     }
                 }
@@ -1901,6 +1903,7 @@ private struct AddBookTicketButton: View {
 private struct BookshelfRow: View {
     @EnvironmentObject var model: AppModel
     let books: [BookItem]
+    let startIndex: Int
     let progressByBookID: [String:BookReadingProgress]
     let perRow: Int
     let showAddSlot: Bool
@@ -1913,72 +1916,164 @@ private struct BookshelfRow: View {
 
     var body: some View {
         VStack(spacing:0) {
-            HStack(alignment:.bottom,spacing:0) {
-                ForEach(0..<perRow,id:\.self) { idx in
-                    if idx > 0 { Spacer(minLength:24) }
-                    if idx < books.count {
-                        let book = books[idx]
-                        BookShelfVolume(
-                            book:book,
-                            progress:progressByBookID[book.bookID],
-                            accent:accent,
-                            onOpen:{ onOpen(book) },
-                            onReveal:{ onReveal(book) },
-                            onDelete:{ onDelete(book) }
-                        )
-                        .id(book.id)
-                    } else if idx == books.count && showAddSlot {
-                        AddBookSlot(accent:accent,action:onAdd)
-                    } else {
-                        Color.clear.frame(width:136,height:1)
-                    }
-                }
-            }
-            .padding(.horizontal,32)
-            .padding(.bottom,6)
-            .frame(minHeight:208,alignment:.bottom)
-            .zIndex(2)
-
-            shelfPlank
-                .zIndex(1)
-
-            if !books.isEmpty {
+            ZStack(alignment:.top) {
+                hangingWire
+                    .padding(.top,10)
+                    .zIndex(1)
                 HStack(alignment:.top,spacing:0) {
                     ForEach(0..<perRow,id:\.self) { idx in
-                        if idx > 0 { Spacer(minLength:24) }
+                        if idx > 0 { Spacer(minLength:26) }
                         if idx < books.count {
                             let book = books[idx]
-                            BookShelfCaption(
-                                book:book,
-                                progress:progressByBookID[book.bookID],
-                                accent:accent,
-                                onRename:{ newTitle in onRename(book,newTitle) }
-                            )
+                            VStack(alignment:.leading,spacing:14) {
+                                BookShelfVolume(
+                                    book:book,
+                                    catalogNumber:startIndex + idx + 1,
+                                    progress:progressByBookID[book.bookID],
+                                    accent:accent,
+                                    onOpen:{ onOpen(book) },
+                                    onReveal:{ onReveal(book) },
+                                    onDelete:{ onDelete(book) }
+                                )
+                                BookShelfCaption(
+                                    book:book,
+                                    catalogNumber:startIndex + idx + 1,
+                                    progress:progressByBookID[book.bookID],
+                                    accent:accent,
+                                    onRename:{ newTitle in onRename(book,newTitle) }
+                                )
+                            }
                             .id(book.id)
+                        } else if idx == books.count && showAddSlot {
+                            AddBookSlot(accent:accent,action:onAdd)
                         } else {
-                            Color.clear.frame(width:136,height:1)
+                            Color.clear.frame(width:142,height:1)
                         }
                     }
                 }
                 .padding(.horizontal,32)
-                .padding(.top,11)
+                .zIndex(2)
             }
         }
     }
 
-    private var shelfPlank: some View {
-        HStack(alignment:.center,spacing:8) {
-            ACCropMark(size:7,opacity:0.45)
-            VStack(spacing:2.5) {
+    private var hangingWire: some View {
+        HStack(alignment:.center,spacing:6) {
+            ACCropMark(size:8,opacity:0.52)
+            Rectangle()
+                .fill(Color.ink.opacity(0.85))
+                .frame(width:4,height:4)
+            ZStack {
                 Rectangle()
-                    .fill(Color.ink.opacity(0.88))
-                    .frame(height:2)
+                    .fill(Color.black.opacity(0.10))
+                    .frame(height:1)
+                    .offset(y:2)
                 Rectangle()
-                    .fill(Color.ink.opacity(0.35))
-                    .frame(height:0.75)
+                    .fill(Color.ink.opacity(0.74))
+                    .frame(height:1.25)
             }
-            ACCropMark(size:7,opacity:0.45)
+            Rectangle()
+                .fill(Color.ink.opacity(0.85))
+                .frame(width:4,height:4)
+            ACCropMark(size:8,opacity:0.52)
         }
+    }
+}
+
+private struct PosterBinderClip: View {
+    var accented: Bool = false
+
+    var body: some View {
+        ZStack(alignment:.top) {
+            Capsule()
+                .strokeBorder(Color.ink.opacity(0.75),lineWidth:1.15)
+                .frame(width:12,height:13)
+            VStack(spacing:0) {
+                Rectangle()
+                    .fill(accented ? Color.acPink : Color.ink)
+                    .frame(width:20,height:9)
+                    .overlay(alignment:.top) {
+                        Rectangle()
+                            .fill(Color.canvas.opacity(0.32))
+                            .frame(height:1)
+                            .padding(.top,1.5)
+                            .padding(.horizontal,2)
+                    }
+                    .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1))
+                    .shadow(color:.black.opacity(0.22),radius:1.5,y:1.5)
+            }
+            .padding(.top,9)
+        }
+        .frame(width:22,height:19)
+        .allowsHitTesting(false)
+    }
+}
+
+private struct WornPosterOverlay: View {
+    let seed: UInt32
+
+    var body: some View {
+        Canvas { ctx, size in
+            var s = seed == 0 ? 0x9E3779B9 : seed
+            let paperBone = Color(red:0.937,green:0.914,blue:0.863)
+
+            let foldY = size.height * (0.48 + CGFloat(s & 0x1F) / 31.0 * 0.05)
+            var foldShadow = Path()
+            foldShadow.move(to:CGPoint(x:0,y:foldY))
+            foldShadow.addLine(to:CGPoint(x:size.width,y:foldY))
+            ctx.stroke(foldShadow,with:.color(Color.black.opacity(0.11)),lineWidth:1.1)
+
+            var foldLight = Path()
+            foldLight.move(to:CGPoint(x:0,y:foldY + 1.1))
+            foldLight.addLine(to:CGPoint(x:size.width,y:foldY + 1.1))
+            ctx.stroke(foldLight,with:.color(paperBone.opacity(0.22)),lineWidth:0.85)
+
+            for _ in 0..<72 {
+                s = s &* 1664525 &+ 1013904223
+                let edge = Int((s >> 28) & 0x3)
+                s = s &* 1664525 &+ 1013904223
+                let t = CGFloat(s & 0xFFFF) / 65535.0
+                s = s &* 1664525 &+ 1013904223
+                let depth = CGFloat(s & 0xFF) / 255.0 * 4.2
+                let w = 0.8 + CGFloat((s >> 8) & 0xFF) / 255.0 * 2.4
+                let h = 0.7 + CGFloat((s >> 16) & 0xFF) / 255.0 * 1.4
+                let pt: CGPoint
+                switch edge {
+                case 0: pt = CGPoint(x:t * size.width,y:depth)
+                case 1: pt = CGPoint(x:t * size.width,y:size.height - depth - h)
+                case 2: pt = CGPoint(x:depth,y:t * size.height)
+                default: pt = CGPoint(x:size.width - depth - w,y:t * size.height)
+                }
+                ctx.fill(Path(CGRect(origin:pt,size:CGSize(width:w,height:h))),with:.color(paperBone.opacity(0.30)))
+            }
+
+            let corners: [CGPoint] = [
+                CGPoint(x:0,y:0),
+                CGPoint(x:size.width - 6,y:0),
+                CGPoint(x:0,y:size.height - 6),
+                CGPoint(x:size.width - 6,y:size.height - 6)
+            ]
+            for c in corners {
+                s = s &* 1664525 &+ 1013904223
+                let op = 0.14 + Double(s & 0xFF) / 255.0 * 0.16
+                ctx.fill(Path(CGRect(x:c.x,y:c.y,width:6,height:6)),with:.color(paperBone.opacity(op)))
+            }
+
+            for _ in 0..<56 {
+                s = s &* 1664525 &+ 1013904223
+                let rx = CGFloat(s & 0xFFFF) / 65535.0 * size.width
+                s = s &* 1664525 &+ 1013904223
+                let ry = CGFloat(s & 0xFFFF) / 65535.0 * size.height
+                s = s &* 1664525 &+ 1013904223
+                let rw = 0.6 + CGFloat(s & 0xFF) / 255.0 * 1.1
+                let lightSpeck = ((s >> 8) & 1) == 0
+                ctx.fill(
+                    Path(CGRect(x:rx,y:ry,width:rw,height:rw)),
+                    with:.color(lightSpeck ? paperBone.opacity(0.16) : Color.black.opacity(0.08))
+                )
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -1990,51 +2085,50 @@ private struct AddBookSlot: View {
 
     var body: some View {
         Button(action:action) {
-            VStack(spacing:10) {
-                if hovering {
-                    ACKnockoutStamp(text:"++",accent:true,size:14)
-                } else {
-                    Text("++")
-                        .font(ACFont.tech(20,weight:.bold))
-                        .foregroundStyle(Color.ink.opacity(0.45))
-                }
-                VStack(spacing:3) {
-                    Text("ADD VOLUME")
-                        .font(ACFont.tech(10,weight:.bold))
-                        .tracking(1.1)
-                        .foregroundStyle(hovering ? Color.canvas : Color.ink.opacity(0.64))
-                    Text(model.localized("放一本书"))
-                        .font(.editorial(11.5,weight:.medium))
-                        .foregroundStyle(hovering ? Color.canvas.opacity(0.72) : Color.ink.opacity(0.42))
-                }
-            }
-            .frame(width:136,height:196)
-            .background {
-                if hovering {
-                    ZStack {
-                        Color.ink
-                        ACWornInkOverlay(seed:0x41B9E205,opacity:0.12)
+            ZStack(alignment:.top) {
+                VStack(spacing:10) {
+                    if hovering {
+                        ACKnockoutStamp(text:"++",accent:true,size:14)
+                    } else {
+                        Text("++")
+                            .font(ACFont.tech(20,weight:.bold))
+                            .foregroundStyle(Color.ink.opacity(0.42))
                     }
-                } else {
-                    Color.clear
+                    VStack(spacing:3) {
+                        Text("HANG POSTER")
+                            .font(ACFont.tech(9.5,weight:.bold))
+                            .tracking(1.1)
+                            .foregroundStyle(hovering ? Color.canvas : Color.ink.opacity(0.62))
+                        Text(model.localized("放一本书"))
+                            .font(.editorial(11.5,weight:.medium))
+                            .foregroundStyle(hovering ? Color.canvas.opacity(0.72) : Color.ink.opacity(0.42))
+                    }
                 }
-            }
-            .overlay(
-                Rectangle()
-                    .strokeBorder(
-                        hovering ? Color.ink : Color.ink.opacity(0.35),
-                        style:hovering ? StrokeStyle(lineWidth:1.5) : StrokeStyle(lineWidth:1.2,dash:[5,4])
-                    )
-            )
-            .background {
-                if hovering {
+                .frame(width:142,height:202)
+                .background {
+                    if hovering {
+                        ZStack {
+                            Color.ink
+                            ACWornInkOverlay(seed:0x41B9E205,opacity:0.12)
+                        }
+                    } else {
+                        Color.canvas.opacity(0.35)
+                    }
+                }
+                .overlay(
                     Rectangle()
-                        .fill(Color.acPink)
-                        .offset(x:3.5,y:3.5)
-                }
+                        .strokeBorder(
+                            hovering ? Color.ink : Color.ink.opacity(0.34),
+                            style:hovering ? StrokeStyle(lineWidth:1.5) : StrokeStyle(lineWidth:1.2,dash:[5,4])
+                        )
+                )
+                .shadow(color:.black.opacity(hovering ? 0.22 : 0.05),radius:hovering ? 12 : 3,x:1,y:hovering ? 9 : 3)
+                .padding(.top,14)
+                .rotationEffect(.degrees(hovering ? 0 : 0.8),anchor:.top)
+                .scaleEffect(hovering ? 1.02 : 1,anchor:.top)
+                PosterBinderClip(accented:hovering)
             }
-            .offset(x:hovering ? -1.5 : 0,y:hovering ? -1.5 : 0)
-            .animation(ACMotion.gentle,value:hovering)
+            .animation(.spring(response:0.34,dampingFraction:0.74),value:hovering)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -2044,6 +2138,7 @@ private struct AddBookSlot: View {
 
 private struct BookShelfCaption: View {
     let book: BookItem
+    let catalogNumber: Int
     let progress: BookReadingProgress?
     let accent: Color
     let onRename: (String) -> Void
@@ -2057,6 +2152,16 @@ private struct BookShelfCaption: View {
             return Int((progress.overallFraction * 100).rounded())
         }()
         return VStack(alignment:.leading,spacing:4) {
+            HStack(spacing:6) {
+                Text(String(format:"NO.%02d",catalogNumber))
+                    .font(ACFont.tech(9,weight:.semibold))
+                    .tracking(0.8)
+                    .foregroundStyle(Color.ink.opacity(0.42))
+                if pct > 0 {
+                    ACKnockoutStamp(text:"\(pct)%",accent:true,size:8.5)
+                        .fixedSize()
+                }
+            }
             if editing {
                 TextField("",text:$draft)
                     .textFieldStyle(.plain)
@@ -2085,23 +2190,15 @@ private struct BookShelfCaption: View {
                         DispatchQueue.main.async { focused = true }
                     }
             }
-            if !book.author.isEmpty || pct > 0 {
-                HStack(alignment:.center,spacing:6) {
-                    if !book.author.isEmpty {
-                        Text(book.author)
-                            .font(ACFont.tech(10))
-                            .foregroundStyle(Color.ink.opacity(0.55))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                    if pct > 0 {
-                        ACKnockoutStamp(text:"\(pct)%",accent:true,size:9)
-                            .fixedSize()
-                    }
-                }
+            if !book.author.isEmpty {
+                Text(book.author)
+                    .font(ACFont.tech(10))
+                    .foregroundStyle(Color.ink.opacity(0.55))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
         }
-        .frame(width:136,alignment:.leading)
+        .frame(width:142,alignment:.leading)
     }
 
     private func commit() {
@@ -2121,6 +2218,7 @@ private struct BookShelfCaption: View {
 private struct BookShelfVolume: View {
     @EnvironmentObject var model: AppModel
     let book: BookItem
+    let catalogNumber: Int
     let progress: BookReadingProgress?
     let accent: Color
     let onOpen: () -> Void
@@ -2129,55 +2227,99 @@ private struct BookShelfVolume: View {
     @State private var cover: NSImage?
     @State private var hovering = false
 
-    private var coverWidth: CGFloat { 136 }
-    private var coverHeight: CGFloat { 196 }
+    private var posterWidth: CGFloat { 142 }
+    private var posterHeight: CGFloat { 202 }
+    private var posterMat: CGFloat { 4 }
+
+    private var seed: UInt32 {
+        var h: UInt32 = 2166136261
+        for byte in book.bookID.utf8 {
+            h ^= UInt32(byte)
+            h = h &* 16777619
+        }
+        return h
+    }
+
+    private var restAngle: Double {
+        let angles: [Double] = [-1.45, 0.95, -0.75, 1.35, -1.10, 0.70, -1.25, 1.15]
+        return angles[Int(seed % UInt32(angles.count))]
+    }
 
     var body: some View {
+        let posterPaper = Color(red:0.937,green:0.914,blue:0.863)
         Button(action:onOpen) {
-            ZStack(alignment:.bottom) {
-                Group {
-                    if let img = cover ?? BookCovers.cached(for:book.bookID,fallbackRelativePath:book.relativePath) {
-                        Image(nsImage:img)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width:coverWidth,height:coverHeight)
-                            .clipped()
-                    } else {
-                        fallbackCover
-                    }
-                }
-                .overlay(alignment:.topTrailing) {
-                    if hovering {
-                        ACKnockoutStamp(text:book.ext.uppercased(),accent:false,size:9)
-                            .padding(6)
+            ZStack(alignment:.top) {
+                ZStack(alignment:.bottom) {
+                    posterPaper
+                    ZStack(alignment:.bottom) {
+                        Group {
+                            if let img = cover ?? BookCovers.cached(for:book.bookID,fallbackRelativePath:book.relativePath) {
+                                Image(nsImage:img)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width:posterWidth - posterMat * 2,height:posterHeight - posterMat * 2)
+                                    .clipped()
+                                    .saturation(0.88)
+                                    .contrast(1.04)
+                                    .overlay {
+                                        Rectangle()
+                                            .fill(posterPaper.opacity(0.11))
+                                            .blendMode(.multiply)
+                                    }
+                            } else {
+                                fallbackCover
+                            }
+                        }
+                        WornPosterOverlay(seed:seed)
+                        if hovering {
+                            VStack {
+                                HStack {
+                                    Spacer()
+                                    ACKnockoutStamp(text:book.ext.uppercased(),accent:true,size:8.5)
+                                        .padding(5)
+                                }
+                                Spacer()
+                            }
                             .transition(.opacity)
-                    }
-                }
-                if let progress, progress.overallFraction > 0.005 {
-                    GeometryReader { geo in
-                        ZStack(alignment:.leading) {
-                            Rectangle().fill(Color.ink.opacity(0.30))
-                            Rectangle().fill(Color.acPink).frame(width:geo.size.width * progress.overallFraction)
+                        }
+                        if let progress, progress.overallFraction > 0.005 {
+                            GeometryReader { geo in
+                                ZStack(alignment:.leading) {
+                                    Rectangle().fill(Color.black.opacity(0.32))
+                                    Rectangle().fill(Color.acPink).frame(width:geo.size.width * progress.overallFraction)
+                                }
+                            }
+                            .frame(height:3)
                         }
                     }
-                    .frame(height:2.5)
+                    .frame(width:posterWidth - posterMat * 2,height:posterHeight - posterMat * 2)
+                    .padding(posterMat)
+                    LinearGradient(
+                        colors:[.clear,Color.black.opacity(0.09)],
+                        startPoint:UnitPoint(x:0.5,y:0.84),
+                        endPoint:.bottom
+                    )
+                    .allowsHitTesting(false)
                 }
-            }
-            .frame(width:coverWidth,height:coverHeight)
-            .clipShape(Rectangle())
-            .overlay(
-                Rectangle()
-                    .strokeBorder(hovering ? Color.ink : Color.ink.opacity(0.32),lineWidth:hovering ? 1.5 : 1)
-            )
-            .background {
-                if hovering {
+                .frame(width:posterWidth,height:posterHeight)
+                .clipShape(Rectangle())
+                .overlay(
                     Rectangle()
-                        .fill(Color.acPink)
-                        .offset(x:3.5,y:3.5)
-                }
+                        .strokeBorder(hovering ? Color.ink : Color.ink.opacity(0.38),lineWidth:hovering ? 1.5 : 1)
+                )
+                .shadow(
+                    color:.black.opacity(hovering ? 0.28 : 0.16),
+                    radius:hovering ? 14 : 6,
+                    x:hovering ? 2 : 1,
+                    y:hovering ? 12 : 5
+                )
+                .padding(.top,14)
+                .rotationEffect(.degrees(hovering ? 0 : restAngle),anchor:.top)
+                .scaleEffect(hovering ? 1.035 : 1,anchor:.top)
+
+                PosterBinderClip(accented:hovering)
             }
-            .offset(x:hovering ? -1.5 : 0,y:hovering ? -1.5 : 0)
-            .animation(ACMotion.gentle,value:hovering)
+            .animation(.spring(response:0.34,dampingFraction:0.72),value:hovering)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -2214,12 +2356,12 @@ private struct BookShelfVolume: View {
                         ACCropMark(size:7,opacity:0.42)
                     }
                     Text(book.title)
-                        .font(.editorial(14,weight:.bold))
+                        .font(.editorial(13.5,weight:.bold))
                         .foregroundStyle(Color.ink)
                         .lineLimit(4)
                     if !book.author.isEmpty {
                         Text(book.author)
-                            .font(ACFont.tech(10))
+                            .font(ACFont.tech(9.5))
                             .foregroundStyle(Color.ink.opacity(0.58))
                             .lineLimit(2)
                     }
@@ -2227,13 +2369,13 @@ private struct BookShelfVolume: View {
                     Rectangle()
                         .fill(Color.ink.opacity(0.24))
                         .frame(height:1)
-                    ACKnockoutStamp(text:book.ext.uppercased(),accent:false,size:9)
+                    ACKnockoutStamp(text:book.ext.uppercased(),accent:false,size:8.5)
                 }
-                .padding(.horizontal,11)
-                .padding(.vertical,12)
+                .padding(.horizontal,10)
+                .padding(.vertical,11)
             }
         }
-        .frame(width:coverWidth,height:coverHeight)
+        .frame(width:posterWidth - posterMat * 2,height:posterHeight - posterMat * 2)
     }
 }
 
