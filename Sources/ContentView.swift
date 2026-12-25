@@ -507,6 +507,7 @@ struct BrandMark: View {
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.openSettings) private var openSettings
+    @State private var dragSplitFraction: CGFloat? = nil
     private var stageKey: String {
         if model.selected != nil, !model.showingTrash, !model.showingMarket { return "page" }
         if model.showingTrash { return "trash" }
@@ -587,7 +588,7 @@ struct ContentView: View {
         }
         .background(PaperSurface()).tint(model.accentColor)
         .environment(\.locale,model.language.locale)
-        .frame(minWidth:max(560,floor((NSScreen.main?.visibleFrame.width ?? 1440) / 2)),minHeight:540)
+        .frame(minWidth:680,minHeight:540)
         .alert("ACdian",isPresented:Binding(get:{model.error != nil},set:{if !$0 { model.error = nil }})) { Button(model.localized("好"),role:.cancel) { model.error = nil } } message: { Text(model.error ?? "") }
     }
     private var pageColumns: some View {
@@ -595,7 +596,8 @@ struct ContentView: View {
             let available = geometry.size.width
             let split = model.splitEntry
             let least = min(320,available / 2)
-            let leftWidth = split == nil ? available : min(max(available * model.splitFraction,least),available - least)
+            let fraction = dragSplitFraction ?? model.splitFraction
+            let leftWidth = split == nil ? available : min(max(available * fraction,least),available - least)
             let order = split == nil ? ["main"] : model.splitOnLeft ? ["split","main"] : ["main","split"]
             HStack(spacing:0) {
                 ForEach(order,id:\.self) { side in
@@ -603,7 +605,7 @@ struct ContentView: View {
                     pageColumn(split,main:side == "main",atWindowEdge:left).frame(width:left ? leftWidth : max(0,available - leftWidth))
                 }
             }
-            .overlay(alignment:.topLeading) { if split != nil { SplitDivider(width:available,leftWidth:leftWidth).offset(x:leftWidth - 5) } }
+            .overlay(alignment:.topLeading) { if split != nil { SplitDivider(width:available,leftWidth:leftWidth,dragFraction:$dragSplitFraction).offset(x:leftWidth - 5) } }
         }
     }
     @ViewBuilder private func pageColumn(_ split: VaultEntry?, main: Bool, atWindowEdge: Bool) -> some View {
@@ -777,12 +779,12 @@ struct DraftTitleView: View {
     @FocusState private var titleFocused: Bool
     var body: some View {
         VStack(alignment:.leading,spacing:6) {
-            TextField("",text:$model.draftTitle,prompt:Text("New Page").foregroundColor(Color.primary.opacity(0.25)))
+            TextField("",text:$model.draftTitle,prompt:Text(model.localized("新建页面")).foregroundColor(Color.primary.opacity(0.25)))
                 .textFieldStyle(.plain)
                 .font(.system(size:model.fontSize * 2.125,weight:.bold,design:.serif))
                 .foregroundStyle(Color.ink)
                 .focused($titleFocused)
-                .accessibilityLabel("New Page")
+                .accessibilityLabel(model.localized("新建页面"))
                 .accessibilityIdentifier("draftTitle")
                 .onSubmit { titleFocused = false; model.editorFocus?() }
                 .onChange(of:titleFocused) { _,focused in if !focused { model.draftTitleEnded() } }
@@ -1387,7 +1389,7 @@ struct SettingsPanel: View {
                         else { baseURLProviders.insert(provider) }
                     }
                 } label: {
-                    Text("Base URL")
+                    Text(model.localized("接口地址"))
                         .font(.system(size:11.5))
                         .foregroundStyle(showBaseURL ? Color.acPink : .secondary)
                         .contentShape(Rectangle())
@@ -1400,7 +1402,7 @@ struct SettingsPanel: View {
 
             if showBaseURL {
                 HStack(spacing:10) {
-                    Text("Base URL")
+                    Text(model.localized("接口地址"))
                         .font(.system(size:11.5))
                         .foregroundStyle(.secondary)
                         .frame(width:56,alignment:.leading)
@@ -1548,7 +1550,7 @@ struct OutlineFloat: View {
     @State private var hovered: Int?
     @State private var closing: Task<Void,Never>?
     private struct Row { let index: Int; let title: String; let level: Int }
-    private var rows: [Row] { [Row(index:-1,title:title.isEmpty ? "New Page" : title,level:1)] + model.headings.enumerated().map { Row(index:$0.offset,title:$0.element.title,level:$0.element.level + 1) } }
+    private var rows: [Row] { [Row(index:-1,title:title.isEmpty ? model.localized("新建页面") : title,level:1)] + model.headings.enumerated().map { Row(index:$0.offset,title:$0.element.title,level:$0.element.level + 1) } }
     var body: some View {
         Group { if open { panel } else { rail } }
             .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:onLeft ? .topLeading : .topTrailing)

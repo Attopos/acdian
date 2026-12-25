@@ -106,6 +106,10 @@ private struct RoadmapKey: CodingKey {
 private extension KeyedDecodingContainer where Key == RoadmapKey {
     func string(_ key: String, _ fallback: String = "") -> String { (try? decodeIfPresent(String.self,forKey:RoadmapKey(key))) ?? fallback }
     func number(_ key: String) -> Double? { (try? decodeIfPresent(Double.self,forKey:RoadmapKey(key))) ?? nil }
+    func safeInt(_ key: String, _ fallback: Int = 0) -> Int {
+        guard let raw = number(key), raw.isFinite else { return fallback }
+        return Int(min(100_000.0, max(-100_000.0, raw)))
+    }
     func list<T: Decodable>(_ key: String, of type: T.Type) -> [T] {
         guard var values = try? nestedUnkeyedContainer(forKey:RoadmapKey(key)) else { return [] }
         var result: [T] = []
@@ -123,7 +127,7 @@ extension RoadmapDomain {
         let named = values.string("color","graphite")
         color = ModuleStore.colors.contains(named) ? named : "graphite"
         glyph = (try? values.decodeIfPresent(String.self,forKey:RoadmapKey("glyph"))) ?? nil
-        order = Int(values.number("order") ?? 0)
+        order = values.safeInt("order",0)
         subtitle = (try? values.decodeIfPresent(String.self,forKey:RoadmapKey("subtitle"))) ?? nil
         flow = (try? values.decodeIfPresent(String.self,forKey:RoadmapKey("flow"))) ?? nil
         diagram = (try? values.decodeIfPresent(RoadmapDiagram.self,forKey:RoadmapKey("diagram"))) ?? nil
@@ -142,7 +146,7 @@ extension RoadmapNode {
         id = try values.decode(String.self,forKey:RoadmapKey("id"))
         guard !id.isEmpty else { throw DecodingError.dataCorrupted(.init(codingPath:decoder.codingPath,debugDescription:"empty id")) }
         title = values.string("title",id); domain = values.string("domain")
-        level = min(3,max(0,Int(values.number("level") ?? 0)))
+        level = min(3,max(0,values.safeInt("level",0)))
         pages = values.list("pages",of:String.self); summary = values.string("summary")
         keyPoints = values.list("keyPoints",of:RoadmapPoint.self)
         x = values.number("x"); y = values.number("y")
@@ -170,7 +174,7 @@ extension RoadmapDocument {
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy:RoadmapKey.self)
         component = try values.decode(String.self,forKey:RoadmapKey("component"))
-        source = values.string("source"); version = Int(values.number("version") ?? 1)
+        source = values.string("source"); version = values.safeInt("version",1)
         title = (try? values.decodeIfPresent(String.self,forKey:RoadmapKey("title"))) ?? nil
         flows = values.list("flows",of:RoadmapFlow.self)
         domains = values.list("domains",of:RoadmapDomain.self); nodes = values.list("nodes",of:RoadmapNode.self); edges = values.list("edges",of:RoadmapEdge.self)
@@ -207,11 +211,17 @@ extension MetadataMerge {
         guard let disk else { return cleaned(result,now:now) }
         result.removed = local.removed.merging(disk.removed) { max($0,$1) }
         var nodes = disk.nodes, nodeAt = Dictionary(disk.nodes.enumerated().map { ($0.element.id,$0.offset) },uniquingKeysWith: { first,_ in first })
-        for node in local.nodes {
+        for var node in local.nodes {
+            if local.removed["node:" + node.id] == nil, let rem = result.removed["node:" + node.id], node.updated >= rem {
+                node.updated = max(node.updated,rem + 0.001)
+            }
             if let i = nodeAt[node.id] { if node.updated >= nodes[i].updated { nodes[i] = node } } else { nodeAt[node.id] = nodes.count; nodes.append(node) }
         }
         var edges = disk.edges, edgeAt = Dictionary(disk.edges.enumerated().map { ($0.element.id,$0.offset) },uniquingKeysWith: { first,_ in first })
-        for edge in local.edges {
+        for var edge in local.edges {
+            if local.removed["edge:" + edge.id] == nil, let rem = result.removed["edge:" + edge.id], edge.updated >= rem {
+                edge.updated = max(edge.updated,rem + 0.001)
+            }
             if let i = edgeAt[edge.id] { if edge.updated >= edges[i].updated { edges[i] = edge } } else { edgeAt[edge.id] = edges.count; edges.append(edge) }
         }
         result.nodes = nodes; result.edges = edges
@@ -437,21 +447,38 @@ extension AppModel {
             var object: [String: Any] = ["component":ComponentKind.roadmap.rawValue]
             object["nodes"] = value["nodes"] as? [Any] ?? []; object["edges"] = value["edges"] as? [Any] ?? []; object["removed"] = value["removed"] as? [String: Any] ?? [:]
             guard JSONSerialization.isValidJSONObject(object), let data = try? JSONSerialization.data(withJSONObject:object), let change = RoadmapDocument.decode(data) else { return false }
-            return saveRoadmap(file,nodes:change.nodes,edges:change.edges,removed:change.removed) != nil
+            let before = RoadmapDocument.read(file.url)
+            guard let merged = saveRoadmap(file,nodes:change.nodes,edges:change.edges,removed:change.removed) else { return false }
+            let mergedNodes = Dictionary(merged.nodes.map { ($0.id,$0) },uniquingKeysWith: { _, last in last })
+            let mergedEdges = Dictionary(merged.edges.map { ($0.id,$0) },uniquingKeysWith: { _, last in last })
+            let diverged = change.nodes.contains { mergedNodes[$0.id] != $0 }
+                || change.edges.contains { mergedEdges[$0.id] != $0 }
+                || change.removed.keys.contains { key in
+                    if key.hasPrefix("node:") { return mergedNodes[String(key.dropFirst(5))] != nil }
+                    if key.hasPrefix("edge:") { return mergedEdges[String(key.dropFirst(5))] != nil }
+                    return false
+                }
+                || (before != nil && merged == before && (!change.nodes.isEmpty || !change.edges.isEmpty || !change.removed.isEmpty))
+            return !diverged
         }
         if type == "newPage", let id = value["id"] as? String { return newRoadmapPage(file,node:id,title:value["title"] as? String ?? "") != nil }
-        if type == "panelWidth", let fraction = value["fraction"] as? Double { UserDefaults.standard.set(fraction,forKey:"roadmapPanel") }
-        if type == "viewChanged", let x = value["x"] as? Double, let y = value["y"] as? Double, let k = value["k"] as? Double {
+        if type == "panelWidth", let fraction = value["fraction"] as? Double, fraction.isFinite { UserDefaults.standard.set(fraction,forKey:"roadmapPanel") }
+        if type == "viewChanged", let x = value["x"] as? Double, let y = value["y"] as? Double, let k = value["k"] as? Double,
+           x.isFinite, y.isFinite, k.isFinite, k > 0 {
             var saved = [x,y,k]
-            if let w = value["w"] as? Double, let h = value["h"] as? Double, w > 0, h > 0 { saved += [w,h] }
+            if let w = value["w"] as? Double, let h = value["h"] as? Double, w.isFinite, h.isFinite, w > 0, h > 0 { saved += [w,h] }
             UserDefaults.standard.set(saved,forKey:"roadmapView2:" + file.relativePath)
         }
         return false
     }
     func roadmapView(_ file: VaultEntry) -> [String: Double]? {
-        guard let saved = UserDefaults.standard.array(forKey:"roadmapView2:" + file.relativePath) as? [Double], saved.count == 3 || saved.count == 5 else { return nil }
+        guard let saved = UserDefaults.standard.array(forKey:"roadmapView2:" + file.relativePath) as? [Double],
+              saved.count == 3 || saved.count == 5,
+              saved[0].isFinite, saved[1].isFinite, saved[2].isFinite, saved[2] > 0 else { return nil }
         var view = ["x":saved[0],"y":saved[1],"k":saved[2]]
-        if saved.count == 5 { view["w"] = saved[3]; view["h"] = saved[4] }
+        if saved.count == 5, saved[3].isFinite, saved[4].isFinite, saved[3] > 0, saved[4] > 0 {
+            view["w"] = saved[3]; view["h"] = saved[4]
+        }
         return view
     }
 }

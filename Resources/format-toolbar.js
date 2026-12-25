@@ -122,12 +122,16 @@ function markerPositions(spans) {
 }
 function segmentActive(state,segment,kind) {
   const own=segment.spans.filter(span=>span.kind===kind),markers=markerPositions(own);
+  const codeSpans=kind==='code'?[]:segment.spans.filter(span=>span.kind==='code');
   const text=state.doc.sliceString(segment.from,segment.to);
+  let checked=false;
   for(let pos=segment.from;pos<segment.to;pos++) {
     if(markers.has(pos)||/\s/.test(text[pos-segment.from]))continue;
+    if(codeSpans.some(span=>pos>=span.from&&pos<span.to))continue;
+    checked=true;
     if(!own.some(span=>pos>=span.bodyFrom&&pos<span.bodyTo))return false;
   }
-  return true;
+  return checked;
 }
 export function formatActive(state,kind,cachedSegments=null) {
   const range=state.selection.main;if(range.empty)return false;
@@ -144,11 +148,13 @@ function rewrite(state,segment,kind,on) {
   const strip=[...own];
   if(kind==='code'&&on)strip.push(...segment.spans.filter(span=>['bold','italic','strike','highlight'].includes(span.kind)&&span.from>=segment.from&&span.to<=segment.to));
   const from=Math.min(segment.from,...own.map(span=>span.from)),to=Math.max(segment.to,...own.map(span=>span.to));
-  const markers=markerPositions(strip),otherMarkers=markerPositions(segment.spans.filter(span=>!strip.includes(span))),chars=[];
+  const otherSpans=segment.spans.filter(span=>!strip.includes(span));
+  const markers=markerPositions(strip),otherMarkers=markerPositions(otherSpans),chars=[];
+  const inCodeSpan=kind==='code'?()=>false:pos=>otherSpans.some(span=>span.kind==='code'&&pos>=span.from&&pos<span.to);
   for(let pos=from;pos<to;pos++) {
     if(markers.has(pos))continue;
     const selected=pos>=segment.from&&pos<segment.to;
-    const isOther=otherMarkers.has(pos);
+    const isOther=otherMarkers.has(pos)||inCodeSpan(pos);
     chars.push({text:state.doc.sliceString(pos,pos+1),selected,isOther,on:isOther?false:(selected?on:own.some(span=>pos>=span.bodyFrom&&pos<span.bodyTo))});
   }
   let insert='',selFrom=null,selTo=null;
@@ -303,62 +309,67 @@ function blockAllowed(state) {
   }
   return true;
 }
+export function blockSpec(state,id,toggle=false) {
+  if(state.readOnly||!blockAllowed(state))return null;
+  let {first,last}=blockLines(state);
+  const current=new Set();
+  for(let n=first.number;n<=last.number;n++){const line=state.doc.line(n);if(line.text.trim()||first===last)current.add(currentBlock(state,line.from));}
+  if(current.size===1&&current.has(id)){if(!toggle)return null;id='text';}
+  const fences=new Set();
+  for(const pos of [first.from,last.from]) {
+    const fence=nodeAround(state,pos+Math.min(state.doc.lineAt(pos).length,1),['FencedCode']);
+    if(fence){first=state.doc.lineAt(Math.min(first.from,fence.from));last=state.doc.lineAt(Math.max(last.from,fence.to));}
+  }
+  treeAt(state,last.to).iterate({from:first.from,to:last.to,enter(node){
+    if(node.name!=='FencedCode')return;
+    const open=state.doc.lineAt(node.from).number,close=state.doc.lineAt(node.to).number;
+    fences.add(open);
+    if(node.node.lastChild?.name==='CodeMark'&&close>open)fences.add(close);
+    return false;
+  }});
+  const rows=[];
+  for(let n=first.number;n<=last.number;n++) {
+    const line=state.doc.line(n);
+    if(fences.has(n))continue;
+    if(lineInCode(state,line)){rows.push({line,indent:'',content:line.text,cut:0});continue;}
+    let text=line.text,cut=0;const indent=/^[ \t]*/.exec(text)[0];
+    const header=calloutHeader.exec(text);
+    if(header&&!text.slice(header[0].length).trim()&&id!=='callout')continue;
+    for(let match;(match=blockPrefix.exec(text))&&match[0].length;){cut+=match[0].length;text=text.slice(match[0].length);}
+    rows.push({line,indent,content:text,cut});
+  }
+  const single=first.number===last.number||rows.length===1;
+  let number=1;
+  if(id==='number'&&first.number>1){const before=/^([ \t]*)(\d+)[.)][ \t]/.exec(state.doc.line(first.number-1).text);if(before&&before[1]===(rows[0]?.indent||''))number=Number(before[2])+1;}
+  const prefixFor=row=>{
+    if(!row.content.trim()&&!single&&id!=='code')return '';
+    if(/^h[1-4]$/.test(id))return '#'.repeat(Number(id[1]))+' ';
+    return {text:'',code:'',quote:'> ',callout:'> ',todo:row.indent+'- [ ] ',bullet:row.indent+'- ',number:row.indent+(number++)+'. '}[id];
+  };
+  let insert='';const starts=new Map();
+  if(id==='code')insert+='```\n';
+  rows.forEach((row,index)=>{
+    if(index)insert+='\n';
+    const prefix=id==='callout'&&!index?newCallout:prefixFor(row);insert+=prefix;
+    starts.set(row.line.number,{at:insert.length,cut:row.cut});insert+=row.content;
+  });
+  if(id==='code')insert+='\n```';
+  const map=pos=>{
+    const line=state.doc.lineAt(pos),start=starts.get(line.number);
+    if(start)return first.from+start.at+Math.max(0,pos-line.from-start.cut);
+    const after=[...starts.entries()].find(([n])=>n>line.number);
+    return first.from+(after?after[1].at:insert.length);
+  };
+  const range=state.selection.main;
+  return {changes:{from:first.from,to:last.to,insert},selection:EditorSelection.range(map(range.anchor),map(range.head))};
+}
 export function setBlock(id,toggle=false) {
   return view=>{
     const {state}=view;
     if(state.readOnly)return false;
-    if(!blockAllowed(state))return true;
-    let {first,last}=blockLines(state);
-    const current=new Set();
-    for(let n=first.number;n<=last.number;n++){const line=state.doc.line(n);if(line.text.trim()||first===last)current.add(currentBlock(state,line.from));}
-    if(current.size===1&&current.has(id)){if(!toggle)return true;id='text';}
-    const fences=new Set();
-    for(const pos of [first.from,last.from]) {
-      const fence=nodeAround(state,pos+Math.min(state.doc.lineAt(pos).length,1),['FencedCode']);
-      if(fence){first=state.doc.lineAt(Math.min(first.from,fence.from));last=state.doc.lineAt(Math.max(last.from,fence.to));}
-    }
-    treeAt(state,last.to).iterate({from:first.from,to:last.to,enter(node){
-      if(node.name!=='FencedCode')return;
-      const open=state.doc.lineAt(node.from).number,close=state.doc.lineAt(node.to).number;
-      fences.add(open);
-      if(node.node.lastChild?.name==='CodeMark'&&close>open)fences.add(close);
-      return false;
-    }});
-    const rows=[];
-    for(let n=first.number;n<=last.number;n++) {
-      const line=state.doc.line(n);
-      if(fences.has(n))continue;
-      if(lineInCode(state,line)){rows.push({line,indent:'',content:line.text,cut:0});continue;}
-      let text=line.text,cut=0;const indent=/^[ \t]*/.exec(text)[0];
-      const header=calloutHeader.exec(text);
-      if(header&&!text.slice(header[0].length).trim()&&id!=='callout')continue;
-      for(let match;(match=blockPrefix.exec(text))&&match[0].length;){cut+=match[0].length;text=text.slice(match[0].length);}
-      rows.push({line,indent,content:text,cut});
-    }
-    const single=first.number===last.number||rows.length===1;
-    let number=1;
-    if(id==='number'&&first.number>1){const before=/^([ \t]*)(\d+)[.)][ \t]/.exec(state.doc.line(first.number-1).text);if(before&&before[1]===(rows[0]?.indent||''))number=Number(before[2])+1;}
-    const prefixFor=row=>{
-      if(!row.content.trim()&&!single&&id!=='code')return '';
-      if(/^h[1-4]$/.test(id))return '#'.repeat(Number(id[1]))+' ';
-      return {text:'',code:'',quote:'> ',callout:'> ',todo:row.indent+'- [ ] ',bullet:row.indent+'- ',number:row.indent+(number++)+'. '}[id];
-    };
-    let insert='';const starts=new Map();
-    if(id==='code')insert+='```\n';
-    rows.forEach((row,index)=>{
-      if(index)insert+='\n';
-      const prefix=id==='callout'&&!index?newCallout:prefixFor(row);insert+=prefix;
-      starts.set(row.line.number,{at:insert.length,cut:row.cut});insert+=row.content;
-    });
-    if(id==='code')insert+='\n```';
-    const map=pos=>{
-      const line=state.doc.lineAt(pos),start=starts.get(line.number);
-      if(start)return first.from+start.at+Math.max(0,pos-line.from-start.cut);
-      const after=[...starts.entries()].find(([n])=>n>line.number);
-      return first.from+(after?after[1].at:insert.length);
-    };
-    const range=state.selection.main;
-    view.dispatch({changes:{from:first.from,to:last.to,insert},selection:EditorSelection.range(map(range.anchor),map(range.head)),userEvent:'input.format',...historyStep});
+    const spec=blockSpec(state,id,toggle);
+    if(!spec)return true;
+    view.dispatch({...spec,userEvent:'input.format',...historyStep});
     return true;
   };
 }
@@ -470,8 +481,9 @@ function createToolbar(view) {
   let mode=null,language=null;
   const render=()=>{
     const {state}=view,value=state.field(toolbarState),strings=uiMessages(state);
-    const range=state.selection.main,block=currentBlock(state,range.from),allowed=blockAllowed(state);
+    const range=state.selection.main,block=currentBlock(state,range.from);
     const largeSelection=state.doc.lineAt(range.to).number-state.doc.lineAt(range.from).number>200||range.to-range.from>50_000;
+    const allowed=!largeSelection&&blockAllowed(state);
     const cachedSegments=largeSelection?[]:segments(state,range.from,range.to);
     dom.setAttribute('aria-label',strings.formatToolbar);
     blockButton.hidden=separator.hidden=!allowed;
@@ -513,7 +525,10 @@ const focusTracker=ViewPlugin.fromClass(class {
   constructor(view) {
     this.view=view;
     this.up=()=>{if(view.state.field(toolbarState).pointer)view.dispatch({effects:setPointer.of(false)});};
-    view.dom.ownerDocument.defaultView.addEventListener('mouseup',this.up);
+    const win=view.dom.ownerDocument.defaultView;
+    win.addEventListener('mouseup',this.up);
+    win.addEventListener('blur',this.up);
+    win.addEventListener('pointercancel',this.up);
     this.sync();
   }
   update(update){if(update.focusChanged)this.sync();}
@@ -524,7 +539,13 @@ const focusTracker=ViewPlugin.fromClass(class {
       view.dispatch({effects:setFocus.of(view.hasFocus)});
     });
   }
-  destroy(){this.destroyed=true;this.view.dom.ownerDocument.defaultView.removeEventListener('mouseup',this.up);}
+  destroy(){
+    this.destroyed=true;
+    const win=this.view.dom.ownerDocument.defaultView;
+    win.removeEventListener('mouseup',this.up);
+    win.removeEventListener('blur',this.up);
+    win.removeEventListener('pointercancel',this.up);
+  }
 });
 
 export function formatToolbar() {return [

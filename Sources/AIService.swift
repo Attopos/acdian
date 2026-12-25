@@ -5,6 +5,13 @@ import AppKit
 #endif
 
 enum AIKeychain {
+    private static let cacheLock = NSLock()
+    private static var memoryCache: [String: String] = [:]
+
+    private static func cacheKey(named: String, vaultRoot: URL?) -> String {
+        named + "|" + (vaultRoot?.path ?? "")
+    }
+
     private static func localFileURL(named: String) -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
@@ -29,59 +36,126 @@ enum AIKeychain {
         return nil
     }
 
-    private static func readKey(at url: URL) -> String {
+    private static func readKeyRecord(at url: URL, coordinated: Bool) -> (text: String, modified: Date)? {
         let fm = FileManager.default
+        let placeholder = url.deletingLastPathComponent().appendingPathComponent("." + url.lastPathComponent + ".icloud")
         if !fm.fileExists(atPath: url.path) {
-            let placeholder = url.deletingLastPathComponent().appendingPathComponent("." + url.lastPathComponent + ".icloud")
             if fm.fileExists(atPath: placeholder.path) {
                 try? fm.startDownloadingUbiquitousItem(at: url)
             }
-            return ""
+            return nil
+        }
+        if coordinated {
+            var coordError: NSError?
+            var result: (String, Date)?
+            NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: url, options: [], error: &coordError) { actual in
+                guard let data = try? Data(contentsOf: actual),
+                      let text = String(data: data, encoding: .utf8) else { return }
+                let mtime = (try? actual.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                result = (text.trimmingCharacters(in: .whitespacesAndNewlines), mtime)
+            }
+            return result
         }
         guard let data = try? Data(contentsOf: url),
-              let text = String(data: data, encoding: .utf8) else { return "" }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+              let text = String(data: data, encoding: .utf8) else { return nil }
+        let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+        return (text.trimmingCharacters(in: .whitespacesAndNewlines), mtime)
     }
 
-    private static func writeKey(_ trimmed: String, to url: URL) {
+    private static func writeKey(_ trimmed: String, to url: URL, coordinated: Bool) {
         let fm = FileManager.default
-        if trimmed.isEmpty {
-            try? fm.removeItem(at: url)
-            return
-        }
         let dir = url.deletingLastPathComponent()
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        if let data = trimmed.data(using: .utf8) {
-            try? data.write(to: url, options: .atomic)
-            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        let data = Data(trimmed.utf8)
+        if coordinated {
+            var coordError: NSError?
+            NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: .forReplacing, error: &coordError) { target in
+                try? data.write(to: target, options: .atomic)
+                try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
+            }
+            return
         }
+        try? data.write(to: url, options: .atomic)
+        try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
+    static func invalidateCache() {
+        cacheLock.lock()
+        memoryCache.removeAll()
+        cacheLock.unlock()
     }
 
     static func load(named: String = "ai-key", vaultRoot: URL? = nil) -> String {
+        let key = cacheKey(named: named, vaultRoot: vaultRoot)
+        cacheLock.lock()
+        if let hit = memoryCache[key] {
+            cacheLock.unlock()
+            return hit
+        }
+        cacheLock.unlock()
+
         let localURL = localFileURL(named: named)
-        let local = readKey(at: localURL)
-        if !local.isEmpty {
-            if let cloud = cloudFileURL(named: named, vaultRoot: vaultRoot), !FileManager.default.fileExists(atPath: cloud.path) {
-                writeKey(local, to: cloud)
+        let localRec = readKeyRecord(at: localURL, coordinated: false)
+        let cloudURL = cloudFileURL(named: named, vaultRoot: vaultRoot)
+        let cloudRec = cloudURL.flatMap { readKeyRecord(at: $0, coordinated: true) }
+
+        let resolved: String
+        if let local = localRec, let cloud = cloudRec {
+            if cloud.modified > local.modified {
+                if cloud.text != local.text {
+                    writeKey(cloud.text, to: localURL, coordinated: false)
+                }
+                resolved = cloud.text
+            } else if local.modified > cloud.modified {
+                if local.text != cloud.text, let cloudURL {
+                    writeKey(local.text, to: cloudURL, coordinated: true)
+                }
+                resolved = local.text
+            } else {
+                resolved = local.text.isEmpty ? cloud.text : local.text
             }
-            return local
-        }
-        if let cloud = cloudFileURL(named: named, vaultRoot: vaultRoot) {
-            let synced = readKey(at: cloud)
-            if !synced.isEmpty {
-                writeKey(synced, to: localURL)
-                return synced
+        } else if let local = localRec {
+            if !local.text.isEmpty, let cloudURL {
+                let placeholder = cloudURL.deletingLastPathComponent().appendingPathComponent("." + cloudURL.lastPathComponent + ".icloud")
+                if !FileManager.default.fileExists(atPath: placeholder.path) {
+                    writeKey(local.text, to: cloudURL, coordinated: true)
+                }
             }
+            resolved = local.text
+        } else if let cloud = cloudRec {
+            writeKey(cloud.text, to: localURL, coordinated: false)
+            resolved = cloud.text
+        } else {
+            resolved = ""
         }
-        return ""
+
+        let cloudPlaceholderExists: Bool = {
+            guard let cloudURL else { return false }
+            let placeholder = cloudURL.deletingLastPathComponent().appendingPathComponent("." + cloudURL.lastPathComponent + ".icloud")
+            return FileManager.default.fileExists(atPath: placeholder.path)
+        }()
+        if !cloudPlaceholderExists && !(resolved.isEmpty && cloudURL != nil) {
+            cacheLock.lock()
+            memoryCache[key] = resolved
+            cacheLock.unlock()
+        }
+        return resolved
     }
 
     static func save(_ value: String, named: String = "ai-key", vaultRoot: URL? = nil) {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        writeKey(trimmed, to: localFileURL(named: named))
+        writeKey(trimmed, to: localFileURL(named: named), coordinated: false)
         if let cloud = cloudFileURL(named: named, vaultRoot: vaultRoot) {
-            writeKey(trimmed, to: cloud)
+            writeKey(trimmed, to: cloud, coordinated: true)
         }
+        let prefix = named + "|"
+        let key = cacheKey(named: named, vaultRoot: vaultRoot)
+        cacheLock.lock()
+        for existing in memoryCache.keys where existing.hasPrefix(prefix) {
+            memoryCache.removeValue(forKey: existing)
+        }
+        memoryCache[key] = trimmed
+        cacheLock.unlock()
     }
 }
 
@@ -110,9 +184,14 @@ struct AIConfig {
         var clean = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if clean.isEmpty { clean = Self.defaultBaseURL }
         while clean.hasSuffix("/") { clean.removeLast() }
-        if clean.hasSuffix("/chat/completions") { return URL(string: clean) }
-        if clean.hasSuffix("/v1") { return URL(string: clean + "/chat/completions") }
-        return URL(string: clean + "/v1/chat/completions")
+        let full: String
+        if clean.hasSuffix("/chat/completions") { full = clean }
+        else if clean.hasSuffix("/v1") { full = clean + "/chat/completions" }
+        else { full = clean + "/v1/chat/completions" }
+        guard let url = URL(string: full),
+              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = url.host, !host.isEmpty else { return nil }
+        return url
     }
 }
 
@@ -222,7 +301,7 @@ enum AIService {
             let text = String(data: data, encoding: .utf8) ?? ""
             throw AIServiceError.httpError(status, String(text.prefix(240)))
         }
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String:Any],
+        guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any],
               let choices = json["choices"] as? [[String:Any]],
               let message = choices.first?["message"] as? [String:Any],
               let rawContent = message["content"] as? String else {
@@ -248,6 +327,19 @@ enum AIService {
     static let defaultGeminiBaseURL = "https://generativelanguage.googleapis.com"
     static let defaultGeminiModel = "gemini-3.8-flash"
 
+    private static func geminiEndpointURL(baseURL: String, model: String) -> URL? {
+        var cleanBase = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleanBase.isEmpty { cleanBase = defaultGeminiBaseURL }
+        while cleanBase.hasSuffix("/") { cleanBase.removeLast() }
+        let cleanModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let targetModel = cleanModel.isEmpty ? defaultGeminiModel : cleanModel
+        guard let encodedModel = targetModel.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+              let url = URL(string: "\(cleanBase)/v1beta/models/\(encodedModel):generateContent"),
+              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = url.host, !host.isEmpty else { return nil }
+        return url
+    }
+
     static func transcribeAudioWithGemini(
         apiKey: String,
         model: String = defaultGeminiModel,
@@ -258,12 +350,7 @@ enum AIService {
     ) async throws -> String {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw AIServiceError.missingKey }
-        var cleanBase = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        if cleanBase.isEmpty { cleanBase = defaultGeminiBaseURL }
-        while cleanBase.hasSuffix("/") { cleanBase.removeLast() }
-        let cleanModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        let targetModel = cleanModel.isEmpty ? defaultGeminiModel : cleanModel
-        guard let url = URL(string: "\(cleanBase)/v1beta/models/\(targetModel):generateContent") else {
+        guard let url = geminiEndpointURL(baseURL: baseURL, model: model) else {
             throw AIServiceError.invalidURL
         }
         let instruction = (prompt?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
@@ -280,7 +367,7 @@ enum AIService {
         ]
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.timeoutInterval = 30
+        request.timeoutInterval = 90
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
@@ -292,7 +379,7 @@ enum AIService {
             let text = String(data: data, encoding: .utf8) ?? ""
             throw AIServiceError.httpError(status, String(text.prefix(240)))
         }
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String:Any],
+        guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any],
               let candidates = json["candidates"] as? [[String:Any]],
               let content = candidates.first?["content"] as? [String:Any],
               let parts = content["parts"] as? [[String:Any]] else {
@@ -308,12 +395,7 @@ enum AIService {
     static func pingGemini(apiKey: String, model: String = defaultGeminiModel, baseURL: String = defaultGeminiBaseURL) async throws -> String {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw AIServiceError.missingKey }
-        var cleanBase = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        if cleanBase.isEmpty { cleanBase = defaultGeminiBaseURL }
-        while cleanBase.hasSuffix("/") { cleanBase.removeLast() }
-        let cleanModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        let targetModel = cleanModel.isEmpty ? defaultGeminiModel : cleanModel
-        guard let url = URL(string: "\(cleanBase)/v1beta/models/\(targetModel):generateContent") else {
+        guard let url = geminiEndpointURL(baseURL: baseURL, model: model) else {
             throw AIServiceError.invalidURL
         }
         let body: [String:Any] = [

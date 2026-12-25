@@ -362,7 +362,7 @@ enum TTCFaceExtractor {
               faceOffset + 12 <= buf.count,
               let numTablesU16 = readU16(buf,faceOffset + 4) else { return nil }
         let numTables = Int(numTablesU16)
-        guard numTables > 0, faceOffset + 12 + numTables * 16 <= buf.count else { return nil }
+        guard numTables > 0, numTables <= 256, faceOffset + 12 + numTables * 16 <= buf.count else { return nil }
 
         struct TableRec {
             let tag: UInt32
@@ -370,6 +370,11 @@ enum TTCFaceExtractor {
             let offset: Int
             let length: Int
         }
+
+        let capLimit = 128 * 1024 * 1024
+        let maxOutSize = buf.count >= capLimit / 2 ? capLimit : buf.count * 2
+        let dirSize = 12 + numTables * 16
+        guard dirSize <= maxOutSize else { return nil }
 
         var tables: [TableRec] = []
         tables.reserveCapacity(numTables)
@@ -382,13 +387,16 @@ enum TTCFaceExtractor {
                   let len = readU32(buf,rec + 12) else { return nil }
             let offInt = Int(off)
             let lenInt = Int(len)
-            guard offInt >= 0, lenInt >= 0, offInt + lenInt <= buf.count else { return nil }
+            guard offInt >= 0, lenInt >= 0, lenInt <= buf.count, offInt <= buf.count - lenInt else { return nil }
+            let padded = (lenInt + 3) & ~3
+            guard padded >= lenInt, padded <= maxOutSize - dirSize - totalPayload else { return nil }
             tables.append(TableRec(tag:tag,checksum:checksum,offset:offInt,length:lenInt))
-            totalPayload += (lenInt + 3) & ~3
+            totalPayload += padded
         }
 
-        let dirSize = 12 + numTables * 16
-        var out = [UInt8](repeating:0,count:dirSize + totalPayload)
+        let outSize = dirSize + totalPayload
+        guard outSize <= maxOutSize, outSize <= Int(UInt32.max) else { return nil }
+        var out = [UInt8](repeating:0,count:outSize)
 
         for i in 0..<12 {
             out[i] = buf[faceOffset + i]
@@ -399,6 +407,7 @@ enum TTCFaceExtractor {
 
         for (idx, tbl) in tables.enumerated() {
             let newOffset = cursor
+            guard newOffset >= 0, newOffset <= Int(UInt32.max), tbl.length <= Int(UInt32.max), newOffset + tbl.length <= out.count else { return nil }
             if tbl.length > 0 {
                 out.withUnsafeMutableBytes { dst in
                     if let dstBase = dst.baseAddress {
@@ -949,6 +958,7 @@ enum EPUBParser {
             guard let item = parsed.manifest[idref] else { continue }
             let decodedHref = item.href.removingPercentEncoding ?? item.href
             let rel = normalizePath(joinPath(opfDir,decodedHref))
+            guard archive.contains(path:rel) else { continue }
             let idx = chapters.count
             pathToIndex[rel.lowercased()] = idx
             let fallback = ((decodedHref as NSString).lastPathComponent as NSString).deletingPathExtension
@@ -989,7 +999,7 @@ enum EPUBParser {
                     let decoded = filePart.removingPercentEncoding ?? filePart
                     let full = normalizePath(joinPath(navDir,decoded))
                     if let chIdx = pathToIndex[full.lowercased()] {
-                        toc.append(EPUBTOCItem(id:"nav-\(i)",title:link.title,depth:0,chapterIndex:chIdx,fragment:frag))
+                        toc.append(EPUBTOCItem(id:"nav-\(i)",title:link.title,depth:link.depth,chapterIndex:chIdx,fragment:frag))
                     }
                 }
             }
@@ -1050,6 +1060,11 @@ enum EPUBParser {
     private static let headExtractRegex = try? NSRegularExpression(pattern:#"<head\b[^>]*>([\s\S]*?)</head>"#,options:[.caseInsensitive])
     private static let linkTagRegex = try? NSRegularExpression(pattern:#"<link\b([^>]*)/?>"#,options:[.caseInsensitive])
     private static let styleTagRegex = try? NSRegularExpression(pattern:#"<style\b[^>]*>([\s\S]*?)</style>"#,options:[.caseInsensitive])
+    private static let dangerousPairedTagRegex = try? NSRegularExpression(pattern:#"<(script|iframe|object)\b[^>]*>[\s\S]*?</\1\s*>"#,options:[.caseInsensitive])
+    private static let dangerousSingleTagRegex = try? NSRegularExpression(pattern:#"<(?:script|iframe|object|embed|base)\b[^>]*/?>"#,options:[.caseInsensitive])
+    private static let htmlOpeningTagRegex = try? NSRegularExpression(pattern:#"<[a-zA-Z][^>"']*(?:"[^"]*"[^>"']*|'[^']*'[^>"']*)*>"#,options:[])
+    private static let inlineEventHandlerRegex = try? NSRegularExpression(pattern:#"\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)"#,options:[.caseInsensitive])
+    private static let dangerousAttrURLRegex = try? NSRegularExpression(pattern:#"\b(href|src|xlink:href|poster|formaction|action)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))"#,options:[.caseInsensitive])
     private static let selfClosingNonVoidRegex = try? NSRegularExpression(pattern:#"<(a|div|span|p|section|h[1-6]|blockquote)\b([^>]*?)/>"#,options:[.caseInsensitive])
     private static let attrURLRegex = try? NSRegularExpression(pattern:#"\b(src|href|xlink:href|poster)\s*=\s*(["'])([^"']+)\2"#,options:[.caseInsensitive])
     private static let idAttrRegex = try? NSRegularExpression(pattern:#"\b(id|name)\s*=\s*(["'])([^"']+)\2"#,options:[.caseInsensitive])
@@ -1059,6 +1074,59 @@ enum EPUBParser {
     private static let cssViewportDeclRegex = try? NSRegularExpression(pattern:#"(?:min-|max-)?(?:width|height)\s*:\s*[^;{}]*\b\d+(?:\.\d+)?\s*v[wh]\b[^;{}]*;?"#,options:[.caseInsensitive])
     private static let hrefAttrRegex = try? NSRegularExpression(pattern:#"\bhref\s*=\s*(["'])([^"']+)\1"#,options:[.caseInsensitive])
     private static let relAttrRegex = try? NSRegularExpression(pattern:#"\brel\s*=\s*(["'])([^"']+)\1"#,options:[.caseInsensitive])
+
+    private static func isDangerousURLScheme(_ raw: String) -> Bool {
+        let decoded = decodeHTMLEntities(raw)
+        let stripped = String(decoded.unicodeScalars.filter { scalar in
+            scalar.value > 0x20 && !CharacterSet.whitespacesAndNewlines.contains(scalar)
+        }).lowercased()
+        return stripped.hasPrefix("javascript:") || stripped.hasPrefix("vbscript:")
+    }
+
+    private static func sanitizeChapterHTML(_ html: String) -> String {
+        var out = html
+        if let paired = dangerousPairedTagRegex {
+            out = paired.stringByReplacingMatches(in:out,range:NSRange(location:0,length:(out as NSString).length),withTemplate:"")
+        }
+        if let single = dangerousSingleTagRegex {
+            out = single.stringByReplacingMatches(in:out,range:NSRange(location:0,length:(out as NSString).length),withTemplate:"")
+        }
+        guard let tagRegex = htmlOpeningTagRegex else { return out }
+        let ns = out as NSString
+        let matches = tagRegex.matches(in:out,range:NSRange(location:0,length:ns.length)).reversed()
+        let mutable = NSMutableString(string:out)
+        for m in matches {
+            var tag = ns.substring(with:m.range)
+            if let evRegex = inlineEventHandlerRegex {
+                tag = evRegex.stringByReplacingMatches(in:tag,range:NSRange(location:0,length:(tag as NSString).length),withTemplate:"")
+            }
+            if let urlRegex = dangerousAttrURLRegex {
+                let nsTag = tag as NSString
+                let urlMatches = urlRegex.matches(in:tag,range:NSRange(location:0,length:nsTag.length)).reversed()
+                let tagMutable = NSMutableString(string:tag)
+                for um in urlMatches {
+                    let attrName = nsTag.substring(with:um.range(at:1))
+                    let val: String
+                    if um.range(at:2).location != NSNotFound {
+                        val = nsTag.substring(with:um.range(at:2))
+                    } else if um.range(at:3).location != NSNotFound {
+                        val = nsTag.substring(with:um.range(at:3))
+                    } else if um.range(at:4).location != NSNotFound {
+                        val = nsTag.substring(with:um.range(at:4))
+                    } else {
+                        val = ""
+                    }
+                    if isDangerousURLScheme(val) {
+                        let safeReplacement = attrName.lowercased() == "href" ? "href=\"#\"" : ""
+                        tagMutable.replaceCharacters(in:um.range,with:safeReplacement)
+                    }
+                }
+                tag = tagMutable as String
+            }
+            mutable.replaceCharacters(in:m.range,with:tag)
+        }
+        return mutable as String
+    }
 
     static func chapterPayloadObject(book: EPUBBook, archive: EPUBArchiveIndex, chapterIndex: Int, pathToIndex: [String:Int]? = nil) -> [String:Any]? {
         guard chapterIndex >= 0, chapterIndex < book.chapters.count else { return nil }
@@ -1117,6 +1185,7 @@ enum EPUBParser {
         } else {
             body = rawHTML
         }
+        body = sanitizeChapterHTML(body)
         if let scRegex = selfClosingNonVoidRegex {
             body = scRegex.stringByReplacingMatches(in:body,range:NSRange(location:0,length:(body as NSString).length),withTemplate:"<$1$2></$1>")
         }
@@ -1266,12 +1335,28 @@ enum EPUBParser {
     private static func matchingBrace(in s: String, from start: String.Index) -> String.Index {
         var depth = 1
         var idx = start
+        var quote: Character? = nil
         while idx < s.endIndex {
             let ch = s[idx]
-            if ch == "{" { depth += 1 }
-            else if ch == "}" {
-                depth -= 1
-                if depth == 0 { return idx }
+            if let q = quote {
+                if ch == "\\" {
+                    let next = s.index(after:idx)
+                    if next < s.endIndex {
+                        idx = s.index(after:next)
+                        continue
+                    }
+                } else if ch == q {
+                    quote = nil
+                }
+            } else {
+                if ch == "\"" || ch == "'" {
+                    quote = ch
+                } else if ch == "{" {
+                    depth += 1
+                } else if ch == "}" {
+                    depth -= 1
+                    if depth == 0 { return idx }
+                }
             }
             idx = s.index(after:idx)
         }
@@ -1302,58 +1387,65 @@ enum EPUBParser {
     }
 
     private static func rewriteChapterAttributes(_ html: String, chapterIndex: Int, chapterDir: String, pathToIndex: [String:Int]) -> String {
-        var current = html
-        if let idRegex = idAttrRegex {
-            let ns = current as NSString
-            let matches = idRegex.matches(in:current,range:NSRange(location:0,length:ns.length)).reversed()
-            let mutable = NSMutableString(string:current)
-            for m in matches {
-                let attr = ns.substring(with:m.range(at:1))
-                let quote = ns.substring(with:m.range(at:2))
-                let val = ns.substring(with:m.range(at:3))
-                mutable.replaceCharacters(in:m.range,with:"\(attr)=\(quote)ac-c\(chapterIndex)-\(val)\(quote)")
-            }
-            current = mutable as String
-        }
-        if let urlRegex = attrURLRegex {
-            let ns = current as NSString
-            let matches = urlRegex.matches(in:current,range:NSRange(location:0,length:ns.length)).reversed()
-            let mutable = NSMutableString(string:current)
-            for m in matches {
-                let attr = ns.substring(with:m.range(at:1))
-                let quote = ns.substring(with:m.range(at:2))
-                let rawVal = ns.substring(with:m.range(at:3)).trimmingCharacters(in:.whitespacesAndNewlines)
-                if rawVal.isEmpty || rawVal.hasPrefix("http://") || rawVal.hasPrefix("https://") || rawVal.hasPrefix("mailto:") || rawVal.hasPrefix("data:") || rawVal.hasPrefix("acdian-epub://") {
-                    continue
+        guard let tagRegex = htmlOpeningTagRegex else { return html }
+        let ns = html as NSString
+        let tagMatches = tagRegex.matches(in:html,range:NSRange(location:0,length:ns.length)).reversed()
+        let mutable = NSMutableString(string:html)
+        for tm in tagMatches {
+            var tag = ns.substring(with:tm.range)
+            if let idRegex = idAttrRegex {
+                let nsTag = tag as NSString
+                let matches = idRegex.matches(in:tag,range:NSRange(location:0,length:nsTag.length)).reversed()
+                let tagMutable = NSMutableString(string:tag)
+                for m in matches {
+                    let attr = nsTag.substring(with:m.range(at:1))
+                    let quote = nsTag.substring(with:m.range(at:2))
+                    let val = nsTag.substring(with:m.range(at:3))
+                    tagMutable.replaceCharacters(in:m.range,with:"\(attr)=\(quote)ac-c\(chapterIndex)-\(val)\(quote)")
                 }
-                if attr.lowercased() == "href" {
-                    if rawVal.hasPrefix("#") {
-                        let frag = String(rawVal.dropFirst())
-                        mutable.replaceCharacters(in:m.range,with:"href=\(quote)#ac-c\(chapterIndex)-\(frag)\(quote) data-ac-chapter=\(quote)\(chapterIndex)\(quote) data-ac-fragment=\(quote)\(frag)\(quote)")
+                tag = tagMutable as String
+            }
+            if let urlRegex = attrURLRegex {
+                let nsTag = tag as NSString
+                let matches = urlRegex.matches(in:tag,range:NSRange(location:0,length:nsTag.length)).reversed()
+                let tagMutable = NSMutableString(string:tag)
+                for m in matches {
+                    let attr = nsTag.substring(with:m.range(at:1))
+                    let quote = nsTag.substring(with:m.range(at:2))
+                    let rawVal = nsTag.substring(with:m.range(at:3)).trimmingCharacters(in:.whitespacesAndNewlines)
+                    if rawVal.isEmpty || rawVal.hasPrefix("http://") || rawVal.hasPrefix("https://") || rawVal.hasPrefix("mailto:") || rawVal.hasPrefix("data:") || rawVal.hasPrefix("acdian-epub://") {
+                        continue
+                    }
+                    if attr.lowercased() == "href" {
+                        if rawVal.hasPrefix("#") {
+                            let frag = String(rawVal.dropFirst())
+                            tagMutable.replaceCharacters(in:m.range,with:"href=\(quote)#ac-c\(chapterIndex)-\(frag)\(quote) data-ac-chapter=\(quote)\(chapterIndex)\(quote) data-ac-fragment=\(quote)\(frag)\(quote)")
+                        } else {
+                            let (filePart, frag) = splitFragment(rawVal)
+                            let decoded = filePart.removingPercentEncoding ?? filePart
+                            let resolved = normalizePath(joinPath(chapterDir,decoded))
+                            if let targetCh = pathToIndex[resolved.lowercased()] {
+                                let targetID = frag.map { "ac-c\(targetCh)-\($0)" } ?? "ac-ch-\(targetCh)"
+                                let fragAttr = frag.map { " data-ac-fragment=\(quote)\($0)\(quote)" } ?? ""
+                                tagMutable.replaceCharacters(in:m.range,with:"href=\(quote)#\(targetID)\(quote) data-ac-chapter=\(quote)\(targetCh)\(quote)\(fragAttr)")
+                            } else {
+                                let encoded = encodeEntryPath(resolved)
+                                tagMutable.replaceCharacters(in:m.range,with:"href=\(quote)acdian-epub://book/\(encoded)\(quote)")
+                            }
+                        }
                     } else {
-                        let (filePart, frag) = splitFragment(rawVal)
+                        let (filePart, _) = splitFragment(rawVal)
                         let decoded = filePart.removingPercentEncoding ?? filePart
                         let resolved = normalizePath(joinPath(chapterDir,decoded))
-                        if let targetCh = pathToIndex[resolved.lowercased()] {
-                            let targetID = frag.map { "ac-c\(targetCh)-\($0)" } ?? "ac-ch-\(targetCh)"
-                            let fragAttr = frag.map { " data-ac-fragment=\(quote)\($0)\(quote)" } ?? ""
-                            mutable.replaceCharacters(in:m.range,with:"href=\(quote)#\(targetID)\(quote) data-ac-chapter=\(quote)\(targetCh)\(quote)\(fragAttr)")
-                        } else {
-                            let encoded = encodeEntryPath(resolved)
-                            mutable.replaceCharacters(in:m.range,with:"href=\(quote)acdian-epub://book/\(encoded)\(quote)")
-                        }
+                        let encoded = encodeEntryPath(resolved)
+                        tagMutable.replaceCharacters(in:m.range,with:"\(attr)=\(quote)acdian-epub://book/\(encoded)\(quote)")
                     }
-                } else {
-                    let (filePart, _) = splitFragment(rawVal)
-                    let decoded = filePart.removingPercentEncoding ?? filePart
-                    let resolved = normalizePath(joinPath(chapterDir,decoded))
-                    let encoded = encodeEntryPath(resolved)
-                    mutable.replaceCharacters(in:m.range,with:"\(attr)=\(quote)acdian-epub://book/\(encoded)\(quote)")
                 }
+                tag = tagMutable as String
             }
-            current = mutable as String
+            mutable.replaceCharacters(in:tm.range,with:tag)
         }
-        return current
+        return mutable as String
     }
 
     static func joinPath(_ dir: String, _ href: String) -> String {
@@ -1374,44 +1466,109 @@ enum EPUBParser {
     }
 
     static func splitFragment(_ src: String) -> (String, String?) {
+        let fileAndQuery: String
+        let frag: String?
         if let hash = src.firstIndex(of:"#") {
-            let file = String(src[..<hash])
-            let frag = String(src[src.index(after:hash)...])
-            return (file,frag.isEmpty ? nil : frag)
+            fileAndQuery = String(src[..<hash])
+            let f = String(src[src.index(after:hash)...])
+            frag = f.isEmpty ? nil : f
+        } else {
+            fileAndQuery = src
+            frag = nil
         }
-        return (src,nil)
+        let file: String
+        if let queryIdx = fileAndQuery.firstIndex(of:"?") {
+            file = String(fileAndQuery[..<queryIdx])
+        } else {
+            file = fileAndQuery
+        }
+        return (file,frag)
+    }
+
+    private static func isRasterImage(_ item: OPFManifestItem) -> Bool {
+        let mt = item.mediaType.lowercased()
+        if mt == "image/svg+xml" || item.href.lowercased().hasSuffix(".svg") { return false }
+        return mt.hasPrefix("image/")
     }
 
     private static func resolveCoverHref(parsed: OPFResult) -> String? {
-        if let item = parsed.manifest.values.first(where: { $0.properties.split(separator:" ").contains("cover-image") }) {
+        if let item = parsed.manifest.values.first(where: { $0.properties.split(separator:" ").contains("cover-image") && isRasterImage($0) }) {
             return item.href.removingPercentEncoding ?? item.href
         }
         if let coverID = parsed.coverMetaID {
-            if let item = parsed.manifest[coverID], item.mediaType.hasPrefix("image/") {
+            if let item = parsed.manifest[coverID], isRasterImage(item) {
                 return item.href.removingPercentEncoding ?? item.href
             }
-            if let item = parsed.manifest.values.first(where: { $0.mediaType.hasPrefix("image/") && ($0.id == coverID || $0.href.hasSuffix(coverID)) }) {
+            if let item = parsed.manifest.values.first(where: { isRasterImage($0) && ($0.id == coverID || $0.href.hasSuffix(coverID)) }) {
                 return item.href.removingPercentEncoding ?? item.href
             }
         }
-        if let item = parsed.manifest.values.first(where: { $0.mediaType.hasPrefix("image/") && ($0.id.lowercased().contains("cover") || $0.href.lowercased().contains("cover")) }) {
+        if let item = parsed.manifest.values.first(where: { isRasterImage($0) && ($0.id.lowercased().contains("cover") || $0.href.lowercased().contains("cover")) }) {
             return item.href.removingPercentEncoding ?? item.href
         }
         return nil
     }
 
-    private static func parseHTMLNavLinks(_ html: String) -> [(title: String, href: String)] {
-        let pattern = #"<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)</a>"#
-        guard let regex = try? NSRegularExpression(pattern:pattern,options:[.caseInsensitive]) else { return [] }
-        let ns = html as NSString
-        var out: [(String, String)] = []
-        for match in regex.matches(in:html,range:NSRange(location:0,length:ns.length)) {
-            let href = ns.substring(with:match.range(at:1)).trimmingCharacters(in:.whitespacesAndNewlines)
-            let rawTitle = ns.substring(with:match.range(at:2))
-                .replacingOccurrences(of:#"<[^>]+>"#,with:"",options:.regularExpression)
-                .trimmingCharacters(in:.whitespacesAndNewlines)
-            if !href.isEmpty && !rawTitle.isEmpty {
-                out.append((rawTitle,href))
+    private static func decodeHTMLEntities(_ raw: String) -> String {
+        guard raw.contains("&") else { return raw }
+        var s = raw
+            .replacingOccurrences(of:"&nbsp;",with:" ")
+            .replacingOccurrences(of:"&amp;",with:"&")
+            .replacingOccurrences(of:"&lt;",with:"<")
+            .replacingOccurrences(of:"&gt;",with:">")
+            .replacingOccurrences(of:"&quot;",with:"\"")
+            .replacingOccurrences(of:"&apos;",with:"'")
+        guard let numRegex = try? NSRegularExpression(pattern:#"&#(?:x([0-9a-fA-F]+)|(\d+));"#,options:[]) else {
+            return s
+        }
+        let ns = s as NSString
+        let matches = numRegex.matches(in:s,range:NSRange(location:0,length:ns.length)).reversed()
+        let mutable = NSMutableString(string:s)
+        for m in matches {
+            let codePoint: UInt32?
+            if m.range(at:1).location != NSNotFound {
+                codePoint = UInt32(ns.substring(with:m.range(at:1)),radix:16)
+            } else if m.range(at:2).location != NSNotFound {
+                codePoint = UInt32(ns.substring(with:m.range(at:2)),radix:10)
+            } else {
+                codePoint = nil
+            }
+            if let cp = codePoint, let scalar = UnicodeScalar(cp) {
+                mutable.replaceCharacters(in:m.range,with:String(scalar))
+            }
+        }
+        s = mutable as String
+        return s
+    }
+
+    private static func parseHTMLNavLinks(_ html: String) -> [(title: String, href: String, depth: Int)] {
+        var targetHTML = html
+        if let navRegex = try? NSRegularExpression(pattern:#"<nav\b[^>]*epub:type\s*=\s*["'][^"']*\btoc\b[^"']*["'][^>]*>([\s\S]*?)</nav>"#,options:[.caseInsensitive]) {
+            let ns = html as NSString
+            if let m = navRegex.firstMatch(in:html,range:NSRange(location:0,length:ns.length)) {
+                targetHTML = ns.substring(with:m.range(at:1))
+            }
+        }
+        let tokenPattern = #"<(ol)\b[^>]*>|<(/)ol\s*>|<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)</a>"#
+        guard let regex = try? NSRegularExpression(pattern:tokenPattern,options:[.caseInsensitive]) else { return [] }
+        let ns = targetHTML as NSString
+        var out: [(String, String, Int)] = []
+        var olDepth = 0
+        for match in regex.matches(in:targetHTML,range:NSRange(location:0,length:ns.length)) {
+            if match.range(at:1).location != NSNotFound {
+                olDepth += 1
+            } else if match.range(at:2).location != NSNotFound {
+                olDepth = max(0, olDepth - 1)
+            } else if match.range(at:3).location != NSNotFound && match.range(at:4).location != NSNotFound {
+                let href = decodeHTMLEntities(ns.substring(with:match.range(at:3))).trimmingCharacters(in:.whitespacesAndNewlines)
+                let stripped = ns.substring(with:match.range(at:4))
+                    .replacingOccurrences(of:#"<[^>]+>"#,with:"",options:.regularExpression)
+                let decoded = decodeHTMLEntities(stripped)
+                    .replacingOccurrences(of:#"\s+"#,with:" ",options:.regularExpression)
+                    .trimmingCharacters(in:.whitespacesAndNewlines)
+                if !href.isEmpty && !decoded.isEmpty {
+                    out.append((decoded,href,max(0,olDepth - 1)))
+                }
             }
         }
         return out
@@ -1528,7 +1685,7 @@ private struct NCXPoint {
 
 private final class NCXXMLParser: NSObject, XMLParserDelegate {
     private var points: [NCXPoint] = []
-    private var stack: [(title: String, src: String, depth: Int)] = []
+    private var stack: [(title: String, src: String, depth: Int, emitted: Bool)] = []
     private var inNavLabel = false
     private var inText = false
     private var textBuffer = ""
@@ -1541,10 +1698,19 @@ private final class NCXXMLParser: NSObject, XMLParserDelegate {
         return delegate.points
     }
 
+    private func emitTopIfReady() {
+        guard !stack.isEmpty else { return }
+        let idx = stack.count - 1
+        if !stack[idx].emitted && !stack[idx].title.isEmpty && !stack[idx].src.isEmpty {
+            stack[idx].emitted = true
+            points.append(NCXPoint(title:stack[idx].title,src:stack[idx].src,depth:stack[idx].depth))
+        }
+    }
+
     func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String : String] = [:]) {
         let local = elementName.components(separatedBy:":").last?.lowercased() ?? elementName.lowercased()
         if local == "navpoint" {
-            stack.append(("", "", stack.count))
+            stack.append(("", "", stack.count, false))
         } else if local == "navlabel" {
             inNavLabel = true
         } else if local == "text", inNavLabel {
@@ -1553,10 +1719,7 @@ private final class NCXXMLParser: NSObject, XMLParserDelegate {
         } else if local == "content", !stack.isEmpty {
             if let src = attributeDict["src"], stack[stack.count - 1].src.isEmpty {
                 stack[stack.count - 1].src = src
-                let cur = stack[stack.count - 1]
-                if !cur.title.isEmpty && !cur.src.isEmpty {
-                    points.append(NCXPoint(title:cur.title,src:cur.src,depth:cur.depth))
-                }
+                emitTopIfReady()
             }
         }
     }
@@ -1571,12 +1734,26 @@ private final class NCXXMLParser: NSObject, XMLParserDelegate {
             inText = false
             if !stack.isEmpty {
                 stack[stack.count - 1].title = textBuffer.trimmingCharacters(in:.whitespacesAndNewlines)
+                emitTopIfReady()
             }
         } else if local == "navlabel" {
             inNavLabel = false
         } else if local == "navpoint", !stack.isEmpty {
+            emitTopIfReady()
             stack.removeLast()
         }
+    }
+}
+
+final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+    private weak var target: (any WKScriptMessageHandler)?
+
+    init(_ target: any WKScriptMessageHandler) {
+        self.target = target
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        target?.userContentController(userContentController,didReceive:message)
     }
 }
 
@@ -1594,6 +1771,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     var initialHighlightID: String? = nil
     var initialSafeTop: Int = 0
     var initialSafeBot: Int = 0
+    var initialSafeLeft: Int = 0
+    var initialSafeRight: Int = 0
     var initialChromeVisible: Bool = false
 
     private var cachedFallbackBook: EPUBBook?
@@ -1639,9 +1818,9 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
             return
         }
-        var rel = reqURL.path
-        while rel.hasPrefix("/") { rel.removeFirst() }
-        rel = rel.removingPercentEncoding ?? rel
+        var rawRel = reqURL.path(percentEncoded:true)
+        while rawRel.hasPrefix("/") { rawRel.removeFirst() }
+        let rel = rawRel.removingPercentEncoding ?? rawRel
 
         let taskID = ObjectIdentifier(urlSchemeTask as AnyObject)
         activeTasks.insert(taskID)
@@ -1701,6 +1880,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         let snapHighlightID = initialHighlightID
         let snapSafeTop = initialSafeTop
         let snapSafeBot = initialSafeBot
+        let snapSafeLeft = initialSafeLeft
+        let snapSafeRight = initialSafeRight
         let snapChrome = initialChromeVisible
         let snapBook = book
         let snapRoot = bookRoot
@@ -1739,6 +1920,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
                     initialAnchor:snapAnchor,
                     initialSafeTop:snapSafeTop,
                     initialSafeBot:snapSafeBot,
+                    initialSafeLeft:snapSafeLeft,
+                    initialSafeRight:snapSafeRight,
                     initialChromeVisible:snapChrome,
                     initialHighlights:snapHighlights,
                     initialHighlightID:snapHighlightID
@@ -1819,6 +2002,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             initialFraction:initialFraction,
             initialSafeTop:initialSafeTop,
             initialSafeBot:initialSafeBot,
+            initialSafeLeft:initialSafeLeft,
+            initialSafeRight:initialSafeRight,
             initialChromeVisible:initialChromeVisible
         )
         guard let data = try? JSONSerialization.data(withJSONObject:obj),
@@ -1836,6 +2021,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         initialFraction: Double,
         initialSafeTop: Int,
         initialSafeBot: Int,
+        initialSafeLeft: Int = 0,
+        initialSafeRight: Int = 0,
         initialChromeVisible: Bool
     ) -> [String:Any] {
         let pal = prefs.theme.palette(systemDark:systemDark)
@@ -1867,6 +2054,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             "initialFraction": initialFraction,
             "safeTop": initialSafeTop,
             "safeBot": initialSafeBot,
+            "safeLeft": initialSafeLeft,
+            "safeRight": initialSafeRight,
             "chromeVisible": initialChromeVisible
         ]
     }
@@ -1891,6 +2080,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         initialAnchor: SemanticAnchor?,
         initialSafeTop: Int,
         initialSafeBot: Int,
+        initialSafeLeft: Int = 0,
+        initialSafeRight: Int = 0,
         initialChromeVisible: Bool,
         initialHighlights: [EPUBHighlight] = [],
         initialHighlightID: String? = nil
@@ -1906,6 +2097,8 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
             initialFraction:initialFraction,
             initialSafeTop:initialSafeTop,
             initialSafeBot:initialSafeBot,
+            initialSafeLeft:initialSafeLeft,
+            initialSafeRight:initialSafeRight,
             initialChromeVisible:initialChromeVisible
         )
 
@@ -2350,7 +2543,7 @@ struct EPUBWebView: NSViewRepresentable {
     let prefs: EPUBPreferences
     let systemDark: Bool
     let accentHex: String
-    let onMetrics: (Int, Int, Int, Double, SemanticAnchor?) -> Void
+    let onMetrics: (Int, Int, Int, Double, SemanticAnchor?, Bool) -> Void
     let onChromeHover: (Bool) -> Void
     let onHighlightAdd: (String?, String, String, Int, Int, Int, String, Int, String, EPUBHighlightColor, String) -> Void
     let onHighlightUpdate: (String, EPUBHighlightColor, String) -> Void
@@ -2375,7 +2568,7 @@ struct EPUBWebView: NSViewRepresentable {
         handler.initialFraction = initialFraction
         context.coordinator.schemeHandler = handler
         config.setURLSchemeHandler(handler,forURLScheme:"acdian-epub")
-        config.userContentController.add(context.coordinator,name:"acdianEpub")
+        config.userContentController.add(WeakScriptMessageHandler(context.coordinator),name:"acdianEpub")
         let host = EPUBHostView(configuration:config)
         host.webView.navigationDelegate = context.coordinator
         host.onKeyTurn = { [weak coord = context.coordinator] delta, isRepeat in
@@ -2426,11 +2619,19 @@ struct EPUBWebView: NSViewRepresentable {
             }
             if c.lastJumpID != jumpSignal.id {
                 c.lastJumpID = jumpSignal.id
-                c.applyJump(jumpSignal)
+                if c.isReady {
+                    c.applyJump(jumpSignal)
+                } else {
+                    c.pendingJumpAfterReady = jumpSignal
+                }
             }
             if c.lastSearchJumpID != searchJumpSignal.id {
                 c.lastSearchJumpID = searchJumpSignal.id
-                c.applySearchJump(searchJumpSignal)
+                if c.isReady {
+                    c.applySearchJump(searchJumpSignal)
+                } else {
+                    c.pendingSearchJumpAfterReady = searchJumpSignal
+                }
             }
             if c.lastTurnID != turnSignal.id {
                 c.lastTurnID = turnSignal.id
@@ -2456,6 +2657,7 @@ struct EPUBWebView: NSViewRepresentable {
         var schemeHandler: EPUBSchemeHandler?
         var loadedBookKey: String?
         var pendingJumpAfterReady: (id: Int, elementID: String?, fraction: Double?, highlightID: String?)?
+        var pendingSearchJumpAfterReady: (id: Int, chapterIndex: Int, matchQuote: String, matchPrefix: String, textOffset: Int)?
         var lastPrefs: EPUBPreferences
         var lastSystemDark: Bool
         var lastAccent: String
@@ -2466,10 +2668,12 @@ struct EPUBWebView: NSViewRepresentable {
         var lastSearchJumpID: Int
         var lastTurnID: Int
 
-        private var isReady = false
+        var isReady = false
         private var curlSessionID = 0
         private var activeJSSessionId: Int?
         private var lastReportedPage = 0
+        private var latestAnchor: SemanticAnchor?
+        private var latestFraction: Double?
         private var lastHotCenter = -1
         private var cachedCurTex: (page: Int, size: CGSize, tex: MTLTexture)?
         private var precacheWork: DispatchWorkItem?
@@ -2600,8 +2804,11 @@ struct EPUBWebView: NSViewRepresentable {
             loadedBookKey = key
             isReady = false
             lastHotCenter = -1
+            latestAnchor = nil
+            latestFraction = nil
             invalidatePrecache()
             pendingJumpAfterReady = (initialJump.elementID != nil || initialJump.highlightID != nil) ? initialJump : nil
+            pendingSearchJumpAfterReady = nil
             schemeHandler?.initialAnchor = parent.initialAnchor
             schemeHandler?.initialFraction = parent.initialFraction
             lastPrefs = parent.prefs
@@ -2692,6 +2899,20 @@ struct EPUBWebView: NSViewRepresentable {
             webView?.evaluateJavaScript("window.acdianEpubTurn && window.acdianEpubTurn(\(delta), \(instant ? "true" : "false"))")
         }
 
+        private static func paperRGB(hex: String) -> SIMD3<Float> {
+            var s = hex.trimmingCharacters(in:.whitespacesAndNewlines)
+            if s.hasPrefix("#") { s.removeFirst() }
+            guard s.count == 6, let val = UInt32(s,radix:16) else { return SIMD3<Float>(1, 1, 1) }
+            let r = Float((val >> 16) & 0xFF) / 255.0
+            let g = Float((val >> 8) & 0xFF) / 255.0
+            let b = Float(val & 0xFF) / 255.0
+            return SIMD3<Float>(r,g,b)
+        }
+
+        private var currentPaperRGB: SIMD3<Float> {
+            Self.paperRGB(hex:parent.prefs.theme.palette(systemDark:parent.systemDark).bg)
+        }
+
         private func handleCurlTurn(forward: Bool, target: Int, isSpread: Bool, isDark: Bool, jsSessionId: Int?) {
             guard let webView, let curlView, curlView.isReady, curlView.isHidden else {
                 clearSnapshotWatchdog()
@@ -2706,34 +2927,49 @@ struct EPUBWebView: NSViewRepresentable {
             activeJSSessionId = jsSessionId
             curlSessionID += 1
             let sid = curlSessionID
+            let paperRGB = currentPaperRGB
             armSnapshotWatchdog(sid:sid,finishTarget:target,jsSessionId:jsSessionId)
 
-            let startCurlWithFront: (MTLTexture) -> Void = { [weak self] curTex in
-                guard let self, self.curlSessionID == sid else { return }
-                curlView.prepare(front:curTex,back:curTex,initialProgress:0,angle:0,isSpread:isSpread,isDark:isDark)
-                webView.evaluateJavaScript("window.acdianEpubPreviewSpread && window.acdianEpubPreviewSpread(\(target))") { [weak self] _, _ in
-                    DispatchQueue.main.asyncAfter(deadline:.now() + 0.018) { [weak self] in
-                        guard let self, self.curlSessionID == sid else { return }
-                        webView.takeSnapshot(with:nil) { [weak self] destImg, _ in
-                            guard let self, self.curlSessionID == sid else { return }
-                            self.clearSnapshotWatchdog()
-                            guard let destImg, let destTex = curlView.makeTexture(from:destImg) else {
+            let startCurlWithFront: (MTLTexture) -> Void = { [weak self, weak curlView] curTex in
+                guard let self, let curlView, self.curlSessionID == sid else { return }
+                curlView.prepare(front:curTex,back:curTex,initialProgress:0,angle:0,isSpread:isSpread,isDark:isDark,paperColor:paperRGB)
+                webView.evaluateJavaScript("window.acdianEpubPreviewSpread && window.acdianEpubPreviewSpread(\(target))") { [weak self, weak curlView] _, _ in
+                    DispatchQueue.main.asyncAfter(deadline:.now() + 0.018) { [weak self, weak curlView] in
+                        guard let self, let curlView, self.curlSessionID == sid else { return }
+                        webView.takeSnapshot(with:nil) { [weak self, weak curlView] destImg, _ in
+                            guard let self, let curlView, self.curlSessionID == sid else { return }
+                            guard let destImg else {
+                                self.clearSnapshotWatchdog()
                                 curlView.hideAndRelease()
                                 self.finishJS(target:target,report:true,jsSessionId:jsSessionId)
                                 self.schedulePrecache()
                                 return
                             }
-                            let front = forward ? curTex : destTex
-                            let back = forward ? destTex : curTex
-                            let startP: Float = forward ? 0.0 : 1.0
-                            let endP: Float = forward ? 1.0 : 0.0
-                            let angle: Float = forward ? -0.11 : 0.09
-                            curlView.prepare(front:front,back:back,initialProgress:startP,angle:angle,isSpread:isSpread,isDark:isDark)
-                            curlView.animate(to:endP,duration:0.42) { [weak self] in
-                                guard let self, self.curlSessionID == sid else { return }
-                                curlView.hideAndRelease()
-                                self.finishJS(target:target,report:true,jsSessionId:jsSessionId)
-                                self.schedulePrecache()
+                            self.precacheQueue.async { [weak self, weak curlView] in
+                                guard let curlView else { return }
+                                let destTex = curlView.makeTexture(from:destImg)
+                                DispatchQueue.main.async { [weak self, weak curlView] in
+                                    guard let self, let curlView, self.curlSessionID == sid else { return }
+                                    self.clearSnapshotWatchdog()
+                                    guard let destTex else {
+                                        curlView.hideAndRelease()
+                                        self.finishJS(target:target,report:true,jsSessionId:jsSessionId)
+                                        self.schedulePrecache()
+                                        return
+                                    }
+                                    let front = forward ? curTex : destTex
+                                    let back = forward ? destTex : curTex
+                                    let startP: Float = forward ? 0.0 : 1.0
+                                    let endP: Float = forward ? 1.0 : 0.0
+                                    let angle: Float = forward ? -0.11 : 0.09
+                                    curlView.prepare(front:front,back:back,initialProgress:startP,angle:angle,isSpread:isSpread,isDark:isDark,paperColor:paperRGB)
+                                    curlView.animate(to:endP,duration:0.42) { [weak self] in
+                                        guard let self, self.curlSessionID == sid else { return }
+                                        curlView.hideAndRelease()
+                                        self.finishJS(target:target,report:true,jsSessionId:jsSessionId)
+                                        self.schedulePrecache()
+                                    }
+                                }
                             }
                         }
                     }
@@ -2749,16 +2985,30 @@ struct EPUBWebView: NSViewRepresentable {
                 return
             }
 
-            webView.takeSnapshot(with:nil) { [weak self] curImg, _ in
-                guard let self, self.curlSessionID == sid else { return }
-                guard let curImg, let curTex = curlView.makeTexture(from:curImg) else {
+            webView.takeSnapshot(with:nil) { [weak self, weak curlView] curImg, _ in
+                guard let self, let curlView, self.curlSessionID == sid else { return }
+                guard let curImg else {
                     self.clearSnapshotWatchdog()
                     curlView.hideAndRelease()
                     self.finishJS(target:target,report:true,jsSessionId:jsSessionId)
                     self.schedulePrecache()
                     return
                 }
-                startCurlWithFront(curTex)
+                self.precacheQueue.async { [weak self, weak curlView] in
+                    guard let curlView else { return }
+                    let curTex = curlView.makeTexture(from:curImg)
+                    DispatchQueue.main.async { [weak self, weak curlView] in
+                        guard let self, let curlView, self.curlSessionID == sid else { return }
+                        guard let curTex else {
+                            self.clearSnapshotWatchdog()
+                            curlView.hideAndRelease()
+                            self.finishJS(target:target,report:true,jsSessionId:jsSessionId)
+                            self.schedulePrecache()
+                            return
+                        }
+                        startCurlWithFront(curTex)
+                    }
+                }
             }
         }
 
@@ -2780,22 +3030,23 @@ struct EPUBWebView: NSViewRepresentable {
             activeJSSessionId = jsSessionId
             curlSessionID += 1
             let sid = curlSessionID
+            let paperRGB = currentPaperRGB
             dragReady = false
             dragLatestProgress = forward ? 0.0 : 1.0
             dragLatestAngle = forward ? -0.10 : 0.08
             dragPendingEnd = nil
             armSnapshotWatchdog(sid:sid,finishTarget:target,jsSessionId:jsSessionId)
 
-            let startDragWithFront: (MTLTexture) -> Void = { [weak self] curTex in
-                guard let self, self.curlSessionID == sid else { return }
-                curlView.prepare(front:curTex,back:curTex,initialProgress:0,angle:0,isSpread:isSpread,isDark:isDark)
-                webView.evaluateJavaScript("window.acdianEpubPreviewSpread && window.acdianEpubPreviewSpread(\(target))") { [weak self] _, _ in
-                    DispatchQueue.main.asyncAfter(deadline:.now() + 0.018) { [weak self] in
-                        guard let self, self.curlSessionID == sid else { return }
-                        webView.takeSnapshot(with:nil) { [weak self] destImg, _ in
-                            guard let self, self.curlSessionID == sid else { return }
-                            self.clearSnapshotWatchdog()
-                            guard let destImg, let destTex = curlView.makeTexture(from:destImg) else {
+            let startDragWithFront: (MTLTexture) -> Void = { [weak self, weak curlView] curTex in
+                guard let self, let curlView, self.curlSessionID == sid else { return }
+                curlView.prepare(front:curTex,back:curTex,initialProgress:0,angle:0,isSpread:isSpread,isDark:isDark,paperColor:paperRGB)
+                webView.evaluateJavaScript("window.acdianEpubPreviewSpread && window.acdianEpubPreviewSpread(\(target))") { [weak self, weak curlView] _, _ in
+                    DispatchQueue.main.asyncAfter(deadline:.now() + 0.018) { [weak self, weak curlView] in
+                        guard let self, let curlView, self.curlSessionID == sid else { return }
+                        webView.takeSnapshot(with:nil) { [weak self, weak curlView] destImg, _ in
+                            guard let self, let curlView, self.curlSessionID == sid else { return }
+                            guard let destImg else {
+                                self.clearSnapshotWatchdog()
                                 curlView.hideAndRelease()
                                 let fallbackCommit = self.dragPendingEnd?.commit ?? false
                                 self.dragPendingEnd = nil
@@ -2803,14 +3054,30 @@ struct EPUBWebView: NSViewRepresentable {
                                 self.schedulePrecache()
                                 return
                             }
-                            let front = forward ? curTex : destTex
-                            let back = forward ? destTex : curTex
-                            let initP = self.dragLatestProgress ?? (forward ? 0.0 : 1.0)
-                            curlView.prepare(front:front,back:back,initialProgress:initP,angle:self.dragLatestAngle,isSpread:isSpread,isDark:isDark)
-                            self.dragReady = true
-                            if let pending = self.dragPendingEnd {
-                                self.dragPendingEnd = nil
-                                self.finishCurlDrag(commit:pending.commit,forward:pending.forward,origin:pending.origin,target:pending.target,sid:sid,jsSessionId:pending.jsSessionId ?? jsSessionId)
+                            self.precacheQueue.async { [weak self, weak curlView] in
+                                guard let curlView else { return }
+                                let destTex = curlView.makeTexture(from:destImg)
+                                DispatchQueue.main.async { [weak self, weak curlView] in
+                                    guard let self, let curlView, self.curlSessionID == sid else { return }
+                                    self.clearSnapshotWatchdog()
+                                    guard let destTex else {
+                                        curlView.hideAndRelease()
+                                        let fallbackCommit = self.dragPendingEnd?.commit ?? false
+                                        self.dragPendingEnd = nil
+                                        self.finishJS(target:fallbackCommit ? target : origin,report:fallbackCommit,jsSessionId:jsSessionId)
+                                        self.schedulePrecache()
+                                        return
+                                    }
+                                    let front = forward ? curTex : destTex
+                                    let back = forward ? destTex : curTex
+                                    let initP = self.dragLatestProgress ?? (forward ? 0.0 : 1.0)
+                                    curlView.prepare(front:front,back:back,initialProgress:initP,angle:self.dragLatestAngle,isSpread:isSpread,isDark:isDark,paperColor:paperRGB)
+                                    self.dragReady = true
+                                    if let pending = self.dragPendingEnd {
+                                        self.dragPendingEnd = nil
+                                        self.finishCurlDrag(commit:pending.commit,forward:pending.forward,origin:pending.origin,target:pending.target,sid:sid,jsSessionId:pending.jsSessionId ?? jsSessionId)
+                                    }
+                                }
                             }
                         }
                     }
@@ -2826,9 +3093,9 @@ struct EPUBWebView: NSViewRepresentable {
                 return
             }
 
-            webView.takeSnapshot(with:nil) { [weak self] curImg, _ in
-                guard let self, self.curlSessionID == sid else { return }
-                guard let curImg, let curTex = curlView.makeTexture(from:curImg) else {
+            webView.takeSnapshot(with:nil) { [weak self, weak curlView] curImg, _ in
+                guard let self, let curlView, self.curlSessionID == sid else { return }
+                guard let curImg else {
                     self.clearSnapshotWatchdog()
                     curlView.hideAndRelease()
                     let fallbackCommit = self.dragPendingEnd?.commit ?? false
@@ -2837,7 +3104,23 @@ struct EPUBWebView: NSViewRepresentable {
                     self.schedulePrecache()
                     return
                 }
-                startDragWithFront(curTex)
+                self.precacheQueue.async { [weak self, weak curlView] in
+                    guard let curlView else { return }
+                    let curTex = curlView.makeTexture(from:curImg)
+                    DispatchQueue.main.async { [weak self, weak curlView] in
+                        guard let self, let curlView, self.curlSessionID == sid else { return }
+                        guard let curTex else {
+                            self.clearSnapshotWatchdog()
+                            curlView.hideAndRelease()
+                            let fallbackCommit = self.dragPendingEnd?.commit ?? false
+                            self.dragPendingEnd = nil
+                            self.finishJS(target:fallbackCommit ? target : origin,report:fallbackCommit,jsSessionId:jsSessionId)
+                            self.schedulePrecache()
+                            return
+                        }
+                        startDragWithFront(curTex)
+                    }
+                }
             }
         }
 
@@ -2887,6 +3170,9 @@ struct EPUBWebView: NSViewRepresentable {
             isReady = false
             cancelActiveCurl()
             invalidatePrecache()
+            let saved = BookStore.progress(for:parent.book.bookID)
+            schemeHandler?.initialAnchor = saved?.semanticAnchor ?? latestAnchor ?? parent.initialAnchor
+            schemeHandler?.initialFraction = saved?.overallFraction ?? latestFraction ?? parent.initialFraction
             if let url = URL(string:"acdian-epub://book/\(EPUBBook.readerEntryPath)") {
                 webView.load(URLRequest(url:url))
             }
@@ -2903,18 +3189,25 @@ struct EPUBWebView: NSViewRepresentable {
                     pendingJumpAfterReady = nil
                     applyJump(jump)
                 }
+                if let searchJump = pendingSearchJumpAfterReady {
+                    pendingSearchJumpAfterReady = nil
+                    applySearchJump(searchJump)
+                }
                 schedulePrecache()
             case "metrics":
                 let pIdx = body["pageIndex"] as? Int ?? 0
                 let pCnt = max(1,body["pageCount"] as? Int ?? 1)
                 let chIdx = body["chapterIndex"] as? Int ?? 0
                 let frac = body["fraction"] as? Double ?? 0
+                let isInitial = body["isInitial"] as? Bool ?? false
                 let anchor = Self.parseSemanticAnchor(from:body["semanticAnchor"] as? [String:Any])
+                if let anchor { latestAnchor = anchor }
+                latestFraction = frac
                 if lastReportedPage != pIdx {
                     lastReportedPage = pIdx
                     cachedCurTex = nil
                 }
-                parent.onMetrics(pIdx,pCnt,chIdx,frac,anchor)
+                parent.onMetrics(pIdx,pCnt,chIdx,frac,anchor,isInitial)
                 updateHotChaptersAround(chIdx)
                 schedulePrecache(forPage:pIdx)
             case "chromeHover":
@@ -3005,7 +3298,10 @@ struct EPUBWebView: NSViewRepresentable {
             case "openNotes":
                 parent.onOpenNotes()
             case "external":
-                if let href = body["href"] as? String, let url = URL(string:href) {
+                if let href = body["href"] as? String,
+                   let url = URL(string:href),
+                   let scheme = url.scheme?.lowercased(),
+                   ["http", "https", "mailto"].contains(scheme) {
                     NSWorkspace.shared.open(url)
                 }
             default:
@@ -3084,6 +3380,7 @@ struct EPUBPane: View {
                         turnSignal:turnSignal,
                         highlightsJSON:EPUBHighlightStore.jsonString(for:highlights),
                         uiLabels:[
+                            "highlight": model.localized("高亮"),
                             "note": model.localized("批注"),
                             "copy": model.localized("复制"),
                             "copyLink": model.localized("复制链接"),
@@ -3095,12 +3392,14 @@ struct EPUBPane: View {
                         prefs:prefs,
                         systemDark:scheme == .dark,
                         accentHex:accentHex,
-                        onMetrics:{ pIdx, pCnt, chIdx, frac, anchor in
+                        onMetrics:{ pIdx, pCnt, chIdx, frac, anchor, isInitial in
                             pageIndex = pIdx
                             pageCount = pCnt
                             chapterIndex = chIdx
                             overallFraction = frac
-                            persistProgress(book:book,chapterIndex:chIdx,fraction:frac,anchor:anchor)
+                            if !isInitial {
+                                persistProgress(book:book,chapterIndex:chIdx,fraction:frac,anchor:anchor)
+                            }
                         },
                         onChromeHover:{ near in
                             hideChromeTask?.cancel()
@@ -3138,23 +3437,26 @@ struct EPUBPane: View {
                                 color:color,
                                 createdAt:Date()
                             )
-                            let res = EPUBHighlightStore.upsert(item,bookID:book.bookID,bookTitle:book.title,author:book.author,root:root)
-                            highlights = res.highlights
-                            model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
+                            if let res = EPUBHighlightStore.upsert(item,bookID:book.bookID,bookTitle:book.title,author:book.author,root:root) {
+                                highlights = res.highlights
+                                model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
+                            }
                         },
                         onHighlightUpdate:{ id, color, note in
                             guard let root = model.index?.root, var existing = highlights.first(where: { $0.id == id }) else { return }
                             existing.color = color
                             existing.note = note
-                            let res = EPUBHighlightStore.upsert(existing,bookID:book.bookID,bookTitle:book.title,author:book.author,root:root)
-                            highlights = res.highlights
-                            model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
+                            if let res = EPUBHighlightStore.upsert(existing,bookID:book.bookID,bookTitle:book.title,author:book.author,root:root) {
+                                highlights = res.highlights
+                                model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
+                            }
                         },
                         onHighlightDelete:{ id in
                             guard let root = model.index?.root else { return }
-                            let res = EPUBHighlightStore.delete(id:id,bookID:book.bookID,bookRelativePath:relativePath,bookTitle:book.title,author:book.author,root:root)
-                            highlights = res.highlights
-                            model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
+                            if let res = EPUBHighlightStore.delete(id:id,bookID:book.bookID,bookRelativePath:relativePath,bookTitle:book.title,author:book.author,root:root) {
+                                highlights = res.highlights
+                                model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
+                            }
                         },
                         onHighlightCopyLink:{ id in
                             let label = "《\(book.title)》"
@@ -3254,25 +3556,40 @@ struct EPUBPane: View {
                 let hlID = String(next.dropFirst(3))
                 jumpSignal = (jumpSignal.id + 1, nil, nil, hlID)
                 model.anchor = ""
+            } else if next.hasPrefix("#hl=") {
+                let hlID = String(next.dropFirst(4))
+                jumpSignal = (jumpSignal.id + 1, nil, nil, hlID)
+                model.anchor = ""
             }
         }
         .task(id:url) {
             loadError = nil
+            highlights = []
             do {
                 let root = model.index?.root
                 let relPath = relativePath
                 let (loaded, loadedHighlights, saved) = try await Task.detached(priority:.userInitiated) {
                     let parsed = try EPUBParser.openBook(at:url)
-                    var hl: [EPUBHighlight] = []
+                    var hl: [EPUBHighlight]? = nil
                     if let root {
                         BookStore.syncProgressFromVault(root:root)
-                        hl = EPUBHighlightStore.load(bookID:parsed.bookID,bookRelativePath:relPath,root:root)
+                        hl = EPUBHighlightStore.loadIfAvailable(bookID:parsed.bookID,bookRelativePath:relPath,root:root)
                     }
                     let prog = BookStore.progress(for:parsed.bookID,legacyRelativePath:relPath,root:root)
                     return (parsed, hl, prog)
                 }.value
-                highlights = loadedHighlights
-                let anchorHL: String? = model.anchor.hasPrefix("hl=") ? String(model.anchor.dropFirst(3)) : nil
+                if let loadedHighlights {
+                    highlights = loadedHighlights
+                }
+                let rawAnchor = model.anchor
+                let anchorHL: String?
+                if rawAnchor.hasPrefix("hl=") {
+                    anchorHL = String(rawAnchor.dropFirst(3))
+                } else if rawAnchor.hasPrefix("#hl=") {
+                    anchorHL = String(rawAnchor.dropFirst(4))
+                } else {
+                    anchorHL = nil
+                }
                 if anchorHL != nil { model.anchor = "" }
                 let startFrac = saved?.overallFraction ?? 0
                 overallFraction = startFrac
@@ -4068,9 +4385,10 @@ struct EPUBPane: View {
                                 }
                                 Button(role:.destructive) {
                                     guard let root = model.index?.root else { return }
-                                    let res = EPUBHighlightStore.delete(id:item.id,bookID:book.bookID,bookRelativePath:relativePath,bookTitle:book.title,author:book.author,root:root)
-                                    highlights = res.highlights
-                                    model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
+                                    if let res = EPUBHighlightStore.delete(id:item.id,bookID:book.bookID,bookRelativePath:relativePath,bookTitle:book.title,author:book.author,root:root) {
+                                        highlights = res.highlights
+                                        model.registerBookNotes(relativePath:res.notesPath,content:res.markdown)
+                                    }
                                 } label: {
                                     Label(model.localized("删除"),systemImage:"trash")
                                 }

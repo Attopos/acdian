@@ -175,18 +175,21 @@ struct LiveMarkdownEditor: NSViewRepresentable {
         if sendText {
             payload["text"] = model.text
             if payload["refresh"] == nil, let root = model.index?.root {
-                payload["comments"] = PageComments.read(page:commentPath,root:root) ?? ""
+                let commentURL = root.appendingPathComponent(commentPath)
+                payload["comments"] = model.latestComments(for:commentPath,at:commentURL).flatMap { String(data:$0,encoding:.utf8) } ?? ""
                 model.recordCommentsStamp(for:commentPath)
             }
             if let place = model.frontTabView { payload["view"] = ["anchor":place.anchor,"head":place.head,"scroll":["pos":place.scrollPosition,"offset":place.scrollOffset]] }
         } else if sendComments, let root = model.index?.root {
-            payload["commentsReload"] = PageComments.read(page:commentPath,root:root) ?? ""
+            let commentURL = root.appendingPathComponent(commentPath)
+            payload["commentsReload"] = model.latestComments(for:commentPath,at:commentURL).flatMap { String(data:$0,encoding:.utf8) } ?? ""
         }
         if let data = try? JSONSerialization.data(withJSONObject:payload,options:[.sortedKeys]), let json = String(data:data,encoding:.utf8) {
             let textSent = payload["text"] as? String
             let genSent = model.indexGeneration
             let commentsGenSent = model.commentsRefreshGeneration
             if let textSent { lastJSText = textSent }
+            if sendText && payload["refresh"] == nil { latestJSRevision = -1 }
             if sendFiles { sentFilesGeneration = genSent }
             if sendText || sendComments { sentCommentsGeneration = commentsGenSent }
             documentInstalled = true; lastConfig = configKey
@@ -258,6 +261,18 @@ struct LiveMarkdownEditor: NSViewRepresentable {
         if type == "pickImage" { model.importAttachment(imagesOnly:true) }
         if type == "tagClicked", let tag = value["tag"] as? String { model.filterByTag(tag) }
         if type == "applyTemplate", let tplPath = value["path"] as? String { model.applyTemplate(path:tplPath) }
+        if type == "openCommands" {
+            let query = (value["query"] as? String) ?? ""
+            if query.hasPrefix("template:") {
+                model.showingSearch = false
+                model.showingJump = true
+            } else {
+                model.showingJump = false
+                if !query.isEmpty { model.query = query }
+                model.showingSearch = true
+            }
+        }
+        if type == "refreshMergeNeeded" { model.handleRefreshMergeNeeded(path:documentPath) }
     }
     private func pasteAttachments() {
         guard let model else { return }
@@ -279,15 +294,23 @@ struct LiveMarkdownEditor: NSViewRepresentable {
         if let receivers = pasteboard.readObjects(forClasses:[NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver], !receivers.isEmpty {
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("acdian-drop-\(UUID().uuidString)",isDirectory:true)
             guard (try? FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)) != nil else { return false }
-            let documentID = documentID, expected = receivers.reduce(0) { $0 + max(1,$1.fileNames.count) }
-            var received: [URL] = [], answered = 0
+            let documentID = documentID
+            var remainingByReceiver = receivers.map { max(1,$0.fileNames.count) }
+            var received: [URL] = []
+            var finalized = false
             let queue = OperationQueue(); queue.qualityOfService = .userInitiated
-            for receiver in receivers {
+            for (index, receiver) in receivers.enumerated() {
                 receiver.receivePromisedFiles(atDestination:folder,options:[:],operationQueue:queue) { url,error in
                     DispatchQueue.main.async {
-                        if error == nil { received.append(url) }
-                        answered += 1
-                        guard answered == expected else { return }
+                        guard !finalized, remainingByReceiver[index] > 0 else { return }
+                        if error == nil {
+                            received.append(url)
+                            remainingByReceiver[index] -= 1
+                        } else {
+                            remainingByReceiver[index] = 0
+                        }
+                        guard remainingByReceiver.allSatisfy({ $0 == 0 }) else { return }
+                        finalized = true
                         if self.isCurrent, self.documentID == documentID, !received.isEmpty { model.insertAttachments(received) }
                         try? FileManager.default.removeItem(at:folder)
                     }
@@ -406,38 +429,125 @@ struct PDFPane: NSViewRepresentable {
     }
     func updateNSView(_ view: PDFView,context: Context) {
         let c = context.coordinator
+        c.model = model
         if c.url != url {
+            c.flush()
             c.url = url
             let targetURL = url
+            let rel = model.selected?.url == url ? model.selected?.relativePath : nil
+            let root = model.index?.root
+            let hasExplicitPage = model.anchor.hasPrefix("page=") || model.pdfPage > 1
+            let isLibraryBook = rel?.hasPrefix(BookStore.folderPath + "/") == true && root != nil
             c.loadGeneration &+= 1
             let gen = c.loadGeneration
+            c.restoring = true
+            c.bookID = nil
+            c.relativePath = rel
+            c.vaultRoot = root
+            c.lastSavedPage = nil
             view.document = nil
             DispatchQueue.global(qos:.userInitiated).async {
                 let doc = PDFDocument(url:targetURL)
+                var resolvedBookID: String?
+                var savedProgress: BookReadingProgress?
+                if isLibraryBook, let rel, let root {
+                    BookStore.syncProgressFromVault(root:root)
+                    let bid = BookStore.resolvedBookID(for:rel,root:root)
+                    resolvedBookID = bid
+                    savedProgress = BookStore.progress(for:bid,legacyRelativePath:rel,root:root)
+                }
                 DispatchQueue.main.async {
                     guard c.loadGeneration == gen, c.url == targetURL, let pdfView = c.view else { return }
+                    c.bookID = resolvedBookID
+                    c.restoring = true
                     pdfView.document = doc
                     pdfView.autoScales = true
                     c.model?.pdfPageCount = doc?.pageCount ?? 0
-                    if let doc, let model = c.model, model.pdfPage > 0, model.pdfPage <= doc.pageCount, let page = doc.page(at:model.pdfPage - 1) {
+                    guard let doc else {
+                        c.restoring = false
+                        if let model = c.model {
+                            model.error = model.localized("无法读取 PDF，文件可能已损坏或受密码保护。")
+                        }
+                        return
+                    }
+                    var targetIdx: Int?
+                    if hasExplicitPage, let model = c.model, model.pdfPage > 0, model.pdfPage <= doc.pageCount {
+                        targetIdx = model.pdfPage - 1
+                    } else if !hasExplicitPage, let saved = savedProgress, doc.pageCount > 0 {
+                        let rawIdx = saved.chapterIndex > 0
+                            ? saved.chapterIndex
+                            : (saved.overallFraction > 0 && doc.pageCount > 1 ? Int((saved.overallFraction * Double(doc.pageCount - 1)).rounded()) : 0)
+                        if rawIdx > 0 {
+                            targetIdx = min(rawIdx,doc.pageCount - 1)
+                        }
+                    }
+                    if let idx = targetIdx, let page = doc.page(at:idx) {
                         pdfView.go(to:page)
-                    } else if doc == nil, let model = c.model {
-                        model.error = model.localized("无法读取 PDF，文件可能已损坏或受密码保护。")
+                        c.model?.pdfPage = idx + 1
+                        DispatchQueue.main.async {
+                            guard c.loadGeneration == gen, let pdfView = c.view, let page = pdfView.document?.page(at:idx) else { return }
+                            if pdfView.currentPage.flatMap({ pdfView.document?.index(for:$0) }) != idx {
+                                pdfView.go(to:page)
+                            }
+                            c.lastSavedPage = idx
+                            c.restoring = false
+                        }
+                    } else {
+                        DispatchQueue.main.async {
+                            guard c.loadGeneration == gen else { return }
+                            c.restoring = false
+                        }
                     }
                 }
             }
         }
-        if let document = view.document, model.pdfPage > 0, model.pdfPage <= document.pageCount, let page = document.page(at:model.pdfPage-1), page != view.currentPage { view.go(to:page) }
+        if !c.restoring, let document = view.document, model.pdfPage > 0, model.pdfPage <= document.pageCount, let page = document.page(at:model.pdfPage-1), page != view.currentPage { view.go(to:page) }
         if c.lastZoom != model.pdfZoomAction {
             let diff = model.pdfZoomAction - c.lastZoom
             if diff > 0 { view.zoomIn(nil) } else { view.zoomOut(nil) }
             c.lastZoom = model.pdfZoomAction
         }
     }
+    static func dismantleNSView(_ view: PDFView,coordinator: Coordinator) {
+        coordinator.flush()
+    }
     final class Coordinator: NSObject {
         var url: URL?; weak var view: PDFView?; weak var model: AppModel?; var lastZoom = 0; var loadGeneration = 0
-        @objc func pageChanged() { guard let view, let page = view.currentPage, let doc = view.document else { return }; let n = doc.index(for:page)+1; DispatchQueue.main.async { self.model?.pdfPage = n; self.model?.pdfPageCount = doc.pageCount } }
-        deinit { NotificationCenter.default.removeObserver(self) }
+        var bookID: String?; var relativePath: String?; var vaultRoot: URL?; var restoring = false; var lastSavedPage: Int?
+        func flush() {
+            if let bid = bookID {
+                BookStore.flushPendingProgress(for:bid,sync:false)
+            }
+        }
+        @objc func pageChanged() {
+            guard let view, let page = view.currentPage, let doc = view.document else { return }
+            let idx = doc.index(for:page)
+            guard idx != NSNotFound else { return }
+            let n = idx + 1
+            DispatchQueue.main.async {
+                self.model?.pdfPage = n
+                self.model?.pdfPageCount = doc.pageCount
+                guard !self.restoring,
+                      let bookID = self.bookID,
+                      let relativePath = self.relativePath,
+                      let vaultRoot = self.vaultRoot,
+                      doc.pageCount > 0,
+                      idx != self.lastSavedPage else { return }
+                self.lastSavedPage = idx
+                let total = doc.pageCount
+                let fraction = Double(idx) / Double(max(1,total - 1))
+                let prog = BookReadingProgress(
+                    bookID:bookID,
+                    chapterIndex:idx,
+                    scrollFraction:0,
+                    chapterCount:total,
+                    lastReadAt:Date(),
+                    fractionFallback:fraction
+                )
+                BookStore.saveProgress(prog,for:bookID,legacyRelativePath:relativePath,root:vaultRoot)
+            }
+        }
+        deinit { NotificationCenter.default.removeObserver(self); flush() }
     }
 }
 

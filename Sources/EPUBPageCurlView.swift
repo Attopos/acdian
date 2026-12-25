@@ -7,6 +7,18 @@ import Metal
 import MetalKit
 import QuartzCore
 
+#if os(iOS)
+private final class WeakDisplayLinkProxy: NSObject {
+    private weak var target: EPUBPageCurlView?
+    init(_ target: EPUBPageCurlView) {
+        self.target = target
+    }
+    @objc func step() {
+        target?.handleDisplayLink()
+    }
+}
+#endif
+
 final class EPUBPageCurlView: MTKView, MTKViewDelegate {
     private struct Uniforms {
         var progress: Float
@@ -252,8 +264,26 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
         fatalError("init(coder:) not supported")
     }
 
+    deinit {
+        stopAnimation()
+    }
+
     #if os(macOS)
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow:newWindow)
+        if newWindow == nil {
+            stopAnimation()
+        }
+    }
+
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    #else
+    override func willMove(toWindow newWindow: UIWindow?) {
+        super.willMove(toWindow:newWindow)
+        if newWindow == nil {
+            stopAnimation()
+        }
+    }
     #endif
 
     private func triggerRedraw() {
@@ -379,7 +409,8 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
         animStartAngle = curlAngle
         animCompletion = completion
         #if os(iOS)
-        let link = CADisplayLink(target:self,selector:#selector(handleDisplayLink))
+        let proxy = WeakDisplayLinkProxy(self)
+        let link = CADisplayLink(target:proxy,selector:#selector(WeakDisplayLinkProxy.step))
         link.preferredFrameRateRange = CAFrameRateRange(minimum:80,maximum:120,preferred:120)
         link.add(to:.main,forMode:.common)
         displayLink = link
@@ -394,7 +425,7 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
     }
 
     #if os(iOS)
-    @objc private func handleDisplayLink() {
+    fileprivate func handleDisplayLink() {
         tickAnimation(expectedToken:animToken)
     }
     #endif

@@ -48,7 +48,19 @@ import WebKit
     func receive(_ message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let value = message.body as? [String: Any], let type = value["type"] as? String else { return }
         if type == "ready" { reset(); ready = true; refresh(); return }
-        if handle(value) { lastState = ""; refresh(silently:true) }
+        let ok = handle(value)
+        if type == "save" {
+            lastState = ""
+            if ok {
+                refresh(silently:true)
+            } else {
+                lastJSON = ""
+                refresh(silently:false)
+            }
+        } else if ok {
+            lastState = ""
+            refresh(silently:false)
+        }
     }
 
     static func allows(_ action: WKNavigationAction) -> Bool {
@@ -57,7 +69,8 @@ import WebKit
     }
 
     static func json(_ object: Any, sorted: Bool = false) -> String? {
-        guard let data = try? JSONSerialization.data(withJSONObject:object,options:sorted ? [.sortedKeys] : []) else { return nil }
+        guard JSONSerialization.isValidJSONObject(object),
+              let data = try? JSONSerialization.data(withJSONObject:object,options:sorted ? [.sortedKeys] : []) else { return nil }
         return String(data:data,encoding:.utf8)
     }
 

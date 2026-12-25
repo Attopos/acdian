@@ -8,6 +8,7 @@ struct ModuleSheet: View {
     @State private var name = ""
     @State private var icon = "sparkles"
     @State private var color = "pink"
+    private static let validIcons: [String] = ModuleStore.icons.filter { UIImage(systemName:$0) != nil }
     var body: some View {
         NavigationStack {
             Form {
@@ -15,7 +16,7 @@ struct ModuleSheet: View {
                 Section { TextField(model.localized("模块名称"),text:$name).accessibilityIdentifier("moduleName") }
                 Section(model.localized("图标")) {
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:6),spacing:10) {
-                        ForEach(ModuleStore.icons.filter { UIImage(systemName:$0) != nil },id:\.self) { symbol in
+                        ForEach(Self.validIcons,id:\.self) { symbol in
                             Image(systemName:symbol).font(.title3).frame(width:40,height:36)
                                 .background(icon == symbol ? Color.acPink.opacity(0.18) : Color.wash,in:RoundedRectangle(cornerRadius:8))
                                 .onTapGesture { icon = symbol }
@@ -49,27 +50,26 @@ struct EditableCardIndex: View {
     @State private var instance: ComponentInstance?
     @State private var group: String?
     @State private var query = ""
+    @State private var debouncedNeedle = ""
+    @State private var cards: [Card] = []
+    @State private var byKey: [String:Card] = [:]
+    @State private var cardGroups: [String] = [Self.all, Self.starred]
     @State private var notes: [String:String] = [:]
-    private static let all = "\u{2217}all", starred = "\u{2217}saved"
-    private struct Card: Identifiable { let page: VaultEntry; let name: String; let key: String; let group: String; var id: String { page.relativePath } }
+    @State private var foldedNotes: [String:String] = [:]
+    nonisolated private static let all = "\u{2217}all", starred = "\u{2217}saved"
+    private struct Card: Identifiable { let page: VaultEntry; let name: String; let foldedName: String; let key: String; let group: String; var id: String { page.relativePath } }
     var body: some View {
         if let instance {
             let prefix = instance.source + "/"
-            let cards = (model.index?.files ?? []).filter { $0.relativePath.hasPrefix(prefix) && $0.ext == "md" }.map { page in
-                let name = String(page.name.dropLast(3)), first = name.prefix(1).uppercased()
-                return Card(page:page,name:name,key:String(page.relativePath.dropFirst(prefix.count).dropLast(3)),group:first.range(of:"^[A-Z]$",options:.regularExpression) != nil ? first : "#")
-            }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-            let groups = [Self.all,Self.starred] + Array(Set(cards.map(\.group))).sorted()
-            let current = group.flatMap { groups.contains($0) ? $0 : nil } ?? Self.starred
-            let byKey = Dictionary(cards.map { ($0.key,$0) },uniquingKeysWith: { first,_ in first })
-            let needle = AppModel.searchFold(query.trimmingCharacters(in:.whitespaces))
-            let shown: [Card] = !needle.isEmpty ? cards.filter { AppModel.searchFold($0.name).contains(needle) || AppModel.searchFold(notes[$0.id] ?? "").contains(needle) }
+            let current = group.flatMap { cardGroups.contains($0) ? $0 : nil } ?? Self.starred
+            let needle = debouncedNeedle
+            let shown: [Card] = !needle.isEmpty ? cards.filter { $0.foldedName.contains(needle) || (foldedNotes[$0.id] ?? "").contains(needle) }
                 : current == Self.all ? cards : current == Self.starred ? instance.saved.compactMap { byKey[$0] } : cards.filter { $0.group == current }
             let perRow = min(max(instance.columns,2),6)
             VStack(spacing:10) {
                 HStack {
                     Picker("",selection:Binding(get:{ current },set:{ group = $0 })) {
-                        ForEach(groups,id:\.self) { Text($0 == Self.all ? model.localized("全部") : $0 == Self.starred ? "★" : $0).tag($0) }
+                        ForEach(cardGroups,id:\.self) { Text($0 == Self.all ? model.localized("全部") : $0 == Self.starred ? "★" : $0).tag($0) }
                     }.pickerStyle(.menu).accessibilityIdentifier("cardGroup")
                     TextField(model.localized("搜索"),text:$query).textFieldStyle(.roundedBorder).frame(maxWidth:260)
                     Spacer()
@@ -103,9 +103,53 @@ struct EditableCardIndex: View {
             }
             .background(Color.canvas)
             .navigationTitle((file.name as NSString).deletingPathExtension)
+            .task(id:"\(instance.source)-\(model.indexGeneration)") {
+                let files = model.index?.files ?? []
+                let built = await Task.detached(priority:.userInitiated) {
+                    let list: [Card] = files.filter { $0.relativePath.hasPrefix(prefix) && $0.ext == "md" }.map { page in
+                        let name = String(page.name.dropLast(3))
+                        let first = name.prefix(1).uppercased()
+                        let grp = (first.count == 1 && first.unicodeScalars.first.map { $0.value >= 65 && $0.value <= 90 } == true) ? first : "#"
+                        return Card(page:page,name:name,foldedName:AppModel.searchFold(name),key:String(page.relativePath.dropFirst(prefix.count).dropLast(3)),group:grp)
+                    }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+                    let map = Dictionary(list.map { ($0.key,$0) },uniquingKeysWith: { first,_ in first })
+                    let groups = [Self.all,Self.starred] + Array(Set(list.map(\.group))).sorted()
+                    return (list, map, groups)
+                }.value
+                guard !Task.isCancelled else { return }
+                cards = built.0
+                byKey = built.1
+                cardGroups = built.2
+            }
+            .task(id:query) {
+                let trimmed = query.trimmingCharacters(in:.whitespaces)
+                if trimmed.isEmpty {
+                    debouncedNeedle = ""
+                    return
+                }
+                try? await Task.sleep(for:.milliseconds(100))
+                guard !Task.isCancelled else { return }
+                debouncedNeedle = AppModel.searchFold(trimmed)
+            }
             .task(id:"\(instance.source)-\(model.searchedPageCount)") {
                 let pages = model.searchedPages.filter { $0.path.hasPrefix(prefix) }
-                notes = await Task.detached { Dictionary(pages.map { ($0.path,ComponentStore.cardNote($0.text)) },uniquingKeysWith: { first,_ in first }) }.value
+                let computed = await Task.detached {
+                    var rawNotes: [String:String] = [:]
+                    var folded: [String:String] = [:]
+                    rawNotes.reserveCapacity(pages.count)
+                    folded.reserveCapacity(pages.count)
+                    for p in pages {
+                        if rawNotes[p.path] == nil {
+                            let note = ComponentStore.cardNote(p.text)
+                            rawNotes[p.path] = note
+                            folded[p.path] = AppModel.searchFold(note)
+                        }
+                    }
+                    return (rawNotes, folded)
+                }.value
+                guard !Task.isCancelled else { return }
+                notes = computed.0
+                foldedNotes = computed.1
             }
         } else {
             ProgressView().task(id:file.id) { instance = try? JSONDecoder().decode(ComponentInstance.self,from:await ReaderFiles.data(file.url)) }
@@ -129,30 +173,33 @@ struct AttachmentsGrid: View {
     let module: PageModule
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var usage: [String:[String]] = [:]
+    @State private var addedDates: [String:Date] = [:]
     @State private var counted = false
     @State private var filter: Filter = .all
     @State private var confirmingClean = false
     @State private var renamingEntry: VaultEntry?
-    private static func addedDate(of file: VaultEntry) -> Date {
-        let vals = try? file.url.resourceValues(forKeys:[.addedToDirectoryDateKey,.creationDateKey,.contentModificationDateKey])
-        return vals?.addedToDirectoryDate ?? vals?.creationDate ?? vals?.contentModificationDate ?? file.modified ?? .distantPast
+    nonisolated private static func addedDate(of url: URL, modified: Date?) -> Date {
+        let vals = try? url.resourceValues(forKeys:[.addedToDirectoryDateKey,.creationDateKey,.contentModificationDateKey])
+        return vals?.addedToDirectoryDate ?? vals?.creationDate ?? vals?.contentModificationDate ?? modified ?? .distantPast
     }
     private static func isProtectedSubfolder(_ relativePath: String) -> Bool {
         relativePath.hasPrefix(StickerStore.folderPath + "/") || relativePath.hasPrefix(BookStore.folderPath + "/")
     }
     var body: some View {
-        let media: [VaultEntry] = model.memo("ios.media:" + module.folder) {
-            let items = (model.index?.files ?? []).filter { $0.relativePath.hasPrefix(module.folder + "/") && MediaKinds.isMedia($0.ext) }
-            let dated = items.map { ($0, Self.addedDate(of:$0)) }
-            return dated.sorted { a, b in
-                if a.1 != b.1 { return a.1 > b.1 }
-                return a.0.name.localizedStandardCompare(b.0.name) == .orderedAscending
-            }.map(\.0)
+        let rawMedia: [VaultEntry] = model.memo("ios.mediaRaw:" + module.folder) {
+            (model.index?.files ?? []).filter { $0.relativePath.hasPrefix(module.folder + "/") && MediaKinds.isMedia($0.ext) }
+        }
+        let media = rawMedia.sorted { a, b in
+            let da = addedDates[a.relativePath] ?? a.modified ?? .distantPast
+            let db = addedDates[b.relativePath] ?? b.modified ?? .distantPast
+            if da != db { return da > db }
+            return a.name.localizedStandardCompare(b.name) == .orderedAscending
         }
         let totalBytes = media.reduce(0) { $0 + $1.size }
         let sizeText = ByteCountFormatter.string(fromByteCount:Int64(totalBytes),countStyle:.file)
+        let stickerFiles = Set(model.stickers.map(\.file))
         let unusedFiles: [VaultEntry] = (counted && model.allPagesSearched)
-            ? media.filter { usage[$0.relativePath] == nil && !Self.isProtectedSubfolder($0.relativePath) }
+            ? media.filter { usage[$0.relativePath] == nil && !Self.isProtectedSubfolder($0.relativePath) && !stickerFiles.contains($0.relativePath) }
             : []
         let activeFilter: Filter = (filter == .unused && unusedFiles.isEmpty) ? .all : filter
         let shown: [VaultEntry] = {
@@ -250,13 +297,28 @@ struct AttachmentsGrid: View {
         .sheet(item:$renamingEntry) { entry in RenameSheet(model:model,entry:entry) }
         .confirmationDialog(model.localized("清除未使用"),isPresented:$confirmingClean,titleVisibility:.visible) {
             Button(role:.destructive) {
-                for file in unusedFiles { model.delete(file) }
+                model.deleteBatch(unusedFiles)
             } label: {
                 let bytes = Int64(unusedFiles.reduce(0) { $0 + $1.size })
                 let sizeStr = ByteCountFormatter.string(fromByteCount:bytes,countStyle:.file)
                 Text("\(model.localized("移到垃圾桶")) (\(unusedFiles.count) · \(sizeStr))")
             }
             Button(model.localized("取消"),role:.cancel) {}
+        }
+        .task(id:"\(module.folder)-\(model.indexGeneration)") {
+            let folderPrefix = module.folder + "/"
+            let items = (model.index?.files ?? [])
+                .filter { $0.relativePath.hasPrefix(folderPrefix) && MediaKinds.isMedia($0.ext) }
+                .map { ($0.relativePath, $0.url, $0.modified) }
+            let dates = await Task.detached(priority:.utility) {
+                var result: [String:Date] = [:]
+                result.reserveCapacity(items.count)
+                for (path, url, modified) in items {
+                    result[path] = Self.addedDate(of:url,modified:modified)
+                }
+                return result
+            }.value
+            if !Task.isCancelled { addedDates = dates }
         }
         .task(id:"\(module.folder)-\(model.searchedPageCount)") {
             guard let index = model.index else { return }
@@ -268,21 +330,42 @@ struct AttachmentsGrid: View {
 }
 
 private struct Thumbnail: View {
+    private static let cache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.countLimit = 120
+        c.totalCostLimit = 64 * 1024 * 1024
+        return c
+    }()
     let file: VaultEntry
     @State private var image: UIImage?
+    private var cacheKey: NSString {
+        "\(file.relativePath)|\(file.size)|\(file.modified?.timeIntervalSince1970 ?? 0)" as NSString
+    }
     var body: some View {
         Group {
             if let image { Image(uiImage:image).resizable().scaledToFill() }
             else { Image(systemName:MediaKinds.videos.contains(file.ext) ? "film" : "photo").font(.title).foregroundStyle(.secondary) }
         }.task(id:file.id) {
+            let key = cacheKey
+            if let hit = Self.cache.object(forKey:key) {
+                image = hit
+                return
+            }
             try? await ReaderFiles.materialize(file.url)
             let req = QLThumbnailGenerator.Request(fileAt:file.url,size:CGSize(width:320,height:320),scale:UIScreen.main.scale,representationTypes:.thumbnail)
             if let rep = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for:req) {
-                if !Task.isCancelled { image = rep.uiImage }
+                let img = rep.uiImage
+                let cost = max(1,Int(img.size.width * img.scale * img.size.height * img.scale * 4))
+                Self.cache.setObject(img,forKey:key,cost:cost)
+                if !Task.isCancelled { image = img }
                 return
             }
             guard MediaKinds.images.contains(file.ext), let data = try? await ReaderFiles.data(file.url) else { return }
             let fallback = await Task.detached { UIImage(data:data)?.preparingThumbnail(of:CGSize(width:320,height:320)) }.value
+            if let fallback {
+                let cost = max(1,Int(fallback.size.width * fallback.scale * fallback.size.height * fallback.scale * 4))
+                Self.cache.setObject(fallback,forKey:key,cost:cost)
+            }
             if !Task.isCancelled { image = fallback }
         }
     }
@@ -296,7 +379,7 @@ struct OutlineList: View {
     var body: some View {
         List {
             ForEach(Array(model.headings.enumerated()),id:\.offset) { index,heading in
-                Button { model.anchor = heading.title; model.activeHeading = index; done() } label: {
+                Button { model.anchor = "#heading-index:\(index)"; model.activeHeading = index; done() } label: {
                     Text(heading.title).padding(.leading,CGFloat(max(0,heading.level - 1)) * 14).foregroundStyle(index == chrome.activeHeading ? Color.acPink : Color.ink)
                 }
             }
@@ -314,8 +397,8 @@ struct SettingsSheet: View {
     @ObservedObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var icon = UIApplication.shared.alternateIconName == nil ? AppIconStyle.pink : .black
-    @State private var apiKey = AIKeychain.load()
-    @State private var geminiKey = AIKeychain.load(named:"gemini-key")
+    @State private var apiKey = ""
+    @State private var geminiKey = ""
 
     var body: some View {
         NavigationStack {
@@ -396,7 +479,7 @@ struct SettingsSheet: View {
                 Section {
                     let isCloud = (model.index?.root.path ?? "").contains("/Mobile Documents/")
                     LabeledContent {
-                        Text(isCloud ? "iCloud Drive" : model.localized("本机"))
+                        Text(isCloud ? model.localized("iCloud 云盘") : model.localized("本机"))
                     } label: {
                         settingsLabel("iCloud",systemImage:isCloud ? "icloud" : "icloud.slash")
                     }
@@ -530,7 +613,7 @@ private struct IOSAIProviderDetailView: View {
             Section {
                 NavigationLink(model.localized("高级")) {
                     Form {
-                        Section("Base URL") {
+                        Section(model.localized("接口地址")) {
                             TextField(defaultBaseURL,text:baseURLBinding)
                                 .autocorrectionDisabled()
                                 .textInputAutocapitalization(.never)

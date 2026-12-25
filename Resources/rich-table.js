@@ -1,11 +1,16 @@
 import { EditorState, EditorSelection, StateField, StateEffect } from '@codemirror/state';
-import { Decoration, EditorView, ViewPlugin } from '@codemirror/view';
+import { Decoration, EditorView, ViewPlugin, WidgetType } from '@codemirror/view';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { uiMessages } from './ui-language.js';
 
 const syntaxClass='cm-table-syntax cm-format-delimiter';
-const cache=new WeakMap();
+const cache=new WeakMap(),pipeCache=new WeakMap();
 const clamp=(value,min,max)=>Math.max(min,Math.min(value,max));
+class EmptyCellAnchor extends WidgetType {
+  eq(){return true;}
+  toDOM(){const s=document.createElement('span');s.className='cm-table-anchor';s.textContent='\u200b';return s;}
+}
+const emptyCellAnchor=new EmptyCellAnchor();
 
 function parseRow(state,node,header=false) {
   const line=state.doc.lineAt(node.from),text=state.doc.sliceString(node.from,node.to);
@@ -70,8 +75,11 @@ function rowStyle(widths) {
     `background-size:1px 100%;background-repeat:no-repeat;background-position:${edges.map(edge=>`calc(${(edge*100).toFixed(3)}% + ${(edge-1).toFixed(3)}px) 0`).join(',')}`;
 }
 function docHasPipe(doc) {
+  const cached=pipeCache.get(doc);
+  if(cached!==undefined)return cached;
   const iter=doc.iter();
-  while(!iter.next().done)if(iter.value.includes('|'))return true;
+  while(!iter.next().done)if(iter.value.includes('|')){pipeCache.set(doc,true);return true;}
+  pipeCache.set(doc,false);
   return false;
 }
 function tableNodes(tree) {
@@ -124,6 +132,7 @@ export function tableDecorations(state,tree) {
           style:`text-align:${table.alignment[cell.index]||'left'};width:${Math.floor((widths[cell.index]||0)*1e5)/1e3}%`
         }}).range(cell.markFrom,cell.rawTo));
         if(cell.contentFrom===cell.contentTo&&cell.rawFrom<cell.contentFrom){hide(cell.rawFrom,cell.contentFrom-1);result.push(Decoration.mark({class:'cm-table-anchor'}).range(cell.contentFrom-1,cell.contentFrom));}
+        else if(cell.contentFrom===cell.contentTo&&cell.rawFrom===cell.contentFrom){result.push(Decoration.widget({widget:emptyCellAnchor,side:-1}).range(cell.contentFrom));}
         else hide(cell.rawFrom,cell.contentFrom);
         hide(cell.contentTo,cell.rawTo);
         for(const range of state.selection.ranges) {
@@ -303,32 +312,58 @@ function resizeTarget(view,event) {
   return {table:context.table,index,line:cell.closest('.cm-line')};
 }
 const resizeCursor=on=>document.body.classList.toggle('cm-table-col-resize',on);
-let resizing=false;
+let resizing=false,hoverFrame=0,pendingHover=null;
 
 export const tableColumnResize=EditorView.domEventHandlers({
-  mousemove(event,view) {if(!resizing)resizeCursor(view.state.facet(EditorView.editable)&&!view.state.readOnly&&!!resizeTarget(view,event));return false;},
-  mouseleave() {if(!resizing)resizeCursor(false);return false;},
+  mousemove(event,view) {
+    if(resizing)return false;
+    if(!event.target?.closest?.('.cm-table-cell')){
+      if(hoverFrame){cancelAnimationFrame(hoverFrame);hoverFrame=0;pendingHover=null;}
+      if(document.body.classList.contains('cm-table-col-resize'))resizeCursor(false);
+      return false;
+    }
+    const update=e=>resizeCursor(view.state.facet(EditorView.editable)&&!view.state.readOnly&&!!resizeTarget(view,e));
+    if(!hoverFrame){
+      update(event);
+      hoverFrame=requestAnimationFrame(()=>{
+        hoverFrame=0;
+        const next=pendingHover;pendingHover=null;
+        if(next&&!resizing)update(next);
+      });
+    } else pendingHover=event;
+    return false;
+  },
+  mouseleave() {
+    if(hoverFrame){cancelAnimationFrame(hoverFrame);hoverFrame=0;pendingHover=null;}
+    if(!resizing)resizeCursor(false);
+    return false;
+  },
   mousedown(event,view) {
     if(event.button!==0||!view.state.facet(EditorView.editable)||view.state.readOnly)return false;
     const target=resizeTarget(view,event);if(!target)return false;
     event.preventDefault();resizing=true;resizeCursor(true);
     const {table,index}=target,start=event.clientX,width=target.line.getBoundingClientRect().width||1;
     const base=table.widths,pair=base[index]+base[index+1],least=Math.min(.06,pair/2);
-    let widths=base;
+    let widths=base,dragFrame=0;
     const move=moveEvent=>{
       const left=Math.round(clamp(base[index]+(moveEvent.clientX-start)/width,least,pair-least)*100)/100;
       widths=base.map((value,at)=>at===index?left:at===index+1?pair-left:value);
-      view.dispatch({effects:previewWidths.of({from:table.from,widths})});
+      if(!dragFrame)dragFrame=requestAnimationFrame(()=>{dragFrame=0;if(resizing)view.dispatch({effects:previewWidths.of({from:table.from,widths})});});
     };
-    const up=()=>{
+    const finish=commit=>{
       window.removeEventListener('mousemove',move);window.removeEventListener('mouseup',up);
+      window.removeEventListener('blur',cancel);window.removeEventListener('pointercancel',cancel);
+      if(dragFrame){cancelAnimationFrame(dragFrame);dragFrame=0;}
+      if(!resizing)return;
       resizing=false;resizeCursor(false);
       const current=tableAt(view.state,table.from);
-      if(!current||widths===base||current.columns!==widths.length){view.dispatch({effects:previewWidths.of(null)});return;}
+      if(!commit||!current||widths===base||current.columns!==widths.length){view.dispatch({effects:previewWidths.of(null)});return;}
       const insert=separatorText(view.state,current,widths);
       view.dispatch({changes:{from:current.separator.from,to:current.separator.to,insert},effects:previewWidths.of(null),userEvent:'input.table-width'});
     };
+    const up=()=>finish(true),cancel=()=>finish(false);
     window.addEventListener('mousemove',move);window.addEventListener('mouseup',up);
+    window.addEventListener('blur',cancel);window.addEventListener('pointercancel',cancel);
     return true;
   }
 });
@@ -430,11 +465,16 @@ function deleteColumn(view,table,index) {
   const changes=[];
   for(const row of [...table.rows,separator]) {
     const cell=row.cells[index];if(!cell)continue;
-    if(index<row.cells.length-1)changes.push({from:cell.rawFrom,to:cell.rawTo+1});
+    if(row.cells.length===2&&row.pipes.length===1){
+      const keep=row.cells[index===0?1:0];
+      changes.push({from:row.from,to:row.to,insert:'|'+state.doc.sliceString(keep.rawFrom,keep.rawTo)+'|'});
+    } else if(index<row.cells.length-1)changes.push({from:cell.rawFrom,to:cell.rawTo+1});
     else changes.push({from:Math.max(row.from,cell.rawFrom-1),to:cell.rawTo});
   }
-  const set=state.changes(changes),header=table.rows[0],target=header.cells[Math.min(index,header.cells.length-2)]||header.cells[0];
-  view.dispatch({changes:set,selection:EditorSelection.cursor(set.mapPos(target.contentFrom,-1)),scrollIntoView:true,userEvent:'delete.table-column'});
+  const set=state.changes(changes),header=table.rows[0];
+  const target=(index===0?header.cells[1]:header.cells[index-1])||header.cells[0];
+  const anchor=header.cells.length===2&&header.pipes.length===1?set.mapPos(header.from,-1)+1+(target.contentFrom-target.rawFrom):set.mapPos(target.contentFrom,index===0?1:-1);
+  view.dispatch({changes:set,selection:EditorSelection.cursor(anchor),scrollIntoView:true,userEvent:'delete.table-column'});
   view.focus();return true;
 }
 
@@ -501,7 +541,24 @@ export const tableAddControls=ViewPlugin.fromClass(class {
     view.dom.append(this.menu);
     this.outside=event=>{if(!this.menu.hidden&&!this.menu.contains(event.target)&&!event.target.closest?.('.cm-table-handle'))this.hide();};
     view.dom.ownerDocument.addEventListener('mousedown',this.outside,true);
-    this.move=event=>this.track(event);
+    this.moveFrame=0;this.pendingMove=null;
+    this.move=event=>{
+      const onRow=event.target?.closest?.('.cm-table-row');
+      if(!onRow){
+        if(this.table===null&&!this.hideTimer)return;
+        if(this.moveFrame){cancelAnimationFrame(this.moveFrame);this.moveFrame=0;this.pendingMove=null;}
+        this.track(event);
+        return;
+      }
+      if(!this.moveFrame){
+        this.track(event);
+        this.moveFrame=requestAnimationFrame(()=>{
+          this.moveFrame=0;
+          const next=this.pendingMove;this.pendingMove=null;
+          if(next)this.track(next);
+        });
+      } else this.pendingMove=event;
+    };
     this.leave=()=>this.later();
     this.scroll=()=>this.hide();
     view.contentDOM.addEventListener('mousemove',this.move);
@@ -537,15 +594,18 @@ export const tableAddControls=ViewPlugin.fromClass(class {
       }
       this.indicator.hidden=false;
     };
-    const up=()=>{
+    const finish=commit=>{
       window.removeEventListener('mousemove',move,true);window.removeEventListener('mouseup',up,true);
+      window.removeEventListener('blur',cancel);window.removeEventListener('pointercancel',cancel);
       this.indicator.hidden=true;
       if(!this.dragging)return;
       this.dragging=false;this.dragged=true;setTimeout(()=>{this.dragged=false;},0);
       const now=this.current();this.hide();
-      if(now&&target!==null)(kind==='row'?moveRow:moveColumn)(this.view,now,from,target);
+      if(commit&&now&&target!==null)(kind==='row'?moveRow:moveColumn)(this.view,now,from,target);
     };
+    const up=()=>finish(true),cancel=()=>finish(false);
     window.addEventListener('mousemove',move,true);window.addEventListener('mouseup',up,true);
+    window.addEventListener('blur',cancel);window.addEventListener('pointercancel',cancel);
   }
   openMenu(kind,anchor) {
     const strings=uiMessages(this.view.state).tableUI,doc=this.view.dom.ownerDocument;
@@ -624,10 +684,10 @@ export const tableAddControls=ViewPlugin.fromClass(class {
     this.column.hidden=clipped&&(bottom.bottom<scroller.top+4||top.top>scroller.bottom-4);
   }
   later() {clearTimeout(this.hideTimer);this.hideTimer=setTimeout(()=>this.hide(),250);}
-  hide() {if(this.dragging)return;clearTimeout(this.hideTimer);this.row.hidden=this.column.hidden=this.rowHandle.hidden=this.columnHandle.hidden=this.menu.hidden=true;this.menuOpen=false;this.table=null;}
+  hide() {if(this.dragging)return;clearTimeout(this.hideTimer);if(this.moveFrame){cancelAnimationFrame(this.moveFrame);this.moveFrame=0;this.pendingMove=null;}this.row.hidden=this.column.hidden=this.rowHandle.hidden=this.columnHandle.hidden=this.menu.hidden=true;this.menuOpen=false;this.table=null;}
   update(update) {if(update.docChanged&&this.table!==null)this.hide();}
   destroy() {
-    clearTimeout(this.hideTimer);this.row.remove();this.column.remove();this.rowHandle.remove();this.columnHandle.remove();this.menu.remove();this.indicator.remove();
+    clearTimeout(this.hideTimer);if(this.moveFrame){cancelAnimationFrame(this.moveFrame);this.moveFrame=0;this.pendingMove=null;}this.row.remove();this.column.remove();this.rowHandle.remove();this.columnHandle.remove();this.menu.remove();this.indicator.remove();
     this.view.dom.ownerDocument.removeEventListener('mousedown',this.outside,true);
     this.view.contentDOM.removeEventListener('mousemove',this.move);
     this.view.contentDOM.removeEventListener('mouseleave',this.leave);
@@ -748,7 +808,7 @@ const tablePasteHandler=EditorView.domEventHandlers({
 });
 
 const tableInputHandler=EditorView.inputHandler.of((view,from,to,text)=>{
-  if(!view.state.facet(EditorView.editable)||view.state.readOnly)return false;
+  if(view.composing||!view.state.facet(EditorView.editable)||view.state.readOnly)return false;
   const start=locate(view.state,from);if(!start)return false;
   const end=from===to?start:locate(view.state,to);
   if(!end||start.table.from!==end.table.from)return false;

@@ -97,6 +97,15 @@ import SwiftUI
     let role: DocumentRole = .media
     let capabilities: DocumentCapabilities = [.findInPage, .persistsReadingSession]
 
+    func didClose(relativePath: String, root: URL?, model: AppModel) {
+        let bookID = BookStore.resolvedBookID(for: relativePath, root: root)
+        BookStore.flushPendingProgress(for: bookID, sync: false)
+    }
+
+    func onAppBackgroundOrTerminate(root: URL?) {
+        BookStore.flushPendingProgress(sync: true)
+    }
+
     func makePrimaryView(context: DocumentRenderContext) -> AnyView? {
         AnyView(AttachmentPreview(file: context.entry, model: context.model, pdfFindSignal: context.pdfFindSignal))
     }

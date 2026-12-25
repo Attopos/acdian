@@ -171,8 +171,20 @@ extension DocumentFormatPlugin {
     }
 
     func notifyRenameOrMove(from oldPath: String, to newPath: String, root: URL?) {
-        if let movedID = openPluginIDByPath.removeValue(forKey: oldPath) {
-            openPluginIDByPath[newPath] = movedID
+        if oldPath != newPath {
+            let oldPrefix = oldPath + "/"
+            var updated: [String: String] = [:]
+            updated.reserveCapacity(openPluginIDByPath.count)
+            for (path, pluginID) in openPluginIDByPath {
+                if path == oldPath {
+                    updated[newPath] = pluginID
+                } else if path.hasPrefix(oldPrefix) {
+                    updated[newPath + path.dropFirst(oldPath.count)] = pluginID
+                } else {
+                    updated[path] = pluginID
+                }
+            }
+            openPluginIDByPath = updated
         }
         for item in registrations {
             item.plugin.onRenameOrMove(from: oldPath, to: newPath, root: root)
@@ -180,6 +192,8 @@ extension DocumentFormatPlugin {
     }
 
     func notifyDelete(relativePath: String, root: URL?) {
+        let prefix = relativePath + "/"
+        openPluginIDByPath = openPluginIDByPath.filter { $0.key != relativePath && !$0.key.hasPrefix(prefix) }
         for item in registrations {
             item.plugin.onDelete(relativePath: relativePath, root: root)
         }

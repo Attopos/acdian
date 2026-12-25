@@ -45,7 +45,16 @@ export const codePrefs=StateField.define({
   create:()=>new Map(),
   update(value,tr){
     let next=value;
-    if(tr.docChanged&&value.size){next=new Map();for(const [pos,pref] of value){const mapped=tr.changes.mapPos(pos,1);next.set(mapped,pref);}}
+    if(tr.docChanged&&value.size){
+      next=new Map();
+      for(const [pos,pref] of value){
+        const mapped=tr.changes.mapPos(pos,1);
+        if(mapped<=tr.newDoc.length){
+          const line=tr.newDoc.lineAt(mapped);
+          if(/^\s*(?:`{3,}|~{3,})/.test(line.text))next.set(line.from,pref);
+        }
+      }
+    }
     for(const effect of tr.effects)if(effect.is(codePrefEffect)){if(next===value)next=new Map(value);next.set(effect.value.pos,{...(next.get(effect.value.pos)||{}),...effect.value.pref});}
     return next;
   }
@@ -116,12 +125,12 @@ class CodeHeadWidget extends WidgetType {
     lang.addEventListener('click',()=>{if(view.state.facet(EditorView.editable))openLanguageMenu(view,lang,head);});
     const wrap=button('cm-code-wrapper',codeIcons.wrap,host.uiText(state,this.wrap?'codeUnwrap':'codeWrap'));
     wrap.addEventListener('click',()=>{const node=fenceAt(view,head);if(node)view.dispatch({effects:codePrefEffect.of({pos:view.state.doc.lineAt(node.from).from,pref:{wrap:!this.wrap}})});});
-    const copy=button('cm-code-copy',codeIcons.copy,'');
+    const copy=button('cm-code-copy',codeIcons.copy);
     copy.addEventListener('click',()=>{
       const node=fenceAt(view,head);if(!node)return;
-      const text=node.getChild('CodeText');host.post({type:'copy',text:text?view.state.sliceDoc(text.from,text.to):''});
-      copy.firstChild.innerHTML=codeIcons.check;copy.classList.add('is-copied');
-      setTimeout(()=>{copy.firstChild.innerHTML=codeIcons.copy;copy.classList.remove('is-copied');},1200);
+      const text=node.getChild('CodeText');host.post({type:'copy',text:text?view.state.sliceDoc(text.from,text.to):'',currentPath:host.currentPath()});
+      copy.innerHTML=codeIcons.check;copy.classList.add('is-copied');
+      setTimeout(()=>{copy.innerHTML=codeIcons.copy;copy.classList.remove('is-copied');},1200);
     });
     const sep=()=>{const s=document.createElement('span');s.className='cm-code-sep';return s;};
     const tools=document.createElement('div');tools.className='cm-code-actions';tools.append(lang,sep(),wrap,sep(),copy);
@@ -187,7 +196,9 @@ const mermaidImages=new Map();
 function loadMermaid() {
   return mermaidLibrary??=new Promise((resolve,reject)=>{
     const script=document.createElement('script');script.src='vendor/mermaid.min.js';
-    script.onload=()=>resolve(window.mermaid);script.onerror=reject;document.head.append(script);
+    script.onload=()=>resolve(window.mermaid);
+    script.onerror=err=>{mermaidLibrary=null;script.remove();reject(err);};
+    document.head.append(script);
   });
 }
 const mermaidTheme=()=>document.documentElement.classList.contains('light')?'default':'dark';
@@ -363,11 +374,26 @@ export function startFolded(state) {
   return effects;
 }
 
-export const imageWidthless=source=>source.replace(/\|\d+(?:x\d+)?(?=\]\]|\]\()/,'');
+export function imageWidthless(source) {
+  return source.replace(/!\[\[([^\]\n]+)\]\]|!\[([^\]\n]*)\]\(([^)\n]+)\)/,(whole,embed,alt,src)=>{
+    if(embed!==undefined){
+      const [target,...rest]=embed.split('|');
+      return '![['+[target,...rest.filter(part=>!/^\d+(?:x\d+)?$/.test(part))].join('|')+']]';
+    }
+    return '!['+alt.replace(/\|\d+(?:x\d+)?$/,'')+']('+src+')';
+  });
+}
 export function withImageWidth(source,width) {
-  const plain=imageWidthless(source);
-  if(/\]\]\s*$/.test(plain))return plain.replace(/\]\](\s*)$/,`|${width}]]$1`);
-  return plain.replace(/\]\(/,`|${width}](`);
+  return source.replace(/!\[\[([^\]\n]+)\]\]|!\[([^\]\n]*)\]\(([^)\n]+)\)/,(whole,embed,alt,src)=>{
+    if(embed!==undefined){
+      const [target,...rest]=embed.split('|');
+      const idx=rest.findIndex(part=>/^\d+(?:x\d+)?$/.test(part));
+      if(idx>=0)rest[idx]=String(width);
+      else rest.unshift(String(width));
+      return '![['+[target,...rest].join('|')+']]';
+    }
+    return '!['+alt.replace(/\|\d+(?:x\d+)?$/,'')+'|'+width+']('+src+')';
+  });
 }
 export function withImageCaption(source,caption) {
   const clean=caption.replace(/[\[\]|]/g,'').replace(/\s+/g,' ').trim();
@@ -436,7 +462,14 @@ function resize(event,image,side) {
   };
   window.addEventListener('mousemove',move);window.addEventListener('mouseup',up);
 }
+let closeImageViewer=null;
+export function closeFloatingOverlays() {
+  closeLanguageMenu?.();
+  closeImageMenu?.();
+  closeImageViewer?.();
+}
 function showLarge(image) {
+  closeImageViewer?.();
   const cover=document.createElement('div');cover.className='cm-image-large';
   const large=document.createElement('img');large.src=image.src;large.alt=image.alt;large.draggable=false;cover.append(large);
   let scale=1,x=0,y=0;
@@ -446,7 +479,8 @@ function showLarge(image) {
     const rect=cover.getBoundingClientRect(),ox=cx-rect.left-rect.width/2,oy=cy-rect.top-rect.height/2;
     x=ox-(ox-x)*next/scale;y=oy-(oy-y)*next/scale;scale=next;if(scale===1){x=0;y=0;}apply();
   };
-  const close=()=>{cover.remove();window.removeEventListener('keydown',key,true);host.post({type:'imageViewer',open:false,currentPath:host.currentPath()});};
+  const close=()=>{if(closeImageViewer===close)closeImageViewer=null;cover.remove();window.removeEventListener('keydown',key,true);host.post({type:'imageViewer',open:false,currentPath:host.currentPath()});};
+  closeImageViewer=close;
   const key=event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();}};
   host.post({type:'imageViewer',open:true,currentPath:host.currentPath()});
   cover.addEventListener('wheel',event=>{event.preventDefault();if(event.ctrlKey||scale===1)zoomAt(Math.exp(-event.deltaY*(event.ctrlKey?0.01:0.002)),event.clientX,event.clientY);else{x-=event.deltaX;y-=event.deltaY;apply();}},{passive:false});
@@ -471,11 +505,11 @@ function dropPlace(view,clientY) {
 }
 function moveLine(view,number,target) {
   const state=view.state,doc=state.doc,line=doc.line(number);
-  if(target>=line.from&&target<=Math.min(line.to+1,doc.length))return;
   const blank=n=>n>=1&&n<=doc.lines&&!doc.line(n).text.trim();
   let from=line.from,to=line.to;
   if(to<doc.length)to++; else if(from>0)from--;
   if(blank(number-1)&&blank(number+1)&&!(target>to&&target<=doc.line(number+1).to+1))to=Math.min(doc.length,doc.line(number+1).to+1);
+  if(target>=from&&target<=to)return;
   const atEnd=target===doc.length&&doc.sliceString(doc.length-1)!=='\n',insert=(atEnd?'\n':'')+line.text+(atEnd?'':'\n');
   const changes=state.changes([{from,to},{from:target,insert}]),anchor=changes.mapPos(target,-1)+(atEnd?1:0);
   view.dispatch({changes,selection:{anchor,head:anchor+line.text.length},userEvent:'move.line'});

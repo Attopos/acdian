@@ -249,9 +249,31 @@ extension WorkspaceDocument {
         return needle.isEmpty ? base : base.filter { $0.haystack.contains(needle) }
     }
 
-    static func resolveEntry(_ raw: String, in files: [VaultEntry]?) -> VaultEntry? {
+    func resolveEntry(_ raw: String, in files: [VaultEntry]?) -> VaultEntry? {
+        Self.resolveEntry(raw,in:files,source:source)
+    }
+
+    static func resolveEntry(_ raw: String, in files: [VaultEntry]?, source: String? = nil) -> VaultEntry? {
         guard let files else { return nil }
         if let exact = files.first(where: { $0.relativePath == raw }) { return exact }
+        if let source {
+            let cleanSource = source.trimmingCharacters(in:CharacterSet(charactersIn:"/"))
+            if !cleanSource.isEmpty {
+                let rel = cleanSource + "/" + raw
+                if let exactRel = files.first(where: { $0.relativePath == rel }) { return exactRel }
+                if !raw.lowercased().hasSuffix(".md") {
+                    let relMd = rel + ".md"
+                    if let exactRelMd = files.first(where: { $0.relativePath == relMd }) { return exactRelMd }
+                }
+                let stem = (raw as NSString).lastPathComponent
+                let prefix = cleanSource + "/"
+                if let inSource = files.first(where: {
+                    $0.relativePath.hasPrefix(prefix) && ($0.name == stem || ($0.name as NSString).deletingPathExtension == stem)
+                }) {
+                    return inSource
+                }
+            }
+        }
         let stem = (raw as NSString).lastPathComponent
         return files.first(where: { $0.name == stem || ($0.name as NSString).deletingPathExtension == stem })
     }

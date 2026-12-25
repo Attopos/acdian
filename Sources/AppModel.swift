@@ -160,7 +160,19 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @Published var text = "" {
         didSet { if !oldValue.sameBytes(text) { textFacts = nil; scheduleAutosave() } }
     }
-    @Published var originalText = ""
+    @Published var originalText = "" {
+        didSet {
+            if !updatingOriginalTextInternally { diskOriginalText = originalText }
+        }
+    }
+    private var diskOriginalText = ""
+    private var updatingOriginalTextInternally = false
+    private func setOriginalBaseline(stripped: String, raw: String) {
+        updatingOriginalTextInternally = true
+        originalText = stripped
+        diskOriginalText = raw
+        updatingOriginalTextInternally = false
+    }
     private var typedTitle: String?
     @Published private(set) var isDraft = false
     @Published var draftTitle = "" {
@@ -198,6 +210,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     @Published private(set) var folderStateRevision = 0
     private var pendingCleanup: [String:Date] = [:]
+    private var pendingCleanupRetries: [String:Int] = [:]
     private var cleanupTimer: Timer?
     private let attachmentCleanupDelay: TimeInterval
     private var draftFolder = ""
@@ -349,6 +362,17 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     private var enteredFullScreenForFocus = false
     private var focusTransitioning = false
+    #if os(macOS)
+    private func mainDocumentWindow() -> NSWindow? {
+        func isDocumentWindow(_ window: NSWindow) -> Bool {
+            window.canBecomeMain
+                && !window.styleMask.contains(.utilityWindow)
+                && window.identifier?.rawValue.localizedCaseInsensitiveContains("settings") != true
+        }
+        if let main = NSApp.mainWindow, isDocumentWindow(main) { return main }
+        return NSApp.windows.first(where: isDocumentWindow)
+    }
+    #endif
     func setFocusMode(_ on: Bool, toggleWindow: Bool = true) {
         guard focusMode != on, !focusTransitioning else { return }
         if on {
@@ -360,7 +384,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 self.focusMode = true
                 self.focusTransitioning = false
                 #if os(macOS)
-                if toggleWindow, !self.fullScreen, let window = NSApp.mainWindow ?? NSApp.windows.first(where: { $0.canBecomeMain }) {
+                if toggleWindow, !self.fullScreen, let window = self.mainDocumentWindow() {
                     window.toggleFullScreen(nil)
                 }
                 #endif
@@ -369,7 +393,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             let shouldExitFullScreen = toggleWindow && enteredFullScreenForFocus && fullScreen
             enteredFullScreenForFocus = false
             #if os(macOS)
-            if shouldExitFullScreen, let window = NSApp.mainWindow ?? NSApp.windows.first(where: { $0.canBecomeMain }) {
+            if shouldExitFullScreen, let window = self.mainDocumentWindow() {
                 window.toggleFullScreen(nil)
                 return
             }
@@ -589,41 +613,52 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 let stem = Self.sanitizedIncomingStem(from:url)
                 let dir = root.appendingPathComponent(targetFolder,isDirectory:true)
                 try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+                let fm = FileManager.default
+                let tempURL = fm.temporaryDirectory.appendingPathComponent("acdian-import-\(UUID().uuidString)")
+                defer { try? fm.removeItem(at:tempURL) }
                 let coordinator = NSFileCoordinator(filePresenter:nil)
                 var coordError: NSError?
-                var copyError: Error?
-                var copiedDest: URL?
-                var copiedCandidate = ""
+                var readError: Error?
+                var resolvedExt = ext
                 coordinator.coordinate(readingItemAt:url,options:[],error:&coordError) { readableURL in
                     do {
-                        let resolvedExt = Self.normalizedAttachmentExtension(for:readableURL,originalExt:ext)
-                        func filename(index: Int) -> String {
-                            let base = index == 1 ? stem : "\(stem)-\(index)"
-                            return resolvedExt.isEmpty ? base : "\(base).\(resolvedExt)"
-                        }
-                        var n = 1
-                        var candidate = filename(index:n)
-                        var dest = dir.appendingPathComponent(candidate)
-                        while FileManager.default.fileExists(atPath:dest.path)
-                                || FileManager.default.fileExists(atPath:dir.appendingPathComponent(".\(candidate).icloud").path) {
-                            n += 1
-                            candidate = filename(index:n)
-                            dest = dir.appendingPathComponent(candidate)
-                        }
+                        resolvedExt = Self.normalizedAttachmentExtension(for:readableURL,originalExt:ext)
+                        try fm.copyItem(at:readableURL,to:tempURL)
+                    } catch {
+                        readError = error
+                    }
+                }
+                if let readError { throw readError }
+                if let coordError { throw coordError }
+                func filename(index: Int) -> String {
+                    let base = index == 1 ? stem : "\(stem)-\(index)"
+                    return resolvedExt.isEmpty ? base : "\(base).\(resolvedExt)"
+                }
+                var n = 1
+                var copiedDest: URL?
+                var copiedCandidate = ""
+                while true {
+                    let candidate = filename(index:n)
+                    let dest = dir.appendingPathComponent(candidate)
+                    if fm.fileExists(atPath:dest.path)
+                        || fm.fileExists(atPath:dir.appendingPathComponent(".\(candidate).icloud").path)
+                        || CloudFiles.isNotDownloaded(dest) {
+                        n += 1
+                        continue
+                    }
+                    do {
                         try FileCoordination.writing(dest,options:.forReplacing) {
-                            if FileManager.default.fileExists(atPath:dest.path) {
-                                try FileManager.default.removeItem(at:dest)
-                            }
-                            try FileManager.default.copyItem(at:readableURL,to:dest)
+                            try fm.copyItem(at:tempURL,to:dest)
                         }
                         copiedDest = dest
                         copiedCandidate = candidate
-                    } catch {
-                        copyError = error
+                        break
+                    } catch let error as CocoaError where error.code == .fileWriteFileExists {
+                        n += 1
+                    } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileWriteFileExistsError {
+                        n += 1
                     }
                 }
-                if let copyError { throw copyError }
-                if let coordError { throw coordError }
                 guard let finalDest = copiedDest else { throw CocoaError(.fileWriteUnknown) }
                 Self.cleanupInboxCopyIfNeeded(url)
                 let relPath = "\(targetFolder)/\(copiedCandidate)"
@@ -734,7 +769,9 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let resolvedID = BookStore.resolvedBookID(for:relativePath,root:root)
         DocumentKernel.shared.notifyDelete(relativePath:relativePath,root:root)
         BookStore.deleteFromLibrary(relativePath:relativePath,root:root)
-        TieredSearchEngine.shared.removeBook(bookID:resolvedID)
+        DispatchQueue.global(qos:.utility).async {
+            TieredSearchEngine.shared.removeBook(bookID:resolvedID)
+        }
         bookLibraryRevision += 1
         refresh()
     }
@@ -773,7 +810,35 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         get { statusValue.localized(language) }
         set { statusValue = .path(newValue) }
     }
-    @Published var insertion: EditorInsertion?
+    private var insertionQueue: [EditorInsertion] = []
+    private var clearingInsertions = false
+    @Published var insertion: EditorInsertion? {
+        didSet {
+            guard !clearingInsertions else { return }
+            if insertion == nil, !insertionQueue.isEmpty {
+                let next = insertionQueue.removeFirst()
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.insertion == nil else { return }
+                    self.insertion = next
+                }
+            }
+        }
+    }
+    func enqueueInsertion(_ item: EditorInsertion) {
+        if insertion == nil || editorSnapshot == nil { insertion = item }
+        else { insertionQueue.append(item) }
+    }
+    func consumeInsertion(_ id: UUID? = nil) {
+        guard let current = insertion else { return }
+        if let id, current.id != id { return }
+        insertion = nil
+    }
+    private func clearInsertions() {
+        clearingInsertions = true
+        insertionQueue.removeAll()
+        insertion = nil
+        clearingInsertions = false
+    }
     @Published var anchor = "" { didSet { anchorRequest &+= 1 } }
     @Published private(set) var anchorRequest = 0
     var activeHeading: Int {
@@ -864,6 +929,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     private var searchStamps: [String:FileStamp] = [:]
     private var searchSaves: [String:String] = [:]
     var editorSnapshot: ((@escaping (Result<EditorSnapshot, Error>) -> Void) -> Void)?
+    var splitEditorSnapshot: ((@escaping (EditorSnapshot?) -> Void) -> Void)?
     var editorFocus: (() -> Void)?
     var editorSelection: (anchor: Int, head: Int)?
     var pendingEditorSelection: (anchor: Int, head: Int)?
@@ -997,29 +1063,43 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 let newIndex = try VaultIndex(root:url)
                 DispatchQueue.main.async {
                     guard self.loadID == request else { return }
-                    let preservedBook = (self.selected?.ext == "epub" || self.selected?.ext == "pdf") ? self.selected : nil
+                    self.historyStep = nil
+                    let canonicalRootPrefix = url.standardizedFileURL.resolvingSymlinksInPath().path + "/"
+                    let preservedEntry: VaultEntry?
+                    if let current = self.selected, !self.isDraft,
+                       (current.ext == "epub" || current.ext == "pdf" || current.ext == "md"),
+                       current.url.standardizedFileURL.resolvingSymlinksInPath().path.hasPrefix(canonicalRootPrefix) {
+                        preservedEntry = newIndex.files.first(where: { $0.relativePath == current.relativePath })
+                            ?? ((current.ext == "epub" || current.ext == "pdf") ? current : nil)
+                    } else {
+                        preservedEntry = nil
+                    }
                     self.restoringSession = true
                     self.index = newIndex
-                    if preservedBook == nil {
-                        self.selected = nil; self.text = ""; self.originalText = ""; self.clearDraftState(); self.editorDocumentID = UUID()
+                    if preservedEntry == nil {
+                        self.selected = nil; self.text = ""; self.setOriginalBaseline(stripped:"",raw:""); self.clearDraftState(); self.editorDocumentID = UUID()
                     }
-                    self.query = ""; self.insertion = nil; self.loading = false
-                    self.showingTrash = false; self.showingMarket = false; self.loadModules(preserveActiveModule:preservedBook != nil); self.rebuildSearch(); self.statusValue = .openedPages(newIndex.files.count)
-                    self.refreshTrash(); self.restoreTabs(openActive:preservedBook == nil)
-                    if let preservedBook {
-                        if self.selected?.id != preservedBook.id {
-                            self.selected = preservedBook
+                    self.query = ""; self.clearInsertions(); self.loading = false
+                    self.showingTrash = false; self.showingMarket = false; self.loadModules(preserveActiveModule:preservedEntry != nil); self.rebuildSearch(); self.statusValue = .openedPages(newIndex.files.count)
+                    self.refreshTrash(); self.restoreTabs(openActive:preservedEntry == nil)
+                    if let preservedEntry {
+                        if self.selected?.id != preservedEntry.id {
+                            self.selected = preservedEntry
                         }
                         #if os(macOS)
                         if self.activeModuleID == nil {
-                            self.activeModuleID = self.booksModule?.id
+                            if preservedEntry.ext == "epub" || preservedEntry.ext == "pdf" {
+                                self.activeModuleID = self.booksModule?.id
+                            } else if preservedEntry.ext == "md" {
+                                self.activeModuleID = self.module(containing:preservedEntry.relativePath)?.id
+                            }
                         }
                         #endif
-                        if !self.tabs.contains(where: { $0.path == preservedBook.relativePath }) {
-                            let tab = PageTab(path:preservedBook.relativePath)
+                        if !self.tabs.contains(where: { $0.path == preservedEntry.relativePath }) {
+                            let tab = PageTab(path:preservedEntry.relativePath)
                             self.tabs.append(tab)
                             self.activeTabID = tab.id
-                        } else if let existing = self.tabs.first(where: { $0.path == preservedBook.relativePath }) {
+                        } else if let existing = self.tabs.first(where: { $0.path == preservedEntry.relativePath }) {
                             self.activeTabID = existing.id
                         }
                     }
@@ -1072,7 +1152,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     deinit {
         trashTimer?.invalidate(); cleanupTimer?.invalidate(); diskTimer?.invalidate(); idleTabTimer?.invalidate()
-        autosaveTask?.cancel(); splitSaveTask?.cancel(); aiSummaryTask?.cancel()
+        autosaveTask?.cancel(); splitSaveTask?.cancel(); aiSummaryTask?.cancel(); trashRefreshTask?.cancel()
         if let activationObserver { NotificationCenter.default.removeObserver(activationObserver) }
         for scope in accessURLs { scope.stopAccessingSecurityScopedResource() }
     }
@@ -1116,12 +1196,61 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                     self.commentsRefreshGeneration &+= 1
                 }
                 guard let disk, self.editorDocumentID == documentID, self.activeTabID == tab, self.selected?.relativePath == entry.relativePath, !self.loading else { return }
-                if disk.sameBytes(self.originalText) { self.tabMemory[tab]?.stamp = current; return }
+                if disk.sameBytes(self.diskOriginalText) { self.tabMemory[tab]?.stamp = current; return }
+                if self.dirty || self.autosaveTask != nil {
+                    if self.dirty, self.autosaveTask == nil { self.scheduleAutosave() }
+                    return
+                }
                 self.withEditorSnapshot {
-                    guard self.editorDocumentID == documentID, self.activeTabID == tab, !self.dirty, !disk.sameBytes(self.originalText) else { return }
-                    self.originalText = disk; self.text = Self.body(disk,entry); self.refreshPending = true
+                    guard self.editorDocumentID == documentID, self.activeTabID == tab else {
+                        if self.dirty { self.scheduleAutosave() }
+                        return
+                    }
+                    if self.dirty {
+                        self.scheduleAutosave()
+                        return
+                    }
+                    guard !disk.sameBytes(self.diskOriginalText) else {
+                        self.tabMemory[tab]?.stamp = current
+                        return
+                    }
+                    let stripped = Self.body(disk,entry)
+                    self.setOriginalBaseline(stripped:stripped,raw:disk)
+                    self.text = stripped; self.refreshPending = true
                     self.tabMemory[tab,default:TabMemory()].text = disk; self.tabMemory[tab]?.stamp = current
-                    self.searchSaved(entry.id,disk)
+                    self.searchSaved(entry.id,disk,stamp:current)
+                }
+            }
+        }
+    }
+    func handleRefreshMergeNeeded(path: String) {
+        guard !path.isEmpty else { return }
+        if path == currentPagePath, !loading {
+            withEditorSnapshot {
+                if self.dirty {
+                    _ = self.save(automatically:true)
+                } else if !self.isDraft {
+                    self.checkOpenPageOnDisk()
+                }
+            }
+            return
+        }
+        if path == splitPath, !splitLoading {
+            withSplitSnapshot {
+                if self.splitDirty {
+                    _ = self.saveSplit(automatically:true)
+                } else if let entry = self.splitEntry, entry.ext == "md" {
+                    let root = self.index?.root, docID = self.splitDocumentID
+                    DispatchQueue.global(qos:.utility).async {
+                        guard let disk = try? VaultFileIO.readMarkdownSynced(at:entry.url,allowedRoot:root,timeout:30) else { return }
+                        DispatchQueue.main.async {
+                            guard self.splitDocumentID == docID, self.splitEntry?.relativePath == entry.relativePath, !self.splitDirty else { return }
+                            let stripped = Self.body(disk,entry)
+                            self.splitOriginal = stripped; self.splitDiskOriginal = disk; self.splitText = stripped; self.splitRefreshPending = true
+                            self.searchSaved(entry.id,disk,stamp:FileStamp(of:entry.url))
+                            self.objectWillChange.send()
+                        }
+                    }
                 }
             }
         }
@@ -1155,19 +1284,44 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         lastAutosaveError = message
     }
 
+    private var trashRefreshTask: Task<Void,Never>?
     @discardableResult func refreshTrash() -> Bool {
         guard let root = index?.root ?? pageStorageRoot else { return true }
-        do {
-            let trash = try PageTrash(root:root,nowDate:trashNow)
-            try trash.purgeExpired()
-            trashEntries = try trash.entries()
-            scheduleTrashCleanup()
-            return true
-        } catch {
-            self.error = localizedError(error)
-            scheduleTrashCleanup(retrying:true)
-            return false
+        let now = trashNow
+        if pagesRootOverride != nil {
+            do {
+                let trash = try PageTrash(root:root,nowDate:now)
+                try trash.purgeExpired()
+                trashEntries = try trash.entries()
+                scheduleTrashCleanup()
+                return true
+            } catch {
+                self.error = localizedError(error)
+                scheduleTrashCleanup(retrying:true)
+                return false
+            }
         }
+        trashRefreshTask?.cancel()
+        trashRefreshTask = Task { @MainActor [weak self] in
+            let result: Result<[PageTrash.Entry], Error> = await Task.detached(priority:.utility) {
+                Result {
+                    let trash = try PageTrash(root:root,nowDate:now)
+                    try trash.purgeExpired()
+                    return try trash.entries()
+                }
+            }.value
+            guard let self, !Task.isCancelled else { return }
+            guard (self.index?.root ?? self.pageStorageRoot) == root else { return }
+            switch result {
+            case .success(let entries):
+                self.trashEntries = entries
+                self.scheduleTrashCleanup()
+            case .failure(let failure):
+                self.error = self.localizedError(failure)
+                self.scheduleTrashCleanup(retrying:true)
+            }
+        }
+        return true
     }
     private func scheduleTrashCleanup(retrying: Bool = false) {
         trashTimer?.invalidate(); trashTimer = nil
@@ -1180,7 +1334,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     func showTrash() {
         guard ensurePageStorage() else { return }
-        openID = UUID()
+        openID = UUID(); historyStep = nil
         withEditorSnapshot {
             guard self.leavePage(), self.closeSplit() else { return }
             self.clearOpenDocument(); self.showingTrash = true
@@ -1189,12 +1343,62 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     private func clearOpenDocument() {
         let previous = selected
-        openID = UUID(); selected = nil; text = ""; originalText = ""; clearDraftState()
-        insertion = nil; anchor = ""; loading = false; pdfPage = 1; pdfPageCount = 0; pdfZoomAction = 0
+        openID = UUID(); selected = nil; text = ""; setOriginalBaseline(stripped:"",raw:""); clearDraftState()
+        clearInsertions(); anchor = ""; loading = false; pdfPage = 1; pdfPageCount = 0; pdfZoomAction = 0
         imageViewerOpen = false; activeHeading = -1; commentTextLeft = nil; editorDocumentID = UUID()
         if let previous {
             DocumentKernel.shared.notifyDidClose(relativePath:previous.relativePath,root:index?.root ?? pageStorageRoot,model:self)
         }
+    }
+    private nonisolated static func drawingSidecarURL(for relativePath: String, root: URL) -> URL {
+        let fileURL = root.appendingPathComponent(relativePath)
+        return fileURL.deletingLastPathComponent().appendingPathComponent(".\(fileURL.lastPathComponent).drawing")
+    }
+    private func moveSidecars(from oldPath: String, to newPath: String, isDirectory: Bool, before: VaultIndex, root: URL) {
+        guard oldPath != newPath else { return }
+        if isDirectory {
+            let prefix = oldPath + "/"
+            for file in before.files where file.relativePath == oldPath || file.relativePath.hasPrefix(prefix) {
+                let target = newPath + file.relativePath.dropFirst(oldPath.count)
+                PageBases.move(from:file.relativePath,to:target,root:root)
+            }
+            return
+        }
+        PageBases.move(from:oldPath,to:newPath,root:root)
+        let source = Self.drawingSidecarURL(for:oldPath,root:root)
+        let destination = Self.drawingSidecarURL(for:newPath,root:root)
+        let fm = FileManager.default
+        if fm.fileExists(atPath:source.path) {
+            try? FileCoordination.moving([(source,destination)]) {
+                if fm.fileExists(atPath:destination.path) { try? fm.removeItem(at:destination) }
+                try fm.moveItem(at:source,to:destination)
+            }
+        } else {
+            let sourcePlaceholder = CloudFiles.placeholder(of:source)
+            let destPlaceholder = CloudFiles.placeholder(of:destination)
+            if fm.fileExists(atPath:sourcePlaceholder.path), !fm.fileExists(atPath:destination.path), !fm.fileExists(atPath:destPlaceholder.path) {
+                try? fm.moveItem(at:sourcePlaceholder,to:destPlaceholder)
+            }
+        }
+    }
+    private func removeSidecars(for relativePath: String, isDirectory: Bool, in currentIndex: VaultIndex?, root: URL) {
+        if isDirectory {
+            let prefix = relativePath + "/"
+            for file in (currentIndex?.files ?? []) where file.relativePath == relativePath || file.relativePath.hasPrefix(prefix) {
+                PageBases.remove(path:file.relativePath,root:root)
+            }
+            return
+        }
+        PageBases.remove(path:relativePath,root:root)
+    }
+    private func pruneHistory(removing prefix: String) {
+        let inside = prefix + "/"
+        let matches: (String) -> Bool = { $0 == prefix || $0.hasPrefix(inside) }
+        backHistory.removeAll(where:matches)
+        forwardHistory.removeAll(where:matches)
+        if let last = lastVisited, matches(last) { lastVisited = nil }
+        if let step = historyStep, matches(step.path) { historyStep = nil }
+        for key in pendingCommentWrites.keys where matches(key) { pendingCommentWrites.removeValue(forKey:key) }
     }
     func delete(_ entry: VaultEntry, completion: ((Bool) -> Void)? = nil) {
         guard let root = index?.root, !isReadOnly(entry.relativePath) else { completion?(false); return }
@@ -1203,10 +1407,11 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             guard self.index?.root == root, self.saveSplit() else { completion?(false); return }
             if affectsSelection, !self.saveBeforeLeaving() { completion?(false); return }
             do {
+                let beforeIndex = self.index
                 let epubPaths: [String]
                 if entry.isDirectory {
                     let prefix = entry.relativePath + "/"
-                    epubPaths = (self.index?.files ?? []).filter {
+                    epubPaths = (beforeIndex?.files ?? []).filter {
                         !$0.isDirectory && $0.ext == "epub" && ($0.relativePath == entry.relativePath || $0.relativePath.hasPrefix(prefix))
                     }.map(\.relativePath)
                 } else if entry.ext == "epub" {
@@ -1217,15 +1422,26 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 let epubBookIDs = epubPaths.map { BookStore.resolvedBookID(for:$0,root:root) }
                 let trash = try PageTrash(root:root,nowDate:self.trashNow)
                 try trash.moveToTrash(relativePath:entry.relativePath)
-                for bookID in epubBookIDs {
-                    TieredSearchEngine.shared.removeBook(bookID:bookID)
-                    BookStore.flushPendingProgress(for:bookID,sync:false)
+                self.removeSidecars(for:entry.relativePath,isDirectory:entry.isDirectory,in:beforeIndex,root:root)
+                if !epubBookIDs.isEmpty {
+                    let idsToRemove = epubBookIDs
+                    DispatchQueue.global(qos:.utility).async {
+                        for bookID in idsToRemove {
+                            TieredSearchEngine.shared.removeBook(bookID:bookID)
+                        }
+                    }
+                    for bookID in epubBookIDs {
+                        BookStore.flushPendingProgress(for:bookID,sync:false)
+                    }
                 }
                 self.loadID = UUID(); self.openID = UUID(); self.loading = false
                 let activeIndex = self.tabs.firstIndex(where: { $0.id == self.activeTabID })
-                self.tabs.removeAll { tab in (affectsSelection && tab.id == self.activeTabID) || tab.path.map { $0 == entry.relativePath || $0.hasPrefix(entry.relativePath + "/") } == true }
+                let inside = entry.relativePath + "/"
+                self.tabs.removeAll { tab in (affectsSelection && tab.id == self.activeTabID) || tab.path.map { $0 == entry.relativePath || $0.hasPrefix(inside) } == true }
                 if !self.tabs.contains(where: { $0.id == self.activeTabID }) { self.activeTabID = nil }
+                if let sp = self.splitPath, sp == entry.relativePath || sp.hasPrefix(inside) { _ = self.closeSplit() }
                 if affectsSelection { self.clearOpenDocument() }
+                self.pruneHistory(removing:entry.relativePath)
                 self.searchRemoved(entry.relativePath)
                 DocumentKernel.shared.notifyDelete(relativePath:entry.relativePath,root:root)
                 self.index = self.index?.removing(entry.relativePath)
@@ -1238,13 +1454,117 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         if affectsSelection { withEditorSnapshot(action,onFailure:{ completion?(false) }) }
         else { action() }
     }
+    func deleteBatch(_ entries: [VaultEntry], completion: ((Bool) -> Void)? = nil) {
+        guard let root = index?.root else { completion?(false); return }
+        var seen = Set<String>()
+        let targets = entries.filter { !isReadOnly($0.relativePath) && seen.insert($0.relativePath).inserted }
+        guard !targets.isEmpty else { completion?(false); return }
+        let affectsSelection = targets.contains { deletionAffectsSelection($0) }
+        let action = {
+            guard self.index?.root == root, self.saveSplit() else { completion?(false); return }
+            if affectsSelection, !self.saveBeforeLeaving() { completion?(false); return }
+            let beforeIndex = self.index
+            let now = self.trashNow
+            let allFiles = beforeIndex?.files ?? []
+            DispatchQueue.global(qos:.userInitiated).async {
+                var trashed: [VaultEntry] = []
+                var firstError: Error?
+                var epubBookIDs: [String] = []
+                do {
+                    let trash = try PageTrash(root:root,nowDate:now)
+                    for entry in targets {
+                        do {
+                            try trash.moveToTrash(relativePath:entry.relativePath)
+                            trashed.append(entry)
+                            if entry.isDirectory {
+                                let prefix = entry.relativePath + "/"
+                                for file in allFiles where !file.isDirectory && file.ext == "epub" && (file.relativePath == entry.relativePath || file.relativePath.hasPrefix(prefix)) {
+                                    epubBookIDs.append(BookStore.resolvedBookID(for:file.relativePath,root:root))
+                                }
+                            } else if entry.ext == "epub" {
+                                epubBookIDs.append(BookStore.resolvedBookID(for:entry.relativePath,root:root))
+                            }
+                        } catch {
+                            if firstError == nil { firstError = error }
+                        }
+                    }
+                } catch {
+                    firstError = error
+                }
+                if !epubBookIDs.isEmpty {
+                    let idsToRemove = epubBookIDs
+                    DispatchQueue.global(qos:.utility).async {
+                        for bookID in idsToRemove {
+                            TieredSearchEngine.shared.removeBook(bookID:bookID)
+                        }
+                    }
+                    for bookID in epubBookIDs {
+                        BookStore.flushPendingProgress(for:bookID,sync:false)
+                    }
+                }
+                DispatchQueue.main.async {
+                    guard self.index?.root == root else { completion?(false); return }
+                    if !trashed.isEmpty {
+                        self.loadID = UUID(); self.openID = UUID(); self.loading = false
+                        let activeIndex = self.tabs.firstIndex(where: { $0.id == self.activeTabID })
+                        let trashedAffectsSelection = trashed.contains { self.deletionAffectsSelection($0) }
+                        let prefixes = trashed.map { ($0.relativePath, $0.relativePath + "/") }
+                        let matchesAny: (String) -> Bool = { path in
+                            prefixes.contains { path == $0.0 || path.hasPrefix($0.1) }
+                        }
+                        self.tabs.removeAll { tab in
+                            (trashedAffectsSelection && tab.id == self.activeTabID) || tab.path.map(matchesAny) == true
+                        }
+                        if !self.tabs.contains(where: { $0.id == self.activeTabID }) { self.activeTabID = nil }
+                        if let sp = self.splitPath, matchesAny(sp) { _ = self.closeSplit() }
+                        if trashedAffectsSelection { self.clearOpenDocument() }
+                        var updatedIndex = self.index
+                        for entry in trashed {
+                            self.removeSidecars(for:entry.relativePath,isDirectory:entry.isDirectory,in:beforeIndex,root:root)
+                            self.pruneHistory(removing:entry.relativePath)
+                            self.searchRemoved(entry.relativePath)
+                            DocumentKernel.shared.notifyDelete(relativePath:entry.relativePath,root:root)
+                            updatedIndex = updatedIndex?.removing(entry.relativePath)
+                        }
+                        self.index = updatedIndex
+                        self.rescanInBackground(root)
+                        if trashedAffectsSelection, let activeIndex { self.selectTab(near:activeIndex) }
+                        self.refreshTrash()
+                        self.statusValue = .trashed
+                    }
+                    if let firstError { self.error = self.localizedError(firstError) }
+                    completion?(!trashed.isEmpty && firstError == nil)
+                }
+            }
+        }
+        if affectsSelection { withEditorSnapshot(action,onFailure:{ completion?(false) }) }
+        else { action() }
+    }
     @discardableResult func restoreFromTrash(_ entry: PageTrash.Entry) -> Bool {
         guard let root = index?.root ?? pageStorageRoot else { return false }
+        guard !isReadOnly(entry.originalRelativePath), !isReadOnly(Self.parentPath(entry.originalRelativePath)) else {
+            error = localized("此模块为只读，无法恢复到此位置。")
+            return false
+        }
         do {
             let trash = try PageTrash(root:root,nowDate:trashNow)
-            try trash.restore(entry.id)
+            let restoredURL = try trash.restore(entry.id)
             loadID = UUID(); openID = UUID(); loading = false
-            reindexAfterTrashMutation(root)
+            trashEntries.removeAll { $0.id == entry.id }
+            if let relPath = AttachmentReferences.relativePath(restoredURL,root:root), var updated = index, updated.root == root {
+                var prefix = ""
+                for folderName in relPath.split(separator:"/").dropLast().map(String.init) {
+                    prefix = prefix.isEmpty ? folderName : prefix + "/" + folderName
+                    if Self.entry(prefix,in:updated.entries) == nil { updated = updated.addingFolder(prefix) }
+                }
+                if entry.isDirectory {
+                    updated = updated.addingFolder(relPath)
+                } else {
+                    updated = updated.addingFile(Self.createdEntry(relPath,at:restoredURL,root:root))
+                }
+                index = updated
+            }
+            rescanInBackground(root)
             refreshTrash(); statusValue = .restored
             return true
         } catch { self.error = localizedError(error); refreshTrash(); return false }
@@ -1265,10 +1585,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             statusValue = trashEntries.isEmpty ? .trashEmptied : .trashPartlyEmptied
             return trashEntries.isEmpty
         } catch { self.error = localizedError(error); refreshTrash(); return false }
-    }
-    private func reindexAfterTrashMutation(_ root: URL) {
-        do { index = try VaultIndex(root:root); rebuildSearch() }
-        catch { self.error = localizedError(error) }
     }
     private func rescanInBackground(_ root: URL) {
         let generation = indexGeneration
@@ -1338,6 +1654,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 self.roadmapPagesMoved(from:path,to:newPath)
                 self.remapTabs(from:path,to:newPath)
                 guard let beforeIndex = self.index else { return }
+                self.moveSidecars(from:path,to:newPath,isDirectory:entry.isDirectory,before:beforeIndex,root:root)
                 let newIndex = beforeIndex.renaming(path,to:newPath)
                 self.searchMoved(from:path,to:newPath)
                 DocumentKernel.shared.notifyRenameOrMove(from:path,to:newPath,root:root)
@@ -1388,6 +1705,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                         if entry.isDirectory { self.moveFolderStates(from:relativePath,to:newPath); self.moduleFolderMoved(from:relativePath,to:newPath); self.componentSourcesMoved(from:relativePath,to:newPath) }
                         self.roadmapPagesMoved(from:relativePath,to:newPath)
                         self.remapTabs(from:relativePath,to:newPath); self.searchMoved(from:relativePath,to:newPath)
+                        self.moveSidecars(from:relativePath,to:newPath,isDirectory:entry.isDirectory,before:before,root:root)
                         DocumentKernel.shared.notifyRenameOrMove(from:relativePath,to:newPath,root:root)
                         self.rewriteVaultLinks(from:relativePath,to:newPath,before:before,after:newIndex)
                         self.index = newIndex; self.rebuildSearch()
@@ -1442,9 +1760,15 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 nonisolated(unsafe) let foldedCopy = foldedTexts
                 DispatchQueue.main.async {
                     guard self.searchID == request else { return }
-                    for (k,v) in foldedCopy where self.searchSaves[k] == nil { self.searchFolded[k] = v }
-                    for (k,v) in linkBatch where self.searchSaves[k] == nil { self.rawLinksByFile[k] = v }
-                    for (k,v) in texts where self.searchSaves[k] == nil { self.searchCache[k] = v }
+                    var nextFolded = self.searchFolded
+                    var nextLinks = self.rawLinksByFile
+                    var nextCache = self.searchCache
+                    for (k,v) in foldedCopy where self.searchSaves[k] == nil { nextFolded[k] = v }
+                    for (k,v) in linkBatch where self.searchSaves[k] == nil { nextLinks[k] = v }
+                    for (k,v) in texts where self.searchSaves[k] == nil { nextCache[k] = v }
+                    self.searchFolded = nextFolded
+                    self.rawLinksByFile = nextLinks
+                    self.searchCache = nextCache
                     self.externalSearchRevision &+= 1
                     self.objectWillChange.send()
                 }
@@ -1475,7 +1799,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                     cache[id] = text
                     mergedFolded[id] = Self.searchFold(text) as NSString
                     links[id] = Self.extractLinkTargets(text)
-                    stamps[id] = nil
+                    stamps[id] = self.searchStamps[id]
                 }
                 self.searchFolded = mergedFolded
                 self.rawLinksByFile = links
@@ -1517,10 +1841,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
         externalSearchRevision &+= 1
     }
-    private func searchSaved(_ id: String, _ text: String) {
+    private func searchSaved(_ id: String, _ text: String, stamp: FileStamp? = nil) {
         searchFolded[id] = Self.searchFold(text) as NSString
         rawLinksByFile[id] = Self.extractLinkTargets(text)
-        searchCache[id] = text; searchStamps[id] = nil; searchSaves[id] = text
+        searchCache[id] = text; searchStamps[id] = stamp; searchSaves[id] = text
         let title = ((id as NSString).lastPathComponent as NSString).deletingPathExtension
         TieredSearchEngine.shared.updateVaultDocument(docID:id,title:title,body:text)
         if id != currentPagePath { externalSearchRevision &+= 1 }
@@ -1564,8 +1888,38 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         cancelAutosave()
         return !dirty || save()
     }
+    private func withSplitSnapshot(_ action: @escaping () -> Void) {
+        guard splitEntry?.ext == "md", !splitLoading, let requestSplit = splitEditorSnapshot else { action(); return }
+        let expectedPath = splitEntry?.relativePath
+        let expectedDocID = splitDocumentID
+        let expectedRoot = index?.root
+        var finished = false
+        func finish(_ snapshot: EditorSnapshot?) {
+            guard !finished else { return }; finished = true
+            if let snapshot, snapshot.currentPath == expectedPath,
+               self.splitEntry?.relativePath == expectedPath,
+               self.splitDocumentID == expectedDocID,
+               self.index?.root == expectedRoot,
+               !self.splitLoading,
+               !self.splitText.sameBytes(snapshot.text) {
+                self.splitText = snapshot.text
+            }
+            action()
+        }
+        requestSplit { snapshot in
+            if Thread.isMainThread { MainActor.assumeIsolated { finish(snapshot) } }
+            else { DispatchQueue.main.async { finish(snapshot) } }
+        }
+        DispatchQueue.main.asyncAfter(deadline:.now() + 4) {
+            guard !finished else { return }
+            finish(nil)
+        }
+    }
+    func withAllEditorSnapshots(_ done: @escaping () -> Void) {
+        withEditorSnapshot(done,onFailure:done)
+    }
     func withEditorSnapshot(_ action: @escaping () -> Void, onFailure: (() -> Void)? = nil) {
-        guard selected?.ext == "md", let requestSnapshot = editorSnapshot else { action(); return }
+        guard selected?.ext == "md", let requestSnapshot = editorSnapshot else { withSplitSnapshot(action); return }
         let hadAutosave = autosaveTask != nil
         cancelAutosave()
         let fail = {
@@ -1596,7 +1950,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                         self.rememberView(EditorViewState(anchor:selection.anchor,head:selection.head,scrollPosition:max(0,min(position,length)),scrollOffset:offset))
                     }
                 } else { self.editorSelection = nil }
-                action()
+                self.withSplitSnapshot(action)
             case .failure(let error):
                 let nativeError = error as NSError
                 if nativeError.domain == NSURLErrorDomain && nativeError.code == URLError.cancelled.rawValue {
@@ -1616,22 +1970,25 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
     }
     func saveFromEditor() {
-        _ = saveSplit()
-        withEditorSnapshot { _ = self.save() }
+        withEditorSnapshot {
+            _ = self.save()
+            _ = self.saveSplit()
+        }
     }
     func open(_ entry: VaultEntry, fragment: String = "", skipConfirmation: Bool = false, fromDisk: Bool = false, inPlace: Bool = true) {
         if let module = modules.first(where: { $0.home == entry.relativePath && moduleHomes.contains(entry.relativePath) }) {
+            historyStep = nil
             if fragment.hasPrefix("node:") { RoadmapFocus.pending[entry.relativePath] = String(fragment.dropFirst(5)); roadmapRevision &+= 1 }
             showModuleHome(module.id); return
         }
-        guard !entry.isDirectory, entry.relativePath != currentPagePath || skipConfirmation else { return }
+        guard !entry.isDirectory, entry.relativePath != currentPagePath || skipConfirmation else { historyStep = nil; return }
         openID = UUID()
         if skipConfirmation { openAfterSnapshot(entry,fragment:fragment,skipConfirmation:true,fromDisk:fromDisk,inPlace:inPlace) }
-        else { withEditorSnapshot { self.openAfterSnapshot(entry,fragment:fragment,skipConfirmation:false,fromDisk:fromDisk,inPlace:inPlace) } }
+        else { withEditorSnapshot({ self.openAfterSnapshot(entry,fragment:fragment,skipConfirmation:false,fromDisk:fromDisk,inPlace:inPlace) },onFailure:{ self.historyStep = nil }) }
     }
     private func openAfterSnapshot(_ entry: VaultEntry, fragment: String, skipConfirmation: Bool, fromDisk: Bool, inPlace: Bool = true) {
-        guard skipConfirmation || leavePage() else { return }
-        if entry.relativePath == splitPath { guard closeSplit() else { return } }
+        guard skipConfirmation || leavePage() else { historyStep = nil; return }
+        if entry.relativePath == splitPath { guard closeSplit() else { historyStep = nil; return } }
         showingTrash = false; showingMarket = false
         let tab = tabs.first(where: { $0.path == entry.relativePath })?.id ?? (isDraft && draftFile == nil || inPlace ? activeTabID ?? tabs.first?.id : nil)
         let needsText = entry.ext == "md" || Self.textExtensions.contains(entry.ext)
@@ -1639,7 +1996,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let root = index?.root, readOnly = isReadOnly(entry.relativePath)
         if CloudFiles.isNotDownloaded(entry.url) { fetchThenOpen(entry,fragment:fragment,inPlace:inPlace,request:request); return }
         if !needsText { install(entry,content:"",fragment:fragment,tab:tab); return }
-        guard entry.size < 20_000_000 else { error = localized("文件较大，无法作为文本打开。"); return }
+        guard entry.size < 20_000_000 else { historyStep = nil; error = localized("文件较大，无法作为文本打开。"); return }
         if !fromDisk, let tab, tabs.contains(where: { $0.id == tab && $0.path == entry.relativePath }), let kept = tabMemory[tab]?.text {
             install(entry,content:kept,fragment:fragment,tab:tab)
             verifyKeptText(entry,tab:tab,text:kept)
@@ -1662,7 +2019,13 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                     self.install(entry,content:content,fragment:fragment,tab:tab)
                     self.keepFrontText(content,stamp:stamp)
                 }
-            } catch { DispatchQueue.main.async { guard self.openID == request else { return }; self.loading = false; self.error = self.localizedError(error) } }
+            } catch {
+                DispatchQueue.main.async {
+                    guard self.openID == request else { return }
+                    if self.historyStep?.path == entry.relativePath { self.historyStep = nil }
+                    self.loading = false; self.error = self.localizedError(error)
+                }
+            }
         }
     }
     private func fetchThenOpen(_ entry: VaultEntry, fragment: String, inPlace: Bool, request: UUID) {
@@ -1682,14 +2045,15 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let previous = selected
         showInTab(tab,path:entry.relativePath)
         followModule(to:entry.relativePath)
-        selected = entry; text = Self.body(content,entry); originalText = content; typedTitle = nil; clearDraftState(); anchor = fragment
+        let stripped = Self.body(content,entry)
+        selected = entry; text = stripped; setOriginalBaseline(stripped:stripped,raw:content); typedTitle = nil; clearDraftState(); anchor = fragment
         if entry.ext == "md" {
             rememberBase(content,of:entry)
             if !restoringSession { recordOpenedMarkdown(entry.relativePath) }
         }
         pdfPage = fragment.hasPrefix("page=") ? (Int(fragment.dropFirst(5)) ?? 1) : (activeTabID.flatMap { tabMemory[$0]?.pdfPage } ?? 1)
         pdfPageCount = 0; pdfZoomAction = 0; imageViewerOpen = false; activeHeading = -1; commentTextLeft = nil
-        insertion = nil; loading = false; status = entry.relativePath; editorDocumentID = UUID()
+        clearInsertions(); loading = false; status = entry.relativePath; editorDocumentID = UUID()
         if let previous, previous.relativePath != entry.relativePath {
             DocumentKernel.shared.notifyDidClose(relativePath:previous.relativePath,root:index?.root ?? pageStorageRoot,model:self)
         }
@@ -1716,7 +2080,9 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 self.tabMemory[tab]?.text = disk; self.tabMemory[tab]?.stamp = current
                 guard !disk.sameBytes(kept), self.editorDocumentID == documentID, self.activeTabID == tab,
                       self.selected?.relativePath == entry.relativePath, !self.dirty else { return }
-                self.originalText = disk; self.text = Self.body(disk,entry); self.status = entry.relativePath; self.refreshPending = true
+                let stripped = Self.body(disk,entry)
+                self.setOriginalBaseline(stripped:stripped,raw:disk)
+                self.text = stripped; self.status = entry.relativePath; self.refreshPending = true
                 if self.dirty { self.scheduleAutosave() }
             }
         }
@@ -1726,7 +2092,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         tabMemory[tab,default:TabMemory()].view = view; saveTabViews()
     }
     func goHome() {
-        openID = UUID()
+        openID = UUID(); historyStep = nil
         withEditorSnapshot {
             guard self.leavePage(), self.closeSplit() else { return }
             self.clearOpenDocument(); self.showingTrash = false; self.showingMarket = false; self.statusValue = .ready
@@ -1841,6 +2207,12 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let move = { (path: String) in path == old || path.hasPrefix(old + "/") ? new + path.dropFirst(old.count) : path }
         if old != new {
             backHistory = backHistory.map(move); forwardHistory = forwardHistory.map(move); lastVisited = lastVisited.map(move)
+            for key in Array(pendingCommentWrites.keys) {
+                let next = move(key)
+                if next != key, let value = pendingCommentWrites.removeValue(forKey:key) {
+                    pendingCommentWrites[next] = value
+                }
+            }
             var updatedLast = lastPageByModule
             var changedLast = false
             for (mod, path) in updatedLast {
@@ -1886,6 +2258,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 DocumentKernel.shared.notifyDidClose(relativePath:closedPath,root:index?.root ?? pageStorageRoot,model:self)
             }
             tabs.remove(at:i)
+            if activeTabID == id { activeTabID = nil }
             return
         }
         openID = UUID()
@@ -1913,7 +2286,15 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             guard let used = tabUsedAt[tab.id] else { tabUsedAt[tab.id] = now; continue }
             if now.timeIntervalSince(used) >= Self.idleTabLimit { idle.insert(tab.id) }
         }
-        if !idle.isEmpty { tabs.removeAll { idle.contains($0.id) } }
+        if !idle.isEmpty {
+            let root = index?.root ?? pageStorageRoot
+            for tab in tabs where idle.contains(tab.id) {
+                if let path = tab.path {
+                    DocumentKernel.shared.notifyDidClose(relativePath:path,root:root,model:self)
+                }
+            }
+            tabs.removeAll { idle.contains($0.id) }
+        }
     }
     func closeCurrentTab() {
         if splitFocused, splitEntry != nil, selected != nil { closeSplit(); return }
@@ -1925,11 +2306,25 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         if isDraft { return saveDraft(automatically:automatically) }
         guard let selected, selected.ext == "md", dirty, !isReadOnly(selected.relativePath) else { return true }
         do {
-            let outcome = try VaultFileIO.saveMerging(text,at:selected.url,base:originalText,allowedRoot:index?.root)
-            if case .merged(let merged) = outcome { text = Self.body(merged,selected); refreshPending = true }
-            attachmentsChanged(from:originalText,to:text,page:selected.relativePath)
-            originalText = text; searchSaved(selected.id,text); keepFrontText(text,stamp:nil); statusValue = .saved(Date()); lastAutosaveError = nil
-            rememberBase(text,of:selected)
+            let previousDisk = diskOriginalText
+            let outcome = try VaultFileIO.saveMerging(text,at:selected.url,base:previousDisk,allowedRoot:index?.root)
+            let savedDisk: String
+            if case .merged(let merged) = outcome {
+                savedDisk = merged
+                let stripped = Self.body(merged,selected)
+                text = stripped
+                setOriginalBaseline(stripped:stripped,raw:merged)
+                refreshPending = true
+            } else {
+                savedDisk = text
+                setOriginalBaseline(stripped:text,raw:text)
+            }
+            attachmentsChanged(from:previousDisk,to:savedDisk,page:selected.relativePath)
+            let stamp = FileStamp(of:selected.url)
+            searchSaved(selected.id,savedDisk,stamp:stamp)
+            keepFrontText(savedDisk,stamp:stamp)
+            statusValue = .saved(Date()); lastAutosaveError = nil
+            rememberBase(savedDisk,of:selected)
             recordOpenedMarkdown(selected.relativePath)
             return true
         } catch { reportSaveFailure(error,automatically:automatically); return false }
@@ -1947,6 +2342,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
     }
     private func recordVisit(_ path: String) {
+        guard !isDraft, !path.hasPrefix(".acdian-draft-"), !(path as NSString).lastPathComponent.hasPrefix(".acdian-draft-") else { return }
         guard path != lastVisited else { return }
         defer { lastVisited = path }
         guard let previous = lastVisited else { return }
@@ -2039,7 +2435,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             return true
         }
         if type == "askAIComment" {
-            guard !aiCommentInFlight else { return true }
+            guard !aiCommentInFlight else { send(["error":"busy"]); return true }
             aiCommentInFlight = true
             let quote = (value["quote"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
             let history = (value["history"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
@@ -2155,7 +2551,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     func newPageFromEditor(inTab reused: UUID? = nil, completion: (() -> Void)? = nil) {
         guard ensurePageStorage() else { return }
-        openID = UUID()
+        openID = UUID(); historyStep = nil
         withEditorSnapshot {
             guard self.leavePage(), let root = self.index?.root else { return }
             let tab = reused ?? self.activeTabID ?? self.tabs.first?.id
@@ -2163,11 +2559,12 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             self.draftFolder = self.activeModule.map { $0.kind == .pages && !$0.readOnly } == true ? self.activeModule!.folder : ""
             let path = ".acdian-draft-\(UUID().uuidString).md"
             self.openID = UUID(); self.loadID = UUID()
+            self.isDraft = true
             self.selected = VaultEntry(relativePath:path,url:root.appendingPathComponent(path),name:"New Page",isDirectory:false,children:nil,modified:nil,size:0)
             self.editorSelection = nil; self.pendingEditorSelection = nil
-            self.isDraft = true; self.draftTitle = ""; self.text = ""; self.originalText = ""
+            self.draftTitle = ""; self.text = ""; self.setOriginalBaseline(stripped:"",raw:"")
             self.showingTrash = false; self.showingMarket = false
-            self.anchor = ""; self.insertion = nil; self.pdfPage = 1; self.pdfPageCount = 0; self.pdfZoomAction = 0
+            self.anchor = ""; self.clearInsertions(); self.pdfPage = 1; self.pdfPageCount = 0; self.pdfZoomAction = 0
             self.imageViewerOpen = false; self.activeHeading = -1; self.commentTextLeft = nil; self.loading = false
             self.editorDocumentID = UUID(); self.statusValue = .ready
             self.showInTab(tab,path:nil)
@@ -2205,9 +2602,15 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let content = draftContent
         do {
             let file: VaultEntry
+            var savedContent = content
+            var mergedFromDisk = false
             if let existing = draftFile {
                 if content != savedDraftContent {
-                    try VaultFileIO.saveMarkdown(content,at:existing.url,expectedContent:savedDraftContent,allowedRoot:root)
+                    let outcome = try VaultFileIO.saveMerging(content,at:existing.url,base:savedDraftContent ?? "",allowedRoot:root)
+                    if case .merged(let merged) = outcome {
+                        savedContent = merged
+                        mergedFromDisk = true
+                    }
                 }
                 file = existing
             } else {
@@ -2219,7 +2622,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 while true {
                     let filename = folder + base + (number == 1 ? "" : " \(number)") + ".md"
                     let url = root.appendingPathComponent(filename)
-                    if fm.fileExists(atPath:url.path) || (try? fm.destinationOfSymbolicLink(atPath:url.path)) != nil { number += 1; continue }
+                    if fm.fileExists(atPath:url.path) || fm.fileExists(atPath:CloudFiles.placeholder(of:url).path) || (try? fm.destinationOfSymbolicLink(atPath:url.path)) != nil { number += 1; continue }
                     do { try VaultFileIO.saveMarkdown(content,at:url,expectedContent:nil,allowedRoot:root) }
                     catch VaultCoreError.conflict { number += 1; continue }
                     catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileWriteFileExistsError { number += 1; continue }
@@ -2229,14 +2632,27 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 }
             }
             let wasUnmaterialized = (draftFile == nil)
-            attachmentsChanged(from:savedDraftContent ?? "",to:content,page:file.relativePath)
-            draftFile = file; savedDraftContent = content; originalText = text
+            attachmentsChanged(from:savedDraftContent ?? "",to:savedContent,page:file.relativePath)
+            draftFile = file; savedDraftContent = savedContent
+            if mergedFromDisk {
+                let headingName = draftTitle.trimmingCharacters(in:.whitespacesAndNewlines)
+                let stripped = Self.withoutNameHeading(Self.body(savedContent,file),name:headingName.isEmpty ? "New Page" : headingName)
+                text = stripped
+                setOriginalBaseline(stripped:stripped,raw:savedContent)
+                refreshPending = true
+            } else {
+                setOriginalBaseline(stripped:text,raw:savedContent)
+            }
             if let i = tabs.firstIndex(where: { $0.id == activeTabID }), tabs[i].path != file.relativePath { tabs[i].path = file.relativePath }
             if wasUnmaterialized, let draftPath = selected?.relativePath {
                 remapTabs(from:draftPath,to:file.relativePath)
                 recordModuleLastPage(file)
             }
-            searchSaved(file.id,content); keepFrontText(content,stamp:nil); statusValue = .saved(Date()); lastAutosaveError = nil
+            let stamp = FileStamp(of:file.url)
+            searchSaved(file.id,savedContent,stamp:stamp)
+            keepFrontText(savedContent,stamp:stamp)
+            rememberBase(savedContent,of:file)
+            statusValue = .saved(Date()); lastAutosaveError = nil
             return true
         } catch { reportSaveFailure(error,automatically:automatically); return false }
     }
@@ -2350,24 +2766,39 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         guard let width, link.hasPrefix("![["), link.hasSuffix("]]") else { return link }
         return link.dropLast(2) + "|\(width)]]"
     }
-    private func insertLinks(_ links: [String]) { insertion = EditorInsertion(text:links.joined(separator:"\n"),block:true) }
-    func insertText(_ text: String) { insertion = EditorInsertion(text:text) }
+    private func insertLinks(_ links: [String]) { enqueueInsertion(EditorInsertion(text:links.joined(separator:"\n"),block:true)) }
+    func insertText(_ text: String) { enqueueInsertion(EditorInsertion(text:text)) }
     func storeAttachment(named name: String,write: (URL) throws -> Void) throws -> String {
         guard let root = index?.root else { throw URLError(.cancelled) }
         let folder = attachmentsFolder
+        guard !isReadOnly(folder) else { throw VaultCoreError.unsafeLocation(root.appendingPathComponent(folder)) }
         let directory = root.appendingPathComponent(folder).resolvingSymlinksInPath()
         guard directory.path.hasPrefix(root.resolvingSymlinksInPath().path + "/") else { throw NSError(domain:"acdian",code:2,userInfo:[NSLocalizedDescriptionKey:"附件目录指向页面存储范围以外，无法导入。"]) }
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
         let (base,ext) = Self.attachmentName(name)
-        var dest = directory.appendingPathComponent(ext.isEmpty ? base : base + "." + ext), n = 2
-        while FileManager.default.fileExists(atPath:dest.path) { dest = directory.appendingPathComponent("\(base)-\(n)" + (ext.isEmpty ? "" : "." + ext)); n += 1 }
-        try FileCoordination.writing(dest) { try write(dest) }
-        if var updated = index {
-            if Self.entry(folder,in:updated.entries) == nil { updated = updated.addingFolder(folder) }
-            index = updated.addingFile(Self.createdEntry(folder + "/" + dest.lastPathComponent,at:dest,root:root))
+        var n = 1
+        while true {
+            let candidate = n == 1 ? (ext.isEmpty ? base : base + "." + ext) : "\(base)-\(n)" + (ext.isEmpty ? "" : "." + ext)
+            let dest = directory.appendingPathComponent(candidate)
+            if FileManager.default.fileExists(atPath:dest.path)
+                || FileManager.default.fileExists(atPath:CloudFiles.placeholder(of:dest).path)
+                || CloudFiles.isNotDownloaded(dest) {
+                n += 1; continue
+            }
+            do {
+                try FileCoordination.writing(dest) { try write(dest) }
+                if var updated = index {
+                    if Self.entry(folder,in:updated.entries) == nil { updated = updated.addingFolder(folder) }
+                    index = updated.addingFile(Self.createdEntry(folder + "/" + dest.lastPathComponent,at:dest,root:root))
+                }
+                let embed = Self.images.contains(ext.lowercased()) || ext.lowercased() == "pdf"
+                return "\(embed ? "!" : "")[[\(folder)/\(dest.lastPathComponent)]]"
+            } catch let error as CocoaError where error.code == .fileWriteFileExists {
+                n += 1
+            } catch let error as NSError where (error.domain == NSCocoaErrorDomain && error.code == NSFileWriteFileExistsError) || (error.domain == NSPOSIXErrorDomain && error.code == Int(EEXIST)) {
+                n += 1
+            }
         }
-        let embed = Self.images.contains(ext.lowercased()) || ext.lowercased() == "pdf"
-        return "\(embed ? "!" : "")[[\(folder)/\(dest.lastPathComponent)]]"
     }
     static func attachmentName(_ name: String) -> (base: String,ext: String) {
         let clean = String(name.map { "[]|#^/:\\".contains($0) || $0.isNewline ? "-" : $0 }).trimmingCharacters(in:.whitespaces)
@@ -2377,7 +2808,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
 
     private var activeModuleKey: String { "activeModule:" + (index?.root.path ?? "") }
     var activeModule: PageModule? { activeModuleID.flatMap { id in modules.first { $0.id == id } } }
-    func isReadOnly(_ relativePath: String) -> Bool { modules.contains { $0.readOnly && ($0.contains(relativePath) || $0.folder == relativePath) } }
+    func isReadOnly(_ relativePath: String) -> Bool { modulesConfigUnreadable || modules.contains { $0.readOnly && ($0.contains(relativePath) || $0.folder == relativePath) } }
     var selectedIsReadOnly: Bool { !isDraft && selected.map { isReadOnly($0.relativePath) } == true }
     var presentModules: [PageModule] {
         guard let index else { return modules }
@@ -2398,9 +2829,13 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         modules.filter { $0.contains(path) }.max { $0.folder.count < $1.folder.count }
     }
     private var moduleBase: [PageModule] = []
+    private var modulesConfigUnreadable = false
     private func loadModules(preserveActiveModule: Bool = false) {
         guard let root = index?.root else { return }
-        modules = ModuleStore.load(root:root); moduleBase = modules
+        let loaded = ModuleStore.loadSafely(root:root)
+        modules = loaded.modules
+        modulesConfigUnreadable = loaded.unreadableExisting
+        moduleBase = modules
         stickers = StickerStore.load(root:root)
         if preserveActiveModule {
             if let current = activeModuleID, !modules.contains(where: { $0.id == current }) {
@@ -2410,13 +2845,19 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             let stored = preferences.string(forKey:activeModuleKey)
             activeModuleID = modules.contains { $0.id == stored } ? stored : nil
         }
-        let visible = presentModules
-        if let encoded = try? JSONEncoder().encode(visible) {
-            UserDefaults.standard.set(encoded,forKey:Self.cachedModulesKey)
+        if !modulesConfigUnreadable {
+            let visible = presentModules
+            if let encoded = try? JSONEncoder().encode(visible) {
+                UserDefaults.standard.set(encoded,forKey:Self.cachedModulesKey)
+            }
         }
     }
     private func saveModules() {
         guard let root = index?.root else { return }
+        guard !modulesConfigUnreadable else {
+            self.error = localizedError(VaultCoreError.conflict(root.appendingPathComponent(ModuleStore.fileName)))
+            return
+        }
         do { try ModuleStore.save(modules,root:root,base:moduleBase); moduleBase = modules } catch { self.error = localizedError(error) }
     }
     var moduleHomes: Set<String> { Set(modules.compactMap { $0.home }.filter { $0.hasSuffix("." + ComponentStore.fileExtension) }) }
@@ -2435,7 +2876,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         else { enterModule(id) }
     }
     func showModuleHome(_ id: String, completion: (() -> Void)? = nil) {
-        openID = UUID()
+        openID = UUID(); historyStep = nil
         withEditorSnapshot {
             guard self.leavePage(), self.closeSplit() else { return }
             self.clearOpenDocument(); self.showingTrash = false; self.showingMarket = false; self.statusValue = .ready
@@ -2452,6 +2893,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     @discardableResult func createModule(name typed: String, icon: String, color: String) -> Bool {
         guard ensurePageStorage(), let root = index?.root else { return false }
+        guard !modulesConfigUnreadable else {
+            error = localizedError(VaultCoreError.conflict(root.appendingPathComponent(ModuleStore.fileName)))
+            return false
+        }
         let name = typed.trimmingCharacters(in:.whitespacesAndNewlines)
         guard Self.isValidSingleName(name,maxUTF8:200) else {
             error = localized("请输入有效的名称，不包含 / 或 :。"); return false
@@ -2473,6 +2918,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         return true
     }
     func updateModule(_ id: String, name: String, icon: String, color: String) {
+        guard !modulesConfigUnreadable else { saveModules(); return }
         guard let i = modules.firstIndex(where: { $0.id == id }) else { return }
         let clean = name.trimmingCharacters(in:.whitespacesAndNewlines)
         if !clean.isEmpty { modules[i].name = clean }
@@ -2480,12 +2926,14 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         saveModules()
     }
     func setModuleHidden(_ id: String, _ hidden: Bool) {
+        guard !modulesConfigUnreadable else { saveModules(); return }
         guard let i = modules.firstIndex(where: { $0.id == id }) else { return }
         modules[i].hidden = hidden
         if hidden, activeModuleID == id { activeModuleID = nil }
         saveModules()
     }
     func removeModule(_ id: String) {
+        guard !modulesConfigUnreadable else { saveModules(); return }
         modules.removeAll { $0.id == id }
         if activeModuleID == id { activeModuleID = nil }
         saveModules()
@@ -2505,12 +2953,14 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
     }
     func moveModule(_ id: String, before target: String) {
+        guard !modulesConfigUnreadable else { saveModules(); return }
         guard id != target, let from = modules.firstIndex(where: { $0.id == id }) else { return }
         let module = modules.remove(at:from)
         modules.insert(module,at:modules.firstIndex(where: { $0.id == target }) ?? modules.endIndex)
         saveModules()
     }
     func moveModule(_ id: String, after target: String) {
+        guard !modulesConfigUnreadable else { saveModules(); return }
         guard id != target, let from = modules.firstIndex(where: { $0.id == id }) else { return }
         let module = modules.remove(at:from)
         modules.insert(module,at:modules.firstIndex(where: { $0.id == target }).map { $0 + 1 } ?? modules.endIndex)
@@ -2687,10 +3137,142 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let matchText: String
         let rangeLocation: Int?
         let rangeLength: Int?
+        let jumpText: String
+        init(id: String, entry: VaultEntry, snippet: String, matchText: String, rangeLocation: Int?, rangeLength: Int?, jumpText: String? = nil) {
+            self.id = id
+            self.entry = entry
+            self.snippet = snippet
+            self.matchText = matchText
+            self.rangeLocation = rangeLocation
+            self.rangeLength = rangeLength
+            self.jumpText = jumpText ?? matchText
+        }
     }
     func linkedBacklinkCount(for targetPath: String) -> Int {
         guard !targetPath.isEmpty else { return 0 }
         return linkFacts[targetPath]?.incoming ?? 0
+    }
+    private static func findLinkSpan(to targetPath: String, from sourcePath: String, in text: String, index: VaultIndex) -> (range: NSRange, raw: String)? {
+        guard text.contains("[") else { return nil }
+        let nsFull = text as NSString
+        let lines = text.components(separatedBy:"\n")
+        var bodyStartLine = 0
+        if let first = lines.first?.trimmingCharacters(in:CharacterSet(charactersIn:"\r")), first == "---" {
+            for i in 1..<lines.count {
+                let t = lines[i].trimmingCharacters(in:CharacterSet(charactersIn:"\r"))
+                if t == "---" || t == "..." { bodyStartLine = i + 1; break }
+            }
+        }
+        var fence = MarkdownKnowledge.FenceState()
+        var offset = 0
+        for i in lines.indices {
+            let rawLine = lines[i]
+            let lineLen = (rawLine as NSString).length
+            defer { offset += lineLen + 1 }
+            guard i >= bodyStartLine else { continue }
+            let cleanLine = rawLine.trimmingCharacters(in:CharacterSet(charactersIn:"\r"))
+            if fence.step(cleanLine) { continue }
+            guard !fence.isInside, rawLine.contains("[") else { continue }
+            let ns = rawLine as NSString
+            var idx = 0
+            while idx < lineLen {
+                let ch = ns.character(at:idx)
+                if ch == 96 {
+                    var ticks = 1
+                    while idx + ticks < lineLen && ns.character(at:idx + ticks) == 96 { ticks += 1 }
+                    var j = idx + ticks
+                    var closedEnd: Int? = nil
+                    while j < lineLen {
+                        if ns.character(at:j) == 96 {
+                            var closeTicks = 1
+                            while j + closeTicks < lineLen && ns.character(at:j + closeTicks) == 96 { closeTicks += 1 }
+                            if closeTicks == ticks { closedEnd = j + closeTicks; break }
+                            j += closeTicks
+                        } else { j += 1 }
+                    }
+                    idx = closedEnd ?? (idx + ticks)
+                    continue
+                }
+                let bang = ch == 33
+                if (bang && idx + 2 < lineLen && ns.character(at:idx + 1) == 91 && ns.character(at:idx + 2) == 91)
+                    || (!bang && ch == 91 && idx + 1 < lineLen && ns.character(at:idx + 1) == 91) {
+                    let openEnd = bang ? idx + 3 : idx + 2
+                    var w = openEnd
+                    var closeLoc: Int? = nil
+                    while w + 1 < lineLen {
+                        let cw = ns.character(at:w)
+                        if cw == 91 { break }
+                        if cw == 93 {
+                            if ns.character(at:w + 1) == 93 { closeLoc = w }
+                            break
+                        }
+                        w += 1
+                    }
+                    if let closeLoc {
+                        let inner = ns.substring(with:NSRange(location:openEnd,length:closeLoc - openEnd))
+                        let parsed = MarkdownKnowledge.splitWikiInner(inner)
+                        if !parsed.target.isEmpty, index.resolvedEntry(parsed.target,from:sourcePath)?.relativePath == targetPath {
+                            let localRange = NSRange(location:idx,length:closeLoc + 2 - idx)
+                            let globalRange = NSRange(location:offset + localRange.location,length:localRange.length)
+                            if globalRange.location + globalRange.length <= nsFull.length {
+                                return (globalRange, nsFull.substring(with:globalRange))
+                            }
+                        }
+                        idx = closeLoc + 2
+                        continue
+                    }
+                }
+                if (bang && idx + 1 < lineLen && ns.character(at:idx + 1) == 91) || (!bang && ch == 91) {
+                    let labelStart = bang ? idx + 2 : idx + 1
+                    var j = labelStart
+                    var bracketDepth = 1
+                    while j < lineLen && bracketDepth > 0 {
+                        let c = ns.character(at:j)
+                        if c == 92, j + 1 < lineLen { j += 2; continue }
+                        if c == 91 { bracketDepth += 1 }
+                        else if c == 93 { bracketDepth -= 1; if bracketDepth == 0 { break } }
+                        j += 1
+                    }
+                    if bracketDepth == 0 && j + 1 < lineLen && ns.character(at:j) == 93 && ns.character(at:j + 1) == 40 {
+                        var k = j + 2
+                        var depth = 1
+                        while k < lineLen && depth > 0 {
+                            let c = ns.character(at:k)
+                            if c == 40 { depth += 1 } else if c == 41 { depth -= 1 }
+                            k += 1
+                        }
+                        if depth == 0 {
+                            var dest = ns.substring(with:NSRange(location:j + 2,length:(k - 1) - (j + 2))).trimmingCharacters(in:.whitespaces)
+                            if dest.hasPrefix("<"), let gt = dest.firstIndex(of:">") {
+                                dest = String(dest[dest.index(after:dest.startIndex)..<gt])
+                            } else if let sp = dest.firstIndex(where:\.isWhitespace) {
+                                dest = String(dest[..<sp])
+                            }
+                            let page = String(dest.split(separator:"#",maxSplits:1,omittingEmptySubsequences:false)[0])
+                            if !page.isEmpty, index.resolvedEntry(page,from:sourcePath)?.relativePath == targetPath {
+                                let localRange = NSRange(location:idx,length:k - idx)
+                                let globalRange = NSRange(location:offset + localRange.location,length:localRange.length)
+                                if globalRange.location + globalRange.length <= nsFull.length {
+                                    return (globalRange, nsFull.substring(with:globalRange))
+                                }
+                            }
+                            idx = k
+                            continue
+                        }
+                    }
+                }
+                idx += 1
+            }
+        }
+        return nil
+    }
+    private static func snippet(in text: String, around range: NSRange) -> String {
+        let ns = text as NSString
+        guard range.location >= 0, range.location + range.length <= ns.length else {
+            return String(text.prefix(100)).replacingOccurrences(of:"\n",with:" ")
+        }
+        let start = max(0,range.location - 28), len = min(ns.length - start,range.length + 76)
+        return (start > 0 ? "…" : "") + ns.substring(with:NSRange(location:start,length:len)).replacingOccurrences(of:"\n",with:" ").trimmingCharacters(in:.whitespaces)
     }
     private var backlinkMemo: (key: String, linked: [BacklinkItem], unlinked: [BacklinkItem])?
     func backlinks(for targetPath: String) -> (linked: [BacklinkItem], unlinked: [BacklinkItem]) {
@@ -2710,28 +3292,17 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         var unlinked: [BacklinkItem] = []
         for file in index.files where file.ext == "md" && file.relativePath != targetPath && !homes.contains(file.relativePath) {
             guard let content = searchCache[file.id], !content.isEmpty else { continue }
-            var foundLink: MarkdownKnowledge.LinkOccurrence? = nil
+            var foundSpan: (range: NSRange, raw: String)? = nil
             if let indexedTargets = rawLinksByFile[file.id] {
                 if indexedTargets.contains(where: { index.resolvedEntry($0,from:file.relativePath)?.relativePath == targetPath }) {
-                    for link in MarkdownKnowledge.links(in:content) where !link.target.isEmpty {
-                        if index.resolvedEntry(link.target,from:file.relativePath)?.relativePath == targetPath {
-                            foundLink = link
-                            break
-                        }
-                    }
+                    foundSpan = Self.findLinkSpan(to:targetPath,from:file.relativePath,in:content,index:index)
                 }
             } else if content.contains("[") {
-                for link in MarkdownKnowledge.links(in:content) where !link.target.isEmpty {
-                    if index.resolvedEntry(link.target,from:file.relativePath)?.relativePath == targetPath {
-                        foundLink = link
-                        break
-                    }
-                }
+                foundSpan = Self.findLinkSpan(to:targetPath,from:file.relativePath,in:content,index:index)
             }
-            if let foundLink {
-                let needle = (foundLink.alias?.trimmingCharacters(in:.whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? foundLink.target
-                let snip = Self.snippet(in:content,needle:needle)
-                linked.append(BacklinkItem(id:"linked:\(file.relativePath)",entry:file,snippet:snip,matchText:needle,rangeLocation:nil,rangeLength:nil))
+            if let foundSpan {
+                let snip = Self.snippet(in:content,around:foundSpan.range)
+                linked.append(BacklinkItem(id:"linked:\(file.relativePath)",entry:file,snippet:snip,matchText:foundSpan.raw,rangeLocation:foundSpan.range.location,rangeLength:foundSpan.range.length,jumpText:foundSpan.raw))
             } else if !candidateNames.isEmpty {
                 let hasCandidate: Bool
                 if let folded = searchFolded[file.id] {
@@ -2755,14 +3326,23 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let ns = text as NSString
         let hit = ns.range(of:needle,options:[.caseInsensitive,.diacriticInsensitive])
         guard hit.location != NSNotFound else { return String(text.prefix(100)).replacingOccurrences(of:"\n",with:" ") }
-        let start = max(0,hit.location - 28), len = min(ns.length - start,hit.length + 76)
-        return (start > 0 ? "…" : "") + ns.substring(with:NSRange(location:start,length:len)).replacingOccurrences(of:"\n",with:" ").trimmingCharacters(in:.whitespaces)
+        return snippet(in:text,around:hit)
     }
     func linkUnlinkedMention(_ item: BacklinkItem, to targetPath: String) {
         guard let index, !isReadOnly(item.entry.relativePath) else { return }
         let root = index.root
-        guard let disk = try? VaultFileIO.readMarkdown(at:item.entry.url,allowedRoot:root) else { return }
-        let ns = disk as NSString
+        let isOpenMain = item.entry.relativePath == currentPagePath && !isDraft
+        let isOpenSplit = item.entry.relativePath == splitPath
+        let sourceText: String
+        if isOpenMain {
+            sourceText = text
+        } else if isOpenSplit {
+            sourceText = splitText
+        } else {
+            guard let disk = try? VaultFileIO.readMarkdown(at:item.entry.url,allowedRoot:root) else { return }
+            sourceText = disk
+        }
+        let ns = sourceText as NSString
         var replaceRange: NSRange? = nil
         if let loc = item.rangeLocation, let len = item.rangeLength, loc >= 0, loc + len <= ns.length {
             let sub = ns.substring(with:NSRange(location:loc,length:len))
@@ -2770,7 +3350,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 replaceRange = NSRange(location:loc,length:len)
             }
         }
-        if replaceRange == nil, let fallback = MarkdownKnowledge.findUnlinkedMentions(of:[item.matchText],in:disk,limit:1).first {
+        if replaceRange == nil, let fallback = MarkdownKnowledge.findUnlinkedMentions(of:[item.matchText],in:sourceText,limit:1).first {
             replaceRange = NSRange(location:fallback.location,length:fallback.length)
         }
         guard let replaceRange else { return }
@@ -2783,19 +3363,30 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             replacement = "[[\(wiki)|\(matched)]]"
         }
         let updated = ns.replacingCharacters(in:replaceRange,with:replacement)
+        if isOpenMain {
+            text = updated
+            refreshPending = true
+            backlinkMemo = nil
+            _ = save()
+            return
+        }
+        if isOpenSplit {
+            splitText = updated
+            splitRefreshPending = true
+            backlinkMemo = nil
+            objectWillChange.send()
+            _ = saveSplit()
+            return
+        }
         do {
-            let outcome = try VaultFileIO.saveMerging(updated,at:item.entry.url,base:disk,allowedRoot:root)
+            let outcome = try VaultFileIO.saveMerging(updated,at:item.entry.url,base:sourceText,allowedRoot:root)
             let finalText: String
             if case .merged(let merged) = outcome { finalText = merged } else { finalText = updated }
-            searchSaved(item.entry.id,finalText)
+            let stamp = FileStamp(of:item.entry.url)
+            searchSaved(item.entry.id,finalText,stamp:stamp)
             backlinkMemo = nil
-            if item.entry.relativePath == currentPagePath, !isDraft {
-                originalText = finalText; text = Self.body(finalText,item.entry); refreshPending = true
-            } else if item.entry.relativePath == splitPath {
-                splitOriginal = finalText; splitText = Self.body(finalText,item.entry); splitRefreshPending = true
-            }
             for tab in tabs where tab.path == item.entry.relativePath {
-                tabMemory[tab.id]?.text = finalText; tabMemory[tab.id]?.stamp = FileStamp(of:item.entry.url)
+                tabMemory[tab.id]?.text = finalText; tabMemory[tab.id]?.stamp = stamp
             }
         } catch {
             self.error = localizedError(error)
@@ -2847,7 +3438,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             editorDocumentID = UUID()
             scheduleAutosave()
         } else {
-            insertion = EditorInsertion(text:rendered,block:!text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+            enqueueInsertion(EditorInsertion(text:rendered,block:!text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty))
         }
     }
     func applyTemplate(path: String) {
@@ -3082,21 +3673,24 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             }
         }
     }
-    func openHit(_ entry: VaultEntry, text: String) {
+    func openHit(_ entry: VaultEntry, text: String, offset: Int? = nil) {
         showingSearch = false
         splitFocused = false
         open(entry)
         let query = text.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !query.isEmpty else { return }
+        var info: [String:Any] = ["text":query]
+        if let offset { info["offset"] = offset }
+        let userInfo = info
         DispatchQueue.main.asyncAfter(deadline:.now() + 0.35) { [weak self] in
             guard let self, self.currentPagePath == entry.relativePath else { return }
             if self.loading {
                 DispatchQueue.main.asyncAfter(deadline:.now() + 0.65) { [weak self] in
                     guard self?.currentPagePath == entry.relativePath else { return }
-                    NotificationCenter.default.post(name:Notification.Name("acdianFindText"),object:nil,userInfo:["text":query])
+                    NotificationCenter.default.post(name:Notification.Name("acdianFindText"),object:nil,userInfo:userInfo)
                 }
             } else {
-                NotificationCenter.default.post(name:Notification.Name("acdianFindText"),object:nil,userInfo:["text":query])
+                NotificationCenter.default.post(name:Notification.Name("acdianFindText"),object:nil,userInfo:userInfo)
             }
         }
     }
@@ -3137,10 +3731,14 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         if !added.isEmpty { restoreTrashedAttachments(added) }
         guard !removed.isEmpty else { return }
         let due = trashNow().addingTimeInterval(attachmentCleanupDelay)
-        for path in removed { pendingCleanup[path] = due }
+        for path in removed {
+            pendingCleanup[path] = due
+            pendingCleanupRetries[path] = 0
+        }
         scheduleAttachmentCleanup()
     }
     private static let cleanupRetryDelay: TimeInterval = 30
+    private static let maxCleanupRetries = 3
     private func scheduleAttachmentCleanup() {
         cleanupTimer?.invalidate(); cleanupTimer = nil
         guard let next = pendingCleanup.values.min() else { return }
@@ -3148,12 +3746,49 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             Task { @MainActor [weak self] in self?.runAttachmentCleanup() }
         }
     }
+    private nonisolated static func extraReferenceScan(index: VaultIndex) -> (texts: [String], pages: [(path: String, text: String)])? {
+        var texts: [String] = []
+        var pages: [(path: String, text: String)] = []
+        let fm = FileManager.default
+        for file in index.files where file.ext == ComponentStore.fileExtension {
+            if CloudFiles.isNotDownloaded(file.url) { return nil }
+            if let data = try? Data(contentsOf:file.url), let str = String(data:data,encoding:.utf8) {
+                texts.append(str)
+                pages.append((file.relativePath,str))
+            }
+        }
+        for file in index.files where file.ext == "md" {
+            let sidecar = PageComments.sidecar(of:file.url)
+            if CloudFiles.isNotDownloaded(sidecar) || (!fm.fileExists(atPath:sidecar.path) && fm.fileExists(atPath:CloudFiles.placeholder(of:sidecar).path)) {
+                return nil
+            }
+            if fm.fileExists(atPath:sidecar.path), let data = try? Data(contentsOf:sidecar), let str = String(data:data,encoding:.utf8) {
+                texts.append(str)
+                pages.append((file.relativePath,str))
+            }
+        }
+        return (texts,pages)
+    }
+    private nonisolated static func isReferencedInTexts(_ path: String, texts: [String]) -> Bool {
+        guard !texts.isEmpty else { return false }
+        let escaped = path.replacingOccurrences(of:"/",with:"\\/")
+        let filename = (path as NSString).lastPathComponent
+        for text in texts {
+            if text.contains(path) || text.contains(escaped) || (!filename.isEmpty && text.contains(filename)) {
+                return true
+            }
+        }
+        return false
+    }
     func runAttachmentCleanup(completion: (() -> Void)? = nil) {
         let now = trashNow()
         let due = pendingCleanup.filter { $0.value <= now }.map(\.key)
         guard let index, !due.isEmpty else { scheduleAttachmentCleanup(); completion?(); return }
         for path in due { pendingCleanup[path] = nil }
         let root = index.root
+        let expectedGen = indexGeneration
+        let stickerFiles = Set(stickers.map(\.file))
+        let pendingCommentTexts = pendingCommentWrites.values.compactMap { String(data:$0.data,encoding:.utf8) }
         var editing: [(path: String, text: String)] = []
         if selected?.ext == "md" {
             let fallbackDraftPath = !draftFolder.isEmpty ? draftFolder + "/Draft.md" : selected!.relativePath
@@ -3162,28 +3797,72 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         if let splitEntry, splitEntry.ext == "md" { editing.append((splitEntry.relativePath,splitText)) }
         DispatchQueue.global(qos:.utility).async {
             let readable = AttachmentReferences.pagesOnDisk(index)
-            let pages = (readable ?? []) + editing
-            let unused = readable == nil ? [] : due.filter { path in
-                FileManager.default.fileExists(atPath:root.appendingPathComponent(path).path)
+            let extra = readable == nil ? nil : Self.extraReferenceScan(index:index)
+            let allReadable = readable != nil && extra != nil
+            let pages = (readable ?? []) + (extra?.pages ?? []) + editing
+            let extraTexts = (extra?.texts ?? []) + pendingCommentTexts
+            let unused = !allReadable ? [] : due.filter { path in
+                !stickerFiles.contains(path)
+                    && FileManager.default.fileExists(atPath:root.appendingPathComponent(path).path)
                     && !AttachmentReferences.isReferenced(path,pages:pages,index:index)
+                    && !Self.isReferencedInTexts(path,texts:extraTexts)
             }
             DispatchQueue.main.async {
                 defer { self.scheduleAttachmentCleanup(); completion?() }
-                if readable == nil {
-                    let retry = self.trashNow().addingTimeInterval(max(self.attachmentCleanupDelay,Self.cleanupRetryDelay))
-                    for path in due where self.pendingCleanup[path] == nil { self.pendingCleanup[path] = retry }
+                if !allReadable {
+                    for path in due where self.pendingCleanup[path] == nil {
+                        let attempt = (self.pendingCleanupRetries[path] ?? 0) + 1
+                        if attempt <= Self.maxCleanupRetries {
+                            self.pendingCleanupRetries[path] = attempt
+                            self.pendingCleanup[path] = self.trashNow().addingTimeInterval(max(self.attachmentCleanupDelay,Self.cleanupRetryDelay))
+                        } else {
+                            self.pendingCleanupRetries[path] = nil
+                        }
+                    }
                     return
                 }
-                guard self.index?.root == root, !unused.isEmpty else { return }
+                guard let currentIndex = self.index, currentIndex.root == root else {
+                    for path in due { self.pendingCleanupRetries[path] = nil }
+                    return
+                }
+                if self.indexGeneration != expectedGen {
+                    for path in due where self.pendingCleanup[path] == nil {
+                        let attempt = (self.pendingCleanupRetries[path] ?? 0) + 1
+                        if attempt <= Self.maxCleanupRetries {
+                            self.pendingCleanupRetries[path] = attempt
+                            self.pendingCleanup[path] = self.trashNow().addingTimeInterval(self.attachmentCleanupDelay)
+                        } else {
+                            self.pendingCleanupRetries[path] = nil
+                        }
+                    }
+                    return
+                }
+                for path in due { self.pendingCleanupRetries[path] = nil }
+                guard !unused.isEmpty else { return }
+                let liveStickers = Set(self.stickers.map(\.file))
+                let livePendingComments = self.pendingCommentWrites.values.compactMap { String(data:$0.data,encoding:.utf8) }
+                var livePages: [(path: String, text: String)] = []
+                if self.selected?.ext == "md" {
+                    let fallbackDraftPath = !self.draftFolder.isEmpty ? self.draftFolder + "/Draft.md" : self.selected!.relativePath
+                    livePages.append((self.currentPagePath ?? fallbackDraftPath,self.isDraft ? self.draftContent : self.text))
+                }
+                if let splitEntry = self.splitEntry, splitEntry.ext == "md" {
+                    livePages.append((splitEntry.relativePath,self.splitText))
+                }
                 do {
                     let trash = try PageTrash(root:root,nowDate:self.trashNow)
                     var moved = false
-                    for path in unused where self.pendingCleanup[path] == nil && !self.isReadOnly(path) && self.selected?.relativePath != path {
+                    for path in unused where self.pendingCleanup[path] == nil
+                        && !self.isReadOnly(path)
+                        && self.selected?.relativePath != path
+                        && !liveStickers.contains(path)
+                        && !AttachmentReferences.isReferenced(path,pages:livePages,index:currentIndex)
+                        && !Self.isReferencedInTexts(path,texts:livePendingComments) {
                         try trash.moveToTrash(relativePath:path)
                         moved = true
                         self.searchRemoved(path)
                         self.index = self.index?.removing(path)
-                        if self.splitPath == path { self.closeSplit() }
+                        if self.splitPath == path { _ = self.closeSplit() }
                         if let i = self.tabs.firstIndex(where: { $0.path == path }), self.tabs[i].id != self.activeTabID { self.tabs.remove(at:i) }
                     }
                     if moved { self.refreshTrash(); self.statusValue = .attachmentsCleaned }
@@ -3203,6 +3882,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 let url = try trash.restore(entry.id)
                 guard let path = AttachmentReferences.relativePath(url,root:root) else { continue }
                 pendingCleanup[path] = nil
+                pendingCleanupRetries[path] = nil
                 let stamp = FileStamp(of:url)
                 let file = VaultEntry(relativePath:path,url:url,name:url.lastPathComponent,isDirectory:false,children:nil,modified:stamp?.modified,size:stamp?.size ?? 0)
                 index = index?.addingFile(file)
@@ -3213,7 +3893,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
 
     func showMarket() {
         guard ensurePageStorage() else { return }
-        openID = UUID()
+        openID = UUID(); historyStep = nil
         withEditorSnapshot {
             guard self.leavePage() else { return }
             self.clearOpenDocument(); self.showingMarket = true; self.statusValue = .ready
@@ -3392,6 +4072,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             let fm = FileManager.default
             var copied: [String] = [], failure: Error?
             for source in urls {
+                let accessed = source.startAccessingSecurityScopedResource()
+                defer { if accessed { source.stopAccessingSecurityScopedResource() } }
                 let from = source.standardizedFileURL.resolvingSymlinksInPath()
                 if VaultIndex.contains(destination.resolvingSymlinksInPath(),in:from) || destination.resolvingSymlinksInPath() == from { continue }
                 var isDirectory: ObjCBool = false
@@ -3399,8 +4081,20 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 var number = 1
                 while true {
                     let name = PageOrganizer.numberedName(from.lastPathComponent,isDirectory:isDirectory.boolValue,number:number)
-                    do { try fm.copyItem(at:from,to:destination.appendingPathComponent(name)); copied.append(name); break }
+                    let dest = destination.appendingPathComponent(name)
+                    if fm.fileExists(atPath:dest.path)
+                        || fm.fileExists(atPath:CloudFiles.placeholder(of:dest).path)
+                        || CloudFiles.isNotDownloaded(dest) {
+                        number += 1; continue
+                    }
+                    do {
+                        try FileCoordination.writing(dest) {
+                            try fm.copyItem(at:from,to:dest)
+                        }
+                        copied.append(name); break
+                    }
                     catch let error as CocoaError where error.code == .fileWriteFileExists { number += 1 }
+                    catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileWriteFileExistsError { number += 1 }
                     catch { failure = error; break }
                 }
             }
@@ -3435,6 +4129,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     var splitRefreshPending = false
     private(set) var splitText = ""
     private(set) var splitOriginal = ""
+    private var splitDiskOriginal = ""
     private var splitTypedTitle: String?
     private var splitSaveTask: Task<Void,Never>?
     static let textExtensions: Set<String> = ["txt","json","csv","css","js","yaml","yml","canvas","xml","html","log"]
@@ -3448,7 +4143,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         guard entry.relativePath != currentPagePath, saveSplit() else { return }
         splitTitleEditEnded()
         splitSaveTask?.cancel(); splitSaveTask = nil; splitTypedTitle = nil
-        splitPath = entry.relativePath; splitEntry = entry; splitText = ""; splitOriginal = ""; splitFocused = true
+        splitPath = entry.relativePath; splitEntry = entry; splitText = ""; splitOriginal = ""; splitDiskOriginal = ""; splitFocused = true
         let request = UUID(); splitDocumentID = request
         guard entry.ext == "md" || Self.textExtensions.contains(entry.ext) else { splitLoading = false; return }
         guard entry.size < 20_000_000 else { error = localized("文件较大，无法作为文本打开。"); closeSplit(); return }
@@ -3460,8 +4155,9 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 guard self.splitDocumentID == request else { return }
                 switch result {
                 case .success(let content):
-                    self.splitText = Self.body(content,entry); self.splitOriginal = content; self.splitLoading = false
-                    if self.splitDirty { self.scheduleSplitSave() }
+                    let stripped = Self.body(content,entry)
+                    self.splitText = stripped; self.splitOriginal = stripped; self.splitDiskOriginal = content; self.splitLoading = false
+                    if entry.ext == "md" { self.rememberBase(content,of:entry) }
                 case .failure(let failure): self.splitLoading = false; self.error = self.localizedError(failure); self.closeSplit()
                 }
             }
@@ -3470,7 +4166,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @discardableResult func closeSplit() -> Bool {
         guard saveSplit(), splitTitleEditEnded() else { return false }
         splitSaveTask?.cancel(); splitSaveTask = nil; splitTypedTitle = nil; splitRefreshPending = false
-        splitPath = nil; splitEntry = nil; splitText = ""; splitOriginal = ""; splitLoading = false; splitDocumentID = UUID(); splitFocused = false
+        splitPath = nil; splitEntry = nil; splitText = ""; splitOriginal = ""; splitDiskOriginal = ""; splitLoading = false; splitDocumentID = UUID(); splitFocused = false
         imageViewerOpen = false
         return true
     }
@@ -3500,13 +4196,27 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         splitSaveTask?.cancel(); splitSaveTask = nil
         guard splitDirty, let entry = splitEntry, !isReadOnly(entry.relativePath) else { return true }
         do {
-            if case .merged(let merged) = try VaultFileIO.saveMerging(splitText,at:entry.url,base:splitOriginal,allowedRoot:index?.root) {
-                splitText = Self.body(merged,entry)
+            let previousDisk = splitDiskOriginal
+            let outcome = try VaultFileIO.saveMerging(splitText,at:entry.url,base:previousDisk,allowedRoot:index?.root)
+            let savedDisk: String
+            if case .merged(let merged) = outcome {
+                savedDisk = merged
+                let stripped = Self.body(merged,entry)
+                splitText = stripped
+                splitOriginal = stripped
+                splitDiskOriginal = merged
                 splitRefreshPending = true
                 objectWillChange.send()
+            } else {
+                savedDisk = splitText
+                splitOriginal = splitText
+                splitDiskOriginal = splitText
             }
-            attachmentsChanged(from:splitOriginal,to:splitText,page:entry.relativePath)
-            splitOriginal = splitText; searchSaved(entry.id,splitText); lastAutosaveError = nil
+            attachmentsChanged(from:previousDisk,to:savedDisk,page:entry.relativePath)
+            let stamp = FileStamp(of:entry.url)
+            searchSaved(entry.id,savedDisk,stamp:stamp)
+            rememberBase(savedDisk,of:entry)
+            lastAutosaveError = nil
             return true
         } catch { reportSaveFailure(error,automatically:automatically); return false }
     }
@@ -3519,10 +4229,19 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     static func withoutNameHeading(_ text: String, name: String) -> String {
         guard let h1 = leadingTitle(text) else { return text }
         let base = draftFilenameBase(h1)
+        let lowerName = name.lowercased()
+        let numberedPrefix = base.lowercased() + " "
+        let isNumberedDuplicate: Bool
+        if !base.isEmpty && lowerName.hasPrefix(numberedPrefix) {
+            let suffix = lowerName.dropFirst(numberedPrefix.count)
+            isNumberedDuplicate = !suffix.isEmpty && suffix.allSatisfy { $0.isASCII && $0.isNumber }
+        } else {
+            isNumberedDuplicate = false
+        }
         let matches = h1 == name
             || h1.caseInsensitiveCompare(name) == .orderedSame
             || base.caseInsensitiveCompare(name) == .orderedSame
-            || (!base.isEmpty && name.lowercased().hasPrefix(base.lowercased() + " "))
+            || isNumberedDuplicate
         guard matches else { return text }
         var rest = Substring(text).drop { !$0.isNewline }
         for _ in 0..<2 where rest.first?.isNewline == true { rest = rest.dropFirst() }
@@ -3538,7 +4257,19 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             tabMemory[tab.id,default:TabMemory()].commentsStamp = stamp
         }
     }
+    private var pendingCommentWrites: [String: (generation: Int, data: Data)] = [:]
+    private var pendingCommentGeneration = 0
     private static let commentSaveQueue = DispatchQueue(label:"com.acdian.comments.save",qos:.utility)
+    func latestComments(for path: String, at url: URL) -> Data? {
+        if let pending = pendingCommentWrites[path] {
+            return pending.data
+        }
+        if let root = index?.root ?? pageStorageRoot {
+            return PageComments.read(page:path,root:root).map { Data($0.utf8) }
+        }
+        let sidecar = url.lastPathComponent.hasSuffix(PageComments.suffix) ? url : PageComments.sidecar(of:url)
+        return try? Data(contentsOf:sidecar)
+    }
     func storeComments(_ json: String?, page path: String?) {
         guard let rawPath = path, !rawPath.isEmpty, let root = index?.root else { return }
         var resolved = rawPath
@@ -3549,12 +4280,25 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
         guard !isReadOnly(resolved) else { return }
         let targetPath = resolved
+        pendingCommentGeneration &+= 1
+        let writeGen = pendingCommentGeneration
+        pendingCommentWrites[targetPath] = (writeGen,Data((json ?? "").utf8))
         Self.commentSaveQueue.async {
             do {
                 try PageComments.write(json,page:targetPath,root:root)
-                DispatchQueue.main.async { self.recordCommentsStamp(for:targetPath) }
+                DispatchQueue.main.async {
+                    if self.pendingCommentWrites[targetPath]?.generation == writeGen {
+                        self.pendingCommentWrites.removeValue(forKey:targetPath)
+                    }
+                    self.recordCommentsStamp(for:targetPath)
+                }
             } catch {
-                DispatchQueue.main.async { self.error = self.localized("评论保存失败：%@",self.localizedError(error)) }
+                DispatchQueue.main.async {
+                    if self.pendingCommentWrites[targetPath]?.generation == writeGen {
+                        self.pendingCommentWrites.removeValue(forKey:targetPath)
+                    }
+                    self.error = self.localized("评论保存失败：%@",self.localizedError(error))
+                }
             }
         }
     }
@@ -3593,22 +4337,44 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             }
         }
     }
+    private enum RenamePageResult {
+        case renamed(VaultEntry)
+        case unchanged
+        case ignored
+        case failed
+    }
     func titleTyped(_ title: String) { typedTitle = title }
     func splitTitleTyped(_ title: String) { splitTypedTitle = title }
     @discardableResult func titleEditEnded() -> Bool {
         if isDraft { draftTitleEnded(); return true }
         guard let title = typedTitle else { return true }
         typedTitle = nil
-        guard let entry = selected, save(), let renamed = renamePage(entry,title:title,reporting:true) else { return false }
-        selected = renamed
-        return true
+        guard let entry = selected else { return true }
+        guard save() else { return false }
+        switch renamePageResult(entry,title:title,reporting:true) {
+        case .renamed(let renamed):
+            selected = renamed
+            return true
+        case .unchanged, .ignored:
+            return true
+        case .failed:
+            return false
+        }
     }
     @discardableResult func splitTitleEditEnded() -> Bool {
         guard let title = splitTypedTitle else { return true }
         splitTypedTitle = nil
-        guard let entry = splitEntry, saveSplit(), let renamed = renamePage(entry,title:title,reporting:true) else { return false }
-        splitEntry = renamed
-        return true
+        guard let entry = splitEntry else { return true }
+        guard saveSplit() else { return false }
+        switch renamePageResult(entry,title:title,reporting:true) {
+        case .renamed(let renamed):
+            splitEntry = renamed
+            return true
+        case .unchanged, .ignored:
+            return true
+        case .failed:
+            return false
+        }
     }
     func draftTitleEnded() {
         guard isDraft, let file = draftFile, save(), let renamed = renamePage(file,title:draftTitle,reporting:true) else { return }
@@ -3619,21 +4385,27 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         return titleEditEnded()
     }
     private func renamePage(_ entry: VaultEntry, title: String, reporting: Bool = false) -> VaultEntry? {
-        guard entry.ext == "md", let root = index?.root, !isReadOnly(entry.relativePath), !title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return nil }
+        if case .renamed(let renamed) = renamePageResult(entry,title:title,reporting:reporting) { return renamed }
+        return nil
+    }
+    private func renamePageResult(_ entry: VaultEntry, title: String, reporting: Bool = false) -> RenamePageResult {
+        guard entry.ext == "md", let root = index?.root, !isReadOnly(entry.relativePath), !title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return .ignored }
         let name = Self.draftFilenameBase(title) + ".md"
-        guard name != entry.name else { return nil }
+        guard name != entry.name else { return .unchanged }
         let newPath: String
         do { newPath = try PageOrganizer(root:root).rename(entry.relativePath,to:name) }
-        catch { if reporting { self.error = localizedError(error) }; return nil }
+        catch { if reporting { self.error = localizedError(error) }; return .failed }
         roadmapPagesMoved(from:entry.relativePath,to:newPath)
         remapTabs(from:entry.relativePath,to:newPath)
-        guard let beforeIndex = index else { return nil }
+        guard let beforeIndex = index else { return .failed }
+        moveSidecars(from:entry.relativePath,to:newPath,isDirectory:false,before:beforeIndex,root:root)
         let newIndex = beforeIndex.renaming(entry.relativePath,to:newPath)
         searchMoved(from:entry.relativePath,to:newPath)
         DocumentKernel.shared.notifyRenameOrMove(from:entry.relativePath,to:newPath,root:root)
         rewriteVaultLinks(from:entry.relativePath,to:newPath,before:beforeIndex,after:newIndex)
         index = newIndex; rebuildSearch()
-        return newIndex.files.first { $0.relativePath == newPath }
+        guard let renamed = newIndex.files.first(where: { $0.relativePath == newPath }) else { return .failed }
+        return .renamed(renamed)
     }
     private func rewriteVaultLinks(from oldPrefix: String, to newPrefix: String, before: VaultIndex, after: VaultIndex) {
         guard oldPrefix != newPrefix else { return }
@@ -3643,16 +4415,47 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             moved[file.relativePath] = newPrefix + file.relativePath.dropFirst(oldPrefix.count)
         }
         guard !moved.isEmpty else { return }
+        let movedOldPaths = Set(moved.keys)
+        let movedNewPaths = Set(moved.values)
+        var afterNameCounts: [String:Int] = [:]
+        var afterStemCounts: [String:Int] = [:]
+        for entry in after.files where !entry.isDirectory {
+            let lowerName = entry.name.precomposedStringWithCanonicalMapping.lowercased()
+            afterNameCounts[lowerName,default:0] += 1
+            let lowerStem = ((entry.name as NSString).deletingPathExtension).precomposedStringWithCanonicalMapping.lowercased()
+            afterStemCounts[lowerStem,default:0] += 1
+        }
+        var hasDuplicateCollision = false
+        for newPath in movedNewPaths {
+            let fileName = (newPath as NSString).lastPathComponent
+            let lowerName = fileName.precomposedStringWithCanonicalMapping.lowercased()
+            let lowerStem = ((fileName as NSString).deletingPathExtension).precomposedStringWithCanonicalMapping.lowercased()
+            if (afterNameCounts[lowerName] ?? 0) > 1 || (afterStemCounts[lowerStem] ?? 0) > 1 {
+                hasDuplicateCollision = true
+                break
+            }
+        }
         if selected?.ext == "md", dirty { _ = save(automatically:isDraft) }
         if splitDirty { _ = saveSplit() }
         for file in after.files where file.ext == "md" && !isReadOnly(file.relativePath) && file.size < 2_000_000 && !CloudFiles.isNotDownloaded(file.url) {
+            let isMovedFile = movedNewPaths.contains(file.relativePath)
             let oldSourcePath: String
             if file.relativePath == newPrefix || file.relativePath.hasPrefix(newPrefix + "/") {
                 oldSourcePath = oldPrefix + file.relativePath.dropFirst(newPrefix.count)
             } else {
                 oldSourcePath = file.relativePath
             }
-            if let cached = searchCache[file.id], searchStamps[file.id] == FileStamp(file) {
+            let currentStamp = FileStamp(file)
+            let stampMatches = searchStamps[file.id] == currentStamp
+            if !isMovedFile, !hasDuplicateCollision, stampMatches, let indexedTargets = rawLinksByFile[file.id] {
+                if indexedTargets.isEmpty { continue }
+                let touchesMoved = indexedTargets.contains { target in
+                    guard let resolved = before.resolvedEntry(target,from:oldSourcePath) else { return false }
+                    return movedOldPaths.contains(resolved.relativePath)
+                }
+                if !touchesMoved { continue }
+            }
+            if let cached = searchCache[file.id], stampMatches {
                 if !cached.contains("[") { continue }
                 let preview = MarkdownKnowledge.rewriteLinks(in:cached,oldSourcePath:oldSourcePath,newSourcePath:file.relativePath,before:before,after:after,moved:moved)
                 if preview == cached { continue }
@@ -3661,26 +4464,38 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             guard disk.contains("[") else { continue }
             let updated = MarkdownKnowledge.rewriteLinks(in:disk,oldSourcePath:oldSourcePath,newSourcePath:file.relativePath,before:before,after:after,moved:moved)
             guard updated != disk else { continue }
-            try? VaultFileIO.saveMarkdown(updated,at:file.url,expectedContent:disk,allowedRoot:root)
-            searchSaved(file.id,updated)
-            for tab in tabs where tab.path == file.relativePath {
-                tabMemory[tab.id]?.text = updated
-                tabMemory[tab.id]?.stamp = FileStamp(of:file.url)
+            do {
+                try VaultFileIO.saveMarkdown(updated,at:file.url,expectedContent:disk,allowedRoot:root)
+            } catch {
+                self.error = localizedError(error)
+                continue
             }
-            if isDraft, draftFile?.relativePath == file.relativePath {
+            let stamp = FileStamp(of:file.url)
+            searchSaved(file.id,updated,stamp:stamp)
+            rememberBase(updated,of:file)
+            for tab in tabs where tab.path == file.relativePath || tab.path == oldSourcePath {
+                tabMemory[tab.id]?.text = updated
+                tabMemory[tab.id]?.stamp = stamp
+            }
+            if isDraft, draftFile?.relativePath == file.relativePath || draftFile?.relativePath == oldSourcePath {
                 savedDraftContent = updated
                 let stripped = Self.body(updated,file)
-                text = Self.withoutNameHeading(stripped,name:draftTitle.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? "New Page" : draftTitle.trimmingCharacters(in:.whitespacesAndNewlines))
-                originalText = text
+                let headingName = draftTitle.trimmingCharacters(in:.whitespacesAndNewlines)
+                let cleanBody = Self.withoutNameHeading(stripped,name:headingName.isEmpty ? "New Page" : headingName)
+                text = cleanBody
+                setOriginalBaseline(stripped:cleanBody,raw:updated)
                 refreshPending = true
-            } else if selected?.relativePath == file.relativePath, !isDraft {
-                originalText = updated
-                text = Self.body(updated,file)
+            } else if !isDraft, selected?.relativePath == file.relativePath || selected?.relativePath == oldSourcePath {
+                let stripped = Self.body(updated,file)
+                setOriginalBaseline(stripped:stripped,raw:updated)
+                text = stripped
                 refreshPending = true
             }
-            if splitEntry?.relativePath == file.relativePath {
-                splitOriginal = updated
-                splitText = Self.body(updated,file)
+            if splitEntry?.relativePath == file.relativePath || splitEntry?.relativePath == oldSourcePath {
+                let stripped = Self.body(updated,file)
+                splitOriginal = stripped
+                splitDiskOriginal = updated
+                splitText = stripped
                 splitRefreshPending = true
             }
         }
@@ -3692,16 +4507,58 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         if let entry = index?.files.first(where: { $0.relativePath == path }) { splitEntry = entry }
         else {
             splitSaveTask?.cancel(); splitSaveTask = nil; splitTypedTitle = nil; splitRefreshPending = false
-            splitPath = nil; splitEntry = nil; splitText = ""; splitOriginal = ""; splitLoading = false; splitDocumentID = UUID(); splitFocused = false
+            splitPath = nil; splitEntry = nil; splitText = ""; splitOriginal = ""; splitDiskOriginal = ""; splitLoading = false; splitDocumentID = UUID(); splitFocused = false
         }
     }
 
-    private var memoStore: (generation: Int, values: [String:Any]) = (-1,[:])
+    private var authorCache: (revision: Int, values: [String:String?]) = (-1,[:])
+    nonisolated private static func parseFrontmatterAuthor(in text: String) -> String? {
+        let head = text.prefix(1024)
+        let start = head.hasPrefix("\u{FEFF}") ? head.index(after:head.startIndex) : head.startIndex
+        guard head[start...].hasPrefix("---") else { return nil }
+        let lines = head[start...].components(separatedBy:.newlines)
+        guard lines.count > 1, lines[0].trimmingCharacters(in:.whitespaces) == "---" else { return nil }
+        for line in lines.dropFirst() {
+            let trimmed = line.trimmingCharacters(in:.whitespaces)
+            if trimmed == "---" || trimmed == "..." { break }
+            guard let colon = trimmed.firstIndex(of:":") else { continue }
+            let key = trimmed[..<colon].trimmingCharacters(in:.whitespaces).lowercased()
+            guard key == "author" || key == "by" else { continue }
+            var val = trimmed[trimmed.index(after:colon)...].trimmingCharacters(in:.whitespaces)
+            if (val.hasPrefix("\"") && val.hasSuffix("\"")) || (val.hasPrefix("'") && val.hasSuffix("'")), val.count >= 2 {
+                val = String(val.dropFirst().dropLast()).trimmingCharacters(in:.whitespaces)
+            }
+            return val.isEmpty ? nil : val
+        }
+        return nil
+    }
+    func author(for path: String) -> String? {
+        if authorCache.revision != searchRevision { authorCache = (searchRevision,[:]) }
+        if let cached = authorCache.values[path] { return cached }
+        let resolved: String?
+        if let text = searchCache[path] {
+            resolved = Self.parseFrontmatterAuthor(in:text)
+        } else if let url = index?.files.first(where: { $0.relativePath == path && $0.ext == "md" })?.url {
+            resolved = MarkdownKnowledge.frontmatterAuthor(at:url)
+        } else {
+            resolved = nil
+        }
+        authorCache.values[path] = resolved
+        return resolved
+    }
+
+    private var memoStore: (generation: Int, values: [String:Any], order: [String]) = (-1,[:],[])
     func memo<T>(_ key: String, _ make: () -> T) -> T {
-        if memoStore.generation != indexGeneration { memoStore = (indexGeneration,[:]) }
+        if memoStore.generation != indexGeneration { memoStore = (indexGeneration,[:],[]) }
         if let raw = memoStore.values[key], let value = raw as? T { return value }
-        if memoStore.values.count > 256 { memoStore.values.removeAll(keepingCapacity:true) }
-        let value = make(); memoStore.values[key] = value
+        if memoStore.values.count >= 2048 {
+            let dropCount = memoStore.order.count / 2
+            for oldKey in memoStore.order.prefix(dropCount) { memoStore.values.removeValue(forKey:oldKey) }
+            memoStore.order.removeFirst(dropCount)
+        }
+        let value = make()
+        memoStore.values[key] = value
+        memoStore.order.append(key)
         return value
     }
 }

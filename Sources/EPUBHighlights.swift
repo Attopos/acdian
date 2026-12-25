@@ -28,6 +28,9 @@ struct EPUBHighlight: Identifiable, Codable, Equatable {
     var note: String
     var color: EPUBHighlightColor
     let createdAt: Date
+    var updatedAt: Date?
+
+    var effectiveModifiedAt: Date { updatedAt ?? createdAt }
 
     init(
         id: String,
@@ -44,7 +47,8 @@ struct EPUBHighlight: Identifiable, Codable, Equatable {
         text: String,
         note: String,
         color: EPUBHighlightColor,
-        createdAt: Date
+        createdAt: Date,
+        updatedAt: Date? = nil
     ) {
         self.id = id
         self.bookID = bookID
@@ -61,6 +65,7 @@ struct EPUBHighlight: Identifiable, Codable, Equatable {
         self.note = note
         self.color = color
         self.createdAt = createdAt
+        self.updatedAt = updatedAt
     }
 
     init(from decoder: Decoder) throws {
@@ -80,9 +85,10 @@ struct EPUBHighlight: Identifiable, Codable, Equatable {
         note = try c.decode(String.self,forKey:.note)
         color = try c.decode(EPUBHighlightColor.self,forKey:.color)
         createdAt = try c.decode(Date.self,forKey:.createdAt)
+        updatedAt = try c.decodeIfPresent(Date.self,forKey:.updatedAt)
     }
 
-    fileprivate func withBookID(_ newBookID: String?) -> EPUBHighlight {
+    fileprivate func withBookID(_ newBookID: String?, updatedAt newUpdatedAt: Date? = nil) -> EPUBHighlight {
         EPUBHighlight(
             id:id,
             bookID:newBookID,
@@ -98,7 +104,8 @@ struct EPUBHighlight: Identifiable, Codable, Equatable {
             text:text,
             note:note,
             color:color,
-            createdAt:createdAt
+            createdAt:createdAt,
+            updatedAt:newUpdatedAt ?? updatedAt
         )
     }
 }
@@ -135,56 +142,116 @@ enum EPUBHighlightStore {
         }
     }
 
-    private static func loadAll(root: URL) -> [String:[EPUBHighlight]] {
+    private static func ensureLocalSidecar(_ url: URL, timeout: TimeInterval = 2.0) -> Bool {
+        if !CloudFiles.isNotDownloaded(url) { return true }
+        CloudFiles.requestDownload(url)
+        if Thread.isMainThread { return false }
+        let ok = (try? CloudFiles.coordinatedRead(url,timeout:timeout) { _ in true }) ?? false
+        return ok && !CloudFiles.isNotDownloaded(url)
+    }
+
+    private static func loadAll(root: URL) -> [String:[EPUBHighlight]]? {
         let url = sidecarURL(root:root)
-        if CloudFiles.isNotDownloaded(url) {
-            try? FileManager.default.startDownloadingUbiquitousItem(at:url)
+        guard ensureLocalSidecar(url) else { return nil }
+        if !FileManager.default.fileExists(atPath:url.path) {
             return [:]
         }
         guard let data = try? Data(contentsOf:url),
               let decoded = try? JSONDecoder().decode([String:[EPUBHighlight]].self,from:data) else {
-            return [:]
+            return nil
         }
         return decoded
     }
 
-    private static func saveAll(_ map: [String:[EPUBHighlight]], root: URL) {
-        let url = sidecarURL(root:root)
-        if CloudFiles.isNotDownloaded(url) {
-            try? FileManager.default.startDownloadingUbiquitousItem(at:url)
-            return
+    private static func mergeHighlightListsByTimestamp(_ a: [EPUBHighlight], _ b: [EPUBHighlight]) -> [EPUBHighlight] {
+        var byID: [String:EPUBHighlight] = [:]
+        for item in a {
+            if let existing = byID[item.id] {
+                if item.effectiveModifiedAt > existing.effectiveModifiedAt {
+                    byID[item.id] = item
+                }
+            } else {
+                byID[item.id] = item
+            }
         }
+        for item in b {
+            if let existing = byID[item.id] {
+                if item.effectiveModifiedAt > existing.effectiveModifiedAt {
+                    byID[item.id] = item
+                }
+            } else {
+                byID[item.id] = item
+            }
+        }
+        return sortHighlights(Array(byID.values))
+    }
+
+    @discardableResult
+    private static func saveAll(_ map: [String:[EPUBHighlight]], root: URL, deletedIDs: [String:Set<String>] = [:]) -> [String:[EPUBHighlight]]? {
+        let url = sidecarURL(root:root)
+        guard ensureLocalSidecar(url) else { return nil }
         let dir = root.appendingPathComponent(BookStore.folderPath,isDirectory:true)
         try? FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
-        let enc = JSONEncoder()
-        enc.outputFormatting = [.prettyPrinted,.sortedKeys]
-        if let data = try? enc.encode(map) {
-            try? FileCoordination.write(data,to:url)
+        var finalMap = map
+        try? FileCoordination.writing(url,options:.forReplacing) {
+            if let conflicts = NSFileVersion.unresolvedConflictVersionsOfItem(at:url), !conflicts.isEmpty {
+                for version in conflicts {
+                    if let vData = try? Data(contentsOf:version.url),
+                       let vMap = try? JSONDecoder().decode([String:[EPUBHighlight]].self,from:vData) {
+                        for (k, vList) in vMap {
+                            let cur = finalMap[k] ?? []
+                            var mergedList = mergeHighlightListsByTimestamp(cur,vList)
+                            if let removed = deletedIDs[k], !removed.isEmpty {
+                                mergedList.removeAll { removed.contains($0.id) }
+                            }
+                            finalMap[k] = mergedList
+                        }
+                    }
+                    version.isResolved = true
+                }
+                try? NSFileVersion.removeOtherVersionsOfItem(at:url)
+            }
+            let enc = JSONEncoder()
+            enc.outputFormatting = [.prettyPrinted,.sortedKeys]
+            if let data = try? enc.encode(finalMap) {
+                try data.write(to:url,options:.atomic)
+            }
         }
+        return finalMap
     }
 
     private static func mergeHighlights(_ primary: [EPUBHighlight], _ secondary: [EPUBHighlight], bookID: String?) -> [EPUBHighlight] {
         var byID: [String:EPUBHighlight] = [:]
-        var order: [String] = []
         for item in primary {
             let normalized = (bookID != nil && item.bookID != bookID) ? item.withBookID(bookID) : item
-            if byID[normalized.id] == nil { order.append(normalized.id) }
-            byID[normalized.id] = normalized
-        }
-        for item in secondary {
-            if byID[item.id] == nil {
-                let normalized = (bookID != nil && item.bookID != bookID) ? item.withBookID(bookID) : item
-                order.append(normalized.id)
+            if let existing = byID[normalized.id] {
+                if normalized.effectiveModifiedAt > existing.effectiveModifiedAt {
+                    byID[normalized.id] = normalized
+                }
+            } else {
                 byID[normalized.id] = normalized
             }
         }
-        return sortHighlights(order.compactMap { byID[$0] })
+        for item in secondary {
+            let normalized = (bookID != nil && item.bookID != bookID) ? item.withBookID(bookID) : item
+            if let existing = byID[normalized.id] {
+                if normalized.effectiveModifiedAt > existing.effectiveModifiedAt {
+                    byID[normalized.id] = normalized
+                }
+            } else {
+                byID[normalized.id] = normalized
+            }
+        }
+        return sortHighlights(Array(byID.values))
     }
 
-    static func load(bookID: String, bookRelativePath: String, root: URL) -> [EPUBHighlight] {
+    static func loadIfAvailable(bookID: String, bookRelativePath: String, root: URL) -> [EPUBHighlight]? {
         let resolvedID = bookID.hasPrefix("b1:") ? bookID : BookStore.resolvedBookID(for:bookRelativePath,root:root)
         ioLock.lock()
-        var all = loadAll(root:root)
+        guard var all = loadAll(root:root) else {
+            ioLock.unlock()
+            return nil
+        }
         let primary = all[resolvedID] ?? []
         let pathKey = "path:" + bookRelativePath
         let legacy = all[bookRelativePath] ?? []
@@ -202,13 +269,20 @@ enum EPUBHighlightStore {
                 if resolvedID != bookRelativePath { all.removeValue(forKey:bookRelativePath) }
                 if resolvedID != pathKey { all.removeValue(forKey:pathKey) }
                 if bookID != resolvedID { all.removeValue(forKey:bookID) }
-                saveAll(all,root:root)
+                if let saved = saveAll(all,root:root), let updated = saved[resolvedID] {
+                    ioLock.unlock()
+                    return updated
+                }
             }
             ioLock.unlock()
             return merged
         }
         ioLock.unlock()
         return mergeHighlights(primary,legacy + pathLegacy + altLegacy,bookID:nil)
+    }
+
+    static func load(bookID: String, bookRelativePath: String, root: URL) -> [EPUBHighlight] {
+        loadIfAvailable(bookID:bookID,bookRelativePath:bookRelativePath,root:root) ?? []
     }
 
     static func load(bookRelativePath: String, root: URL) -> [EPUBHighlight] {
@@ -224,8 +298,7 @@ enum EPUBHighlightStore {
 
         ioLock.lock()
         defer { ioLock.unlock() }
-        var all = loadAll(root:root)
-        guard !all.isEmpty else { return }
+        guard var all = loadAll(root:root), !all.isEmpty else { return }
         var changed = false
         for book in downloaded {
             let pathKey = "path:" + book.relativePath
@@ -247,20 +320,17 @@ enum EPUBHighlightStore {
     }
 
     @discardableResult
-    static func upsert(_ highlight: EPUBHighlight, bookID: String? = nil, bookTitle: String, author: String, root: URL) -> (highlights: [EPUBHighlight], notesPath: String, markdown: String) {
+    static func upsert(_ highlight: EPUBHighlight, bookID: String? = nil, bookTitle: String, author: String, root: URL) -> (highlights: [EPUBHighlight], notesPath: String, markdown: String)? {
         let rawKey = bookID ?? highlight.bookID ?? highlight.bookRelativePath
         let key = rawKey.hasPrefix("b1:") ? rawKey : BookStore.resolvedBookID(for:highlight.bookRelativePath,root:root)
         let targetBookID: String? = key.hasPrefix("b1:") ? key : highlight.bookID
-        let stored = highlight.withBookID(targetBookID)
+        let stored = highlight.withBookID(targetBookID,updatedAt:Date())
 
         ioLock.lock()
-        let url = sidecarURL(root:root)
-        if CloudFiles.isNotDownloaded(url) {
-            try? FileManager.default.startDownloadingUbiquitousItem(at:url)
+        guard var all = loadAll(root:root) else {
             ioLock.unlock()
-            return ([],notesRelativePath(bookTitle:bookTitle),"")
+            return nil
         }
-        var all = loadAll(root:root)
         var list = all[key] ?? []
         let pathKey = "path:" + highlight.bookRelativePath
         if key.hasPrefix("b1:") {
@@ -282,26 +352,25 @@ enum EPUBHighlightStore {
         }
         list = sortHighlights(list)
         all[key] = list
-        saveAll(all,root:root)
+        let saved = saveAll(all,root:root)
         ioLock.unlock()
+        guard let saved else { return nil }
+        let finalList = saved[key] ?? list
 
-        let (path, md) = writeMarkdown(highlights:list,bookRelativePath:highlight.bookRelativePath,bookTitle:bookTitle,author:author,root:root)
-        return (list,path,md)
+        let (path, md) = writeMarkdown(highlights:finalList,bookRelativePath:highlight.bookRelativePath,bookTitle:bookTitle,author:author,root:root)
+        return (finalList,path,md)
     }
 
     @discardableResult
-    static func delete(id: String, bookID: String? = nil, bookRelativePath: String, bookTitle: String, author: String, root: URL) -> (highlights: [EPUBHighlight], notesPath: String, markdown: String) {
+    static func delete(id: String, bookID: String? = nil, bookRelativePath: String, bookTitle: String, author: String, root: URL) -> (highlights: [EPUBHighlight], notesPath: String, markdown: String)? {
         let rawKey = bookID ?? bookRelativePath
         let key = rawKey.hasPrefix("b1:") ? rawKey : BookStore.resolvedBookID(for:bookRelativePath,root:root)
 
         ioLock.lock()
-        let url = sidecarURL(root:root)
-        if CloudFiles.isNotDownloaded(url) {
-            try? FileManager.default.startDownloadingUbiquitousItem(at:url)
+        guard var all = loadAll(root:root) else {
             ioLock.unlock()
-            return ([],notesRelativePath(bookTitle:bookTitle),"")
+            return nil
         }
-        var all = loadAll(root:root)
         var list = all[key] ?? []
         let pathKey = "path:" + bookRelativePath
         if key.hasPrefix("b1:") {
@@ -319,11 +388,13 @@ enum EPUBHighlightStore {
         list.removeAll { $0.id == id }
         list = sortHighlights(list)
         all[key] = list
-        saveAll(all,root:root)
+        let saved = saveAll(all,root:root,deletedIDs:[key:[id]])
         ioLock.unlock()
+        guard let saved else { return nil }
+        let finalList = saved[key] ?? list
 
-        let (path, md) = writeMarkdown(highlights:list,bookRelativePath:bookRelativePath,bookTitle:bookTitle,author:author,root:root)
-        return (list,path,md)
+        let (path, md) = writeMarkdown(highlights:finalList,bookRelativePath:bookRelativePath,bookTitle:bookTitle,author:author,root:root)
+        return (finalList,path,md)
     }
 
     static func writeMarkdown(highlights: [EPUBHighlight], bookRelativePath: String, bookTitle: String, author: String, root: URL) -> (String, String) {

@@ -499,10 +499,10 @@ test('boundary chapter turn does not leave stale pendingWindowTarget that hijack
   const st = hook.getState();
 
   st.spreadIndex = st.spreadCount - 1;
-  st.activeChapterIndex = 2;
+  st.activeChapterIndex = 3;
   ctx.w.acdianEpubTurn(1, true);
   await flushMicrotasks();
-  assert.equal(st.activeChapterIndex, 3);
+  assert.equal(st.activeChapterIndex, 4);
   assert.equal(st.pendingWindowTarget, null);
 
   await ctx.w.acdianEpubJumpElement('ac-ch-6');

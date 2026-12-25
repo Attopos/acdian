@@ -330,6 +330,12 @@ html.ac-lang-latin .ac-flow .ac-cover-chapter h1 {
   max-height: var(--ac-col-max-h, calc(100vh - 116px)) !important;
   margin: 0 auto !important;
 }
+.ac-cover-chapter svg {
+  width: 100% !important;
+  height: var(--ac-col-max-h, calc(100vh - 116px)) !important;
+  max-height: var(--ac-col-max-h, calc(100vh - 116px)) !important;
+  margin: 0 auto !important;
+}
 .ac-flow a.duokan-footnote img, .ac-flow sup img {
   display: inline-block !important;
   width: 0.88em !important;

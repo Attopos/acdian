@@ -1,6 +1,7 @@
 (() => {
+  const MAX_CACHE = 2000;
   const paths = new Map();
-  const path2d = d => { let p = paths.get(d); if (!p) { p = new Path2D(d); paths.set(d, p); } return p; };
+  const path2d = d => { let p = paths.get(d); if (!p) { if (paths.size >= MAX_CACHE) paths.clear(); p = new Path2D(d); paths.set(d, p); } return p; };
   const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };
   const multiply = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
   const local = el => {
@@ -83,7 +84,7 @@
   const measure = (ctx, r) => {
     const key = r.font + '|' + r.spacing + '|' + r.text;
     let w = widths.get(key);
-    if (w === undefined) { ctx.font = r.font; if ('letterSpacing' in ctx) ctx.letterSpacing = r.spacing + 'px'; w = ctx.measureText(r.text).width; widths.set(key, w); }
+    if (w === undefined) { if (widths.size >= MAX_CACHE) widths.clear(); ctx.font = r.font; if ('letterSpacing' in ctx) ctx.letterSpacing = r.spacing + 'px'; w = ctx.measureText(r.text).width; widths.set(key, w); }
     return w;
   };
 
@@ -143,11 +144,11 @@
     return { el, level, tiles: new Map(), stale: false, bridge: null };
   }
 
-  function toImage(canvas, done) {
+  function toImage(canvas, done, fail) {
     canvas.toBlob(blob => {
-      if (!blob) return;
+      if (!blob) { fail?.(); return; }
       const img = new Image(); img.src = URL.createObjectURL(blob);
-      img.decode().then(() => done(img), () => URL.revokeObjectURL(img.src));
+      img.decode().then(() => done(img), () => { URL.revokeObjectURL(img.src); fail?.(); });
     });
   }
 
@@ -216,6 +217,10 @@
         if (!this.layers.includes(layer) || layer.tiles.get(key) !== PENDING) { URL.revokeObjectURL(img.src); return; }
         place(img, ix * TILE, iy * TILE, TILE, TILE); layer.el.appendChild(img); layer.tiles.set(key, img);
         this.settleLayers();
+      }, () => {
+        if (layer.tiles.get(key) === PENDING) layer.tiles.delete(key);
+        this.settleLayers();
+        if (!this.live && !this.pumping && this.layers.includes(layer)) this.pumping = requestAnimationFrame(() => this.pump());
       });
     }
     bridge(layer) {
@@ -241,7 +246,22 @@
       const far = [...layer.tiles.keys()].map(k => { const [x, y] = k.split(',').map(Number); return [k, Math.hypot(x - cx, y - cy)]; }).sort((p, q) => q[1] - p[1]);
       for (const [k] of far.slice(0, layer.tiles.size - this.keep)) { const el = layer.tiles.get(k); free(el); el.remove?.(); layer.tiles.delete(k); }
     }
-    drop(layer) { for (const el of layer.tiles.values()) free(el); free(layer.bridge); layer.el.remove(); this.layers = this.layers.filter(l => l !== layer); }
+    drop(layer) { for (const el of layer.tiles.values()) free(el); layer.tiles.clear(); free(layer.bridge); layer.bridge = null; layer.el.remove(); this.layers = this.layers.filter(l => l !== layer); }
+    clear() {
+      if (this.pumping) { cancelAnimationFrame(this.pumping); this.pumping = 0; }
+      clearTimeout(this.later); this.later = 0;
+      for (const layer of [...this.layers]) this.drop(layer);
+      this.layers = [];
+      if (this.overview) {
+        free(this.overview.view);
+        this.overview.view?.remove();
+        this.overview.el.remove();
+        this.overview = null;
+      }
+      this.scratch.width = this.scratch.height = 0;
+      this.dirty = true;
+      this.overviewStale = true;
+    }
     settleLayers() {
       const front = this.layers[this.layers.length - 1];
       if (!front || this.missing(front, 0, true).length) return;

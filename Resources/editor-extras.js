@@ -3,16 +3,17 @@ import { EditorView, keymap } from '@codemirror/view';
 import { isolateHistory } from '@codemirror/commands';
 import { syntaxTree } from '@codemirror/language';
 import { search, searchKeymap, openSearchPanel, closeSearchPanel, SearchQuery, setSearchQuery, getSearchQuery, findNext, findPrevious, replaceNext, replaceAll } from '@codemirror/search';
-import { autocompletion, completionKeymap, startCompletion, acceptCompletion, completionStatus } from '@codemirror/autocomplete';
+import { autocompletion, completionKeymap, startCompletion, acceptCompletion, completionStatus, selectedCompletion } from '@codemirror/autocomplete';
 import { editorLanguage } from './ui-language.js';
 import { moveCurrentBlock, duplicateCurrentBlock } from './block-drag.js';
 
 let nextRequest=1;const waiting=new Map();
-globalThis.acdianReply=({id,result})=>{const done=waiting.get(id);if(done){waiting.delete(id);done(result);}};
+globalThis.acdianReply=({id,result})=>{const entry=waiting.get(id);if(entry){waiting.delete(id);clearTimeout(entry.timer);entry.resolve(result);}};
 export function ask(post,message,timeout=8000) {
   return new Promise(resolve=>{
-    const id=nextRequest++;waiting.set(id,resolve);
-    setTimeout(()=>{if(waiting.delete(id))resolve(null);},timeout);
+    const id=nextRequest++;
+    const timer=setTimeout(()=>{if(waiting.delete(id))resolve(null);},timeout);
+    waiting.set(id,{resolve,timer});
     post({...message,request:id});
   });
 }
@@ -134,7 +135,7 @@ function wikiCompletions(post,getPath) {
       scored.sort((a,b)=>b.score-a.score||a.level-b.level);
       const fromPos=before.from+prefixLen+hashIdx+1;
       const options=scored.slice(0,50).map(({title,level})=>({
-        label:title,detail:'H'+level,
+        label:title,detail:'H'+level,wiki:true,
         apply:(view,_completion,from,to)=>{
           view.dispatch({changes:{from,to:after?to+2:to,insert:title+']]'},selection:{anchor:from+title.length+2},userEvent:'input.complete'});
         }
@@ -153,7 +154,7 @@ function wikiCompletions(post,getPath) {
     }
     scored.sort((a,b)=>b.score-a.score||a.short.length-b.short.length||a.short.localeCompare(b.short));
     const options=scored.slice(0,50).map(({name,short})=>({
-      label:short,detail:name.includes('/')?name.slice(0,name.length-short.length-1):'',
+      label:short,detail:name.includes('/')?name.slice(0,name.length-short.length-1):'',wiki:true,
       apply:(view,completion,from,to)=>{
         const target=counts.get(short)>1?name:short;
         view.dispatch({changes:{from,to:after?to+2:to,insert:target+']]'},selection:{anchor:from+target.length+2},userEvent:'input.complete'});
@@ -174,6 +175,7 @@ const pastedLinks=StateField.define({
 });
 const urlOnly=/^https?:\/\/[^\s<>"]+$/i;
 const escapeTitle=title=>title.replace(/[\[\]|\\]/g,match=>'\\'+match);
+const encodeURL=url=>url.replace(/\(/g,'%28').replace(/\)/g,'%29');
 function inCodeAt(state,pos) {
   for(let node=syntaxTree(state).resolveInner(pos,-1);node;node=node.parent)if(['FencedCode','CodeBlock','InlineCode','HTMLBlock','Link','Image','LinkDestination','URL','Autolink'].includes(node.name))return true;
   return false;
@@ -185,9 +187,10 @@ function pasteLink(post) {
     const text=(data.getData('text/plain')||'').trim(),range=view.state.selection.main;
     if(!urlOnly.test(text)||view.state.selection.ranges.length!==1||inCodeAt(view.state,range.from))return false;
     event.preventDefault();
+    const safeURL=encodeURL(text);
     const selected=view.state.sliceDoc(range.from,range.to);
     if(!range.empty&&!selected.includes('\n')&&!urlOnly.test(selected.trim())) {
-      const insert=`[${escapeTitle(selected)}](${text})`;
+      const insert=`[${escapeTitle(selected)}](${safeURL})`;
       view.dispatch({changes:{from:range.from,to:range.to,insert},selection:{anchor:range.from+insert.length},userEvent:'input.paste'});
       return true;
     }
@@ -197,8 +200,8 @@ function pasteLink(post) {
       const item=view.state.field(pastedLinks).find(entry=>entry.id===id);
       if(!item)return;
       const remove=trackPaste.of({id,remove:true});
-      if(typeof title!=='string'||!title.trim()||view.state.sliceDoc(item.from,item.from+text.length)!==text){view.dispatch({effects:remove});return;}
-      const insert=`[${escapeTitle(title.trim())}](${text})`,head=view.state.selection.main.head;
+      if(view.composing||view.state.readOnly||typeof title!=='string'||!title.trim()||view.state.sliceDoc(item.from,item.from+text.length)!==text){view.dispatch({effects:remove});return;}
+      const insert=`[${escapeTitle(title.trim())}](${safeURL})`,head=view.state.selection.main.head;
       const caretAfter=head===item.from+text.length;
       view.dispatch({changes:{from:item.from,to:item.from+text.length,insert},effects:remove,annotations:isolateHistory.of('full'),userEvent:'input.paste-title',
         ...(caretAfter?{selection:{anchor:item.from+insert.length}}:{})});
@@ -248,12 +251,12 @@ export function editorExtras(post,getPath) {return [
   search({top:true,createPanel:view=>new FindPanel(view)}),
   EditorState.phrases.compute([editorLanguage],state=>phrases[languageKey(state)]),
   autocompletion({override:[wikiCompletions(post,getPath),wordCompletions(post)],icons:false,activateOnTyping:true,closeOnBlur:true}),
-  pastedLinks,pasteLink(post),
+  pastedLinks,Prec.high(pasteLink(post)),
   Prec.high(keymap.of([
     {key:'Alt-Shift-ArrowUp',run:view=>moveCurrentBlock(view,-1)},
     {key:'Alt-Shift-ArrowDown',run:view=>moveCurrentBlock(view,1)},
     {key:'Mod-d',run:view=>duplicateCurrentBlock(view)},
-    {key:'ArrowRight',run:view=>completionStatus(view.state)==='active'?acceptCompletion(view):false},
+    {key:'ArrowRight',run:view=>completionStatus(view.state)==='active'&&selectedCompletion(view.state)?.wiki?acceptCompletion(view):false},
     ...completionKeymap
   ])),
   keymap.of(searchKeymap)

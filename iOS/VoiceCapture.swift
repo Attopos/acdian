@@ -2,6 +2,7 @@ import SwiftUI
 import AVFoundation
 import Speech
 import UIKit
+import QuartzCore
 
 enum VoiceFeedbackState: Equatable {
     case idle
@@ -9,6 +10,46 @@ enum VoiceFeedbackState: Equatable {
     case done
     case denied
     case failed
+}
+
+private final class VoiceAudioWriter: @unchecked Sendable {
+    var file: AVAudioFile?
+    var lastLevelTime: CFTimeInterval = 0
+
+    init(_ file: AVAudioFile?) {
+        self.file = file
+    }
+
+    static func copyBuffer(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        guard buffer.frameLength > 0,
+              let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength) else { return nil }
+        copy.frameLength = buffer.frameLength
+        let frames = Int(buffer.frameLength)
+        let channels = Int(buffer.format.channelCount)
+        if buffer.format.isInterleaved {
+            let byteCount = frames * Int(buffer.format.streamDescription.pointee.mBytesPerFrame)
+            if let src = buffer.audioBufferList.pointee.mBuffers.mData,
+               let dst = copy.mutableAudioBufferList.pointee.mBuffers.mData {
+                memcpy(dst, src, byteCount)
+            }
+        } else if let srcData = buffer.floatChannelData, let dstData = copy.floatChannelData {
+            let byteCount = frames * MemoryLayout<Float>.size
+            for ch in 0..<channels {
+                memcpy(dstData[ch], srcData[ch], byteCount)
+            }
+        } else if let srcData = buffer.int16ChannelData, let dstData = copy.int16ChannelData {
+            let byteCount = frames * MemoryLayout<Int16>.size
+            for ch in 0..<channels {
+                memcpy(dstData[ch], srcData[ch], byteCount)
+            }
+        } else if let srcData = buffer.int32ChannelData, let dstData = copy.int32ChannelData {
+            let byteCount = frames * MemoryLayout<Int32>.size
+            for ch in 0..<channels {
+                memcpy(dstData[ch], srcData[ch], byteCount)
+            }
+        }
+        return copy
+    }
 }
 
 @MainActor final class VoiceCapture: ObservableObject {
@@ -19,22 +60,71 @@ enum VoiceFeedbackState: Equatable {
     @Published var shakeTrigger = 0
     @Published var completedEntry: VaultEntry?
 
+    var onAutoFinish: ((String, URL?) -> Void)?
+
     private let engine = AVAudioEngine()
     private let recognizer = SFSpeechRecognizer(locale:Locale(identifier:"zh-CN")) ?? SFSpeechRecognizer(locale:Locale.current)
+    private let writeQueue = DispatchQueue(label:"com.acdian.voice.write",qos:.userInitiated)
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
-    private var audioFile: AVAudioFile?
+    private var audioWriter: VoiceAudioWriter?
     private var audioFileURL: URL?
     private var finishContinuation: CheckedContinuation<String, Never>?
     private var resetTask: Task<Void, Never>?
     private var maxDurationTask: Task<Void, Never>?
     private var token = UUID()
-    private var aiInFlight = false
+    private var activeGeminiCount = 0
+    private var analyzeInFlight = false
+    private var requestingPermission = false
     private var lastToggleAt: Date = .distantPast
+    private var observers: [NSObjectProtocol] = []
 
-    func start() {
+    init() {
+        let nc = NotificationCenter.default
+        observers.append(nc.addObserver(forName:AVAudioSession.interruptionNotification,object:nil,queue:.main) { [weak self] note in
+            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  AVAudioSession.InterruptionType(rawValue:raw) == .began else { return }
+            Task { @MainActor [weak self] in
+                self?.autoFinishIfRecording()
+            }
+        })
+        observers.append(nc.addObserver(forName:AVAudioSession.routeChangeNotification,object:nil,queue:.main) { [weak self] note in
+            guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                  AVAudioSession.RouteChangeReason(rawValue:raw) == .oldDeviceUnavailable else { return }
+            Task { @MainActor [weak self] in
+                self?.autoFinishIfRecording()
+            }
+        })
+        observers.append(nc.addObserver(forName:UIApplication.willResignActiveNotification,object:nil,queue:.main) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.autoFinishIfRecording()
+            }
+        })
+    }
+
+    deinit {
+        for observer in observers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    private func autoFinishIfRecording() {
+        guard isRecording else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let (text, audioURL) = await self.finish()
+            if let handler = self.onAutoFinish {
+                handler(text, audioURL)
+            } else if let audioURL {
+                try? FileManager.default.removeItem(at:audioURL)
+            }
+        }
+    }
+
+    func start(bypassDebounce: Bool = false) {
         let now = Date()
-        guard !isRecording, now.timeIntervalSince(lastToggleAt) >= 0.35 else { return }
+        guard !isRecording, !requestingPermission else { return }
+        if !bypassDebounce, now.timeIntervalSince(lastToggleAt) < 0.35 { return }
         lastToggleAt = now
         let mic = AVAudioApplication.shared.recordPermission
         let speech = SFSpeechRecognizer.authorizationStatus()
@@ -42,15 +132,18 @@ enum VoiceFeedbackState: Equatable {
             if mic == .denied || speech == .denied || speech == .restricted {
                 triggerTransient(.denied,shake:true)
             } else {
-                Task {
+                requestingPermission = true
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
                     let okMic = await AVAudioApplication.requestRecordPermission()
                     let okSpeech = await withCheckedContinuation { c in
                         SFSpeechRecognizer.requestAuthorization { c.resume(returning:$0 == .authorized) }
                     }
+                    self.requestingPermission = false
                     if okMic && okSpeech {
-                        start()
+                        self.start(bypassDebounce:true)
                     } else {
-                        triggerTransient(.denied,shake:true)
+                        self.triggerTransient(.denied,shake:true)
                     }
                 }
             }
@@ -59,7 +152,7 @@ enum VoiceFeedbackState: Equatable {
         guard let recognizer, recognizer.isAvailable else { triggerTransient(.failed,shake:true); return }
         teardown()
         resetTask?.cancel()
-        if feedback != .busy { feedback = .idle; completedEntry = nil }
+        if activeGeminiCount == 0 && !analyzeInFlight && feedback != .busy { feedback = .idle; completedEntry = nil }
         let currentToken = UUID()
         token = currentToken; transcript = ""; audioLevel = 0
         do {
@@ -81,21 +174,35 @@ enum VoiceFeedbackState: Equatable {
         request = req
         let input = engine.inputNode
         let format = input.outputFormat(forBus:0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            teardown()
+            triggerTransient(.failed,shake:true)
+            return
+        }
         let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("acdian-voice-\(UUID().uuidString).m4a")
         let aacSettings: [String:Any] = [
             AVFormatIDKey: kAudioFormatMPEG4AAC,
             AVSampleRateKey: format.sampleRate,
-            AVNumberOfChannelsKey: 1,
+            AVNumberOfChannelsKey: Int(format.channelCount),
             AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue
         ]
         let file = try? AVAudioFile(forWriting:tempURL,settings:aacSettings,commonFormat:format.commonFormat,interleaved:format.isInterleaved)
-        audioFile = file
+        let writer = VoiceAudioWriter(file)
+        audioWriter = writer
         audioFileURL = file != nil ? tempURL : nil
+        let queue = writeQueue
 
         input.removeTap(onBus:0)
-        input.installTap(onBus:0,bufferSize:512,format:format) { [weak self] buf, _ in
+        input.installTap(onBus:0,bufferSize:1024,format:format) { [weak self] buf, _ in
             req.append(buf)
-            try? file?.write(from:buf)
+            if let copy = VoiceAudioWriter.copyBuffer(buf) {
+                queue.async {
+                    try? writer.file?.write(from:copy)
+                }
+            }
+            let nowTime = CACurrentMediaTime()
+            guard nowTime - writer.lastLevelTime >= 0.055 else { return }
+            writer.lastLevelTime = nowTime
             guard let ptr = buf.floatChannelData?[0], buf.frameLength > 0 else { return }
             let n = Int(buf.frameLength)
             var sum: Float = 0
@@ -114,7 +221,7 @@ enum VoiceFeedbackState: Equatable {
         maxDurationTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 180_000_000_000)
             guard let self, self.token == currentToken, self.isRecording else { return }
-            self.cancel()
+            self.autoFinishIfRecording()
         }
         task = recognizer.recognitionTask(with:req) { [weak self] res, err in
             let text = res?.bestTranscription.formattedString
@@ -122,7 +229,13 @@ enum VoiceFeedbackState: Equatable {
             Task { @MainActor [weak self] in
                 guard let self, self.token == currentToken else { return }
                 if let text { self.transcript = text }
-                if done { self.resolveFinish() }
+                if done {
+                    if self.finishContinuation != nil {
+                        self.resolveFinish()
+                    } else if self.isRecording {
+                        self.autoFinishIfRecording()
+                    }
+                }
             }
         }
     }
@@ -135,9 +248,13 @@ enum VoiceFeedbackState: Equatable {
         if engine.isRunning { engine.stop() }
         engine.inputNode.removeTap(onBus:0)
         request?.endAudio()
-        audioFile = nil
         let capturedURL = audioFileURL
         audioFileURL = nil
+        let writerToClose = audioWriter
+        audioWriter = nil
+        writeQueue.sync {
+            writerToClose?.file = nil
+        }
         let currentToken = token
         let text = await withCheckedContinuation { (c: CheckedContinuation<String, Never>) in
             finishContinuation = c
@@ -155,9 +272,10 @@ enum VoiceFeedbackState: Equatable {
         lastToggleAt = Date()
         maxDurationTask?.cancel(); maxDurationTask = nil
         isRecording = false; resolveFinish()
-        if let u = audioFileURL { try? FileManager.default.removeItem(at:u) }
-        audioFile = nil; audioFileURL = nil
+        let urlToDelete = audioFileURL
+        audioFileURL = nil
         teardown()
+        if let u = urlToDelete { try? FileManager.default.removeItem(at:u) }
         UIImpactFeedbackGenerator(style:.soft).impactOccurred()
     }
 
@@ -175,6 +293,41 @@ enum VoiceFeedbackState: Equatable {
         }
         let cut = String(singleLine.prefix(36)).trimmingCharacters(in:CharacterSet(charactersIn:"。！？，、.,!? "))
         return (cut.isEmpty ? String(singleLine.prefix(36)) : cut, cleanRaw + "\n")
+    }
+
+    nonisolated private static func preserveAudio(_ audioURL: URL, vaultRoot: URL?) -> URL {
+        guard let root = vaultRoot else { return audioURL }
+        let fm = FileManager.default
+        let dir = root.appendingPathComponent("Attachments",isDirectory:true)
+        do {
+            try fm.createDirectory(at:dir,withIntermediateDirectories:true)
+            let fmt = DateFormatter()
+            fmt.locale = Locale(identifier:"en_US_POSIX")
+            fmt.dateFormat = "yyyyMMdd-HHmmss"
+            let stem = "voice-\(fmt.string(from:Date()))"
+            var counter = 0
+            while counter < 200 {
+                let name = counter == 0 ? "\(stem).m4a" : "\(stem)-\(counter).m4a"
+                let dest = dir.appendingPathComponent(name)
+                if fm.fileExists(atPath:dest.path) || fm.fileExists(atPath:CloudFiles.placeholder(of:dest).path) {
+                    counter += 1
+                    continue
+                }
+                var copied = false
+                try FileCoordination.writing(dest,options:[]) {
+                    if !fm.fileExists(atPath:dest.path) && !fm.fileExists(atPath:CloudFiles.placeholder(of:dest).path) {
+                        try fm.copyItem(at:audioURL,to:dest)
+                        copied = true
+                    }
+                }
+                if copied {
+                    try? fm.removeItem(at:audioURL)
+                    return dest
+                }
+                counter += 1
+            }
+        } catch {}
+        return audioURL
     }
 
     func saveRaw(_ rawText: String, audioURL: URL?, model: AppModel) {
@@ -198,32 +351,43 @@ enum VoiceFeedbackState: Equatable {
         }
 
         guard let entry = model.saveVoiceNote(inFolder:"wandering-wondering",title:initialTitle,content:initialBody) else {
-            if let audioURL { try? FileManager.default.removeItem(at:audioURL) }
+            if let audioURL { _ = Self.preserveAudio(audioURL,vaultRoot:model.index?.root) }
             triggerTransient(.failed,shake:true); return
         }
 
-        guard hasAudio, !aiInFlight, let audioURL, let audioData = try? Data(contentsOf:audioURL), !audioData.isEmpty else {
+        guard hasAudio, let audioURL else {
             if let audioURL { try? FileManager.default.removeItem(at:audioURL) }
             completedEntry = entry
             UINotificationFeedbackGenerator().notificationOccurred(.success)
-            triggerTransient(.done,shake:false,duration:2.6)
+            if activeGeminiCount == 0 && !analyzeInFlight {
+                triggerTransient(.done,shake:false,duration:2.6)
+            }
             return
         }
 
-        try? FileManager.default.removeItem(at:audioURL)
         resetTask?.cancel()
-        aiInFlight = true
+        activeGeminiCount += 1
         feedback = .busy
         completedEntry = entry
         let gmModel = model.geminiModel
         let gmBase = model.geminiBaseURL
         let gmPrompt = model.prompt(for:.voiceTranscribe)
+        let vaultRoot = model.index?.root
         var bg = UIBackgroundTaskIdentifier.invalid
         func endBG() { if bg != .invalid { UIApplication.shared.endBackgroundTask(bg); bg = .invalid } }
         bg = UIApplication.shared.beginBackgroundTask(withName:"VoiceGeminiTranscribe") { endBG() }
-        Task {
-            defer { aiInFlight = false; endBG() }
+        Task { @MainActor [weak self] in
+            defer {
+                if let self {
+                    self.activeGeminiCount = max(0, self.activeGeminiCount - 1)
+                }
+                endBG()
+            }
             do {
+                let audioData = try await Task.detached(priority:.userInitiated) {
+                    try Data(contentsOf:audioURL)
+                }.value
+                guard !audioData.isEmpty else { throw AIServiceError.emptyResponse }
                 let cleaned = try await AIService.transcribeAudioWithGemini(
                     apiKey:geminiKey,
                     model:gmModel,
@@ -232,21 +396,43 @@ enum VoiceFeedbackState: Equatable {
                     audioData:audioData,
                     mimeType:"audio/mp4"
                 )
+                try? FileManager.default.removeItem(at:audioURL)
                 let (newTitle, newBody) = Self.splitTitleAndBody(cleaned)
                 let updated = model.saveVoiceNote(inFolder:"wandering-wondering",title:newTitle,content:newBody,updating:entry) ?? entry
-                completedEntry = updated
+                guard let self else { return }
+                self.completedEntry = updated
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
-                triggerTransient(.done,shake:false,duration:2.6)
+                if self.activeGeminiCount <= 1 && !self.analyzeInFlight {
+                    self.triggerTransient(.done,shake:false,duration:2.6)
+                }
             } catch {
-                completedEntry = entry
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                triggerTransient(.done,shake:false,duration:2.2)
+                let preserved = await Task.detached(priority:.utility) {
+                    Self.preserveAudio(audioURL,vaultRoot:vaultRoot)
+                }.value
+                guard let self else { return }
+                if cleanRaw.isEmpty {
+                    if preserved.deletingLastPathComponent().lastPathComponent == "Attachments" {
+                        let link = "![[\(preserved.lastPathComponent)]]\n"
+                        _ = model.saveVoiceNote(inFolder:"wandering-wondering",title:nil,content:link,updating:entry)
+                    }
+                    self.completedEntry = nil
+                    UINotificationFeedbackGenerator().notificationOccurred(.error)
+                    if self.activeGeminiCount <= 1 && !self.analyzeInFlight {
+                        self.triggerTransient(.failed,shake:true)
+                    }
+                } else {
+                    self.completedEntry = entry
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    if self.activeGeminiCount <= 1 && !self.analyzeInFlight {
+                        self.triggerTransient(.done,shake:false,duration:2.2)
+                    }
+                }
             }
         }
     }
 
     func analyzeCurrentNote(model: AppModel) {
-        guard !aiInFlight, feedback != .busy else { return }
+        guard !analyzeInFlight, activeGeminiCount == 0, feedback != .busy else { return }
         guard let entry = model.selected, entry.ext == "md", !model.selectedIsReadOnly else {
             shakeReject(); return
         }
@@ -257,34 +443,49 @@ enum VoiceFeedbackState: Equatable {
         let config = model.aiConfig
         guard config.isReady else { triggerTransient(.failed,shake:true); return }
         resetTask?.cancel()
-        aiInFlight = true
+        analyzeInFlight = true
         feedback = .busy
         completedEntry = nil
         var bg = UIBackgroundTaskIdentifier.invalid
         func endBG() { if bg != .invalid { UIApplication.shared.endBackgroundTask(bg); bg = .invalid } }
         bg = UIApplication.shared.beginBackgroundTask(withName:"VoiceCaptureAI") { endBG() }
-        Task {
-            defer { aiInFlight = false; endBG() }
+        Task { @MainActor [weak self] in
+            defer {
+                self?.analyzeInFlight = false
+                endBG()
+            }
             do {
                 let res = try await AIService.complete(config:config,system:Self.prompt,user:source)
                 let (_, feedbackText) = Self.parse(res,fallback:source)
                 guard !feedbackText.isEmpty else {
-                    triggerTransient(.failed,shake:true); return
+                    self?.triggerTransient(.failed,shake:true); return
                 }
                 let fb = "> [!idea] DeepSeek 反馈\n" + feedbackText.components(separatedBy:"\n").map { $0.isEmpty ? ">" : "> \($0)" }.joined(separator:"\n")
-                let updatedContent = bodyText.isEmpty ? (fb + "\n") : (bodyText + "\n\n" + fb + "\n")
-                let updated = model.saveVoiceNote(
+                let cur = model.index?.files.first { $0.relativePath == entry.relativePath } ?? entry
+                let root = model.index?.root
+                let latestDisk = (try? VaultFileIO.readMarkdown(at:cur.url,allowedRoot:root)) ?? model.text
+                let trimmedLatest = latestDisk.trimmingCharacters(in:.whitespacesAndNewlines)
+                let updatedContent = trimmedLatest.isEmpty ? (fb + "\n") : (trimmedLatest + "\n\n" + fb + "\n")
+                var updated = model.saveVoiceNote(
                     inFolder:"wandering-wondering",
                     title:nil,
                     content:updatedContent,
-                    updating:entry
-                ) ?? entry
-                completedEntry = updated
+                    updating:cur
+                )
+                if updated == nil {
+                    _ = try VaultFileIO.saveMerging(updatedContent,at:cur.url,base:latestDisk,allowedRoot:root)
+                    if model.selected?.relativePath == cur.relativePath {
+                        model.open(cur,skipConfirmation:true,fromDisk:true)
+                    }
+                    updated = cur
+                }
+                guard let self else { return }
+                self.completedEntry = updated ?? cur
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
-                triggerTransient(.done,shake:false,duration:2.2)
+                self.triggerTransient(.done,shake:false,duration:2.2)
             } catch {
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
-                triggerTransient(.failed,shake:true)
+                self?.triggerTransient(.failed,shake:true)
             }
         }
     }
@@ -317,6 +518,13 @@ enum VoiceFeedbackState: Equatable {
         if engine.isRunning { engine.stop() }
         engine.inputNode.removeTap(onBus:0)
         request?.endAudio(); request = nil; task?.cancel(); task = nil
+        let writerToClose = audioWriter
+        audioWriter = nil
+        if let writerToClose {
+            writeQueue.sync {
+                writerToClose.file = nil
+            }
+        }
         try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
     }
 
@@ -433,6 +641,15 @@ struct VoiceCaptureOverlay: View {
         .animation(.spring(response:0.24,dampingFraction:0.8),value:vc.isRecording)
         .animation(.spring(response:0.26,dampingFraction:0.78),value:vc.feedback)
         .animation(.spring(response:0.26,dampingFraction:0.8),value:canAnalyzeNote)
+        .onAppear {
+            vc.onAutoFinish = { [weak vc, weak model] text, audioURL in
+                guard let vc, let model else {
+                    if let audioURL { try? FileManager.default.removeItem(at:audioURL) }
+                    return
+                }
+                vc.saveRaw(text,audioURL:audioURL,model:model)
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillShowNotification)) { _ in keyboardVisible = true }
         .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillHideNotification)) { _ in keyboardVisible = false }
     }

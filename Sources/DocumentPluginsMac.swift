@@ -219,6 +219,15 @@ private struct MarkdownPrimaryPane: View {
     let role: DocumentRole = .media
     let capabilities: DocumentCapabilities = [.findInPage, .persistsReadingSession]
 
+    func didClose(relativePath: String, root: URL?, model: AppModel) {
+        let bookID = BookStore.resolvedBookID(for: relativePath, root: root)
+        BookStore.flushPendingProgress(for: bookID, sync: false)
+    }
+
+    func onAppBackgroundOrTerminate(root: URL?) {
+        BookStore.flushPendingProgress(sync: true)
+    }
+
     func makePrimaryView(context: DocumentRenderContext) -> AnyView? {
         AnyView(
             PDFPane(url: context.entry.url, model: context.model)

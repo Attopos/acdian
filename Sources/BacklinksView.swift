@@ -127,7 +127,7 @@ private struct BacklinkCard: View {
         .overlay(RoundedRectangle(cornerRadius:8,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .onTapGesture { model.openHit(item.entry,text:item.matchText) }
+        .onTapGesture { model.openHit(item.entry,text:item.jumpText,offset:item.rangeLocation) }
         .contextMenu {
             Button { model.openInSplit(item.entry) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
                 .disabled(item.entry.relativePath == model.currentPagePath || item.entry.relativePath == model.splitPath)

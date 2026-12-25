@@ -50,7 +50,10 @@ function composedWord() {
     compositionupdate(event){if(/[A-Za-z]/.test(event.data||''))typed=event.data;return false;},
     compositionend(event,view){
       const chosen=event.data||'',was=typed;typed='';
+      if(!chosen||!was||was===chosen)return false;
+      const targetDoc=view.state.doc;
       setTimeout(()=>{
+        if(view.state.doc!==targetDoc)return;
         const head=view.state.selection.main.head,fix=compositionFix(view.state.sliceDoc(Math.max(0,head-was.length),head),Math.min(head,was.length),was,chosen);
         if(fix)view.dispatch({changes:{from:head-was.length,to:head,insert:chosen},selection:{anchor:head-was.length+chosen.length},userEvent:'input.type'});
       },0);

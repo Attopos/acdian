@@ -38,59 +38,194 @@ struct SplitDivider: View {
     @EnvironmentObject var model: AppModel
     let width: CGFloat
     let leftWidth: CGFloat
+    @Binding var dragFraction: CGFloat?
     @State private var start: CGFloat?
+    @State private var hovering = false
     @State private var cursorPushed = false
+    private func updateCursor() {
+        let want = hovering || start != nil
+        if want && !cursorPushed { NSCursor.resizeLeftRight.push(); cursorPushed = true }
+        else if !want && cursorPushed { NSCursor.pop(); cursorPushed = false }
+    }
     var body: some View {
         Rectangle().fill(Color.faint).frame(width:1).frame(maxHeight:.infinity)
             .frame(width:9).contentShape(Rectangle())
             .onHover { inside in
-                if inside && !cursorPushed { NSCursor.resizeLeftRight.push(); cursorPushed = true }
-                else if !inside && cursorPushed { NSCursor.pop(); cursorPushed = false }
+                hovering = inside
+                updateCursor()
             }
             .onDisappear {
+                dragFraction = nil
+                start = nil
+                hovering = false
                 if cursorPushed { NSCursor.pop(); cursorPushed = false }
             }
             .gesture(DragGesture(minimumDistance:1,coordinateSpace:.global)
                 .onChanged { drag in
-                    let origin = start ?? leftWidth; start = origin
-                    if width > 0 { model.splitFraction = min(max((origin + drag.translation.width) / width,0.2),0.8) }
+                    let origin = start ?? leftWidth
+                    if start == nil { start = origin; updateCursor() }
+                    if width > 0 { dragFraction = min(max((origin + drag.translation.width) / width,0.2),0.8) }
                 }
-                .onEnded { _ in start = nil })
-            .simultaneousGesture(TapGesture(count:2).onEnded { model.splitFraction = 0.5 })
+                .onEnded { _ in
+                    if let final = dragFraction { model.splitFraction = final }
+                    dragFraction = nil
+                    start = nil
+                    updateCursor()
+                })
+            .simultaneousGesture(TapGesture(count:2).onEnded {
+                dragFraction = nil
+                model.splitFraction = 0.5
+            })
     }
 }
 
 struct PaneClickWatcher: NSViewRepresentable {
+    @EnvironmentObject var model: AppModel
     let onClick: () -> Void
-    func makeNSView(context: Context) -> WatcherView { let view = WatcherView(); view.onClick = onClick; return view }
-    func updateNSView(_ view: WatcherView, context: Context) { view.onClick = onClick }
+    func makeNSView(context: Context) -> WatcherView {
+        let view = WatcherView()
+        view.onClick = onClick
+        view.isEnabled = model.activeOverlay == nil
+        return view
+    }
+    func updateNSView(_ view: WatcherView, context: Context) {
+        view.onClick = onClick
+        view.isEnabled = model.activeOverlay == nil
+    }
     static func dismantleNSView(_ view: WatcherView, coordinator: ()) { view.stop() }
     final class WatcherView: NSView {
         var onClick: () -> Void = {}
+        var isEnabled = true
         private var monitor: Any?
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow(); stop()
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown]) { [weak self] event in
-                if let self, event.window === self.window, self.bounds.contains(self.convert(event.locationInWindow,from:nil)) { self.onClick() }
+                guard let self, self.isEnabled, !self.isHiddenOrHasHiddenAncestor,
+                      let window = self.window, event.window === window, window.attachedSheet == nil,
+                      let contentView = window.contentView,
+                      let hit = contentView.hitTest(event.locationInWindow),
+                      hit.isDescendant(of:contentView) else { return event }
+                if self.bounds.contains(self.convert(event.locationInWindow,from:nil)) { self.onClick() }
                 return event
             }
         }
         func stop() { if let monitor { NSEvent.removeMonitor(monitor) }; monitor = nil }
+        deinit { stop() }
     }
 }
 
-struct SplitPDFView: NSViewRepresentable {
+struct SplitPDFView: View {
+    @EnvironmentObject var model: AppModel
     let url: URL
+    @StateObject private var controller = SplitPDFController()
+    @State private var showFind = false
+    @State private var findQuery = ""
+    @FocusState private var findFocused: Bool
+    var body: some View {
+        ZStack(alignment:.topTrailing) {
+            SplitPDFCanvas(url:url,controller:controller)
+            if showFind {
+                HStack(spacing:6) {
+                    Image(systemName:"magnifyingglass").font(.system(size:11)).foregroundStyle(.secondary)
+                    TextField(model.localized("在页面中查找"),text:$findQuery)
+                        .textFieldStyle(.plain)
+                        .font(.system(size:12))
+                        .frame(width:150)
+                        .focused($findFocused)
+                        .onSubmit { controller.nextMatch() }
+                        .onExitCommand { closeFind() }
+                    if !findQuery.isEmpty {
+                        Text(controller.matches.isEmpty ? "0/0" : "\(controller.matchIndex + 1)/\(controller.matches.count)")
+                            .font(.system(size:11).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Button { controller.previousMatch() } label: { Image(systemName:"chevron.up").font(.system(size:10.5,weight:.semibold)).frame(width:20,height:20).contentShape(Rectangle()) }
+                        .buttonStyle(.plain).disabled(controller.matches.isEmpty)
+                    Button { controller.nextMatch() } label: { Image(systemName:"chevron.down").font(.system(size:10.5,weight:.semibold)).frame(width:20,height:20).contentShape(Rectangle()) }
+                        .buttonStyle(.plain).disabled(controller.matches.isEmpty)
+                    Button { closeFind() } label: { Image(systemName:"xmark").font(.system(size:10,weight:.semibold)).frame(width:20,height:20).contentShape(Rectangle()) }
+                        .buttonStyle(.plain).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal,10).padding(.vertical,6)
+                .background(Color.rail,in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                .overlay(RoundedRectangle(cornerRadius:8,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
+                .shadow(color:.black.opacity(0.22),radius:8,y:3)
+                .padding(.top,10).padding(.trailing,12)
+            }
+        }
+        .onChange(of:findQuery) { _, value in controller.find(value) }
+        .onChange(of:url) { _, _ in closeFind() }
+        .onReceive(NotificationCenter.default.publisher(for:Notification.Name("acdianFindInPage"))) { note in
+            guard note.userInfo?["split"] as? Bool == true else { return }
+            showFind = true
+            DispatchQueue.main.async { findFocused = true }
+        }
+    }
+    private func closeFind() {
+        showFind = false
+        findQuery = ""
+        controller.clearFind()
+    }
+}
+
+@MainActor private final class SplitPDFController: ObservableObject {
+    weak var view: PDFView?
+    @Published var matches: [PDFSelection] = []
+    @Published var matchIndex = 0
+    func find(_ query: String) {
+        let trimmed = query.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let view, let doc = view.document else {
+            clearFind()
+            return
+        }
+        let found = doc.findString(trimmed,withOptions:[.caseInsensitive,.diacriticInsensitive])
+        matches = found
+        matchIndex = 0
+        view.highlightedSelections = found
+        if let first = found.first {
+            view.setCurrentSelection(first,animate:true)
+            view.go(to:first)
+        } else {
+            view.clearSelection()
+        }
+    }
+    func nextMatch() {
+        guard !matches.isEmpty, let view else { return }
+        matchIndex = (matchIndex + 1) % matches.count
+        let target = matches[matchIndex]
+        view.setCurrentSelection(target,animate:true)
+        view.go(to:target)
+    }
+    func previousMatch() {
+        guard !matches.isEmpty, let view else { return }
+        matchIndex = (matchIndex - 1 + matches.count) % matches.count
+        let target = matches[matchIndex]
+        view.setCurrentSelection(target,animate:true)
+        view.go(to:target)
+    }
+    func clearFind() {
+        matches = []
+        matchIndex = 0
+        view?.highlightedSelections = nil
+        view?.clearSelection()
+    }
+}
+
+private struct SplitPDFCanvas: NSViewRepresentable {
+    let url: URL
+    let controller: SplitPDFController
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> PDFView {
-        let view = PDFView(); view.autoScales = true; view.displayMode = .singlePageContinuous
+        let view = MenuFreePDFView(); view.autoScales = true; view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical; view.backgroundColor = NSColor(calibratedWhite:0.09,alpha:1)
         context.coordinator.view = view
+        controller.view = view
         return view
     }
     func updateNSView(_ view: PDFView, context: Context) {
+        controller.view = view
         let c = context.coordinator
         guard c.url != url else { return }
         c.url = url
@@ -122,6 +257,7 @@ struct SplitMarkdownEditor: NSViewRepresentable {
     func updateNSView(_ container: NSView, context: Context) {
         let host = SplitEditorHost.shared
         host.model = model; host.appearance = colorScheme == .light ? "light" : "dark"
+        if LiveEditorHost.shared.model == nil { LiveEditorHost.shared.model = model }
         host.attach(to:container)
         host.render()
     }
@@ -131,7 +267,7 @@ struct SplitMarkdownEditor: NSViewRepresentable {
 @MainActor final class SplitEditorHost: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     static let shared = SplitEditorHost()
     let view: WKWebView
-    weak var model: AppModel?
+    weak var model: AppModel? { didSet { if model !== oldValue { attachBridge() } } }
     var appearance = "dark"
     private var ready = false
     private var installed: UUID?
@@ -140,6 +276,7 @@ struct SplitMarkdownEditor: NSViewRepresentable {
     private var sentFilesGeneration = -1
     private var latestRevision = -1
     private var pendingAnchor: String?
+    private var pendingAnchorPath: String?
     private override init() {
         let config = WKWebViewConfiguration()
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
@@ -179,6 +316,13 @@ struct SplitMarkdownEditor: NSViewRepresentable {
         ready = false; installed = nil; lastConfig = ""; lastJSText = nil; sentFilesGeneration = -1
         if let url = Bundle.main.url(forResource:"live-editor",withExtension:"html") { view.loadFileURL(url,allowingReadAccessTo:url.deletingLastPathComponent()) }
     }
+    private func attachBridge() {
+        guard let model else { return }
+        model.splitEditorSnapshot = { [weak self] done in
+            guard let self else { done(nil); return }
+            self.snapshot(done)
+        }
+    }
     func focusEditor() {
         guard ready, installed == model?.splitDocumentID else { return }
         view.window?.makeFirstResponder(view)
@@ -188,15 +332,56 @@ struct SplitMarkdownEditor: NSViewRepresentable {
         guard view.superview !== container else { return }
         view.frame = container.bounds; container.addSubview(view)
     }
-    func detach(from container: NSView) { if view.superview === container { view.removeFromSuperview() } }
+    func detach(from container: NSView) {
+        if view.superview === container { view.removeFromSuperview() }
+        if model?.splitEntry?.ext != "md" { pendingAnchor = nil; pendingAnchorPath = nil }
+    }
+    func snapshot(_ done: @escaping (EditorSnapshot?) -> Void) {
+        guard let model, let entry = model.splitEntry, entry.ext == "md", !model.splitLoading else { done(nil); return }
+        guard ready, installed == model.splitDocumentID else {
+            done(EditorSnapshot(text:model.splitText,currentPath:entry.relativePath))
+            return
+        }
+        let expected = model.splitDocumentID
+        let expectedPath = entry.relativePath
+        view.evaluateJavaScript("window.acdianGetDocument()") { [weak self] result, error in
+            guard let self, let model = self.model, self.installed == expected, model.splitDocumentID == expected else { done(nil); return }
+            guard error == nil,
+                  let result = result as? [String:Any],
+                  var text = result["text"] as? String,
+                  result["documentID"] as? String == expected.uuidString else {
+                done(EditorSnapshot(text:model.splitText,currentPath:expectedPath))
+                return
+            }
+            text.makeContiguousUTF8()
+            let revision = result["revision"] as? Int ?? self.latestRevision
+            let newest = revision < self.latestRevision ? (self.lastJSText ?? text) : text
+            self.latestRevision = max(self.latestRevision,revision)
+            self.lastJSText = newest
+            model.splitEdited(newest,documentID:expected)
+            done(EditorSnapshot(
+                text:newest,
+                currentPath:expectedPath,
+                selectionAnchor:result["selectionAnchor"] as? Int,
+                selectionHead:result["selectionHead"] as? Int,
+                scrollPosition:result["scrollPosition"] as? Int,
+                scrollOffset:(result["scrollOffset"] as? NSNumber)?.doubleValue
+            ))
+        }
+    }
     func render() {
-        guard ready, let model, let entry = model.splitEntry, entry.ext == "md", !model.splitLoading else { return }
+        guard ready, let model else { return }
+        guard let entry = model.splitEntry, entry.ext == "md", !model.splitLoading else {
+            if model.splitEntry?.ext != "md" { pendingAnchor = nil; pendingAnchorPath = nil }
+            return
+        }
         let id = model.splitDocumentID
         let accentHex = ModuleStyle.accentHex(model.moduleColor(for:entry),dark:appearance == "dark")
         let editableFlag = !model.isReadOnly(entry.relativePath)
         let pageTitleStr = entry.url.deletingPathExtension().lastPathComponent
         let configKey = "\(entry.relativePath)|\(id.uuidString)|\(entry.name)|\(model.fontSize)|\(model.widePage)|\(editableFlag)|\(model.language.rawValue)|\(appearance)|\(accentHex)|\(pageTitleStr)"
         let newDocument = installed != id
+        if newDocument && pendingAnchorPath != entry.relativePath { pendingAnchor = nil; pendingAnchorPath = nil }
         let refreshPending = model.splitRefreshPending
         let sendText = newDocument || (refreshPending && (lastJSText.map { !model.splitText.sameBytes($0) } ?? true))
         let sendFiles = sentFilesGeneration != model.indexGeneration
@@ -210,17 +395,21 @@ struct SplitMarkdownEditor: NSViewRepresentable {
         }
         if sendText {
             payload["text"] = model.splitText
-            if payload["refresh"] == nil, let root = model.index?.root { payload["comments"] = PageComments.read(page:entry.relativePath,root:root) ?? "" }
+            if payload["refresh"] == nil {
+                payload["comments"] = model.latestComments(for:entry.relativePath,at:entry.url).flatMap { String(data:$0,encoding:.utf8) } ?? ""
+            }
         }
         guard let json = ComponentBridge.json(payload,sorted:true) else { return }
-        if newDocument { latestRevision = -1 }
+        if newDocument || (sendText && payload["refresh"] == nil) { latestRevision = -1 }
         if sendText { lastJSText = model.splitText }
         if sendFiles { sentFilesGeneration = model.indexGeneration }
         installed = id; lastConfig = configKey
         view.evaluateJavaScript("document.documentElement.style.setProperty('--pink','\(accentHex)');window.acdianSetDocument(\(json));") { [weak self] _,error in
             guard let self else { return }
             if error != nil { if self.installed == id { self.installed = nil; self.lastConfig = ""; self.lastJSText = nil; self.sentFilesGeneration = -1 }; return }
-            if let anchor = self.pendingAnchor { self.pendingAnchor = nil; self.scroll(to:anchor) }
+            if self.installed == id, let anchor = self.pendingAnchor, self.pendingAnchorPath == entry.relativePath {
+                self.pendingAnchor = nil; self.pendingAnchorPath = nil; self.scroll(to:anchor)
+            }
         }
     }
     private func scroll(to anchor: String) {
@@ -248,8 +437,20 @@ struct SplitMarkdownEditor: NSViewRepresentable {
             _ = model.saveSplit()
         }
         if type == "paste" { pasteIntoSplit() }
-        if type == "pickImage" { pickImageForSplit() }
+        if type == "pickImage" { importAttachment(imagesOnly:true) }
         if type == "applyTemplate", let tplPath = value["path"] as? String { applyTemplateToSplit(path:tplPath) }
+        if type == "openCommands" {
+            let query = (value["query"] as? String) ?? ""
+            if query.hasPrefix("template:") {
+                model.showingSearch = false
+                model.showingJump = true
+            } else {
+                model.showingJump = false
+                if !query.isEmpty { model.query = query }
+                model.showingSearch = true
+            }
+        }
+        if type == "refreshMergeNeeded" { model.handleRefreshMergeNeeded(path:model.splitPath ?? "") }
         if type == "external", let target = value["target"] as? String { model.external(target) }
         if type == "copyImage", let target = value["target"] as? String { model.copyImage(target,from:model.splitPath ?? "") }
         if type == "revealImage", let target = value["target"] as? String { model.revealImage(target,from:model.splitPath ?? "") }
@@ -264,7 +465,8 @@ struct SplitMarkdownEditor: NSViewRepresentable {
             let fragment = MarkdownKnowledge.fragment(in:target)
             if entry.relativePath == model.currentPagePath { if !fragment.isEmpty { model.anchor = fragment }; return }
             pendingAnchor = fragment.isEmpty ? nil : fragment
-            if entry.relativePath == model.splitPath { if let anchor = pendingAnchor { pendingAnchor = nil; scroll(to:anchor) } }
+            pendingAnchorPath = fragment.isEmpty ? nil : entry.relativePath
+            if entry.relativePath == model.splitPath { if let anchor = pendingAnchor { pendingAnchor = nil; pendingAnchorPath = nil; scroll(to:anchor) } }
             else { model.openInSplit(entry) }
         }
     }
@@ -291,9 +493,9 @@ struct SplitMarkdownEditor: NSViewRepresentable {
             insertIntoSplit(text,block:false)
         }
     }
-    private func pickImageForSplit() {
-        guard let model, let entry = model.splitEntry, !model.isReadOnly(entry.relativePath), !model.isReadOnly(model.attachmentsFolder) else { return }
-        model.services.pickFiles(message:model.localized("附件会复制到页面的 Attachments 文件夹，并插入链接。"),imagesOnly:true) { [weak self, weak model] urls in
+    func importAttachment(imagesOnly: Bool = false) {
+        guard let model, let entry = model.splitEntry, entry.ext == "md", !model.isReadOnly(entry.relativePath), !model.isReadOnly(model.attachmentsFolder) else { return }
+        model.services.pickFiles(message:model.localized("附件会复制到页面的 Attachments 文件夹，并插入链接。"),imagesOnly:imagesOnly) { [weak self, weak model] urls in
             guard let self, let model, !urls.isEmpty else { return }
             do {
                 let links = try urls.map { src in try model.storeAttachment(named:src.lastPathComponent) { try FileManager.default.copyItem(at:src,to:$0) } }

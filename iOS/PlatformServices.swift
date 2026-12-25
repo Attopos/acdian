@@ -13,6 +13,10 @@ import UIKit
     }
     func closeFrontWindow() {}
     func confirm(title: String, detail: String, action: String, cancel: String, _ answer: @escaping (Bool) -> Void) {
+        if let previous = confirmation {
+            confirmation = nil
+            previous.answer(false)
+        }
         confirmation = Confirmation(title:title,detail:detail,action:action,cancel:cancel,answer:answer)
     }
     func open(_ url: URL) { UIApplication.shared.open(url) }

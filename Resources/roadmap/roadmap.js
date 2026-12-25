@@ -4,7 +4,12 @@ const d3 = window.d3;
 const kit = window.AcdianKit;
 const { $, esc, fold, dur, post } = kit;
 const app = $('app'), svg = d3.select('#canvas'), world = d3.select('#world');
-const now = () => Math.floor(Date.now() / 1000);
+let lastStamp = 0;
+const now = (prev = 0) => {
+  const floor = Math.max(lastStamp, Number.isFinite(prev) ? prev : 0);
+  lastStamp = Math.max(Date.now() / 1000, floor + 0.001);
+  return lastStamp;
+};
 
 const NODE_H = 44, COL_GAP = 40, ROW_GAP = 80, PAD_X = 20, PAD_TOP = 56, PAD_BOTTOM = 24, REGION_GAP = 104, ARC_ROOM = 44;
 const IN_GAP = 40, BAND_GAP = 76, FLOW_HEAD = 76, COLUMN_GAP = 220, GUTTER = 40;
@@ -655,7 +660,7 @@ function syncRaster() {
   hideHover();
   if (app.classList.contains('raster') !== on) { app.classList.toggle('raster', on); const z = toZoom(S.t); svg.node().__zoom = z; S.z = z; drawn = null; }
   if (on && !raster) raster = new window.SvgRaster($('world'), $('paint'), { keep: S.platform === 'ios' ? 32 : 64 });
-  if (on) raster.invalidate(); else drawn = null;
+  if (on) raster.invalidate(); else { if (raster) raster.clear(); drawn = null; }
   if (!frame) frame = requestAnimationFrame(paint);
 }
 function repaint() { if (!raster || !rasterOn()) return; raster.invalidate(); if (!frame) frame = requestAnimationFrame(paint); }
@@ -726,7 +731,7 @@ function flyTo(node, scale) {
     scroller.scrollTo({ left: cx - (w - side) / 2, top: cy - (top + (h - top - bottom) / 2), behavior: dur(300) ? 'smooth' : 'auto' });
     return;
   }
-  scale = S.t.k;
+  scale = scale ?? S.t.k;
   const below = sheet() && app.classList.contains('panel-open') ? $('panel').getBoundingClientRect().height + 16 : 0;
   const left = 40, right = 40 + (open ? panelSpace() : 0), top = 84, bottom = 56 + below;
   const group = scale ? [node] : S.nodes.filter(n => n === node || S.highlighted.has(n.id));
@@ -743,6 +748,7 @@ const GUTTER_X = 28;
 function fitNow(animate) { const t = fitTransform(); S.fitted = t; if (animate) go(t); else { svg.interrupt(); svg.call(zoom.transform, toZoom(t)); } }
 const isFitted = () => !!S.fitted && Math.abs(S.fitted.k - S.t.k) < 1e-6 && Math.abs(S.fitted.x - S.t.x) < 0.5 && Math.abs(S.fitted.y - S.t.y) < 0.5;
 function rescaled(t, from, to, scale = true) {
+  if (!from || !(from.w > 0) || !(from.h > 0) || !to || !(to.w > 0) || !(to.h > 0) || !(t.k > 0)) return t;
   const [lo, hi] = zoom.scaleExtent(), k = scale ? Math.min(hi, Math.max(lo, t.k * to.w / from.w)) : t.k, r = k / t.k;
   let x = t.x * r; const y = to.h / 2 - (from.h / 2 - t.y) * r, left = x + S.layout.bounds.x * k;
   if (left > -80 && left < GUTTER_X) x += GUTTER_X - left;
@@ -912,8 +918,8 @@ function lightbox(figures, at) {
 }
 
 let saveTimer;
-function touch(node) { node.d.updated = Math.max(now(), (node.d.updated || 0) + 1); S.dirtyNodes.add(node.id); scheduleSave(); }
-function touchEdge(edge) { edge.d.updated = Math.max(now(), (edge.d.updated || 0) + 1); S.dirtyEdges.add(edge.id); scheduleSave(); }
+function touch(node) { node.d.updated = now(node.d.updated || 0); S.dirtyNodes.add(node.id); scheduleSave(); }
+function touchEdge(edge) { edge.d.updated = now(edge.d.updated || 0); S.dirtyEdges.add(edge.id); scheduleSave(); }
 function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(flush, 400); }
 function flush() {
   clearTimeout(saveTimer);
@@ -991,8 +997,8 @@ $('panel-grip').addEventListener('pointerdown', event => {
   event.preventDefault();
   const grip = $('panel-grip'); grip.setPointerCapture(event.pointerId); app.classList.add('resizing');
   const move = e => { const rect = app.getBoundingClientRect(); S.panel = Math.min(0.75, Math.max(0.25, (rect.right - e.clientX) / rect.width)); sizePanel(); };
-  const up = () => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); app.classList.remove('resizing'); post({ type: 'panelWidth', fraction: S.panel }); };
-  grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up);
+  const up = () => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up); app.classList.remove('resizing'); post({ type: 'panelWidth', fraction: S.panel }); };
+  grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
 });
 $('panel-grip').addEventListener('dblclick', () => { S.panel = 0.5; sizePanel(); post({ type: 'panelWidth', fraction: S.panel }); });
 function resized() { if (app.classList.contains('raster') !== rasterOn()) syncRaster(); else if (!frame) frame = requestAnimationFrame(paint); }
@@ -1011,10 +1017,22 @@ function closePopover() { const el = $('popover'); if (el.hidden) return; el.hid
 function snapshot() { S.undo.push(JSON.stringify({ nodes: S.doc.nodes, edges: S.doc.edges })); if (S.undo.length > 60) S.undo.shift(); }
 function undo() {
   const last = S.undo.pop(); if (!last) { toast(T('没有可撤销的操作')); return; }
-  const before = JSON.parse(last), stamp = now();
+  const before = JSON.parse(last);
+  const prev = Math.max(
+    0,
+    ...S.doc.nodes.map(n => n.updated || 0),
+    ...S.doc.edges.map(e => e.updated || 0),
+    ...before.nodes.map(n => n.updated || 0),
+    ...before.edges.map(e => e.updated || 0),
+    ...Object.values(S.removed),
+    ...Object.values(S.doc.removed || {})
+  );
+  const stamp = now(prev);
   const nodeIds = new Set(before.nodes.map(n => n.id)), edgeIds = new Set(before.edges.map(e => e.id));
   for (const node of S.doc.nodes) if (!nodeIds.has(node.id)) S.removed['node:' + node.id] = stamp;
   for (const edge of S.doc.edges) if (!edgeIds.has(edge.id)) S.removed['edge:' + edge.id] = stamp;
+  for (const id of nodeIds) delete S.removed['node:' + id];
+  for (const id of edgeIds) delete S.removed['edge:' + id];
   S.doc.nodes = before.nodes.map(n => ({ ...n, updated: stamp })); S.doc.edges = before.edges.map(e => ({ ...e, updated: stamp }));
   index(); layout(); draw(true);
   S.dirtyNodes = new Set(S.nodes.map(n => n.id)); S.dirtyEdges = new Set(S.edges.map(e => e.id)); scheduleSave();
@@ -1046,20 +1064,21 @@ function drawHandles() {
 function startDrag(event, node) {
   if (event.button) return;
   event.stopPropagation();
-  const start = d3.pointer(event, $('world')), origin = [node.x, node.y]; let moved = false;
+  const start = d3.pointer(event, $('world')), origin = [node.x, node.y]; let moved = false, dragFrame = 0;
   const moveTo = e => {
     const at = d3.pointer(e, $('world')), dx = at[0] - start[0], dy = at[1] - start[1];
     if (!moved && Math.hypot(dx, dy) * S.t.k < 4) return;
     if (!moved) { moved = true; snapshot(); node.dragging = true; }
     node.x = Math.round(origin[0] + dx); node.y = Math.round(origin[1] + dy); node.d.x = node.x; node.d.y = node.y;
-    relayout();
+    if (!dragFrame) dragFrame = requestAnimationFrame(() => { dragFrame = 0; relayout(); });
   };
   const stop = () => {
-    removeEventListener('pointermove', moveTo); removeEventListener('pointerup', stop);
+    removeEventListener('pointermove', moveTo); removeEventListener('pointerup', stop); removeEventListener('pointercancel', stop);
+    if (dragFrame) { cancelAnimationFrame(dragFrame); dragFrame = 0; }
     node.dragging = false;
     if (moved) { node.moved = true; setTimeout(() => { node.moved = false; }, 0); touch(node); layout(); draw(); }
   };
-  addEventListener('pointermove', moveTo); addEventListener('pointerup', stop);
+  addEventListener('pointermove', moveTo); addEventListener('pointerup', stop); addEventListener('pointercancel', stop);
 }
 function relayout() {
   for (const region of S.layout.regions) { region.x = Infinity; }
@@ -1076,19 +1095,22 @@ function startConnect(event, from) {
     const bad = over && (reaches(over.id, from.id, ['requires', 'applies']) || exists(from.id, over.id));
     d3.selectAll('#nodes g.node').classed('drop', d => d === over && !bad).classed('deny', d => d === over && bad);
   };
-  const stop = () => {
-    removeEventListener('pointermove', moveTo); removeEventListener('pointerup', stop);
+  const cleanup = () => {
+    removeEventListener('pointermove', moveTo); removeEventListener('pointerup', stop); removeEventListener('pointercancel', cancel);
     rubber.remove(); d3.selectAll('#nodes g.node').classed('drop', false).classed('deny', false);
-    if (over) connect(from, over);
   };
-  addEventListener('pointermove', moveTo); addEventListener('pointerup', stop);
+  const stop = () => { cleanup(); if (over) connect(from, over); };
+  const cancel = () => { cleanup(); };
+  addEventListener('pointermove', moveTo); addEventListener('pointerup', stop); addEventListener('pointercancel', cancel);
 }
 const exists = (a, b) => S.edges.some(e => (e.a.id === a && e.b.id === b) || (e.a.id === b && e.b.id === a));
 function connect(from, to, kind = 'requires') {
   if (exists(from.id, to.id)) { toast(T('这两个节点之间已经有关系了。')); return null; }
   if (directed(kind) && reaches(to.id, from.id, ['requires', 'applies'])) { toast(T('这样连会成环：%1 已经排在 %2 后面。', from.d.title, to.d.title)); return null; }
   snapshot();
-  const data = { id: from.id + (kind === 'related' ? '~' : '>') + to.id, from: from.id, to: to.id, kind, why: '', updated: now() };
+  const id = from.id + (kind === 'related' ? '~' : '>') + to.id;
+  const prev = Math.max(S.removed['edge:' + id] || 0, S.doc.removed?.['edge:' + id] || 0);
+  const data = { id, from: from.id, to: to.id, kind, why: '', updated: now(prev) };
   delete S.removed['edge:' + data.id];
   S.doc.edges.push(data); index(); layout(); draw();
   const edge = S.edges.find(e => e.id === data.id); S.dirtyEdges.add(edge.id); scheduleSave();
@@ -1120,7 +1142,7 @@ function editEdge(edge, event) {
   setTimeout(() => area.focus(), 0);
 }
 function removeEdge(edge) {
-  S.removed['edge:' + edge.id] = now(); S.dirtyEdges.delete(edge.id);
+  S.removed['edge:' + edge.id] = now(edge.d.updated || 0); S.dirtyEdges.delete(edge.id);
   S.doc.edges = S.doc.edges.filter(d => d !== edge.d); index(); layout(); draw(); scheduleSave();
   if (S.focus) renderPanel();
 }
@@ -1164,9 +1186,10 @@ function editNode(node) {
 function removeNode(node) {
   if (!node || !S.editing) return;
   snapshot();
-  const stamp = now();
+  const related = S.edges.filter(edge => edge.a === node || edge.b === node);
+  const stamp = now(Math.max(node.d.updated || 0, ...related.map(e => e.d.updated || 0)));
   S.removed['node:' + node.id] = stamp; S.dirtyNodes.delete(node.id);
-  for (const edge of S.edges) if (edge.a === node || edge.b === node) { S.removed['edge:' + edge.id] = stamp; S.dirtyEdges.delete(edge.id); }
+  for (const edge of related) { S.removed['edge:' + edge.id] = stamp; S.dirtyEdges.delete(edge.id); }
   S.doc.edges = S.doc.edges.filter(e => e.from !== node.id && e.to !== node.id); S.doc.nodes = S.doc.nodes.filter(d => d !== node.d);
   if (S.focus === node.id) focus(null);
   index(); layout(); draw(); drawDrawer(); scheduleSave();
@@ -1208,6 +1231,12 @@ function load(message, update) {
   S.editable = !!message.editable; S.platform = message.platform || S.platform; S.title = message.title || S.title;
   app.classList.toggle('touch', S.platform === 'ios'); app.classList.toggle('compact', compact()); app.classList.toggle('sheet', sheet()); app.classList.toggle('wide', wide()); wasCompact = compact();
   S.doc = message.roadmap || { nodes: [], edges: [], domains: [] }; S.doc.nodes ||= []; S.doc.edges ||= []; S.doc.domains ||= [];
+  lastStamp = Math.max(
+    lastStamp,
+    ...S.doc.nodes.map(n => n.updated || 0),
+    ...S.doc.edges.map(e => e.updated || 0),
+    ...Object.values(S.doc.removed || {})
+  );
   S.pages = new Map((message.pages || []).map(page => [page.key, page])); S.mentions = message.mentions || [];
   if (Number.isFinite(message.panel)) S.panel = message.panel;
   sizePanel();

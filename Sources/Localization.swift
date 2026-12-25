@@ -17,7 +17,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         return .english
     }
     static func stored(in preferences: UserDefaults = .standard) -> AppLanguage {
-        preferences.string(forKey:"appLanguage").flatMap(AppLanguage.init(rawValue:)) ?? .english
+        preferences.string(forKey:"appLanguage").flatMap(AppLanguage.init(rawValue:)) ?? .forDevice
     }
     func localized(_ source: String, arguments: [CVarArg] = []) -> String {
         let translation = Self.translations[source]
@@ -448,7 +448,16 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         "文字": ("Text", "Texto"),
         "粗体文字": ("Bold Text", "Texto en negrita"),
         "排版与间距": ("Layout & Spacing", "Diseño y espaciado"),
-        "重置主题": ("Reset Theme", "Restablecer tema")
+        "重置主题": ("Reset Theme", "Restablecer tema"),
+        "AI 搜": ("AI Search", "Búsqueda IA"),
+        "让 AI 按语义检索资料库": ("Search your vault semantically with AI", "Busca semánticamente con IA"),
+        "用 AI 帮我搜": ("Search with AI", "Buscar con IA"),
+        "AI 语义匹配": ("AI Semantic Matches", "Coincidencias de IA"),
+        "正在结合上下文检索…": ("Searching with context…", "Buscando con contexto…"),
+        "AI 未找到足够相关的笔记": ("No closely related notes found", "No se encontraron notas relevantes"),
+        "请先在设置中配置 AI API Key": ("Configure an AI API key in Settings first", "Configura una clave API de IA en Ajustes"),
+        "导入失败": ("Import failed", "Error al importar"),
+        "返回书库": ("Back to Library", "Volver a la biblioteca")
     ]
 }
 

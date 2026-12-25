@@ -68,6 +68,11 @@ struct VaultIndex {
             .isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey,
             .contentModificationDateKey, .fileSizeKey
         ]
+        let canonicalRootParts = canonicalRoot.pathComponents.map(Self.key)
+        func containsInCanonicalRoot(_ url: URL) -> Bool {
+            let fileParts = url.pathComponents.map(Self.key)
+            return fileParts.count > canonicalRootParts.count && Array(fileParts.prefix(canonicalRootParts.count)) == canonicalRootParts
+        }
 
         func scan(_ directory: URL, prefix: String) throws -> [VaultEntry] {
             let children = try FileManager.default.contentsOfDirectory(
@@ -85,10 +90,15 @@ struct VaultIndex {
                     continue
                 }
                 guard !name.hasPrefix(".") else { continue }
-                let physical = child.standardizedFileURL.resolvingSymlinksInPath()
-                guard Self.contains(physical, in: canonicalRoot) else { continue }
-                guard let info = try? child.resourceValues(forKeys: keys),
-                      let targetInfo = try? physical.resourceValues(forKeys: keys) else { continue }
+                guard let info = try? child.resourceValues(forKeys: keys) else { continue }
+                let targetInfo: URLResourceValues
+                if info.isSymbolicLink == true {
+                    let physical = child.standardizedFileURL.resolvingSymlinksInPath()
+                    guard containsInCanonicalRoot(physical), let resolved = try? physical.resourceValues(forKeys: keys) else { continue }
+                    targetInfo = resolved
+                } else {
+                    targetInfo = info
+                }
                 let relativePath = prefix.isEmpty ? name : "\(prefix)/\(name)"
                 if targetInfo.isDirectory == true {
                     guard info.isSymbolicLink != true else { continue }
@@ -139,11 +149,11 @@ struct VaultIndex {
             list.removeAll { $0.relativePath == file.relativePath }
             table[key] = list.isEmpty ? nil : list
         }
-        let replaced = added.compactMap { byPath[Self.key($0.relativePath)]?.relativePath }
+        let replaced = Set(added.compactMap { byPath[Self.key($0.relativePath)]?.relativePath })
         var kept: [VaultEntry] = []
         kept.reserveCapacity(files.count + added.count)
         for file in files {
-            guard gone(file) || (!replaced.isEmpty && replaced.contains { $0.utf8.elementsEqual(file.relativePath.utf8) }) else { kept.append(file); continue }
+            guard gone(file) || (!replaced.isEmpty && replaced.contains(file.relativePath)) else { kept.append(file); continue }
             let key = Self.key(file.relativePath)
             if byPath[key]?.relativePath == file.relativePath { byPath[key] = nil }
             drop(file, from: &byFoldedPath, key: Self.foldedKey(file.relativePath))
@@ -286,6 +296,18 @@ struct VaultIndex {
         locate(rawTarget, from: currentPath) { $0 }
     }
 
+    private static let nonMarkdownExtensions: Set<String> = MediaKinds.images
+        .union(MediaKinds.videos)
+        .union([
+            "pdf", "epub", "mp3", "wav", "m4a", "aac", "flac", "ogg",
+            "zip", "tar", "gz", "7z", "rar", "dmg",
+            "json", "yaml", "yml", "xml", "toml", "csv", "tsv", "txt",
+            "html", "htm", "css", "js", "mjs", "cjs", "ts", "tsx", "jsx",
+            "py", "rb", "go", "rs", "swift", "java", "kt", "c", "h", "cpp", "hpp", "sh", "sql",
+            "doc", "docx", "xls", "xlsx", "ppt", "pptx", "key", "pages", "numbers",
+            "canvas", "acdian"
+        ])
+
     private func locate<T>(_ rawTarget: String, from currentPath: String, _ accept: (VaultEntry) -> T?) -> T? {
         var target = rawTarget.trimmingCharacters(in: .whitespacesAndNewlines)
         if target.hasPrefix("![["), target.hasSuffix("]]") {
@@ -297,10 +319,26 @@ struct VaultIndex {
             target = String(target.dropFirst().dropLast())
         }
         target = String(target.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)[0])
-        target = String(target.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)[0])
+        if target.contains("#") {
+            let rawCandidate = target.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !rawCandidate.isEmpty, !rawCandidate.hasPrefix("#"),
+               let found = locateCandidate(rawCandidate, from: currentPath, allowCaretFallback: false, accept) {
+                return found
+            }
+            if let lastHash = rawCandidate.lastIndex(of: "#"), let firstHash = rawCandidate.firstIndex(of: "#"), lastHash > firstHash {
+                let prefix = String(rawCandidate[..<lastHash]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !prefix.isEmpty, let found = locateCandidate(prefix, from: currentPath, allowCaretFallback: false, accept) {
+                    return found
+                }
+            }
+            target = String(target.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)[0])
+        }
         let encodedTarget = target.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let decoded = encodedTarget.removingPercentEncoding else { return nil }
-        target = decoded
+        return locateCandidate(encodedTarget, from: currentPath, allowCaretFallback: !rawTarget.contains("#"), accept)
+    }
+
+    private func locateCandidate<T>(_ encodedTarget: String, from currentPath: String, allowCaretFallback: Bool, _ accept: (VaultEntry) -> T?) -> T? {
+        let target = encodedTarget.removingPercentEncoding ?? encodedTarget
         guard !target.contains("\0") else { return nil }
 
         if target.isEmpty {
@@ -340,8 +378,8 @@ struct VaultIndex {
                 return accept(candidates[0])
             }
         }
-        if !rawTarget.contains("#"), let caret = target.firstIndex(of: "^"), caret > target.startIndex {
-            return locate(String(target[..<caret]), from: currentPath, accept)
+        if allowCaretFallback, let caret = target.firstIndex(of: "^"), caret > target.startIndex {
+            return locateCandidate(String(target[..<caret]).trimmingCharacters(in: .whitespacesAndNewlines), from: currentPath, allowCaretFallback: false, accept)
         }
         return nil
     }
@@ -356,7 +394,7 @@ struct VaultIndex {
         target = String(target.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)[0])
         if let caret = target.firstIndex(of: "^"), caret > target.startIndex { target = String(target[..<caret]) }
         let encoded = target.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let decoded = encoded.removingPercentEncoding else { return nil }
+        let decoded = encoded.removingPercentEncoding ?? encoded
         target = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !target.isEmpty, !target.contains("\0"), !target.hasPrefix("//"),
               !target.lowercased().hasPrefix("file:"),
@@ -367,7 +405,8 @@ struct VaultIndex {
             }
         }
         let ext = (target as NSString).pathExtension.lowercased()
-        guard ext.isEmpty || ext == "md" || ext == "markdown" else { return nil }
+        let isMarkdownExt = ext == "md" || ext == "markdown"
+        guard isMarkdownExt || !Self.nonMarkdownExtensions.contains(ext) else { return nil }
         let isRooted = target.hasPrefix("/")
         let cleanCurrent = (currentPath as NSString).lastPathComponent.hasPrefix(".") ? "" : currentPath
         let base: [String]
@@ -380,7 +419,7 @@ struct VaultIndex {
         guard var normalized = Self.normalizedPath(target, base: base), !normalized.isEmpty else { return nil }
         let parts = normalized.split(separator: "/").map(String.init)
         guard !parts.isEmpty, !parts.contains(where: { $0.hasPrefix(".") || $0.contains(":") || $0.contains("\\") || $0.utf8.count > 240 }) else { return nil }
-        if ext.isEmpty { normalized += ".md" }
+        if !isMarkdownExt { normalized += ".md" }
         guard lookup(normalized, { $0 }) == nil else { return nil }
         return normalized
     }
@@ -603,9 +642,57 @@ enum MetadataMerge {
     }
     private static func items(_ object: Object?, _ key: String) -> [Object] { object?[key] as? [Object] ?? [] }
     private static func id(_ item: Object) -> String { item["id"] as? String ?? "" }
+    private static func shortHash(_ input: String) -> String {
+        SHA256.hash(data: Data(input.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+    private static func normalizedReply(_ reply: Object) -> (id: String, item: Object)? {
+        let raw = id(reply)
+        if !raw.isEmpty { return (raw, reply) }
+        let text = reply["text"] as? String ?? ""
+        let created = reply["created"] as? Double ?? 0
+        guard !text.isEmpty || created != 0 else { return nil }
+        let generated = "r-" + shortHash("\(created)\0\(text)")
+        var copy = reply
+        copy["id"] = generated
+        return (generated, copy)
+    }
+    private static func normalizedThread(_ thread: Object) -> (id: String, item: Object)? {
+        let rawReplies = items(thread, "replies").compactMap(normalizedReply)
+        var copy = thread
+        copy["replies"] = rawReplies.map(\.item)
+        let raw = id(thread)
+        if !raw.isEmpty { return (raw, copy) }
+        let created = thread["created"] as? Double ?? 0
+        let quote = thread["quote"] as? String ?? ""
+        let firstReply = rawReplies.first?.item["text"] as? String ?? ""
+        guard !quote.isEmpty || !firstReply.isEmpty || created != 0 else { return nil }
+        let generated = "t-" + shortHash("\(created)\0\(quote)\0\(firstReply)")
+        copy["id"] = generated
+        return (generated, copy)
+    }
+    private static func replyEditStamp(_ reply: Object) -> Double {
+        (reply["edited"] as? Double) ?? (reply["updated"] as? Double) ?? (reply["created"] as? Double) ?? 0
+    }
+    private static func preferReply(base: Object?, local: Object, disk: Object) -> Object {
+        let localText = local["text"] as? String
+        let diskText = disk["text"] as? String
+        if localText == diskText {
+            return replyEditStamp(disk) > replyEditStamp(local) ? disk : local
+        }
+        if let base {
+            let baseText = base["text"] as? String
+            if localText == baseText && diskText != baseText { return disk }
+            if diskText == baseText && localText != baseText { return local }
+        }
+        return replyEditStamp(disk) > replyEditStamp(local) ? disk : local
+    }
     private static func deletions(_ object: Object?, _ key: String) -> [String: Double] {
         var result: [String: Double] = [:]
-        for item in items(object, key) { if let time = item["deleted"] as? Double { result[id(item)] = time } }
+        for item in items(object, key) {
+            let keyID = id(item)
+            guard !keyID.isEmpty else { continue }
+            if let time = item["deleted"] as? Double { result[keyID] = time }
+        }
         return result
     }
 
@@ -613,23 +700,48 @@ enum MetadataMerge {
         let was = parse(base), mine = parse(local), theirs = parse(disk)
         var gone = deletions(theirs, "deletedThreads").merging(deletions(mine, "deletedThreads")) { max($0, $1) }
         var goneReplies = deletions(theirs, "deletedReplies").merging(deletions(mine, "deletedReplies")) { max($0, $1) }
-        let mineThreads = Dictionary(items(mine, "threads").map { (id($0), $0) }, uniquingKeysWith: { first, _ in first })
-        let theirThreads = Dictionary(items(theirs, "threads").map { (id($0), $0) }, uniquingKeysWith: { first, _ in first })
-        for thread in items(was, "threads") {
-            guard let kept = mineThreads[id(thread)] else { gone[id(thread)] = gone[id(thread)] ?? now; continue }
-            let present = Set(items(kept, "replies").map(id))
-            for reply in items(thread, "replies") where !present.contains(id(reply)) { goneReplies[id(reply)] = goneReplies[id(reply)] ?? now }
+        let wasList = items(was, "threads").compactMap(normalizedThread)
+        let mineList = items(mine, "threads").compactMap(normalizedThread)
+        let theirList = items(theirs, "threads").compactMap(normalizedThread)
+        let wasThreads = Dictionary(wasList.map { ($0.id, $0.item) }, uniquingKeysWith: { first, _ in first })
+        let mineThreads = Dictionary(mineList.map { ($0.id, $0.item) }, uniquingKeysWith: { first, _ in first })
+        let theirThreads = Dictionary(theirList.map { ($0.id, $0.item) }, uniquingKeysWith: { first, _ in first })
+        for (tid, thread) in wasList {
+            guard let kept = mineThreads[tid] else { gone[tid] = gone[tid] ?? now; continue }
+            let present = Set(items(kept, "replies").map(id).filter { !$0.isEmpty })
+            for reply in items(thread, "replies") {
+                let rid = id(reply)
+                if !rid.isEmpty && !present.contains(rid) { goneReplies[rid] = goneReplies[rid] ?? now }
+            }
         }
-        let wasThreads = Dictionary(items(was, "threads").map { (id($0), $0) }, uniquingKeysWith: { first, _ in first })
         var threads: [Object] = []
-        for thread in items(mine, "threads") + items(theirs, "threads").filter({ mineThreads[id($0)] == nil }) where gone[id(thread)] == nil {
+        let combinedThreads = mineList + theirList.filter { mineThreads[$0.id] == nil }
+        for (tid, thread) in combinedThreads where gone[tid] == nil {
             var merged = thread
-            let theirThread = theirThreads[id(thread)]
+            let theirThread = theirThreads[tid]
+            let wasThread = wasThreads[tid]
+            let wasReplyMap = Dictionary(items(wasThread, "replies").map { (id($0), $0) }, uniquingKeysWith: { first, _ in first })
+            let mineReplyList = mineThreads[tid].map { items($0, "replies") } ?? []
+            let theirReplyList = items(theirThread, "replies")
+            let theirReplyMap = Dictionary(theirReplyList.map { (id($0), $0) }, uniquingKeysWith: { first, _ in first })
             var seen = Set<String>(), replies: [Object] = []
-            for reply in items(thread, "replies") + items(theirThread, "replies") where seen.insert(id(reply)).inserted && goneReplies[id(reply)] == nil { replies.append(reply) }
-            guard !replies.isEmpty else { gone[id(thread)] = gone[id(thread)] ?? now; continue }
+            for reply in mineReplyList {
+                let rid = id(reply)
+                guard !rid.isEmpty, goneReplies[rid] == nil, seen.insert(rid).inserted else { continue }
+                if let remoteReply = theirReplyMap[rid] {
+                    replies.append(preferReply(base: wasReplyMap[rid], local: reply, disk: remoteReply))
+                } else {
+                    replies.append(reply)
+                }
+            }
+            for reply in theirReplyList {
+                let rid = id(reply)
+                guard !rid.isEmpty, goneReplies[rid] == nil, seen.insert(rid).inserted else { continue }
+                replies.append(reply)
+            }
+            guard !replies.isEmpty else { gone[tid] = gone[tid] ?? now; continue }
             merged["replies"] = replies.sorted { ($0["created"] as? Double ?? 0) < ($1["created"] as? Double ?? 0) }
-            if let theirThread, mineThreads[id(thread)] != nil, (thread["solved"] as? Bool ?? false) == (wasThreads[id(thread)]?["solved"] as? Bool ?? false) { merged["solved"] = theirThread["solved"] }
+            if let theirThread, mineThreads[tid] != nil, (thread["solved"] as? Bool ?? false) == (wasThread?["solved"] as? Bool ?? false) { merged["solved"] = theirThread["solved"] }
             threads.append(merged)
         }
         guard !threads.isEmpty || !gone.isEmpty || !goneReplies.isEmpty else { return nil }
@@ -681,6 +793,27 @@ struct PageBases {
     func store(_ text: String, root: URL, path: String, kind: String = "page") {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try? Data(text.utf8).write(to: file(root: root, path: path, kind: kind), options: .atomic)
+    }
+    func move(from oldPath: String, to newPath: String, root: URL, kind: String = "page") {
+        guard oldPath != newPath else { return }
+        let source = file(root: root, path: oldPath, kind: kind)
+        let destination = file(root: root, path: newPath, kind: kind)
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: source.path) else { return }
+        try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        if fm.fileExists(atPath: destination.path) { try? fm.removeItem(at: destination) }
+        try? fm.moveItem(at: source, to: destination)
+    }
+    func remove(path: String, root: URL, kind: String = "page") {
+        try? FileManager.default.removeItem(at: file(root: root, path: path, kind: kind))
+    }
+    static func move(from oldPath: String, to newPath: String, root: URL) {
+        standard.move(from: oldPath, to: newPath, root: root, kind: "page")
+        standard.move(from: oldPath, to: newPath, root: root, kind: "comments")
+    }
+    static func remove(path: String, root: URL) {
+        standard.remove(path: path, root: root, kind: "page")
+        standard.remove(path: path, root: root, kind: "comments")
     }
 }
 
@@ -902,15 +1035,42 @@ struct PageOrganizer {
         return listed + items.filter { rank[name($0)] == nil }
     }
     static func loadOrder(root: URL) -> [String: [String]] {
-        guard let data = try? Data(contentsOf: root.appendingPathComponent(orderFileName)),
+        let file = root.appendingPathComponent(orderFileName)
+        guard !CloudFiles.isNotDownloaded(file),
+              let data = try? Data(contentsOf: file),
               let order = try? JSONDecoder().decode([String: [String]].self, from: data) else { return [:] }
         return order
     }
 
+    private static func destinationExists(_ url: URL) -> Bool {
+        FileManager.default.fileExists(atPath: url.path)
+            || FileManager.default.fileExists(atPath: CloudFiles.placeholder(of: url).path)
+            || CloudFiles.isNotDownloaded(url)
+    }
+
     func updateOrder(_ change: (inout [String: [String]]) throws -> Void) throws {
         let file = root.appendingPathComponent(Self.orderFileName)
+        let fm = FileManager.default
+        if CloudFiles.isNotDownloaded(file) || (!fm.fileExists(atPath: file.path) && fm.fileExists(atPath: CloudFiles.placeholder(of: file).path)) {
+            _ = try? CloudFiles.coordinatedRead(file, timeout: 5) { _ in true }
+        }
         try FileCoordination.writing(file, options: .forReplacing) {
-            var order = Self.loadOrder(root: root)
+            let fileExists = fm.fileExists(atPath: file.path)
+            let placeholderExists = fm.fileExists(atPath: CloudFiles.placeholder(of: file).path)
+            let notDownloaded = CloudFiles.isNotDownloaded(file)
+            var order: [String: [String]]
+            if fileExists || placeholderExists || notDownloaded {
+                if notDownloaded || !fileExists {
+                    throw CloudFiles.ReadError.timedOut
+                }
+                guard let data = try? Data(contentsOf: file),
+                      let decoded = try? JSONDecoder().decode([String: [String]].self, from: data) else {
+                    throw VaultCoreError.conflict(file)
+                }
+                order = decoded
+            } else {
+                order = [:]
+            }
             let before = order
             try change(&order)
             guard order != before else { return }
@@ -944,7 +1104,7 @@ struct PageOrganizer {
             while true {
                 name = Self.numberedName(components.last!, isDirectory: isDirectory.boolValue, number: number)
                 let candidate = destination.appendingPathComponent(name)
-                if !FileManager.default.fileExists(atPath: candidate.path) {
+                if !Self.destinationExists(candidate) {
                     do {
                         try PageComments.movingPage(from: source, to: candidate, isDirectory: isDirectory.boolValue) {
                             try FileManager.default.moveItem(at: source, to: candidate)
@@ -981,8 +1141,12 @@ struct PageOrganizer {
         var number = 1
         while true {
             let candidate = Self.numberedName(name, isDirectory: true, number: number)
+            let folderURL = parent.appendingPathComponent(candidate)
+            if Self.destinationExists(folderURL) {
+                number += 1
+                continue
+            }
             do {
-                let folderURL = parent.appendingPathComponent(candidate)
                 try FileCoordination.writing(folderURL) { try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: false) }
                 try updateOrder { order in
                     var names = currentOrder(of: folder, order: order).filter { $0 != candidate }
@@ -1011,6 +1175,9 @@ struct PageOrganizer {
         let destination = source.deletingLastPathComponent().appendingPathComponent(name)
         func inode(_ url: URL) -> Int? { (try? FileManager.default.attributesOfItem(atPath: url.path))?[.systemFileNumber] as? Int }
         let sameItem = inode(destination) != nil && inode(destination) == inode(source)
+        if !sameItem, Self.destinationExists(destination) {
+            throw VaultCoreError.nameTaken(destination)
+        }
         var isDirectory: ObjCBool = false
         _ = FileManager.default.fileExists(atPath: source.path, isDirectory: &isDirectory)
         try PageComments.movingPage(from: source, to: destination, isDirectory: isDirectory.boolValue) {
@@ -1164,7 +1331,20 @@ enum PageComments {
         guard stat(url.path, &info) == 0 else { return nil }
         return Int(info.st_ino)
     }
+    private struct UnmatchableOrphan: Equatable {
+        let modified: Date?
+        let size: Int
+        let candidatesHash: Data
+    }
+    private static var unmatchableOrphans: [String: UnmatchableOrphan] = [:]
+
     static func movingPage(from old: URL, to new: URL, isDirectory: Bool, _ move: () throws -> Void) throws {
+        if !isDirectory {
+            let sourceSidecar = sidecar(of: old)
+            if CloudFiles.isNotDownloaded(sourceSidecar) || (!FileManager.default.fileExists(atPath: sourceSidecar.path) && FileManager.default.fileExists(atPath: CloudFiles.placeholder(of: sourceSidecar).path)) {
+                prepare(sourceSidecar)
+            }
+        }
         let pairs: [(from: URL, to: URL)] = isDirectory ? [(old, new)] : [(old, new), (sidecar(of: old), sidecar(of: new))]
         try FileCoordination.moving(pairs) {
             try move()
@@ -1173,12 +1353,23 @@ enum PageComments {
     }
     private static func follow(from old: URL, to new: URL) {
         let source = sidecar(of: old), destination = sidecar(of: new)
-        guard source.path != destination.path, FileManager.default.fileExists(atPath: source.path) else { return }
-        if let waiting = readFile(destination), isValid(waiting), let moving = readFile(source), isValid(moving),
-           let both = MetadataMerge.comments(base: nil, local: moving, disk: waiting, now: Date().timeIntervalSince1970 * 1000) {
-            try? Data(both.utf8).write(to: source, options: .atomic)
+        guard source.path != destination.path else { return }
+        let fm = FileManager.default
+        if fm.fileExists(atPath: source.path) {
+            if let waiting = readFile(destination), isValid(waiting), let moving = readFile(source), isValid(moving),
+               let both = MetadataMerge.comments(base: nil, local: moving, disk: waiting, now: Date().timeIntervalSince1970 * 1000) {
+                try? Data(both.utf8).write(to: source, options: .atomic)
+            }
+            _ = Darwin.rename(source.path, destination.path)
+            return
         }
-        _ = Darwin.rename(source.path, destination.path)
+        let sourcePlaceholder = CloudFiles.placeholder(of: source)
+        let destinationPlaceholder = CloudFiles.placeholder(of: destination)
+        if fm.fileExists(atPath: sourcePlaceholder.path),
+           !fm.fileExists(atPath: destination.path),
+           !fm.fileExists(atPath: destinationPlaceholder.path) {
+            _ = Darwin.rename(sourcePlaceholder.path, destinationPlaceholder.path)
+        }
     }
 
 
@@ -1200,21 +1391,51 @@ enum PageComments {
     @discardableResult static func adoptOrphans(root: URL, orphans: [String], pages: [String]) -> [String] {
         guard !orphans.isEmpty else { return [] }
         var free = Set(pages.filter { $0.lowercased().hasSuffix(".md") })
-        for page in pages { if let url = self.page(page, root: root), FileManager.default.fileExists(atPath: sidecar(of: url).path) { free.remove(page) } }
+        for page in pages {
+            if let url = self.page(page, root: root) {
+                let sc = sidecar(of: url)
+                if FileManager.default.fileExists(atPath: sc.path) || FileManager.default.fileExists(atPath: CloudFiles.placeholder(of: sc).path) {
+                    free.remove(page)
+                }
+            }
+        }
+        let canonicalRootPath = root.standardizedFileURL.resolvingSymlinksInPath().path
+        let candidatesHash = Data(SHA256.hash(data: Data(free.sorted().joined(separator: "\0").utf8)))
         var adopted: [String] = []
         for orphan in orphans {
             let source = root.appendingPathComponent(orphan)
+            let cacheKey = canonicalRootPath + "\0" + orphan
+            let stampBefore = FileStamp(of: source)
+            if let stampBefore {
+                let record = UnmatchableOrphan(modified: stampBefore.modified, size: stampBefore.size, candidatesHash: candidatesHash)
+                storeLock.lock()
+                let cachedUnmatchable = unmatchableOrphans[cacheKey] == record
+                storeLock.unlock()
+                if cachedUnmatchable { continue }
+            }
             prepare(source)
             guard let text = readFile(source), isValid(text), let data = text.data(using: .utf8),
                   let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
             guard let target = match(object, orphan: orphan, root: root, candidates: free),
-                  let pageURL = page(target, root: root) else { continue }
+                  let pageURL = page(target, root: root) else {
+                if let stamp = FileStamp(of: source) ?? stampBefore {
+                    let record = UnmatchableOrphan(modified: stamp.modified, size: stamp.size, candidatesHash: candidatesHash)
+                    storeLock.lock()
+                    if unmatchableOrphans.count > 2000 { unmatchableOrphans.removeAll(keepingCapacity: true) }
+                    unmatchableOrphans[cacheKey] = record
+                    storeLock.unlock()
+                }
+                continue
+            }
             let destination = sidecar(of: pageURL)
             do {
                 try FileCoordination.moving([(source, destination)]) {
                     guard !FileManager.default.fileExists(atPath: destination.path) else { return }
                     if Darwin.rename(source.path, destination.path) != 0 { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
                 }
+                storeLock.lock()
+                unmatchableOrphans.removeValue(forKey: cacheKey)
+                storeLock.unlock()
                 free.remove(target); adopted.append(target)
             } catch { continue }
         }
@@ -1236,7 +1457,8 @@ enum PageComments {
             return sameName.count == 1 ? sameName.first : nil
         }
         func score(_ path: String) -> Double {
-            guard let text = try? VaultFileIO.readMarkdown(at: root.appendingPathComponent(path)) else { return 0 }
+            let url = root.appendingPathComponent(path)
+            guard !CloudFiles.isNotDownloaded(url), let text = try? VaultFileIO.readMarkdown(at: url) else { return 0 }
             return Double(quotes.filter { text.contains($0) }.count) / Double(quotes.count)
         }
         let near = candidates.filter { ($0 as NSString).deletingLastPathComponent == folder }

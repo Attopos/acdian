@@ -93,7 +93,13 @@ private struct ACdianLaunchMark: View {
 @MainActor final class ModelHolder: ObservableObject {
     @Published var model: AppModel?
     private var pendingURLs: [URL] = []
-    private var draining = false
+    private var drainTask: Task<Void, Never>?
+    private static var refreshTask: Task<Void, Never>?
+
+    deinit {
+        drainTask?.cancel()
+    }
+
     func openIncomingURL(_ url: URL) {
         if let model, model.index != nil {
             model.importIncomingURL(url)
@@ -104,35 +110,57 @@ private struct ACdianLaunchMark: View {
             }
         }
     }
-    private func drainPendingURLsWhenLoaded(_ model: AppModel) {
+    private func drainPendingURLsWhenLoaded(_ model: AppModel, maxAttempts: Int = 20) {
         guard !pendingURLs.isEmpty else {
-            draining = false
+            drainTask?.cancel()
+            drainTask = nil
             return
         }
-        guard model.index != nil else {
-            guard !draining else { return }
-            draining = true
-            DispatchQueue.main.asyncAfter(deadline:.now() + 0.3) { [weak self, weak model] in
-                guard let self, let model else { return }
-                self.draining = false
-                self.drainPendingURLsWhenLoaded(model)
+        if model.index != nil {
+            drainTask?.cancel()
+            drainTask = nil
+            let urls = pendingURLs
+            pendingURLs.removeAll()
+            for url in urls {
+                model.importIncomingURL(url)
             }
             return
         }
-        draining = false
-        let urls = pendingURLs
-        pendingURLs.removeAll()
-        for url in urls {
-            model.importIncomingURL(url)
+        drainTask?.cancel()
+        drainTask = Task { @MainActor [weak self, weak model] in
+            for _ in 0..<maxAttempts {
+                try? await Task.sleep(for:.milliseconds(300))
+                guard !Task.isCancelled, let self, let model else { return }
+                if model.index != nil {
+                    let urls = self.pendingURLs
+                    self.pendingURLs.removeAll()
+                    self.drainTask = nil
+                    for url in urls {
+                        model.importIncomingURL(url)
+                    }
+                    return
+                }
+            }
+            self?.drainTask = nil
         }
     }
-    static func refreshWhenLoaded(_ model: AppModel) {
-        guard !model.loading, model.index != nil else {
-            DispatchQueue.main.asyncAfter(deadline:.now() + 1) { refreshWhenLoaded(model) }
-            return
+    static func refreshWhenLoaded(_ model: AppModel, maxAttempts: Int = 20) {
+        refreshTask?.cancel()
+        refreshTask = Task { @MainActor [weak model] in
+            for _ in 0..<maxAttempts {
+                guard !Task.isCancelled, let model else { return }
+                if !model.loading && model.index != nil {
+                    model.refresh()
+                    refreshTask = nil
+                    try? await Task.sleep(for:.seconds(20))
+                    guard !Task.isCancelled else { return }
+                    PerfLog.mark("iPad shows \(model.index?.files.count ?? 0) files, page open: \(model.selected?.relativePath ?? "none")")
+                    return
+                }
+                try? await Task.sleep(for:.seconds(1))
+            }
+            refreshTask = nil
         }
-        model.refresh()
-        DispatchQueue.main.asyncAfter(deadline:.now() + 20) { PerfLog.mark("iPad shows \(model.index?.files.count ?? 0) files, page open: \(model.selected?.relativePath ?? "none")") }
     }
     func start() {
         DocumentKernel.registerPlatformDefaults()
@@ -158,8 +186,15 @@ private struct ACdianLaunchMark: View {
     }
 }
 
+@MainActor private func cachedComponentKind(for file: VaultEntry, model: AppModel) -> ComponentKind? {
+    let stamp = "\(file.size):\(file.modified?.timeIntervalSince1970 ?? 0)"
+    return model.memo("comp:\(file.relativePath):\(stamp)") {
+        ComponentStore.read(file.url)?.component
+    }
+}
+
 enum EditorSheet: Identifiable {
-    case rename(VaultEntry), move(VaultEntry), module(PageModule?), settings, blindBox
+    case rename(VaultEntry), move(VaultEntry), module(PageModule?), settings, blindBox, templates
     var id: String {
         switch self {
         case .rename(let entry): return "rename:" + entry.id
@@ -167,6 +202,24 @@ enum EditorSheet: Identifiable {
         case .module(let module): return "module:" + (module?.id ?? "+")
         case .settings: return "settings"
         case .blindBox: return "blindBox"
+        case .templates: return "templates"
+        }
+    }
+}
+
+private enum WorkspaceAlert: Identifiable {
+    case confirmation(IOSPlatformServices.Confirmation)
+    case error(String)
+    var id: String {
+        switch self {
+        case .confirmation(let ask): return "confirm:" + ask.id.uuidString
+        case .error(let msg): return "error:" + msg
+        }
+    }
+    var title: String {
+        switch self {
+        case .confirmation(let ask): return ask.title
+        case .error: return "ACdian"
         }
     }
 }
@@ -179,11 +232,13 @@ struct EditorWorkspace: View {
     @State private var photos: [PhotosPickerItem] = []
     @State private var showingPhotos = false
     @State private var showingFiles = false
+    @State private var pendingPickCallback: (([URL]) -> Void)?
     @State private var sheet: EditorSheet?
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var compactColumn: NavigationSplitViewColumn
     @State private var searching = false
     @State private var showingOutline = false
+    @State private var pdfFindSignal = 0
 
     init(model: AppModel, services: IOSPlatformServices) {
         self.model = model
@@ -191,6 +246,13 @@ struct EditorWorkspace: View {
         let openDetail = model.showingTrash || model.selected != nil || model.activeModule != nil
         _compactColumn = State(initialValue:openDetail ? .detail : .sidebar)
     }
+
+    private var activeAlert: WorkspaceAlert? {
+        if let ask = services.confirmation { return .confirmation(ask) }
+        if let err = model.error { return .error(err) }
+        return nil
+    }
+
     var body: some View {
         Group {
             if sizeClass == .compact {
@@ -201,13 +263,14 @@ struct EditorWorkspace: View {
                     searching:$searching,
                     showingPhotos:$showingPhotos,
                     showingFiles:$showingFiles,
-                    showingOutline:$showingOutline
+                    showingOutline:$showingOutline,
+                    pdfFindSignal:$pdfFindSignal
                 )
             } else {
                 NavigationSplitView(columnVisibility:$columns,preferredCompactColumn:$compactColumn) {
                     SidebarList(model:model,sheet:$sheet,searching:$searching,compactColumn:$compactColumn)
                         .navigationSplitViewColumnWidth(min:210,ideal:236,max:268)
-                } detail: { DetailPane(model:model,sheet:$sheet,showingPhotos:$showingPhotos,showingFiles:$showingFiles,showingOutline:$showingOutline) }
+                } detail: { DetailPane(model:model,sheet:$sheet,showingPhotos:$showingPhotos,showingFiles:$showingFiles,showingOutline:$showingOutline,pdfFindSignal:$pdfFindSignal) }
                 .onChange(of:model.selected?.id) { _,id in
                     if id != nil { compactColumn = .detail }
                 }
@@ -224,6 +287,7 @@ struct EditorWorkspace: View {
                 }
             }
         }
+        .environment(\.locale,model.language.locale)
         .onChange(of:model.selected?.id) { _,_ in
             if !DocumentKernel.shared.capabilities(for: model.selected).contains(.hidesTabStrip) { services.readerStatusBarHidden = false }
         }
@@ -240,34 +304,69 @@ struct EditorWorkspace: View {
                 BlindBoxCardView(model:model,onOpen:{ entry in model.open(entry); compactColumn = .detail },onClose:{ sheet = nil })
                     .presentationDetents([.fraction(0.75),.large])
                     .presentationDragIndicator(.visible)
+            case .templates:
+                TemplatePickerSheet(model:model) { sheet = nil }
+                    .presentationDetents([.medium,.large])
             }
         }
         .photosPicker(isPresented:$showingPhotos,selection:$photos,matching:.images)
         .onChange(of:photos) { _,items in Task { await importPhotos(items) } }
+        .onChange(of:showingPhotos) { _,presented in
+            if !presented {
+                Task { @MainActor in
+                    try? await Task.sleep(for:.milliseconds(300))
+                    if !showingPhotos && !showingFiles && photos.isEmpty { pendingPickCallback = nil }
+                }
+            }
+        }
         .fileImporter(isPresented:$showingFiles,allowedContentTypes:[.item],allowsMultipleSelection:true) { result in
-            if case .success(let urls) = result { importFiles(urls) }
+            let callback = pendingPickCallback
+            pendingPickCallback = nil
+            if case .success(let urls) = result { importFiles(urls,callback:callback) }
         }
         .onChange(of:services.pickRequest != nil) { _,asked in
             guard asked, let request = services.pickRequest else { return }
             services.pickRequest = nil
+            pendingPickCallback = request.picked
             if request.imagesOnly { showingPhotos = true } else { showingFiles = true }
         }
-        .alert(services.confirmation?.title ?? "",isPresented:Binding(get:{ services.confirmation != nil },set:{ if !$0 { services.confirmation = nil } })) {
-            if let ask = services.confirmation {
-                Button(ask.action) { ask.answer(true); services.confirmation = nil }
-                Button(ask.cancel,role:.cancel) { ask.answer(false); services.confirmation = nil }
+        .onReceive(NotificationCenter.default.publisher(for:Notification.Name("acdianOpenCommands"))) { note in
+            let q = note.userInfo?["query"] as? String ?? ""
+            if q.hasPrefix("template:") {
+                sheet = .templates
+            } else {
+                columns = .all
+                searching = true
+                if !q.isEmpty { model.query = q }
             }
-        } message: { Text(services.confirmation?.detail ?? "") }
-        .alert(model.localized("好"),isPresented:Binding(get:{ model.error != nil },set:{ if !$0 { model.error = nil } })) { Button(model.localized("好"),role:.cancel) {} } message: { Text(model.error ?? "") }
+        }
+        .alert(
+            activeAlert?.title ?? "",
+            isPresented:Binding(get:{ activeAlert != nil },set:{ if !$0 { dismissActiveAlert() } }),
+            presenting:activeAlert
+        ) { current in
+            switch current {
+            case .confirmation(let ask):
+                Button(ask.action) { services.confirmation = nil; ask.answer(true) }
+                Button(ask.cancel,role:.cancel) { services.confirmation = nil; ask.answer(false) }
+            case .error:
+                Button(model.localized("好"),role:.cancel) { model.error = nil }
+            }
+        } message: { current in
+            switch current {
+            case .confirmation(let ask): Text(ask.detail)
+            case .error(let msg): Text(msg)
+            }
+        }
         .onChange(of:scenePhase) { _,phase in
             if phase == .inactive {
                 DocumentKernel.shared.notifyAppBackgroundOrTerminate(root: model.index?.root)
+                saveInBackground()
             }
             if phase == .background {
                 DocumentKernel.shared.notifyAppBackgroundOrTerminate(root: model.index?.root)
                 saveInBackground()
             }
-            if phase == .active { ModelHolder.refreshWhenLoaded(model) }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
             DocumentKernel.shared.notifyAppBackgroundOrTerminate(root: model.index?.root)
@@ -277,18 +376,30 @@ struct EditorWorkspace: View {
                 .ignoresSafeArea(.keyboard,edges:.bottom)
         }
     }
+    private func dismissActiveAlert() {
+        if let ask = services.confirmation {
+            services.confirmation = nil
+            ask.answer(false)
+        } else if model.error != nil {
+            model.error = nil
+        }
+    }
     private var shortcuts: some View {
         Group {
             Button(model.localized("新建页面")) { model.newPageFromEditor() }.keyboardShortcut("n")
-            Button(model.localized("保存页面")) { model.save() }.keyboardShortcut("s")
+            Button(model.localized("保存页面")) { model.saveFromEditor() }.keyboardShortcut("s")
             Button(model.localized("关闭标签页")) { model.closeCurrentTab() }.keyboardShortcut("w")
             Button(model.localized("在页面中查找")) {
                 if activeWorkspaceFile != nil { model.findInPage(replace:false) }
+                else if !model.showingTrash, model.selected?.ext == "md" { EditorHost.shared.presentFind(replace:false) }
+                else if !model.showingTrash, model.selected?.ext == "pdf" { pdfFindSignal += 1 }
                 else { columns = .all; searching = true }
             }.keyboardShortcut("f")
             Button(model.localized("搜索全部页面")) { columns = .all; searching = true }.keyboardShortcut("f",modifiers:[.command,.shift])
             Button(model.localized("插入附件…")) { model.importAttachment() }.keyboardShortcut("i",modifiers:[.command,.shift])
-            Button(model.localized("显示或隐藏目录")) { showingOutline.toggle() }.keyboardShortcut("l",modifiers:[.command,.shift])
+            Button(model.localized("显示或隐藏目录")) {
+                if !model.showingTrash, model.selected?.ext == "md" { showingOutline.toggle() }
+            }.keyboardShortcut("l",modifiers:[.command,.shift])
             Button(model.localized("刷新页面")) { model.refresh() }.keyboardShortcut("r")
             Button(model.localized("所有页面")) { model.goHome() }.keyboardShortcut("a",modifiers:[.command,.shift])
             Button(model.localized("显示或隐藏侧栏")) { withAnimation { columns = columns == .detailOnly ? .all : .detailOnly } }.keyboardShortcut("s",modifiers:[.control,.command])
@@ -297,28 +408,98 @@ struct EditorWorkspace: View {
         }.opacity(0).frame(width:0,height:0).accessibilityHidden(true)
     }
     private var activeWorkspaceFile: VaultEntry? {
-        if let file = model.selected, file.ext == ComponentStore.fileExtension, ComponentStore.read(file.url)?.component == .workspace { return file }
-        if model.selected == nil, let module = model.activeModule, let home = module.home, let file = model.index?.files.first(where: { $0.relativePath == home }), ComponentStore.read(file.url)?.component == .workspace { return file }
+        if let file = model.selected, file.ext == ComponentStore.fileExtension, cachedComponentKind(for:file,model:model) == .workspace { return file }
+        if model.selected == nil, let module = model.activeModule, let home = module.home, let file = model.index?.files.first(where: { $0.relativePath == home }), cachedComponentKind(for:file,model:model) == .workspace { return file }
         return nil
     }
     private func saveInBackground() {
         var task = UIBackgroundTaskIdentifier.invalid
         func finish() { if task != .invalid { UIApplication.shared.endBackgroundTask(task); task = .invalid } }
         task = UIApplication.shared.beginBackgroundTask(withName:"Save page") { finish() }
-        model.withEditorSnapshot({ model.save(); model.saveSplit(); finish() },onFailure:{ model.save(); finish() })
+        model.withEditorSnapshot({
+            _ = model.save()
+            _ = model.saveSplit()
+            finish()
+        },onFailure:{
+            _ = model.save()
+            if EditorHost.isSplitInitialized && model.splitEntry?.ext == "md" {
+                EditorHost.split.snapshotSplit { _ in
+                    _ = model.saveSplit()
+                    finish()
+                }
+            } else {
+                _ = model.saveSplit()
+                finish()
+            }
+        })
     }
-    private func importFiles(_ urls: [URL]) {
+    private func importFiles(_ urls: [URL], callback: (([URL]) -> Void)?) {
         let scoped = urls.filter { $0.startAccessingSecurityScopedResource() }
-        model.insertAttachments(urls)
-        scoped.forEach { $0.stopAccessingSecurityScopedResource() }
+        defer { scoped.forEach { $0.stopAccessingSecurityScopedResource() } }
+        if let callback {
+            callback(urls)
+        } else {
+            model.insertAttachments(urls)
+        }
     }
     private func importPhotos(_ items: [PhotosPickerItem]) async {
         guard !items.isEmpty else { return }
-        for item in items {
-            guard let data = try? await item.loadTransferable(type:Data.self) else { continue }
-            model.insertImage(data,ext:item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg")
+        let callback = pendingPickCallback
+        pendingPickCallback = nil
+        if let callback {
+            var tempURLs: [URL] = []
+            for item in items {
+                guard let data = try? await item.loadTransferable(type:Data.self) else { continue }
+                let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
+                let temp = FileManager.default.temporaryDirectory.appendingPathComponent("acdian-photo-\(UUID().uuidString).\(ext)")
+                if (try? data.write(to:temp)) != nil { tempURLs.append(temp) }
+            }
+            if !tempURLs.isEmpty { callback(tempURLs) }
+            for url in tempURLs { try? FileManager.default.removeItem(at:url) }
+        } else {
+            for item in items {
+                guard let data = try? await item.loadTransferable(type:Data.self) else { continue }
+                model.insertImage(data,ext:item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg")
+            }
         }
         photos = []
+    }
+}
+
+private struct TemplatePickerSheet: View {
+    @ObservedObject var model: AppModel
+    let close: () -> Void
+    var body: some View {
+        NavigationStack {
+            let templates = model.templateFiles
+            List(templates) { tpl in
+                Button {
+                    model.applyTemplate(tpl)
+                    close()
+                } label: {
+                    HStack(spacing:10) {
+                        Image(systemName:"doc.text")
+                            .foregroundStyle(Color.acPink)
+                        Text(AppModel.editableName(tpl))
+                            .foregroundStyle(Color.ink)
+                    }
+                }
+            }
+            .overlay {
+                if templates.isEmpty {
+                    Image(systemName:"doc.badge.plus")
+                        .font(.system(size:28,weight:.ultraLight))
+                        .foregroundStyle(.secondary.opacity(0.6))
+                }
+            }
+            .navigationTitle(model.localized("套用模板"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement:.cancellationAction) {
+                    Button(model.localized("取消")) { close() }
+                }
+            }
+        }
     }
 }
 
@@ -334,6 +515,8 @@ struct SidebarList: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var showHidden = false
     @State private var searchScope: SearchScope = .all
+    @State private var searchNames: [VaultEntry] = []
+    @State private var searchHits: [AppModel.SearchHit] = []
 
     private var canCreatePage: Bool {
         if model.showingTrash { return false }
@@ -346,17 +529,16 @@ struct SidebarList: View {
     var body: some View {
         List {
             if !model.query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
-                let grouped = model.sidebarSearchResults()
-                let hasNames = searchScope != .body && !grouped.names.isEmpty
-                let hasBody = searchScope != .title && !grouped.content.isEmpty
+                let hasNames = searchScope != .body && !searchNames.isEmpty
+                let hasBody = searchScope != .title && !searchHits.isEmpty
                 if hasNames {
                     Section(model.localized("文件名")) {
-                        ForEach(grouped.names) { item in searchTitleRow(item) }
+                        ForEach(searchNames) { item in searchTitleRow(item) }
                     }
                 }
                 if hasBody {
                     Section(model.localized("正文提到")) {
-                        ForEach(grouped.content) { hit in searchBodyRow(hit) }
+                        ForEach(searchHits) { hit in searchBodyRow(hit) }
                     }
                 }
                 if !hasNames && !hasBody {
@@ -439,6 +621,19 @@ struct SidebarList: View {
             Text(model.localized("正文提到")).tag(SearchScope.body)
         }
         .navigationTitle(model.activeModule?.name ?? model.localized("模块"))
+        .task(id:"\(model.query)|\(model.indexGeneration)|\(model.searchedPageCount)|\(model.activeModuleID ?? "")") {
+            let trimmed = model.query.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard !trimmed.isEmpty else {
+                searchNames = []
+                searchHits = []
+                return
+            }
+            try? await Task.sleep(for:.milliseconds(80))
+            guard !Task.isCancelled else { return }
+            let grouped = model.sidebarSearchResults()
+            searchNames = grouped.names
+            searchHits = grouped.content
+        }
         .toolbar {
             ToolbarItem(placement:.topBarLeading) {
                 if model.activeModule != nil {
@@ -457,16 +652,20 @@ struct SidebarList: View {
 
     private var rows: [VaultEntry] {
         let hidden = model.componentHiddenFolders.union(model.moduleHomes)
-        func visible(_ list: [VaultEntry]) -> [VaultEntry] { list.filter { !hidden.contains($0.relativePath) } }
+        func visible(_ list: [VaultEntry]) -> [VaultEntry] {
+            list.compactMap { entry in
+                guard !hidden.contains(entry.relativePath) else { return nil }
+                guard let kids = entry.children else { return entry }
+                return VaultEntry(relativePath:entry.relativePath,url:entry.url,name:entry.name,isDirectory:entry.isDirectory,children:visible(kids),modified:entry.modified,size:entry.size)
+            }
+        }
         return visible(model.activeModule == nil ? model.sidebarEntries.filter { !$0.isDirectory } : model.sidebarEntries)
     }
 
     private func searchTitleRow(_ entry: VaultEntry) -> some View {
         let name = AppModel.editableName(entry)
         let parent = (entry.relativePath as NSString).deletingLastPathComponent
-        let author: String? = model.memo("author:" + entry.relativePath) {
-            entry.ext == "md" ? MarkdownKnowledge.frontmatterAuthor(at:entry.url) : nil
-        }
+        let author: String? = entry.ext == "md" ? model.author(for:entry.relativePath) : nil
         return Button {
             model.open(entry)
             compactColumn = .detail
@@ -544,9 +743,7 @@ struct SidebarList: View {
         let isSelected = model.selected?.id == entry.id && !model.showingTrash
         let accent = model.accentColor
         let readOnly = model.isReadOnly(entry.relativePath)
-        let author: String? = (!entry.isDirectory && entry.ext == "md") ? model.memo("author:" + entry.relativePath) {
-            MarkdownKnowledge.frontmatterAuthor(at:entry.url)
-        } : nil
+        let author: String? = (!entry.isDirectory && entry.ext == "md") ? model.author(for:entry.relativePath) : nil
 
         Button {
             if !entry.isDirectory {
@@ -645,8 +842,10 @@ private struct IOSCompactWorkspace: View {
     @Binding var showingPhotos: Bool
     @Binding var showingFiles: Bool
     @Binding var showingOutline: Bool
+    @Binding var pdfFindSignal: Int
     @State private var path: [CompactRoute]
-    @State private var syncingFromModel = false
+    @State private var syncToken = 0
+    @State private var handledSyncToken = 0
     @State private var searchScope: SearchScope = .all
     @FocusState private var searchFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
@@ -658,7 +857,8 @@ private struct IOSCompactWorkspace: View {
         searching: Binding<Bool>,
         showingPhotos: Binding<Bool>,
         showingFiles: Binding<Bool>,
-        showingOutline: Binding<Bool>
+        showingOutline: Binding<Bool>,
+        pdfFindSignal: Binding<Int>
     ) {
         self.model = model
         self.services = services
@@ -667,6 +867,7 @@ private struct IOSCompactWorkspace: View {
         self._showingPhotos = showingPhotos
         self._showingFiles = showingFiles
         self._showingOutline = showingOutline
+        self._pdfFindSignal = pdfFindSignal
         self._path = State(initialValue:Self.routePath(for:model))
     }
 
@@ -712,7 +913,8 @@ private struct IOSCompactWorkspace: View {
                             sheet:$sheet,
                             showingPhotos:$showingPhotos,
                             showingFiles:$showingFiles,
-                            showingOutline:$showingOutline
+                            showingOutline:$showingOutline,
+                            pdfFindSignal:$pdfFindSignal
                         )
                         .toolbar(isEPUB ? .hidden : .automatic,for:.navigationBar)
                         .background(isEPUB ? epubDestinationBackground(scheme:colorScheme) : Color.canvas)
@@ -728,14 +930,35 @@ private struct IOSCompactWorkspace: View {
         .onChange(of:model.selected?.id) { _,_ in syncPathFromModel() }
         .onChange(of:model.showingTrash) { _,_ in syncPathFromModel() }
         .onChange(of:path) { _,next in
-            guard !syncingFromModel else { return }
+            if handledSyncToken != syncToken {
+                handledSyncToken = syncToken
+                if next == Self.routePath(for:model) { return }
+            }
             if next.isEmpty {
                 if model.selected != nil || model.showingTrash || model.activeModuleID != nil {
-                    model.goHome()
+                    let expectedSelectedID = model.selected?.id
+                    model.withEditorSnapshot({
+                        guard model.leavePage(), model.closeSplit() else {
+                            if model.selected?.id == expectedSelectedID { syncPathFromModel(force:true) }
+                            return
+                        }
+                        model.goHome()
+                    },onFailure:{
+                        if model.selected?.id == expectedSelectedID { syncPathFromModel(force:true) }
+                    })
                 }
             } else if case .module(let modID) = next.last {
                 if model.selected != nil || model.showingTrash {
-                    model.showModuleHome(modID)
+                    let expectedSelectedID = model.selected?.id
+                    model.withEditorSnapshot({
+                        guard model.leavePage(), model.closeSplit() else {
+                            if model.selected?.id == expectedSelectedID { syncPathFromModel(force:true) }
+                            return
+                        }
+                        model.showModuleHome(modID)
+                    },onFailure:{
+                        if model.selected?.id == expectedSelectedID { syncPathFromModel(force:true) }
+                    })
                 } else if model.activeModuleID != modID {
                     model.enterModule(modID)
                 }
@@ -743,19 +966,19 @@ private struct IOSCompactWorkspace: View {
         }
     }
 
-    private func syncPathFromModel() {
+    private func syncPathFromModel(force: Bool = false) {
         let desired = Self.routePath(for:model)
-        if case .page(let currentID) = path.last,
+        if !force,
+           case .page(let currentID) = path.last,
            case .page(let desiredID) = desired.last,
            currentID == desiredID,
            path.count == 1,
            desired.count == 2 {
             return
         }
-        guard path != desired else { return }
-        syncingFromModel = true
+        guard force || path != desired else { return }
+        syncToken &+= 1
         path = desired
-        DispatchQueue.main.async { syncingFromModel = false }
     }
 
     @ViewBuilder private func compactModuleDestination(_ moduleID: String) -> some View {
@@ -767,6 +990,14 @@ private struct IOSCompactWorkspace: View {
                         .navigationBarTitleDisplayMode(.inline)
                 } else if module.kind == .books {
                     IOSBookLibraryScreen(model:model)
+                } else if let home = module.home,
+                          let file = model.index?.files.first(where: { $0.relativePath == home }),
+                          let kind = cachedComponentKind(for:file,model:model) {
+                    switch kind {
+                    case .roadmap: EditableRoadmap(model:model,file:file).id(file.id)
+                    case .workspace: EditableWorkspace(model:model,file:file).id(file.id)
+                    case .cardIndex: EditableCardIndex(model:model,file:file).id(file.id)
+                    }
                 } else {
                     IOSModuleHomeView(model:model,module:module,sheet:$sheet).id(module.id)
                         .navigationBarTitleDisplayMode(.inline)
@@ -792,6 +1023,7 @@ struct DetailPane: View {
     @Binding var showingPhotos: Bool
     @Binding var showingFiles: Bool
     @Binding var showingOutline: Bool
+    @Binding var pdfFindSignal: Int
     var body: some View {
         NavigationStack {
             DetailBody(
@@ -799,9 +1031,121 @@ struct DetailPane: View {
                 sheet:$sheet,
                 showingPhotos:$showingPhotos,
                 showingFiles:$showingFiles,
-                showingOutline:$showingOutline
+                showingOutline:$showingOutline,
+                pdfFindSignal:$pdfFindSignal
             )
         }
+    }
+}
+
+private enum DetailSheet: Identifiable {
+    case refDrawer
+    case backlinks(String)
+    case share(URL)
+    var id: String {
+        switch self {
+        case .refDrawer: return "refDrawer"
+        case .backlinks(let path): return "backlinks:" + path
+        case .share(let url): return "share:" + url.path
+        }
+    }
+}
+
+private struct TeachingPencilScrollBridge: View {
+    @ObservedObject var metrics: EditorScrollMetrics
+    let pagePath: String
+    let vaultRoot: URL?
+    let active: Bool
+    let clearSignal: Int
+    let onCanvasScroll: (CGFloat) -> Void
+    var body: some View {
+        TeachingPencilOverlayView(
+            pagePath:pagePath,
+            vaultRoot:vaultRoot,
+            active:active,
+            clearSignal:clearSignal,
+            scrollTop:metrics.scrollTop,
+            scrollHeight:metrics.scrollHeight,
+            onCanvasScroll:onCanvasScroll
+        )
+        .onAppear { EditorHost.shared.trackScrollMetrics = true }
+        .onDisappear { EditorHost.shared.trackScrollMetrics = false }
+    }
+}
+
+private struct ImageMenuOverlay: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject private var host = EditorHost.shared
+    let onShare: (URL) -> Void
+    @State private var copiedImage = false
+    var body: some View {
+        Group {
+            if let menu = host.imageMenu, let url = model.index?.resolve(menu.target,from:menu.page) {
+                ZStack(alignment:.bottom) {
+                    Color.black.opacity(0.18)
+                        .ignoresSafeArea()
+                        .onTapGesture { host.imageMenu = nil; copiedImage = false }
+                    HStack(spacing:16) {
+                        Button {
+                            model.copyImage(menu.target,from:menu.page)
+                            UIImpactFeedbackGenerator(style:.light).impactOccurred()
+                            copiedImage = true
+                            DispatchQueue.main.asyncAfter(deadline:.now() + 0.55) {
+                                copiedImage = false
+                                host.imageMenu = nil
+                            }
+                        } label: {
+                            Image(systemName:copiedImage ? "checkmark" : "doc.on.doc")
+                                .font(.system(size:19,weight:.semibold))
+                                .foregroundStyle(copiedImage ? Color.acPink : Color.ink)
+                                .contentTransition(.symbolEffect(.replace))
+                                .frame(width:46,height:46)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+
+                        Rectangle().fill(Color.faint).frame(width:1,height:22)
+
+                        Button {
+                            host.imageMenu = nil
+                            onShare(url)
+                        } label: {
+                            Image(systemName:"square.and.arrow.up")
+                                .font(.system(size:19,weight:.semibold))
+                                .foregroundStyle(Color.ink)
+                                .frame(width:46,height:46)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+
+                        Rectangle().fill(Color.faint).frame(width:1,height:22)
+
+                        Button {
+                            host.imageMenu = nil
+                            if let encoded = url.path.addingPercentEncoding(withAllowedCharacters:.urlPathAllowed),
+                               let files = URL(string:"shareddocuments://" + encoded) {
+                                UIApplication.shared.open(files)
+                            }
+                        } label: {
+                            Image(systemName:"folder")
+                                .font(.system(size:19,weight:.semibold))
+                                .foregroundStyle(Color.ink)
+                                .frame(width:46,height:46)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal,14)
+                    .padding(.vertical,6)
+                    .background(.ultraThinMaterial,in:Capsule())
+                    .overlay(Capsule().strokeBorder(Color.faint,lineWidth:1))
+                    .shadow(color:.black.opacity(0.2),radius:16,y:6)
+                    .padding(.bottom,44)
+                }
+                .transition(.opacity.combined(with:.scale(scale:0.92)))
+            }
+        }
+        .animation(.spring(response:0.24,dampingFraction:0.82),value:host.imageMenu != nil)
     }
 }
 
@@ -811,16 +1155,14 @@ struct DetailBody: View {
     @Binding var showingPhotos: Bool
     @Binding var showingFiles: Bool
     @Binding var showingOutline: Bool
+    @Binding var pdfFindSignal: Int
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.colorScheme) private var colorScheme
     @State private var shareURL: URL?
-    @State private var copiedImage = false
     @State private var showRefDrawer = false
     @State private var refDrawerKey = "JD"
     @State private var pencilActive = false
     @State private var pencilClearSignal = 0
-    @State private var pdfFindSignal = 0
-    @ObservedObject private var host = EditorHost.shared
     private var isEPUBSelected: Bool {
         !model.showingTrash && model.selected?.ext == "epub"
     }
@@ -832,7 +1174,36 @@ struct DetailBody: View {
     }
     private var refs: [RefDocItem] {
         guard let page = model.selected, page.ext == "md", !model.showingTrash else { return [] }
-        return RefDocItem.discover(for:page,in:model.index?.files ?? [])
+        return model.memo("refs:\(page.relativePath):\(model.indexGeneration)") {
+            RefDocItem.discover(for:page,in:model.index?.files ?? [])
+        }
+    }
+    private func hasRoadmapPlace(for selected: VaultEntry) -> Bool {
+        guard let index = model.index else { return false }
+        return model.memo("roadmapPlace:\(selected.relativePath):\(model.indexGeneration)") {
+            RoadmapPayload.place(of:selected,index:index) != nil
+        }
+    }
+    private var activeDetailSheet: Binding<DetailSheet?> {
+        Binding(
+            get:{
+                if let shareURL { return .share(shareURL) }
+                if sizeClass == .compact {
+                    if showRefDrawer && !refs.isEmpty { return .refDrawer }
+                    if model.showBacklinks, let path = model.selected?.relativePath, model.selected?.ext == "md" { return .backlinks(path) }
+                }
+                return nil
+            },
+            set:{ next in
+                guard next == nil else { return }
+                if shareURL != nil {
+                    shareURL = nil
+                } else if sizeClass == .compact {
+                    if showRefDrawer { showRefDrawer = false }
+                    else if model.showBacklinks { model.showBacklinks = false }
+                }
+            }
+        )
     }
     var body: some View {
         VStack(spacing:0) {
@@ -873,10 +1244,12 @@ struct DetailBody: View {
                                     if RefDocItem.createJD(for:selected,root:root) {
                                         model.refresh()
                                         refDrawerKey = "JD"
+                                        if sizeClass == .compact { model.showBacklinks = false }
                                         withAnimation(.easeOut(duration:0.18)) { showRefDrawer = true }
                                     }
                                 } else {
                                     if !refs.contains(where: { $0.key == refDrawerKey }), let first = refs.first { refDrawerKey = first.key }
+                                    if sizeClass == .compact && !showRefDrawer { model.showBacklinks = false }
                                     withAnimation(.easeOut(duration:0.18)) { showRefDrawer.toggle() }
                                 }
                             } label: {
@@ -887,6 +1260,7 @@ struct DetailBody: View {
                         }
                         let blCount = model.linkedBacklinkCount(for:selected.relativePath)
                         Button {
+                            if sizeClass == .compact && !model.showBacklinks { showRefDrawer = false }
                             withAnimation(.easeOut(duration:0.18)) { model.showBacklinks.toggle() }
                         } label: {
                             HStack(spacing:3) {
@@ -898,11 +1272,11 @@ struct DetailBody: View {
                             .foregroundStyle(model.showBacklinks ? Color.acPink : Color.primary)
                         }
                         .accessibilityIdentifier("backlinks")
-                        Button { host.presentFind(replace:false) } label: { Image(systemName:"magnifyingglass") }
+                        Button { EditorHost.shared.presentFind(replace:false) } label: { Image(systemName:"magnifyingglass") }
                             .accessibilityIdentifier("findInPage")
                         Button { showingOutline.toggle() } label: { Image(systemName:"list.bullet.indent") }.accessibilityIdentifier("outline")
                             .popover(isPresented:$showingOutline) { OutlineList(model:model) { showingOutline = false } }
-                        if let index = model.index, RoadmapPayload.place(of:selected,index:index) != nil {
+                        if hasRoadmapPlace(for:selected) {
                             Button { model.showInRoadmap(selected) } label: { Image(systemName:"point.3.connected.trianglepath.dotted") }.accessibilityLabel(model.localized("在路线图中的位置"))
                         }
                         if !model.selectedIsReadOnly {
@@ -925,17 +1299,19 @@ struct DetailBody: View {
                 }
             }
         }
-        .sheet(isPresented:Binding(get:{ sizeClass == .compact && showRefDrawer && !refs.isEmpty },set:{ showRefDrawer = $0 })) {
-            JDReferenceDrawer(items:refs,selectedKey:$refDrawerKey,close:{ showRefDrawer = false }) { target in
-                showRefDrawer = false
-                model.open(target)
-            }
-            .presentationDetents([.medium,.large])
-        }
-        .sheet(isPresented:Binding(get:{ sizeClass == .compact && model.showBacklinks && model.selected?.ext == "md" },set:{ model.showBacklinks = $0 })) {
-            if let pagePath = model.selected?.relativePath {
+        .sheet(item:activeDetailSheet) { active in
+            switch active {
+            case .refDrawer:
+                JDReferenceDrawer(items:refs,selectedKey:$refDrawerKey,close:{ showRefDrawer = false }) { target in
+                    showRefDrawer = false
+                    model.open(target)
+                }
+                .presentationDetents([.medium,.large])
+            case .backlinks(let pagePath):
                 IOSBacklinksDrawer(model:model,path:pagePath,close:{ model.showBacklinks = false })
                     .presentationDetents([.medium,.large])
+            case .share(let url):
+                ShareSheet(url:url)
             }
         }
         .onChange(of:model.selected?.id) { _,_ in
@@ -945,72 +1321,8 @@ struct DetailBody: View {
             else if !currentRefs.contains(where: { $0.key == refDrawerKey }), let first = currentRefs.first { refDrawerKey = first.key }
         }
         .overlay {
-            if let menu = host.imageMenu, let url = model.index?.resolve(menu.target,from:menu.page) {
-                ZStack(alignment:.bottom) {
-                    Color.black.opacity(0.18)
-                        .ignoresSafeArea()
-                        .onTapGesture { host.imageMenu = nil; copiedImage = false }
-                    HStack(spacing:16) {
-                        Button {
-                            model.copyImage(menu.target,from:menu.page)
-                            UIImpactFeedbackGenerator(style:.light).impactOccurred()
-                            copiedImage = true
-                            DispatchQueue.main.asyncAfter(deadline:.now() + 0.55) {
-                                copiedImage = false
-                                host.imageMenu = nil
-                            }
-                        } label: {
-                            Image(systemName:copiedImage ? "checkmark" : "doc.on.doc")
-                                .font(.system(size:19,weight:.semibold))
-                                .foregroundStyle(copiedImage ? Color.acPink : Color.ink)
-                                .contentTransition(.symbolEffect(.replace))
-                                .frame(width:46,height:46)
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-
-                        Rectangle().fill(Color.faint).frame(width:1,height:22)
-
-                        Button {
-                            host.imageMenu = nil
-                            shareURL = url
-                        } label: {
-                            Image(systemName:"square.and.arrow.up")
-                                .font(.system(size:19,weight:.semibold))
-                                .foregroundStyle(Color.ink)
-                                .frame(width:46,height:46)
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-
-                        Rectangle().fill(Color.faint).frame(width:1,height:22)
-
-                        Button {
-                            host.imageMenu = nil
-                            if let files = URL(string:"shareddocuments://" + url.path.addingPercentEncoding(withAllowedCharacters:.urlPathAllowed)!) {
-                                UIApplication.shared.open(files)
-                            }
-                        } label: {
-                            Image(systemName:"folder")
-                                .font(.system(size:19,weight:.semibold))
-                                .foregroundStyle(Color.ink)
-                                .frame(width:46,height:46)
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(.horizontal,14)
-                    .padding(.vertical,6)
-                    .background(.ultraThinMaterial,in:Capsule())
-                    .overlay(Capsule().strokeBorder(Color.faint,lineWidth:1))
-                    .shadow(color:.black.opacity(0.2),radius:16,y:6)
-                    .padding(.bottom,44)
-                }
-                .transition(.opacity.combined(with:.scale(scale:0.92)))
-            }
+            ImageMenuOverlay(model:model) { url in shareURL = url }
         }
-        .animation(.spring(response:0.24,dampingFraction:0.82),value:host.imageMenu != nil)
-        .sheet(item:Binding(get:{ shareURL.map(SharedFile.init) },set:{ shareURL = $0?.url })) { ShareSheet(url:$0.url) }
     }
     @ViewBuilder private var content: some View {
         if model.showingTrash { TrashList(model:model) }
@@ -1020,7 +1332,7 @@ struct DetailBody: View {
                 HStack(spacing:0) {
                     ZStack {
                         PaperSurface()
-                        if let split = model.splitEntry {
+                        if let split = model.splitEntry, sizeClass != .compact {
                             SplitPanes(model:model,split:split).ignoresSafeArea(edges:.bottom)
                         } else {
                             VStack(spacing:0) {
@@ -1028,14 +1340,13 @@ struct DetailBody: View {
                                 ZStack {
                                     DocumentKernel.shared.primaryView(for: file, model: model, pdfFindSignal: pdfFindSignal)
                                     if isTeachingPad {
-                                        TeachingPencilOverlayView(
+                                        TeachingPencilScrollBridge(
+                                            metrics:EditorHost.shared.scrollMetrics,
                                             pagePath:file.relativePath,
                                             vaultRoot:model.index?.root,
                                             active:pencilActive,
                                             clearSignal:pencilClearSignal,
-                                            scrollTop:host.scrollTop,
-                                            scrollHeight:host.scrollHeight,
-                                            onCanvasScroll:{ y in host.setScrollTop(y) }
+                                            onCanvasScroll:{ y in EditorHost.shared.setScrollTop(y) }
                                         )
                                     }
                                 }
@@ -1064,8 +1375,16 @@ struct DetailBody: View {
         }
         else if let module = model.activeModule, module.kind == .attachments { AttachmentsGrid(model:model,module:module) }
         else if let module = model.activeModule, module.kind == .books { IOSBookLibraryScreen(model:model) }
-        else if let module = model.activeModule, let home = module.home, let file = model.index?.files.first(where: { $0.relativePath == home }), ComponentStore.read(file.url)?.component == .roadmap { EditableRoadmap(model:model,file:file).id(file.id) }
-        else if let module = model.activeModule, let home = module.home, let file = model.index?.files.first(where: { $0.relativePath == home }), ComponentStore.read(file.url)?.component == .workspace { EditableWorkspace(model:model,file:file).id(file.id) }
+        else if let module = model.activeModule,
+                let home = module.home,
+                let file = model.index?.files.first(where: { $0.relativePath == home }),
+                let kind = cachedComponentKind(for:file,model:model) {
+            switch kind {
+            case .roadmap: EditableRoadmap(model:model,file:file).id(file.id)
+            case .workspace: EditableWorkspace(model:model,file:file).id(file.id)
+            case .cardIndex: EditableCardIndex(model:model,file:file).id(file.id)
+            }
+        }
         else if let module = model.activeModule { IOSModuleHomeView(model:model,module:module,sheet:$sheet).id(module.id) }
         else { IOSLauncherView(model:model,sheet:$sheet) }
     }
@@ -1130,7 +1449,7 @@ struct AttachmentPreview: View {
     @State private var quickLookURL: URL?
     var body: some View {
         Group {
-            if let data, file.ext == "pdf" { PDFScreen(data:data,fragment:model.anchor,findSignal:pdfFindSignal,relativePath:file.relativePath,vaultRoot:model.vaultRoot).ignoresSafeArea(edges:.bottom) }
+            if materialized, file.ext == "pdf" { PDFScreen(url:file.url,fragment:model.anchor,findSignal:pdfFindSignal,relativePath:file.relativePath,vaultRoot:model.vaultRoot).ignoresSafeArea(edges:.bottom) }
             else if let data, file.ext == "svg" { SVGScreen(data:data) }
             else if let data, MediaKinds.images.contains(file.ext) {
                 ImageScreen(data:data)
@@ -1166,7 +1485,7 @@ struct AttachmentPreview: View {
             data = nil
             materialized = false
             loadFailed = false
-            if file.ext == "pdf" || file.ext == "svg" || MediaKinds.images.contains(file.ext) {
+            if file.ext == "svg" || MediaKinds.images.contains(file.ext) {
                 do {
                     data = try await ReaderFiles.data(file.url)
                 } catch {
@@ -1268,7 +1587,7 @@ struct DraftTitleField: View {
     @ObservedObject var model: AppModel
     @FocusState private var focused: Bool
     var body: some View {
-        TextField("",text:$model.draftTitle,prompt:Text("New Page").foregroundColor(Color.primary.opacity(0.25)))
+        TextField("",text:$model.draftTitle,prompt:Text(model.localized("新建页面")).foregroundColor(Color.primary.opacity(0.25)))
             .font(.system(size:model.fontSize * 2,weight:.bold)).foregroundStyle(Color.ink)
             .focused($focused).submitLabel(.next)
             .accessibilityIdentifier("draftTitle")
@@ -1284,26 +1603,51 @@ struct SplitPanes: View {
     @ObservedObject var model: AppModel
     let split: VaultEntry
     @State private var dragStart: CGFloat?
+    @State private var dragFraction: CGFloat?
     var body: some View {
         GeometryReader { geometry in
-            let width = geometry.size.width, divider = max(200,min(width - 200,width * model.splitFraction))
-            HStack(spacing:0) {
-                EditorWebView(model:model).environment(\.layoutDirection,.leftToRight)
-                    .frame(width:model.splitOnLeft ? width - divider - 14 : divider)
-                handle(width:width,divider:divider)
-                splitPane.environment(\.layoutDirection,.leftToRight)
+            let width = geometry.size.width
+            if width <= 14 {
+                VStack(spacing:0) {
+                    if model.isDraft { DraftTitleField(model:model) }
+                    EditorWebView(model:model)
+                }
+            } else {
+                let usable = width - 14
+                let minPane = min(200,usable * 0.4)
+                let fraction = dragFraction ?? model.splitFraction
+                let divider = max(minPane,min(usable - minPane,usable * fraction))
+                let primaryWidth = max(0,model.splitOnLeft ? usable - divider : divider)
+                HStack(spacing:0) {
+                    VStack(spacing:0) {
+                        if model.isDraft { DraftTitleField(model:model) }
+                        EditorWebView(model:model)
+                    }
+                    .environment(\.layoutDirection,.leftToRight)
+                    .frame(width:primaryWidth)
+                    handle(width:usable,divider:divider)
+                    splitPane.environment(\.layoutDirection,.leftToRight)
+                }
+                .environment(\.layoutDirection,model.splitOnLeft ? .rightToLeft : .leftToRight)
             }
-            .environment(\.layoutDirection,model.splitOnLeft ? .rightToLeft : .leftToRight)
         }
     }
     private func handle(width: CGFloat, divider: CGFloat) -> some View {
         ZStack { Rectangle().fill(Color.faint).frame(width:1); Capsule().fill(Color.secondary.opacity(0.5)).frame(width:4,height:40) }
             .frame(width:14).frame(maxHeight:.infinity).contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance:2,coordinateSpace:.global).onChanged { drag in
+                guard width > 0 else { return }
                 let origin = dragStart ?? divider; dragStart = origin
-                model.splitFraction = min(max((origin + drag.translation.width) / width,0.2),0.8)
-            }.onEnded { _ in dragStart = nil })
-            .onTapGesture(count:2) { model.splitFraction = 0.5 }
+                dragFraction = min(max((origin + drag.translation.width) / width,0.2),0.8)
+            }.onEnded { _ in
+                if let final = dragFraction { model.splitFraction = final }
+                dragStart = nil
+                dragFraction = nil
+            })
+            .onTapGesture(count:2) {
+                dragFraction = nil
+                model.splitFraction = 0.5
+            }
             .accessibilityIdentifier("splitDivider")
     }
     private var splitPane: some View {
@@ -1327,17 +1671,35 @@ struct ShareSheet: UIViewControllerRepresentable {
 }
 
 enum ICloudDownloader {
-    static func start(root: URL, refresh: @escaping @MainActor () -> Void) {
-        DispatchQueue.global(qos:.utility).async {
+    @MainActor private static var activeTask: Task<Void, Never>?
+
+    @MainActor static func start(root: URL, refresh: @escaping @MainActor () -> Void) {
+        activeTask?.cancel()
+        activeTask = Task.detached(priority:.utility) {
             var last = -1, quiet = 0
-            while quiet < 60 {
+            while quiet < 60, !Task.isCancelled {
                 let waiting = requestMissing(root:root)
                 PerfLog.mark("iCloud pages still downloading: \(waiting)")
-                if waiting != last { if last >= 0 { DispatchQueue.main.async { refresh() } }; last = waiting; quiet = 0 } else { quiet += 1 }
+                if waiting != last {
+                    if last >= 0 { await MainActor.run { refresh() } }
+                    last = waiting
+                    quiet = 0
+                } else {
+                    quiet += 1
+                }
                 if waiting == 0 { return }
-                Thread.sleep(forTimeInterval:5)
+                do {
+                    try await Task.sleep(for:.seconds(5))
+                } catch {
+                    return
+                }
             }
         }
+    }
+
+    @MainActor static func stop() {
+        activeTask?.cancel()
+        activeTask = nil
     }
     private static func requestMissing(root: URL) -> Int {
         let manager = FileManager.default

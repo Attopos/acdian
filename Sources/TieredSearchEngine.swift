@@ -181,18 +181,11 @@ final class TieredSearchEngine: @unchecked Sendable {
         var accessSequence: UInt64
     }
 
-    private struct PreparedChapter {
-        let index: Int
-        let href: String
-        let title: String
-        let body: String
-        let foldedTitle: String
-        let foldedBody: String
-    }
-
     private let maxHotChapters: Int
     private let maxHotVaultDocs: Int
+    private let vaultFTSActive = false
     private let hotLock = NSLock()
+    private let epochLock = NSLock()
     private let dbLock = NSRecursiveLock()
     private let indexQueue = DispatchQueue(label: "acdian.tiered.search.index", qos: .utility)
 
@@ -243,7 +236,8 @@ final class TieredSearchEngine: @unchecked Sendable {
         execSQL("PRAGMA synchronous=NORMAL;")
         execSQL("PRAGMA temp_store=MEMORY;")
         execSQL("PRAGMA busy_timeout=5000;")
-        if tableExistsLocked("chapter_fts") && !tableHasColumnLocked(table: "chapter_fts", column: "folded_body") {
+        if (tableExistsLocked("chapter_fts") && !tableHasColumnLocked(table: "chapter_fts", column: "folded_body"))
+            || (tableExistsLocked("chapter_meta") && !tableHasColumnLocked(table: "chapter_meta", column: "folded_body")) {
             execSQL("DROP TABLE IF EXISTS chapter_fts;")
             execSQL("DROP TABLE IF EXISTS chapter_meta;")
             execSQL("DROP TABLE IF EXISTS indexed_books;")
@@ -265,6 +259,9 @@ final class TieredSearchEngine: @unchecked Sendable {
               chapter_index INTEGER NOT NULL,
               chapter_href TEXT NOT NULL,
               chapter_title TEXT NOT NULL,
+              raw_body TEXT NOT NULL,
+              folded_title TEXT NOT NULL,
+              folded_body TEXT NOT NULL,
               PRIMARY KEY (book_id, chapter_index)
             );
             """)
@@ -318,9 +315,9 @@ final class TieredSearchEngine: @unchecked Sendable {
         return false
     }
 
-    private func execSQL(_ sql: String) {
-        guard let db else { return }
-        sqlite3_exec(db, sql, nil, nil, nil)
+    @discardableResult private func execSQL(_ sql: String) -> Bool {
+        guard let db else { return false }
+        return sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK
     }
 
     private static func fold(_ text: String) -> String {
@@ -401,8 +398,19 @@ final class TieredSearchEngine: @unchecked Sendable {
         return queryChapters(bookID: nil, query: trimmed, limit: limit)
     }
 
+    private func currentBookEpoch(for bookID: String) -> UInt64 {
+        epochLock.lock()
+        let epoch = bookEpochs[bookID, default: 0]
+        epochLock.unlock()
+        return epoch
+    }
+
     func removeBook(bookID: String) {
         guard !bookID.isEmpty else { return }
+        epochLock.lock()
+        bookEpochs[bookID, default: 0] &+= 1
+        epochLock.unlock()
+
         hotLock.lock()
         let keys = hotChapters.keys.filter { $0.bookID == bookID }
         for key in keys {
@@ -412,164 +420,213 @@ final class TieredSearchEngine: @unchecked Sendable {
 
         dbLock.lock()
         defer { dbLock.unlock() }
-        bookEpochs[bookID, default: 0] &+= 1
         guard db != nil else { return }
-        execSQL("BEGIN IMMEDIATE TRANSACTION;")
-        deleteBookRowsLocked(bookID: bookID)
-        execSQL("COMMIT;")
+        guard execSQL("BEGIN IMMEDIATE TRANSACTION;") else { return }
+        if deleteBookRowsLocked(bookID: bookID) {
+            if !execSQL("COMMIT;") { _ = execSQL("ROLLBACK;") }
+        } else {
+            _ = execSQL("ROLLBACK;")
+        }
     }
 
     func updateVaultDocument(docID: String, title: String, body: String) {
         guard !docID.isEmpty else { return }
-        let foldedTitle = Self.fold(title)
-        let folded = Self.fold(body)
-        hotLock.lock()
-        accessCounter &+= 1
-        hotVaultDocs[docID] = HotVaultEntry(
-            docID: docID,
-            title: title,
-            body: body,
-            foldedBody: folded,
-            accessSequence: accessCounter
-        )
-        while hotVaultDocs.count > maxHotVaultDocs {
-            if let oldest = hotVaultDocs.min(by: { $0.value.accessSequence < $1.value.accessSequence })?.key {
-                hotVaultDocs.removeValue(forKey: oldest)
+        indexQueue.async { [weak self] in
+            guard let self else { return }
+            let foldedTitle = Self.fold(title)
+            let folded = Self.fold(body)
+            self.hotLock.lock()
+            self.accessCounter &+= 1
+            self.hotVaultDocs[docID] = HotVaultEntry(
+                docID: docID,
+                title: title,
+                body: body,
+                foldedBody: folded,
+                accessSequence: self.accessCounter
+            )
+            while self.hotVaultDocs.count > self.maxHotVaultDocs {
+                if let oldest = self.hotVaultDocs.min(by: { $0.value.accessSequence < $1.value.accessSequence })?.key {
+                    self.hotVaultDocs.removeValue(forKey: oldest)
+                } else {
+                    break
+                }
+            }
+            self.hotLock.unlock()
+
+            guard self.vaultFTSActive else { return }
+            self.dbLock.lock()
+            defer { self.dbLock.unlock() }
+            guard let db = self.db else { return }
+            guard self.execSQL("BEGIN IMMEDIATE TRANSACTION;") else { return }
+            var ok = true
+            var delStmt: OpaquePointer?
+            if sqlite3_prepare_v2(db, "DELETE FROM vault_fts WHERE doc_id = ?;", -1, &delStmt, nil) == SQLITE_OK {
+                sqlite3_bind_text(delStmt, 1, docID, -1, sqliteTransient)
+                if sqlite3_step(delStmt) != SQLITE_DONE { ok = false }
             } else {
-                break
+                ok = false
+            }
+            sqlite3_finalize(delStmt)
+
+            if ok {
+                var insStmt: OpaquePointer?
+                if sqlite3_prepare_v2(db, "INSERT INTO vault_fts(doc_id, raw_title, raw_body, folded_title, folded_body) VALUES (?, ?, ?, ?, ?);", -1, &insStmt, nil) == SQLITE_OK {
+                    sqlite3_bind_text(insStmt, 1, docID, -1, sqliteTransient)
+                    sqlite3_bind_text(insStmt, 2, title, -1, sqliteTransient)
+                    sqlite3_bind_text(insStmt, 3, body, -1, sqliteTransient)
+                    sqlite3_bind_text(insStmt, 4, foldedTitle, -1, sqliteTransient)
+                    sqlite3_bind_text(insStmt, 5, folded, -1, sqliteTransient)
+                    if sqlite3_step(insStmt) != SQLITE_DONE { ok = false }
+                } else {
+                    ok = false
+                }
+                sqlite3_finalize(insStmt)
+            }
+            if ok {
+                if !self.execSQL("COMMIT;") { _ = self.execSQL("ROLLBACK;") }
+            } else {
+                _ = self.execSQL("ROLLBACK;")
             }
         }
-        hotLock.unlock()
-
-        dbLock.lock()
-        defer { dbLock.unlock() }
-        guard let db else { return }
-        execSQL("BEGIN IMMEDIATE TRANSACTION;")
-        var delStmt: OpaquePointer?
-        if sqlite3_prepare_v2(db, "DELETE FROM vault_fts WHERE doc_id = ?;", -1, &delStmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(delStmt, 1, docID, -1, sqliteTransient)
-            sqlite3_step(delStmt)
-        }
-        sqlite3_finalize(delStmt)
-
-        var insStmt: OpaquePointer?
-        if sqlite3_prepare_v2(db, "INSERT INTO vault_fts(doc_id, raw_title, raw_body, folded_title, folded_body) VALUES (?, ?, ?, ?, ?);", -1, &insStmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(insStmt, 1, docID, -1, sqliteTransient)
-            sqlite3_bind_text(insStmt, 2, title, -1, sqliteTransient)
-            sqlite3_bind_text(insStmt, 3, body, -1, sqliteTransient)
-            sqlite3_bind_text(insStmt, 4, foldedTitle, -1, sqliteTransient)
-            sqlite3_bind_text(insStmt, 5, folded, -1, sqliteTransient)
-            sqlite3_step(insStmt)
-        }
-        sqlite3_finalize(insStmt)
-        execSQL("COMMIT;")
     }
 
     func removeVaultDocument(docID: String) {
         guard !docID.isEmpty else { return }
-        hotLock.lock()
-        hotVaultDocs.removeValue(forKey: docID)
-        hotLock.unlock()
+        indexQueue.async { [weak self] in
+            guard let self else { return }
+            self.hotLock.lock()
+            self.hotVaultDocs.removeValue(forKey: docID)
+            self.hotLock.unlock()
 
-        dbLock.lock()
-        defer { dbLock.unlock() }
-        guard let db else { return }
-        var stmt: OpaquePointer?
-        if sqlite3_prepare_v2(db, "DELETE FROM vault_fts WHERE doc_id = ?;", -1, &stmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(stmt, 1, docID, -1, sqliteTransient)
-            sqlite3_step(stmt)
+            guard self.vaultFTSActive else { return }
+            self.dbLock.lock()
+            defer { self.dbLock.unlock() }
+            guard let db = self.db else { return }
+            var stmt: OpaquePointer?
+            if sqlite3_prepare_v2(db, "DELETE FROM vault_fts WHERE doc_id = ?;", -1, &stmt, nil) == SQLITE_OK {
+                sqlite3_bind_text(stmt, 1, docID, -1, sqliteTransient)
+                sqlite3_step(stmt)
+            }
+            sqlite3_finalize(stmt)
         }
-        sqlite3_finalize(stmt)
     }
 
     func renameVaultDocument(from oldID: String, to newID: String) {
         guard !oldID.isEmpty, !newID.isEmpty, oldID != newID else { return }
-        hotLock.lock()
-        if let existing = hotVaultDocs.removeValue(forKey: oldID) {
-            accessCounter &+= 1
-            hotVaultDocs[newID] = HotVaultEntry(
-                docID: newID,
-                title: existing.title,
-                body: existing.body,
-                foldedBody: existing.foldedBody,
-                accessSequence: accessCounter
-            )
-        }
-        hotLock.unlock()
+        indexQueue.async { [weak self] in
+            guard let self else { return }
+            self.hotLock.lock()
+            if let existing = self.hotVaultDocs.removeValue(forKey: oldID) {
+                self.accessCounter &+= 1
+                self.hotVaultDocs[newID] = HotVaultEntry(
+                    docID: newID,
+                    title: existing.title,
+                    body: existing.body,
+                    foldedBody: existing.foldedBody,
+                    accessSequence: self.accessCounter
+                )
+            }
+            self.hotLock.unlock()
 
-        dbLock.lock()
-        defer { dbLock.unlock() }
-        guard let db else { return }
-        var stmt: OpaquePointer?
-        if sqlite3_prepare_v2(db, "UPDATE vault_fts SET doc_id = ? WHERE doc_id = ?;", -1, &stmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(stmt, 1, newID, -1, sqliteTransient)
-            sqlite3_bind_text(stmt, 2, oldID, -1, sqliteTransient)
-            sqlite3_step(stmt)
+            guard self.vaultFTSActive else { return }
+            self.dbLock.lock()
+            defer { self.dbLock.unlock() }
+            guard let db = self.db else { return }
+            var stmt: OpaquePointer?
+            if sqlite3_prepare_v2(db, "UPDATE vault_fts SET doc_id = ? WHERE doc_id = ?;", -1, &stmt, nil) == SQLITE_OK {
+                sqlite3_bind_text(stmt, 1, newID, -1, sqliteTransient)
+                sqlite3_bind_text(stmt, 2, oldID, -1, sqliteTransient)
+                sqlite3_step(stmt)
+            }
+            sqlite3_finalize(stmt)
         }
-        sqlite3_finalize(stmt)
     }
 
     private func performIndexBookIfNeeded(_ input: TieredBookInput) {
+        let startEpoch = currentBookEpoch(for: input.bookID)
+
         dbLock.lock()
-        let startEpoch = bookEpochs[input.bookID, default: 0]
-        let existingStamp = storedStampLocked(for: input.bookID)
+        let hasDB = db != nil
+        let upToDate = hasDB && storedStampLocked(for: input.bookID) == input.stamp
         dbLock.unlock()
-        if existingStamp == input.stamp {
-            return
+        guard hasDB, !upToDate else { return }
+
+        struct PreparedChapter {
+            let index: Int
+            let href: String
+            let title: String
+            let plain: String
+            let foldedTitle: String
+            let foldedBody: String
         }
 
         var prepared: [PreparedChapter] = []
         prepared.reserveCapacity(input.chapters.count)
         for ch in input.chapters {
-            let plain: String
-            if let data = input.loadChapterHTML(ch.index) {
-                plain = HTMLTextExtractor.plainText(from: data)
-            } else {
-                plain = ""
+            guard currentBookEpoch(for: input.bookID) == startEpoch else { return }
+            let chapter: PreparedChapter = autoreleasepool {
+                let plain: String
+                if let data = input.loadChapterHTML(ch.index) {
+                    plain = HTMLTextExtractor.plainText(from: data)
+                } else {
+                    plain = ""
+                }
+                return PreparedChapter(
+                    index: ch.index,
+                    href: ch.href,
+                    title: ch.title,
+                    plain: plain,
+                    foldedTitle: Self.fold(ch.title),
+                    foldedBody: Self.fold(plain)
+                )
             }
-            prepared.append(PreparedChapter(
-                index: ch.index,
-                href: ch.href,
-                title: ch.title,
-                body: plain,
-                foldedTitle: Self.fold(ch.title),
-                foldedBody: Self.fold(plain)
-            ))
+            guard currentBookEpoch(for: input.bookID) == startEpoch else { return }
+            prepared.append(chapter)
         }
+
+        guard currentBookEpoch(for: input.bookID) == startEpoch else { return }
 
         dbLock.lock()
         defer { dbLock.unlock() }
         guard let db else { return }
-        if bookEpochs[input.bookID, default: 0] != startEpoch {
-            return
-        }
-        if let currentStamp = storedStampLocked(for: input.bookID), currentStamp == input.stamp {
+        guard currentBookEpoch(for: input.bookID) == startEpoch else { return }
+        if storedStampLocked(for: input.bookID) == input.stamp {
             return
         }
 
-        execSQL("BEGIN IMMEDIATE TRANSACTION;")
-        deleteBookRowsLocked(bookID: input.bookID)
+        guard execSQL("BEGIN IMMEDIATE TRANSACTION;") else { return }
+        guard deleteBookRowsLocked(bookID: input.bookID) else {
+            _ = execSQL("ROLLBACK;")
+            return
+        }
 
         var metaStmt: OpaquePointer?
         var ftsStmt: OpaquePointer?
-        let metaSQL = "INSERT INTO chapter_meta(book_id, chapter_index, chapter_href, chapter_title) VALUES (?, ?, ?, ?);"
+        let metaSQL = "INSERT INTO chapter_meta(book_id, chapter_index, chapter_href, chapter_title, raw_body, folded_title, folded_body) VALUES (?, ?, ?, ?, ?, ?, ?);"
         let ftsSQL = "INSERT INTO chapter_fts(book_id, chapter_index, chapter_href, chapter_title, raw_body, folded_title, folded_body) VALUES (?, ?, ?, ?, ?, ?, ?);"
         guard sqlite3_prepare_v2(db, metaSQL, -1, &metaStmt, nil) == SQLITE_OK,
               sqlite3_prepare_v2(db, ftsSQL, -1, &ftsStmt, nil) == SQLITE_OK else {
             sqlite3_finalize(metaStmt)
             sqlite3_finalize(ftsStmt)
-            execSQL("ROLLBACK;")
+            _ = execSQL("ROLLBACK;")
             return
         }
 
         var ok = true
         for ch in prepared {
+            if currentBookEpoch(for: input.bookID) != startEpoch {
+                ok = false
+                break
+            }
             sqlite3_reset(metaStmt)
             sqlite3_clear_bindings(metaStmt)
             sqlite3_bind_text(metaStmt, 1, input.bookID, -1, sqliteTransient)
             sqlite3_bind_int(metaStmt, 2, Int32(ch.index))
             sqlite3_bind_text(metaStmt, 3, ch.href, -1, sqliteTransient)
             sqlite3_bind_text(metaStmt, 4, ch.title, -1, sqliteTransient)
+            sqlite3_bind_text(metaStmt, 5, ch.plain, -1, sqliteTransient)
+            sqlite3_bind_text(metaStmt, 6, ch.foldedTitle, -1, sqliteTransient)
+            sqlite3_bind_text(metaStmt, 7, ch.foldedBody, -1, sqliteTransient)
             if sqlite3_step(metaStmt) != SQLITE_DONE {
                 ok = false
                 break
@@ -581,7 +638,7 @@ final class TieredSearchEngine: @unchecked Sendable {
             sqlite3_bind_int(ftsStmt, 2, Int32(ch.index))
             sqlite3_bind_text(ftsStmt, 3, ch.href, -1, sqliteTransient)
             sqlite3_bind_text(ftsStmt, 4, ch.title, -1, sqliteTransient)
-            sqlite3_bind_text(ftsStmt, 5, ch.body, -1, sqliteTransient)
+            sqlite3_bind_text(ftsStmt, 5, ch.plain, -1, sqliteTransient)
             sqlite3_bind_text(ftsStmt, 6, ch.foldedTitle, -1, sqliteTransient)
             sqlite3_bind_text(ftsStmt, 7, ch.foldedBody, -1, sqliteTransient)
             if sqlite3_step(ftsStmt) != SQLITE_DONE {
@@ -592,8 +649,8 @@ final class TieredSearchEngine: @unchecked Sendable {
         sqlite3_finalize(metaStmt)
         sqlite3_finalize(ftsStmt)
 
-        guard ok else {
-            execSQL("ROLLBACK;")
+        guard ok, currentBookEpoch(for: input.bookID) == startEpoch else {
+            _ = execSQL("ROLLBACK;")
             return
         }
 
@@ -602,7 +659,7 @@ final class TieredSearchEngine: @unchecked Sendable {
         if sqlite3_prepare_v2(db, bookSQL, -1, &bookStmt, nil) == SQLITE_OK {
             sqlite3_bind_text(bookStmt, 1, input.bookID, -1, sqliteTransient)
             sqlite3_bind_text(bookStmt, 2, input.stamp, -1, sqliteTransient)
-            sqlite3_bind_int(bookStmt, 3, Int32(prepared.count))
+            sqlite3_bind_int(bookStmt, 3, Int32(input.chapters.count))
             sqlite3_bind_double(bookStmt, 4, Date().timeIntervalSince1970)
             if sqlite3_step(bookStmt) != SQLITE_DONE {
                 ok = false
@@ -612,10 +669,10 @@ final class TieredSearchEngine: @unchecked Sendable {
         }
         sqlite3_finalize(bookStmt)
 
-        if ok {
-            execSQL("COMMIT;")
+        if ok, currentBookEpoch(for: input.bookID) == startEpoch {
+            if !execSQL("COMMIT;") { _ = execSQL("ROLLBACK;") }
         } else {
-            execSQL("ROLLBACK;")
+            _ = execSQL("ROLLBACK;")
         }
     }
 
@@ -639,8 +696,8 @@ final class TieredSearchEngine: @unchecked Sendable {
         return String(cString: ptr)
     }
 
-    private func deleteBookRowsLocked(bookID: String) {
-        guard let db else { return }
+    @discardableResult private func deleteBookRowsLocked(bookID: String) -> Bool {
+        guard let db else { return false }
         let statements = [
             "DELETE FROM indexed_books WHERE book_id = ?;",
             "DELETE FROM chapter_meta WHERE book_id = ?;",
@@ -648,12 +705,16 @@ final class TieredSearchEngine: @unchecked Sendable {
         ]
         for sql in statements {
             var stmt: OpaquePointer?
-            if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
-                sqlite3_bind_text(stmt, 1, bookID, -1, sqliteTransient)
-                sqlite3_step(stmt)
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+                sqlite3_finalize(stmt)
+                return false
             }
+            sqlite3_bind_text(stmt, 1, bookID, -1, sqliteTransient)
+            let stepResult = sqlite3_step(stmt)
             sqlite3_finalize(stmt)
+            if stepResult != SQLITE_DONE { return false }
         }
+        return true
     }
 
     private func queryChapters(bookID: String?, query: String, limit: Int) -> [EPUBSearchHit] {
@@ -674,9 +735,11 @@ final class TieredSearchEngine: @unchecked Sendable {
             if $0.key.bookID != $1.key.bookID { return $0.accessSequence > $1.accessSequence }
             return $0.key.chapterIndex < $1.key.chapterIndex
         }
+        let maxPerChapter = bookID == nil ? 1 : 20
         for entry in sortedHot {
             if bookID == nil && hits.count >= limit { break }
-            if let hit = buildHit(
+            let chapterLimit = bookID == nil ? min(maxPerChapter, limit - hits.count) : min(maxPerChapter, limit)
+            let matched = buildHits(
                 bookID: entry.key.bookID,
                 chapterIndex: entry.key.chapterIndex,
                 chapterHref: entry.chapterHref,
@@ -685,10 +748,10 @@ final class TieredSearchEngine: @unchecked Sendable {
                 foldedBody: entry.foldedText,
                 foldedTitle: entry.foldedTitle,
                 rawQuery: query,
-                foldedQuery: foldedQuery
-            ) {
-                hits.append(hit)
-            }
+                foldedQuery: foldedQuery,
+                maxPerChapter: chapterLimit
+            )
+            hits.append(contentsOf: matched)
         }
 
         if bookID != nil {
@@ -755,9 +818,9 @@ final class TieredSearchEngine: @unchecked Sendable {
             let pattern = "%\(Self.escapeLike(foldedQuery))%"
             let sql: String
             if bookID != nil {
-                sql = "SELECT book_id, chapter_index, chapter_href, chapter_title, raw_body, folded_title, folded_body FROM chapter_fts WHERE book_id = ? AND (folded_body LIKE ? ESCAPE '\\' OR folded_title LIKE ? ESCAPE '\\') ORDER BY chapter_index ASC LIMIT ?;"
+                sql = "SELECT book_id, chapter_index, chapter_href, chapter_title, raw_body, folded_title, folded_body FROM chapter_meta WHERE book_id = ? AND (folded_body LIKE ? ESCAPE '\\' OR folded_title LIKE ? ESCAPE '\\') ORDER BY chapter_index ASC LIMIT ?;"
             } else {
-                sql = "SELECT book_id, chapter_index, chapter_href, chapter_title, raw_body, folded_title, folded_body FROM chapter_fts WHERE (folded_body LIKE ? ESCAPE '\\' OR folded_title LIKE ? ESCAPE '\\') LIMIT ?;"
+                sql = "SELECT book_id, chapter_index, chapter_href, chapter_title, raw_body, folded_title, folded_body FROM chapter_meta WHERE (folded_body LIKE ? ESCAPE '\\' OR folded_title LIKE ? ESCAPE '\\') LIMIT ?;"
             }
             guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
             if let bookID {
@@ -793,7 +856,10 @@ final class TieredSearchEngine: @unchecked Sendable {
             let body = String(cString: bodyPtr)
             let foldedTitle = String(cString: fTitlePtr)
             let foldedBody = String(cString: fBodyPtr)
-            if let hit = buildHit(
+            let remaining = limit - results.count
+            if remaining <= 0 { break }
+            let maxPerChapter = bookID == nil ? 1 : 20
+            let chapterHits = buildHits(
                 bookID: rowBookID,
                 chapterIndex: chIndex,
                 chapterHref: chHref,
@@ -802,9 +868,11 @@ final class TieredSearchEngine: @unchecked Sendable {
                 foldedBody: foldedBody,
                 foldedTitle: foldedTitle,
                 rawQuery: query,
-                foldedQuery: foldedQuery
-            ) {
-                results.append(hit)
+                foldedQuery: foldedQuery,
+                maxPerChapter: min(maxPerChapter, remaining)
+            )
+            if !chapterHits.isEmpty {
+                results.append(contentsOf: chapterHits)
                 if results.count >= limit {
                     break
                 }
@@ -813,7 +881,7 @@ final class TieredSearchEngine: @unchecked Sendable {
         return results
     }
 
-    private func buildHit(
+    private func buildHits(
         bookID: String,
         chapterIndex: Int,
         chapterHref: String,
@@ -822,32 +890,57 @@ final class TieredSearchEngine: @unchecked Sendable {
         foldedBody: String?,
         foldedTitle: String?,
         rawQuery: String,
-        foldedQuery: String
-    ) -> EPUBSearchHit? {
-        if let range = body.range(of: rawQuery, options: [.caseInsensitive, .diacriticInsensitive])
-            ?? body.range(of: foldedQuery, options: [.caseInsensitive, .diacriticInsensitive]) {
-            return makeHit(
+        foldedQuery: String,
+        maxPerChapter: Int = 20
+    ) -> [EPUBSearchHit] {
+        guard maxPerChapter > 0 else { return [] }
+        var hits: [EPUBSearchHit] = []
+        var searchStart = body.startIndex
+        while searchStart < body.endIndex && hits.count < maxPerChapter {
+            let searchRange = searchStart..<body.endIndex
+            let found = body.range(of: rawQuery, options: [.caseInsensitive, .diacriticInsensitive], range: searchRange)
+                ?? body.range(of: foldedQuery, options: [.caseInsensitive, .diacriticInsensitive], range: searchRange)
+            guard let range = found else { break }
+            hits.append(makeHit(
                 bookID: bookID,
                 chapterIndex: chapterIndex,
                 chapterHref: chapterHref,
                 chapterTitle: chapterTitle,
                 body: body,
                 matchRange: range
-            )
+            ))
+            if range.upperBound > searchStart {
+                searchStart = range.upperBound
+            } else {
+                searchStart = body.index(after: searchStart)
+            }
+        }
+        if !hits.isEmpty {
+            return hits
         }
         if let foldedBody, foldedBody.contains(foldedQuery) {
-            if let fallbackRange = body.range(of: rawQuery, options: [.caseInsensitive]) {
-                return makeHit(
+            var fallbackStart = body.startIndex
+            while fallbackStart < body.endIndex && hits.count < maxPerChapter {
+                guard let fallbackRange = body.range(of: rawQuery, options: [.caseInsensitive], range: fallbackStart..<body.endIndex) else { break }
+                hits.append(makeHit(
                     bookID: bookID,
                     chapterIndex: chapterIndex,
                     chapterHref: chapterHref,
                     chapterTitle: chapterTitle,
                     body: body,
                     matchRange: fallbackRange
-                )
+                ))
+                if fallbackRange.upperBound > fallbackStart {
+                    fallbackStart = fallbackRange.upperBound
+                } else {
+                    fallbackStart = body.index(after: fallbackStart)
+                }
+            }
+            if !hits.isEmpty {
+                return hits
             }
             let titleOrPrefix = String(body.prefix(rawQuery.count))
-            return EPUBSearchHit(
+            return [EPUBSearchHit(
                 id: "\(bookID)#\(chapterIndex):0",
                 bookID: bookID,
                 chapterIndex: chapterIndex,
@@ -857,12 +950,12 @@ final class TieredSearchEngine: @unchecked Sendable {
                 matchPrefix: "",
                 matchQuote: titleOrPrefix.isEmpty ? rawQuery : titleOrPrefix,
                 snippet: String(body.prefix(96))
-            )
+            )]
         }
         let titleMatched = foldedTitle?.contains(foldedQuery) ?? (chapterTitle.range(of: rawQuery, options: [.caseInsensitive, .diacriticInsensitive]) != nil)
         if titleMatched {
             let preview = body.isEmpty ? chapterTitle : String(body.prefix(96))
-            return EPUBSearchHit(
+            return [EPUBSearchHit(
                 id: "\(bookID)#\(chapterIndex):0",
                 bookID: bookID,
                 chapterIndex: chapterIndex,
@@ -872,9 +965,9 @@ final class TieredSearchEngine: @unchecked Sendable {
                 matchPrefix: "",
                 matchQuote: chapterTitle.isEmpty ? rawQuery : chapterTitle,
                 snippet: preview
-            )
+            )]
         }
-        return nil
+        return []
     }
 
     private func makeHit(

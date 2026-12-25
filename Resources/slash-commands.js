@@ -1,7 +1,7 @@
 import { StateEffect, StateField, Prec, Facet } from '@codemirror/state';
 import { EditorView, keymap, showTooltip } from '@codemirror/view';
 import { isolateHistory } from '@codemirror/commands';
-import { setBlock } from './format-toolbar.js';
+import { blockSpec } from './format-toolbar.js';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { editorLanguage, uiMessages } from './ui-language.js';
 
@@ -118,18 +118,39 @@ function insertDivider(view,menu) {
 
 function applyInline(view,menu,command,size) {
   const {state}=view,space=/[ \u3000]/.test(state.doc.sliceString(menu.slash-1,menu.slash))?1:0;
-  view.dispatch({changes:{from:menu.slash-space,to:menu.to},selection:{anchor:menu.slash-space},effects:closeMenu.of(null),userEvent:'delete.slash-command'});
-  if(!command.table&&!command.divider&&!command.action&&!command.special){setBlock(command.id)(view);view.focus();return true;}
-  const line=view.state.doc.lineAt(view.state.selection.main.head);
-  if(command.table||command.divider) {
-    view.dispatch({changes:{from:line.to,insert:'\n'},selection:{anchor:line.to+1},userEvent:'input.slash-command'});
-    const below={from:line.to+1,to:line.to+1,indent:'',open:true};
-    return command.table?insertTable(view,below,size?.rows||3,size?.columns||3):insertDivider(view,below);
+  const cutFrom=menu.slash-space,cutTo=menu.to,line=state.doc.lineAt(cutTo);
+  if(!command.table&&!command.divider&&!command.action&&!command.special) {
+    const cutTr=state.update({changes:{from:cutFrom,to:cutTo},selection:{anchor:cutFrom}});
+    const spec=blockSpec(cutTr.state,command.id);
+    if(spec) {
+      const changes=cutTr.changes.compose(cutTr.state.changes(spec.changes));
+      view.dispatch({changes,selection:spec.selection,effects:closeMenu.of(null),annotations:isolateHistory.of('full'),userEvent:'input.slash-command',scrollIntoView:true});
+    } else {
+      view.dispatch({changes:cutTr.changes,selection:cutTr.selection,effects:closeMenu.of(null),annotations:isolateHistory.of('full'),userEvent:'delete.slash-command',scrollIntoView:true});
+    }
+    view.focus();return true;
   }
-  if(command.action){view.dispatch({changes:{from:line.to,insert:'\n\n'},selection:{anchor:line.to+2},userEvent:'input.slash-command'});view.focus();view.state.facet(slashActions)[command.action]?.(view);return true;}
-  const insert='\n\n'+command.insert;
-  view.dispatch({changes:{from:line.to,insert},selection:{anchor:line.to+2+(command.caret??command.insert.length)},annotations:isolateHistory.of('full'),userEvent:'input.slash-command'});
-  view.focus();return true;
+  const trailing=line.text.slice(cutTo-line.from);
+  let tailInsert,anchorOffset;
+  if(command.table) {
+    const below=line.number<state.doc.lines&&state.doc.line(line.number+1).text.trim()?'\n':'';
+    tailInsert='\n\n'+tableSource(size?.rows||3,size?.columns||3)+below;
+    anchorOffset=4;
+  } else if(command.divider) {
+    tailInsert='\n\n--- \n';
+    anchorOffset=7;
+  } else if(command.action) {
+    tailInsert='\n\n';
+    anchorOffset=2;
+  } else {
+    tailInsert='\n\n'+command.insert;
+    anchorOffset=2+(command.caret??command.insert.length);
+  }
+  const changes=trailing?[{from:cutFrom,to:cutTo},{from:line.to,insert:tailInsert}]:[{from:cutFrom,to:cutTo,insert:tailInsert}];
+  view.dispatch({changes,selection:{anchor:cutFrom+trailing.length+anchorOffset},effects:closeMenu.of(null),annotations:isolateHistory.of('full'),userEvent:'input.slash-command',scrollIntoView:true});
+  view.focus();
+  if(command.action)view.state.facet(slashActions)[command.action]?.(view);
+  return true;
 }
 
 function applyCommand(view,id,size) {
@@ -246,7 +267,12 @@ export function slashCommands(actions={}) {return [
     {key:'Escape',run(view){if(!view.state.field(menuState).open)return false;view.dispatch({effects:closeMenu.of(null)});return true;}}
   ])),
   EditorView.domEventHandlers({
-    blur(_event,view){if(view.state.field(menuState).open)view.dispatch({effects:closeMenu.of(null)});},
+    blur(_event,view){
+      const current=view.state.field(menuState),effects=[];
+      if(current.open)effects.push(closeMenu.of(null));
+      if(current.composing)effects.push(composing.of(false));
+      if(effects.length)view.dispatch({effects});
+    },
     compositionstart(_event,view){view.dispatch({effects:composing.of(true)});},
     compositionend(_event,view){view.dispatch({effects:composing.of(false)});}
   })

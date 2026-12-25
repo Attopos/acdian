@@ -124,6 +124,7 @@ struct PaletteOverlay<Content: View>: View {
                 .opacity(appeared ? 1 : 0)
                 .offset(y:appeared ? 0 : -8)
                 .padding(.top,84)
+                .padding(.bottom,24)
                 .frame(maxWidth:.infinity,alignment:.top)
         }
         .onAppear { withAnimation(ACMotion.overlay) { appeared = true } }
@@ -137,6 +138,7 @@ struct QuickJumpView: View {
     @State private var everywhere = true
     @State private var selection = 0
     @State private var results: (titles: [VaultEntry], body: [VaultEntry]) = ([],[])
+    @State private var jumpTask: Task<Void, Never>?
     @FocusState private var focused: Bool
     private var vaultKey: String { "\(model.indexGeneration)|\(model.searchRevision)" }
     init(text: String = "") { _text = State(initialValue:text) }
@@ -168,31 +170,28 @@ struct QuickJumpView: View {
         }
         .onAppear {
             model.refreshSilently(force:true)
-            results = model.jumpResults(text,everywhere:everywhere || model.activeModule == nil)
+            scheduleJump(immediate:true)
             DispatchQueue.main.async { focused = true }
+        }
+        .onDisappear {
+            jumpTask?.cancel(); jumpTask = nil
         }
         .onChange(of:text) { _,_ in
             selection = 0
-            results = model.jumpResults(text,everywhere:everywhere || model.activeModule == nil)
+            scheduleJump(immediate:false)
         }
         .onChange(of:everywhere) { _,_ in
             selection = 0
-            results = model.jumpResults(text,everywhere:everywhere || model.activeModule == nil)
+            scheduleJump(immediate:true)
         }
         .onChange(of:vaultKey) { _,_ in
-            let next = model.jumpResults(text,everywhere:everywhere || model.activeModule == nil)
-            results = next
-            let count = next.titles.count + next.body.count
-            if selection >= count { selection = max(count - 1,0) }
+            scheduleJump(immediate:true)
         }
         .background(PaletteKeyHandler(
             isActive: model.showingJump,
             onDown: { selection = min(selection + 1,max(all.count - 1,0)) },
             onUp: { selection = max(selection - 1,0) },
-            onReturn: {
-                guard all.indices.contains(selection) else { return }
-                open(all[selection],split:NSEvent.modifierFlags.contains(.option))
-            },
+            onReturn: { openSelected(split:NSEvent.modifierFlags.contains(.option)) },
             onEscape: { close() },
             onTab: model.activeModule != nil ? { everywhere.toggle() } : nil
         ).allowsHitTesting(false))
@@ -201,11 +200,7 @@ struct QuickJumpView: View {
         HStack(spacing:10) {
             Image(systemName:"magnifyingglass").font(.system(size:16)).foregroundStyle(.secondary)
             TextField(model.localized("跳转到页面"),text:$text).textFieldStyle(.plain).font(.system(size:18)).focused($focused)
-                .onSubmit {
-                    let results = model.jumpResults(text,everywhere:everywhere || model.activeModule == nil)
-                    let all = results.titles + results.body
-                    if all.indices.contains(selection) { open(all[selection],split:NSEvent.modifierFlags.contains(.option)) }
-                }
+                .onSubmit { openSelected(split:NSEvent.modifierFlags.contains(.option)) }
                 .onExitCommand { close() }
             if let module = model.activeModule {
                 HStack(spacing:6) {
@@ -215,9 +210,67 @@ struct QuickJumpView: View {
             }
         }.padding(.horizontal,18).frame(height:58)
     }
+    private func scheduleJump(immediate: Bool) {
+        jumpTask?.cancel()
+        let query = text
+        let scopeAll = everywhere || model.activeModule == nil
+        jumpTask = Task { @MainActor in
+            if !immediate {
+                try? await Task.sleep(nanoseconds:60_000_000)
+                guard !Task.isCancelled else { return }
+            }
+            guard let index = model.index else { results = ([],[]); return }
+            let scope = scopeAll ? nil : model.activeModule.map { $0.folder + "/" }
+            let hidden = model.modules.filter(\.hidden).map(\.folder)
+            let homes = model.moduleHomes
+            let incoming = model.linkFacts.mapValues(\.incoming)
+            let candidates = index.files.filter { file in
+                guard AppModel.kind(of:file) != nil, !homes.contains(file.relativePath) else { return false }
+                if let scope { return file.relativePath.hasPrefix(scope) }
+                return !hidden.contains(where: { file.relativePath.hasPrefix($0 + "/") })
+            }
+            let trimmed = query.trimmingCharacters(in:.whitespacesAndNewlines)
+            let bodies = trimmed.isEmpty ? [] : model.searchedPages
+            let computed: (titles: [VaultEntry], body: [VaultEntry]) = await Task.detached(priority:.userInitiated) {
+                let needle = AppModel.searchFold(trimmed)
+                func rank(_ a: VaultEntry, _ b: VaultEntry) -> Bool {
+                    let x = incoming[a.relativePath] ?? 0, y = incoming[b.relativePath] ?? 0
+                    return x != y ? x > y : (a.modified ?? .distantPast) > (b.modified ?? .distantPast)
+                }
+                if needle.isEmpty {
+                    let recent = candidates.filter { $0.ext == "md" }.sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
+                    return (Array(recent.prefix(8)),[])
+                }
+                if Task.isCancelled { return ([],[]) }
+                let titles = candidates.filter { AppModel.searchFold(AppModel.editableName($0)).contains(needle) }.sorted(by:rank)
+                let named = Set(titles.map(\.relativePath))
+                let byPath = Dictionary(candidates.compactMap { named.contains($0.relativePath) ? nil : ($0.relativePath,$0) },uniquingKeysWith:{ first,_ in first })
+                var bodyHits: [VaultEntry] = []
+                for (path, content) in bodies {
+                    if Task.isCancelled { return ([],[]) }
+                    guard let entry = byPath[path] else { continue }
+                    if AppModel.searchFold(content).contains(needle) { bodyHits.append(entry) }
+                }
+                bodyHits.sort(by:rank)
+                return (Array(titles.prefix(8)),Array(bodyHits.prefix(6)))
+            }.value
+            guard !Task.isCancelled else { return }
+            results = computed
+            let count = computed.titles.count + computed.body.count
+            if selection >= count { selection = max(count - 1,0) }
+        }
+    }
+    private func openSelected(split: Bool) {
+        let pending = jumpTask
+        Task { @MainActor in
+            await pending?.value
+            let all = results.titles + results.body
+            if all.indices.contains(selection) { open(all[selection],split:split) }
+        }
+    }
     private func open(_ entry: VaultEntry, split: Bool) {
         close()
-        if split { model.openInSplit(entry) } else { model.open(entry) }
+        if split { model.openInSplit(entry) } else { model.splitFocused = false; model.open(entry) }
     }
     private func close() { model.showingJump = false }
 }
@@ -281,6 +334,7 @@ struct VaultSearchView: View {
     @State private var hits: [AppModel.SearchHit] = []
     @State private var selection = 0
     @State private var searchWork: DispatchWorkItem?
+    @State private var openWhenReady = false
     @State private var aiResults: [AISearchResult] = []
     @State private var aiLoading = false
     @State private var aiError: String?
@@ -290,89 +344,97 @@ struct VaultSearchView: View {
     private var vaultKey: String { "\(model.indexGeneration)|\(model.searchRevision)" }
     var body: some View {
         let hasQuery = !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
-        PaletteOverlay(onClose:{ model.showingSearch = false }) {
-            HStack(spacing:10) {
-                Image(systemName:"magnifyingglass").font(.system(size:16)).foregroundStyle(.secondary)
-                TextField(model.localized("搜索全部页面"),text:$text).textFieldStyle(.plain).font(.system(size:18)).focused($focused)
-                    .onSubmit { openSelected() }
-                    .onExitCommand { model.showingSearch = false }
-                Button {
-                    runAISearch()
-                } label: {
-                    HStack(spacing:5) {
-                        if aiLoading {
-                            ProgressView().controlSize(.mini)
-                        } else {
-                            Image(systemName:"sparkles").font(.system(size:11.5,weight:.semibold))
-                        }
-                        Text(model.localized("AI 搜")).font(.system(size:12,weight:.medium))
-                    }
-                    .foregroundStyle(hasQuery ? model.accentColor : .secondary)
-                    .padding(.horizontal,9)
-                    .padding(.vertical,5)
-                    .background(hasQuery ? model.accentColor.opacity(0.12) : Color.wash,in:Capsule())
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .disabled(!hasQuery || aiLoading)
-                .help(model.localized("让 AI 按语义检索资料库"))
-            }.padding(.horizontal,18).frame(height:58)
-            if hasQuery {
-                Rectangle().fill(Color.faint).frame(height:1)
-                if aiLoading || !aiResults.isEmpty || aiError != nil || (!aiSearchedQuery.isEmpty && aiSearchedQuery == text) {
-                    aiSearchSection
-                }
-                if hits.isEmpty {
-                    if aiResults.isEmpty && !aiLoading && aiError == nil && aiSearchedQuery != text {
-                        HStack(spacing:10) {
-                            Text(model.localized("没有找到匹配的文件")).font(.system(size:12)).foregroundStyle(.tertiary)
-                            Spacer(minLength:0)
-                            Button { runAISearch() } label: {
-                                Label(model.localized("用 AI 帮我搜"),systemImage:"sparkles")
-                                    .font(.system(size:12,weight:.medium))
-                                    .foregroundStyle(model.accentColor)
+        GeometryReader { geo in
+            let maxResultsHeight = max(200,min(520,geo.size.height - 170))
+            let showAI = aiLoading || !aiResults.isEmpty || aiError != nil || (!aiSearchedQuery.isEmpty && aiSearchedQuery == text)
+            let titleHits = hits.filter(\.titleMatch)
+            let bodyHits = hits.filter { !$0.titleMatch }
+            let showHeaders = !titleHits.isEmpty && !bodyHits.isEmpty
+            let sectionOverhead = showHeaders ? 73 : 0
+            let aiHeight: CGFloat = !showAI ? 0 : (aiResults.isEmpty ? 78 : CGFloat(aiResults.count) * 58 + 38)
+            let hitsHeight: CGFloat = hits.isEmpty
+                ? (showAI ? 0 : 54)
+                : CGFloat(hits.count) * 62 + CGFloat(sectionOverhead) + 12
+            PaletteOverlay(onClose:{ model.showingSearch = false }) {
+                HStack(spacing:10) {
+                    Image(systemName:"magnifyingglass").font(.system(size:16)).foregroundStyle(.secondary)
+                    TextField(model.localized("搜索全部页面"),text:$text).textFieldStyle(.plain).font(.system(size:18)).focused($focused)
+                        .onSubmit { openSelected() }
+                        .onExitCommand { model.showingSearch = false }
+                    Button {
+                        runAISearch()
+                    } label: {
+                        HStack(spacing:5) {
+                            if aiLoading {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Image(systemName:"sparkles").font(.system(size:11.5,weight:.semibold))
                             }
-                            .buttonStyle(.plain)
+                            Text(model.localized("AI 搜")).font(.system(size:12,weight:.medium))
                         }
-                        .padding(18)
+                        .foregroundStyle(hasQuery ? model.accentColor : .secondary)
+                        .padding(.horizontal,9)
+                        .padding(.vertical,5)
+                        .background(hasQuery ? model.accentColor.opacity(0.12) : Color.wash,in:Capsule())
+                        .contentShape(Capsule())
                     }
-                } else {
-                    let titleHits = hits.filter(\.titleMatch)
-                    let bodyHits = hits.filter { !$0.titleMatch }
-                    let showHeaders = !titleHits.isEmpty && !bodyHits.isEmpty
-                    let sectionOverhead = showHeaders ? 73 : 0
+                    .buttonStyle(.plain)
+                    .disabled(!hasQuery || aiLoading)
+                    .help(model.localized("让 AI 按语义检索资料库"))
+                }.padding(.horizontal,18).frame(height:58)
+                if hasQuery {
+                    Rectangle().fill(Color.faint).frame(height:1)
                     ScrollViewReader { proxy in
                         BookScrollView(accent:model.accentColor,inset:12,trailing:4) {
                             LazyVStack(alignment:.leading,spacing:0) {
-                                if !titleHits.isEmpty {
-                                    if showHeaders {
-                                        SearchSectionHeader(title:model.localized("标题匹配"),count:titleHits.count,icon:"doc.text.fill",tint:model.accentColor,prominent:true)
-                                    }
-                                    ForEach(Array(titleHits.enumerated()),id:\.element.id) { i,hit in
-                                        SearchHitRow(hit:hit,query:settledQuery,selected:i == selection,accent:model.accentColor)
-                                            .equatable()
-                                            .id(i)
-                                            .onTapGesture { model.openHit(hit.entry,text:text) }
-                                    }
+                                if showAI {
+                                    aiSearchSection
                                 }
-                                if showHeaders {
-                                    Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,18).padding(.vertical,6)
-                                }
-                                if !bodyHits.isEmpty {
-                                    if showHeaders {
-                                        SearchSectionHeader(title:model.localized("正文提到"),count:bodyHits.count,icon:"text.alignleft",tint:.secondary,prominent:false)
+                                if hits.isEmpty {
+                                    if aiResults.isEmpty && !aiLoading && aiError == nil && aiSearchedQuery != text {
+                                        HStack(spacing:10) {
+                                            Text(model.localized("没有找到匹配的文件")).font(.system(size:12)).foregroundStyle(.tertiary)
+                                            Spacer(minLength:0)
+                                            Button { runAISearch() } label: {
+                                                Label(model.localized("用 AI 帮我搜"),systemImage:"sparkles")
+                                                    .font(.system(size:12,weight:.medium))
+                                                    .foregroundStyle(model.accentColor)
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                        .padding(18)
                                     }
-                                    ForEach(Array(bodyHits.enumerated()),id:\.element.id) { i,hit in
-                                        let idx = titleHits.count + i
-                                        SearchHitRow(hit:hit,query:settledQuery,selected:idx == selection,accent:model.accentColor)
-                                            .equatable()
-                                            .id(idx)
-                                            .onTapGesture { model.openHit(hit.entry,text:text) }
+                                } else {
+                                    if !titleHits.isEmpty {
+                                        if showHeaders {
+                                            SearchSectionHeader(title:model.localized("标题匹配"),count:titleHits.count,icon:"doc.text.fill",tint:model.accentColor,prominent:true)
+                                        }
+                                        ForEach(Array(titleHits.enumerated()),id:\.element.id) { i,hit in
+                                            SearchHitRow(hit:hit,query:settledQuery,selected:i == selection,accent:model.accentColor)
+                                                .equatable()
+                                                .id(i)
+                                                .onTapGesture { model.openHit(hit.entry,text:text) }
+                                        }
+                                    }
+                                    if showHeaders {
+                                        Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,18).padding(.vertical,6)
+                                    }
+                                    if !bodyHits.isEmpty {
+                                        if showHeaders {
+                                            SearchSectionHeader(title:model.localized("正文提到"),count:bodyHits.count,icon:"text.alignleft",tint:.secondary,prominent:false)
+                                        }
+                                        ForEach(Array(bodyHits.enumerated()),id:\.element.id) { i,hit in
+                                            let idx = titleHits.count + i
+                                            SearchHitRow(hit:hit,query:settledQuery,selected:idx == selection,accent:model.accentColor)
+                                                .equatable()
+                                                .id(idx)
+                                                .onTapGesture { model.openHit(hit.entry,text:text) }
+                                        }
                                     }
                                 }
                             }.padding(.vertical,6)
                         }
-                        .frame(height:min(CGFloat(hits.count) * 62 + CGFloat(sectionOverhead) + 12,520))
+                        .frame(height:min(aiHeight + hitsHeight,maxResultsHeight))
                         .onChange(of:selection) { _,value in proxy.scrollTo(value) }
                     }
                 }
@@ -380,14 +442,27 @@ struct VaultSearchView: View {
         }
         .onAppear {
             model.refreshSilently(force:true)
+            if !model.query.isEmpty {
+                text = model.query
+                model.query = ""
+                scheduleSearch(immediate:true)
+            }
             DispatchQueue.main.async { focused = true }
         }
         .onDisappear {
             searchWork?.cancel(); searchWork = nil
+            openWhenReady = false
             aiTask?.cancel(); aiTask = nil
+        }
+        .onChange(of:model.query) { _, next in
+            guard !next.isEmpty else { return }
+            text = next
+            model.query = ""
+            scheduleSearch(immediate:true)
         }
         .onChange(of:text) { _,_ in
             selection = 0
+            openWhenReady = false
             aiTask?.cancel(); aiTask = nil
             aiLoading = false
             aiError = nil
@@ -409,12 +484,13 @@ struct VaultSearchView: View {
     private func openSelected() {
         let query = text.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !query.isEmpty else { return }
-        if settledQuery == text, hits.indices.contains(selection) {
-            model.openHit(hits[selection].entry,text:text)
+        if settledQuery == text {
+            if hits.indices.contains(selection) {
+                model.openHit(hits[selection].entry,text:text)
+            }
         } else {
-            let syncHits = model.searchVault(text)
-            let idx = syncHits.indices.contains(selection) ? selection : 0
-            if syncHits.indices.contains(idx) { model.openHit(syncHits[idx].entry,text:text) }
+            openWhenReady = true
+            scheduleSearch(immediate:true)
         }
     }
     private func scheduleSearch(immediate: Bool) {
@@ -425,13 +501,20 @@ struct VaultSearchView: View {
         if trimmed.isEmpty {
             hits = []
             settledQuery = ""
+            openWhenReady = false
             return
         }
         let work = DispatchWorkItem {
             model.searchVaultAsync(current,limit:40) { result in
+                guard text == current else { return }
                 hits = result
                 settledQuery = current
                 if selection >= result.count { selection = max(result.count - 1,0) }
+                if openWhenReady {
+                    openWhenReady = false
+                    let idx = result.indices.contains(selection) ? selection : 0
+                    if result.indices.contains(idx) { model.openHit(result[idx].entry,text:current) }
+                }
             }
         }
         searchWork = work
@@ -528,16 +611,43 @@ struct VaultSearchView: View {
             corpusLines.append("[\(idx + 1)] path=\(entry.relativePath) | title=\(title) | folder=\(folder) | excerpt=\(clipped)")
         }
 
-        let system = """
-        你是私人知识库 ACdian 的全局检索排序助手。
-        任务：仅根据用户检索意图与下方真实候选文档（含 path、title、folder、excerpt），挑出最相关的 1–5 篇文档并按相关性降序排列。
-        严格要求：
-        1. 只输出纯净 JSON，禁止输出任何思考过程、解释文字或 Markdown 代码块。
-        2. JSON 格式固定为：{"results":[{"path":"候选中的精确 path","reason":"不超过 36 字的简洁中文理由"}]}
-        3. path 必须逐字来自候选列表，严禁编造或改写路径；如果没有足够相关的文档，返回 {"results":[]}。
-        4. reason 只写命中的核心事实或概念关联，不要复述问题。
-        """
-        let user = "用户检索意图：\(trimmed)\n\n候选文档（共 \(corpusLines.count) 篇）：\n" + corpusLines.joined(separator:"\n")
+        let system: String
+        let user: String
+        switch model.language {
+        case .simplifiedChinese:
+            system = """
+            你是私人知识库 ACdian 的全局检索排序助手。
+            任务：仅根据用户检索意图与下方真实候选文档（含 path、title、folder、excerpt），挑出最相关的 1–5 篇文档并按相关性降序排列。
+            严格要求：
+            1. 只输出纯净 JSON，禁止输出任何思考过程、解释文字或 Markdown 代码块。
+            2. JSON 格式固定为：{"results":[{"path":"候选中的精确 path","reason":"不超过 36 字的简洁中文理由"}]}
+            3. path 必须逐字来自候选列表，严禁编造或改写路径；如果没有足够相关的文档，返回 {"results":[]}。
+            4. reason 只写命中的核心事实或概念关联，不要复述问题。
+            """
+            user = "用户检索意图：\(trimmed)\n\n候选文档（共 \(corpusLines.count) 篇）：\n" + corpusLines.joined(separator:"\n")
+        case .english:
+            system = """
+            You are the global search reranker for the personal knowledge base ACdian.
+            Task: Based solely on the user's search intent and the real candidate documents below (with path, title, folder, excerpt), select the 1-5 most relevant documents ordered by descending relevance.
+            Strict rules:
+            1. Output pure JSON only. Do not include any reasoning, explanation, or Markdown code fences.
+            2. Use the exact JSON schema: {"results":[{"path":"exact path from candidates","reason":"concise English reason under 18 words"}]}
+            3. Every path must match a candidate verbatim; never invent or alter paths. If no document is sufficiently relevant, return {"results":[]}.
+            4. State only the core matching fact or conceptual link in reason; do not restate the query.
+            """
+            user = "User search intent: \(trimmed)\n\nCandidate documents (\(corpusLines.count) total):\n" + corpusLines.joined(separator:"\n")
+        case .spanish:
+            system = """
+            Eres el asistente de ordenación de búsqueda global de la base de conocimiento personal ACdian.
+            Tarea: Basándote únicamente en la intención de búsqueda del usuario y en los documentos candidatos reales de abajo (con path, title, folder, excerpt), elige entre 1 y 5 documentos más relevantes ordenados de mayor a menor relevancia.
+            Reglas estrictas:
+            1. Devuelve únicamente JSON puro, sin razonamientos, explicaciones ni bloques de código Markdown.
+            2. Usa exactamente este formato JSON: {"results":[{"path":"ruta exacta de la lista","reason":"motivo conciso en español de menos de 18 palabras"}]}
+            3. Cada path debe coincidir literalmente con la lista de candidatos; nunca inventes ni modifiques rutas. Si ningún documento es suficientemente relevante, devuelve {"results":[]}.
+            4. En reason indica solo el hecho o vínculo conceptual coincidente; no repitas la consulta.
+            """
+            user = "Intención de búsqueda del usuario: \(trimmed)\n\nDocumentos candidatos (\(corpusLines.count) en total):\n" + corpusLines.joined(separator:"\n")
+        }
 
         aiTask = Task {
             do {

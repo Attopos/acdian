@@ -76,7 +76,10 @@ enum PagesStorage {
         let sourcePath = source.standardizedFileURL.resolvingSymlinksInPath().path + "/", targetPath = target.standardizedFileURL.resolvingSymlinksInPath().path + "/"
         guard !sourcePath.hasPrefix(targetPath), !targetPath.hasPrefix(sourcePath) else { throw VaultCoreError.invalidMove(target) }
         let items = try listing(of:source)
-        guard !items.contains(where:{ CloudFiles.logicalName(ofPlaceholder:($0 as NSString).lastPathComponent) != nil }) else { throw MoveError.notDownloaded }
+        guard !items.contains(where:{ path in
+            CloudFiles.logicalName(ofPlaceholder:(path as NSString).lastPathComponent) != nil
+                || CloudFiles.isNotDownloaded(source.appendingPathComponent(path))
+        }) else { throw MoveError.notDownloaded }
         let top = try manager.contentsOfDirectory(at:source,includingPropertiesForKeys:nil,options:[]).filter { $0.lastPathComponent != ".DS_Store" }
         var copied: [URL] = []
         do {
@@ -99,7 +102,11 @@ enum PagesStorage {
             }
             return files
         } catch {
-            for item in copied { try? manager.removeItem(at:item) }
+            for item in copied {
+                try? FileCoordination.writing(item,options:.forDeleting) {
+                    try manager.removeItem(at:item)
+                }
+            }
             throw error
         }
     }

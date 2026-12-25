@@ -34,6 +34,14 @@ import UniformTypeIdentifiers
     }
     func refresh() { bridge.refresh() }
     func flush() { bridge.send(["type":"flush"]) }
+    func close() {
+        bridge.send(["type":"flush"])
+        tasks.removeAll()
+        view.stopLoading()
+        view.configuration.userContentController.removeScriptMessageHandler(forName:"acdian")
+        view.navigationDelegate = nil
+        bridge.view = nil
+    }
     fileprivate func start(_ task: WKURLSchemeTask) {
         guard let request = task.request.url, let components = URLComponents(url:request,resolvingAgainstBaseURL:false) else { task.didFailWithError(URLError(.badURL)); return }
         let path = String(components.percentEncodedPath.dropFirst())
@@ -81,7 +89,7 @@ struct ComponentCanvas: UIViewRepresentable {
         host.appearance = colorScheme == .light ? "light" : "dark"
         host.refresh()
     }
-    static func dismantleUIView(_ view: WKWebView, coordinator: ComponentCanvasHost) { coordinator.flush() }
+    static func dismantleUIView(_ view: WKWebView, coordinator: ComponentCanvasHost) { coordinator.close() }
 }
 
 struct EditableRoadmap: View {

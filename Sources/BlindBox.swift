@@ -19,22 +19,16 @@ enum BlindBoxPicker {
     private static let cooldownSeconds: TimeInterval = 14 * 86400
 
     static func markSeen(_ relativePath: String) {
-        var map = (UserDefaults.standard.dictionary(forKey:seenKey) as? [String:Double]) ?? [:]
-        map[relativePath] = Date().timeIntervalSince1970
+        let now = Date().timeIntervalSince1970
+        let cutoff = now - cooldownSeconds
+        var map = ((UserDefaults.standard.dictionary(forKey:seenKey) as? [String:Double]) ?? [:]).filter { $0.value >= cutoff }
+        map[relativePath] = now
         UserDefaults.standard.set(map,forKey:seenKey)
     }
 
-    static func candidates(from index: VaultIndex?, isReadOnly: (String) -> Bool) -> [VaultEntry] {
-        guard let files = index?.files else { return [] }
-        let eligible = files.filter { file in
-            file.ext == "md"
-                && !file.isDirectory
-                && !file.name.hasPrefix(".")
-                && !file.relativePath.hasPrefix("Attachments/")
-                && !isReadOnly(file.relativePath)
-                && !CloudFiles.isNotDownloaded(file.url)
-        }
-        guard !eligible.isEmpty else { return [] }
+    static func candidatePool(from prefiltered: [VaultEntry]) -> (pool: [VaultEntry], totalCount: Int) {
+        let eligible = prefiltered.filter { !CloudFiles.isNotDownloaded($0.url) }
+        guard !eligible.isEmpty else { return ([], 0) }
         let now = Date()
         let old90 = eligible.filter { ($0.modified ?? now) <= now.addingTimeInterval(-90 * 86400) }
         let basePool: [VaultEntry]
@@ -44,11 +38,28 @@ enum BlindBoxPicker {
             basePool = old30.isEmpty ? eligible : old30
         }
         let cutoff = now.timeIntervalSince1970 - cooldownSeconds
-        let seen = (UserDefaults.standard.dictionary(forKey:seenKey) as? [String:Double]) ?? [:]
+        let validPaths = Set(eligible.map(\.relativePath))
+        let rawSeen = (UserDefaults.standard.dictionary(forKey:seenKey) as? [String:Double]) ?? [:]
+        let seen = rawSeen.filter { $0.value >= cutoff && validPaths.contains($0.key) }
+        if seen.count != rawSeen.count {
+            UserDefaults.standard.set(seen,forKey:seenKey)
+        }
         let fresh = basePool.filter { (seen[$0.relativePath] ?? 0) < cutoff }
-        if !fresh.isEmpty { return fresh }
+        if !fresh.isEmpty { return (fresh, basePool.count) }
         UserDefaults.standard.removeObject(forKey:seenKey)
-        return basePool
+        return (basePool, basePool.count)
+    }
+
+    static func candidates(from index: VaultIndex?, isReadOnly: (String) -> Bool) -> [VaultEntry] {
+        guard let files = index?.files else { return [] }
+        let prefiltered = files.filter { file in
+            file.ext == "md"
+                && !file.isDirectory
+                && !file.name.hasPrefix(".")
+                && !file.relativePath.hasPrefix("Attachments/")
+                && !isReadOnly(file.relativePath)
+        }
+        return candidatePool(from:prefiltered).pool
     }
 
     static func pick(from pool: [VaultEntry], offset: Int, excluding previousPath: String? = nil) -> VaultEntry? {
@@ -112,6 +123,8 @@ struct BlindBoxCardView: View {
     @State private var flipID = UUID()
     @State private var flipAngle: Double = 0
     @State private var emptyRock = false
+    @State private var drawToken = UUID()
+    @State private var drawTask: Task<Void, Never>?
 
     var body: some View {
         VStack(alignment:.leading,spacing:0) {
@@ -251,6 +264,10 @@ struct BlindBoxCardView: View {
         .onAppear {
             if card == nil { draw(excluding:nil) }
         }
+        .onDisappear {
+            drawTask?.cancel()
+            drawTask = nil
+        }
     }
 
     private var accent: Color {
@@ -262,25 +279,42 @@ struct BlindBoxCardView: View {
     }
 
     private func draw(excluding previousPath: String?) {
-        let pool = BlindBoxPicker.candidates(from:model.index,isReadOnly:{ model.isReadOnly($0) })
-        guard let entry = BlindBoxPicker.pick(from:pool,offset:drawOffset,excluding:previousPath) else {
-            loading = false
-            card = nil
-            return
+        drawTask?.cancel()
+        let token = UUID()
+        drawToken = token
+        let files = model.index?.files ?? []
+        let prefiltered = files.filter { file in
+            file.ext == "md"
+                && !file.isDirectory
+                && !file.name.hasPrefix(".")
+                && !file.relativePath.hasPrefix("Attachments/")
+                && !model.isReadOnly(file.relativePath)
         }
-        let title = AppModel.editableName(entry)
-        let pathParts = entry.relativePath.split(separator:"/").map(String.init)
-        let dirParts = pathParts.count > 1 ? Array(pathParts.dropLast()) : []
-        let moduleName = dirParts.first ?? ""
-        let ageLabel = BlindBoxPicker.ageText(for:entry.modified)
         let root = model.index?.root
-        let count = pool.count
-        BlindBoxPicker.markSeen(entry.relativePath)
+        let offset = drawOffset
         loading = true
-        Task.detached(priority:.userInitiated) {
+        drawTask = Task.detached(priority:.userInitiated) {
+            let (pool, totalCount) = BlindBoxPicker.candidatePool(from:prefiltered)
+            guard !Task.isCancelled else { return }
+            guard let entry = BlindBoxPicker.pick(from:pool,offset:offset,excluding:previousPath) else {
+                await MainActor.run {
+                    guard drawToken == token else { return }
+                    loading = false
+                    card = nil
+                }
+                return
+            }
             let rawText = BlindBoxPicker.readBody(from:entry.url,root:root)
-            let next = BlindBoxCard(entry:entry,title:title,moduleName:moduleName,tags:dirParts,ageLabel:ageLabel,rawText:rawText,totalCandidates:count)
+            guard !Task.isCancelled else { return }
+            let pathParts = entry.relativePath.split(separator:"/").map(String.init)
+            let dirParts = pathParts.count > 1 ? Array(pathParts.dropLast()) : []
+            let moduleName = dirParts.first ?? ""
+            let ageLabel = BlindBoxPicker.ageText(for:entry.modified)
             await MainActor.run {
+                guard drawToken == token else { return }
+                let title = AppModel.editableName(entry)
+                BlindBoxPicker.markSeen(entry.relativePath)
+                let next = BlindBoxCard(entry:entry,title:title,moduleName:moduleName,tags:dirParts,ageLabel:ageLabel,rawText:rawText,totalCandidates:totalCount)
                 flipAngle = -14
                 withAnimation(.spring(response:0.32,dampingFraction:0.74)) {
                     card = next

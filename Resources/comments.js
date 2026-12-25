@@ -346,9 +346,14 @@ function renderCommentMarkdown(raw) {
   return html.join('');
 }
 
+const stashedDrafts=new Map();
+
 function commentsPanel(config) {return ViewPlugin.fromClass(class {
   constructor(view) {
-    this.view=view;this.cards=new Map();this.badges=new Map();this.editing=null;this.drafts=new Map();this.pendingAI=new Set();this.aiThreads=new Set();this.showSolved=false;this.mode=null;this.lastJumpID=null;this.lastJumpScroll=null;
+    this.view=view;this.cards=new Map();this.badges=new Map();this.editing=null;this.documentID=config.documentID?.()||'';this.path=config.path();
+    const draftKey=this.documentID||this.path;
+    this.drafts=draftKey&&stashedDrafts.has(draftKey)?new Map(stashedDrafts.get(draftKey)):new Map();
+    this.pendingAI=new Set();this.aiThreads=new Set();this.showSolved=false;this.mode=null;this.lastJumpID=null;this.lastJumpScroll=null;
     this.dom=document.createElement('div');this.dom.className='cm-comments';
     this.footer=document.createElement('button');this.footer.type='button';this.footer.className='cm-comments-solved';
     this.footer.addEventListener('click',()=>{this.showSolved=!this.showSolved;this.render(true);});
@@ -376,10 +381,23 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     view.scrollDOM.append(this.dom);
     this.resize=new ResizeObserver(()=>this.schedule());this.resize.observe(view.scrollDOM);
     this.relayout=()=>this.schedule();window.addEventListener('acdian-relayout',this.relayout);
-    this.path=config.path();this.saved=serializeComments(view.state);this.saveTimer=null;this.pendingPath=null;
+    this.saved=serializeComments(view.state);this.saveTimer=null;this.pendingPath=null;
     this.render(true);
   }
+  setPath(nextPath) {
+    if(!nextPath)return;
+    this.path=nextPath;
+    if(this.pendingPath!==null||this.saveTimer)this.pendingPath=nextPath;
+  }
+  commitActiveEdit() {
+    if(!this.editing)return;
+    const editor=this.dom.querySelector('.cm-comment-editor');
+    const {thread,reply}=this.editing;
+    this.editing=null;
+    if(editor&&this.thread(thread))this.editReply(thread,reply,editor.value);
+  }
   update(update) {
+    if(!this.documentID)this.documentID=config.documentID?.()||'';
     const before=update.startState.field(commentsField),after=update.state.field(commentsField);
     const language=update.startState.facet(editorLanguage)!==update.state.facet(editorLanguage);
     if(before!==after||language)this.render(language);
@@ -408,6 +426,15 @@ function commentsPanel(config) {return ViewPlugin.fromClass(class {
     config.post({type:'comments',currentPath:path,data});
   }
   destroy() {
+    this.commitActiveEdit();
+    const key=this.documentID||this.path;
+    if(key){
+      if(this.drafts.size){
+        stashedDrafts.delete(key);
+        stashedDrafts.set(key,new Map(this.drafts));
+        if(stashedDrafts.size>50)stashedDrafts.delete(stashedDrafts.keys().next().value);
+      } else stashedDrafts.delete(key);
+    }
     if(this.saveTimer)this.save();
     this.resize.disconnect();window.removeEventListener('acdian-relayout',this.relayout);this.dom.remove();
     this.view.scrollDOM.classList.remove('cm-comments-wide','cm-comments-narrow');

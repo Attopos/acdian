@@ -7,14 +7,22 @@ import { setBlock, currentBlock } from './format-toolbar.js';
 
 const TOP=new Set(['Paragraph','FencedCode','CodeBlock','Blockquote','HorizontalRule','Table','HTMLBlock','SetextHeading1','SetextHeading2','CommentBlock','ProcessingInstructionBlock','LinkReference']);
 const TEXTUAL=new Set(['Paragraph','Blockquote','ListItem','ATXHeading1','ATXHeading2','ATXHeading3','ATXHeading4','ATXHeading5','ATXHeading6']);
-const frontMatter=/^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/;
+const yamlLine=/^(?:[A-Za-z0-9_\u4e00-\u9fff.-]+[ \t]*:.*|[ \t]+[-A-Za-z0-9_\u4e00-\u9fff"'\[{].*|[ \t]*#.*)$/;
+const yamlKey=/^[A-Za-z0-9_\u4e00-\u9fff.-]+[ \t]*:(?:[ \t]|$)/;
+function frontMatterLength(doc) {
+  const m=/^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(doc.sliceString(0,Math.min(doc.length,20000)));
+  if(!m)return 0;
+  const lines=m[1].split(/\r?\n/);
+  if(!lines.length||!lines.some(l=>yamlKey.test(l))||!lines.every(l=>yamlLine.test(l)))return 0;
+  return m[0].length;
+}
 const syntaxPrefix=/^ {0,3}(?:#{1,6}[ \t]+|(?:>[ \t]?)+(?:\[![\w-]+(?:\|[^\]\n]*)?\][+-]?[ \t]*)?|[-+*][ \t]+(?:\[[ xX]\][ \t]+)?|\d+[.)][ \t]+)?/;
 const cache=new WeakMap();
 
 export function blocksOf(state) {
   const known=cache.get(state);if(known)return known;
   const tree=ensureSyntaxTree(state,state.doc.length,50)||syntaxTree(state),doc=state.doc,list=[];
-  const head=frontMatter.exec(doc.sliceString(0,Math.min(doc.length,20000))),skip=head?head[0].length:0;
+  const skip=frontMatterLength(doc);
   const push=(kind,from,to)=>{
     if(from<skip||to<=from)return;
     const first=doc.lineAt(from),last=doc.lineAt(doc.sliceString(to-1,to)==='\n'?to-1:to);

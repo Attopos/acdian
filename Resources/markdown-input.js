@@ -81,16 +81,23 @@ function listBackspace(view) {
   return true;
 }
 
+function visualWidth(text) {
+  let col=0;
+  for(const ch of text)col+=ch==='\t'?4-(col%4):1;
+  return col;
+}
 function itemAt(state,number) {
   if(number<1||number>state.doc.lines)return null;
   const line=state.doc.line(number),match=listItem.exec(line.text);
-  return match?{line,indent:match[1].length,content:match[0].length-(match[6]?.length||0),ordered:match[3]!==undefined,number:Number(match[3]),delimiter:match[4],match}:null;
+  if(!match)return null;
+  const prefix=match[0].slice(0,match[0].length-(match[6]?.length||0));
+  return {line,indent:visualWidth(match[1]),content:visualWidth(prefix),ordered:match[3]!==undefined,number:Number(match[3]),delimiter:match[4],match};
 }
-function previousItem(state,from,test) {
+function previousItem(state,from,test,overrides) {
   for(let n=from-1;n>=1;n--) {
     const text=state.doc.line(n).text;
     if(!text.trim())continue;
-    const item=itemAt(state,n);
+    const item=overrides?.get(n)||itemAt(state,n);
     if(!item)return null;
     if(test(item))return item;
   }
@@ -102,22 +109,24 @@ function moveItem(view,outdent) {
   const first=state.doc.lineAt(range.from).number,last=state.doc.lineAt(range.to).number;
   const items=[];
   for(let n=first;n<=last;n++){const item=itemAt(state,n);if(!item)return false;items.push(item);}
-  const changes=[];
+  const changes=[],overrides=new Map();
   for(const item of items) {
     let indent,number=item.number;
     if(outdent) {
-      const parent=previousItem(state,item.line.number,other=>other.indent<item.indent);
+      const parent=previousItem(state,item.line.number,other=>other.indent<item.indent,overrides);
       if(!item.indent)continue;
       indent=parent?parent.indent:0;
-      if(item.ordered){const sibling=previousItem(state,item.line.number,other=>other.indent<=indent);number=sibling&&sibling.indent===indent&&sibling.ordered?sibling.number+1:1;}
+      if(item.ordered){const sibling=previousItem(state,item.line.number,other=>other.indent<=indent,overrides);number=sibling&&sibling.indent===indent&&sibling.ordered?sibling.number+1:1;}
     } else {
-      const sibling=previousItem(state,item.line.number,other=>other.indent<=item.indent);
+      const sibling=previousItem(state,item.line.number,other=>other.indent<=item.indent,overrides);
       if(!sibling||sibling.indent!==item.indent)continue;
       indent=sibling.content;
-      if(item.ordered){const child=previousItem(state,item.line.number,other=>other.indent<=indent);number=child&&child.indent===indent&&child.ordered?child.number+1:1;}
+      if(item.ordered){const child=previousItem(state,item.line.number,other=>other.indent<=indent,overrides);number=child&&child.indent===indent&&child.ordered?child.number+1:1;}
     }
     const marker=item.ordered?number+item.delimiter:item.match[2];
-    changes.push({from:item.line.from,to:item.line.from+item.match[1].length+item.match[2].length,insert:' '.repeat(indent)+marker});
+    const insert=' '.repeat(indent)+marker;
+    changes.push({from:item.line.from,to:item.line.from+item.match[1].length+item.match[2].length,insert});
+    overrides.set(item.line.number,{...item,indent,content:visualWidth(insert+item.match[5]),number});
   }
   if(changes.length)view.dispatch({changes,userEvent:outdent?'delete.dedent':'input.indent',scrollIntoView:true});
   return true;

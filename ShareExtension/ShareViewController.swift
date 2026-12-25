@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -6,6 +7,7 @@ import UniformTypeIdentifiers
 final class ShareViewController: UIViewController {
     private let viewModel = ShareViewModel()
     private var hasStarted = false
+    private var importTask: Task<Void, Never>?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -35,23 +37,36 @@ final class ShareViewController: UIViewController {
         hasStarted = true
 
         let items = (extensionContext?.inputItems as? [NSExtensionItem]) ?? []
-        Task { @MainActor [weak self] in
+        importTask = Task { @MainActor [weak self] in
             do {
-                try await Task.detached(priority: .userInitiated) {
+                try await Self.runWithTimeout(seconds: 25) {
                     try await ShareImporter.importItems(items)
-                }.value
+                }
+                guard !Task.isCancelled else { return }
                 withAnimation(.spring(response: 0.36, dampingFraction: 0.72)) {
                     self?.viewModel.phase = .succeeded
                 }
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 try? await Task.sleep(nanoseconds: 820_000_000)
+                guard !Task.isCancelled else { return }
                 withAnimation(.easeIn(duration: 0.2)) {
                     self?.viewModel.dismissing = true
                 }
                 try? await Task.sleep(nanoseconds: 210_000_000)
+                guard !Task.isCancelled else { return }
                 self?.extensionContext?.completeRequest(returningItems: nil)
+            } catch is CancellationError {
+                return
             } catch {
+                guard !Task.isCancelled else { return }
+                let message: String
+                if let shareError = error as? ShareImportError {
+                    message = shareError.conciseMessage
+                } else {
+                    message = "保存失败"
+                }
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
+                    self?.viewModel.errorMessage = message
                     self?.viewModel.phase = .failed
                 }
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
@@ -59,7 +74,97 @@ final class ShareViewController: UIViewController {
         }
     }
 
+    private final class TimeoutRaceState: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<Void, Error>?
+        private var finished = false
+        private var pendingResult: Result<Void, Error>?
+        private var operationTask: Task<Void, Never>?
+        private var timeoutWork: DispatchWorkItem?
+
+        func attach(continuation: CheckedContinuation<Void, Error>) {
+            lock.lock()
+            if let result = pendingResult {
+                pendingResult = nil
+                finished = true
+                lock.unlock()
+                continuation.resume(with: result)
+                return
+            }
+            self.continuation = continuation
+            lock.unlock()
+        }
+
+        func setHandles(task: Task<Void, Never>, timeoutWork: DispatchWorkItem) {
+            lock.lock()
+            if finished {
+                lock.unlock()
+                task.cancel()
+                timeoutWork.cancel()
+                return
+            }
+            self.operationTask = task
+            self.timeoutWork = timeoutWork
+            lock.unlock()
+        }
+
+        func finish(_ result: Result<Void, Error>) {
+            lock.lock()
+            guard !finished else {
+                lock.unlock()
+                return
+            }
+            finished = true
+            let cont = continuation
+            continuation = nil
+            let task = operationTask
+            operationTask = nil
+            let work = timeoutWork
+            timeoutWork = nil
+            if cont == nil {
+                pendingResult = result
+            }
+            lock.unlock()
+
+            work?.cancel()
+            if case .failure = result {
+                task?.cancel()
+            }
+            cont?.resume(with: result)
+        }
+    }
+
+    private static func runWithTimeout(seconds: UInt64, operation: @escaping @Sendable () async throws -> Void) async throws {
+        try Task.checkCancellation()
+        let state = TimeoutRaceState()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                state.attach(continuation: continuation)
+                let task = Task.detached(priority: .userInitiated) {
+                    do {
+                        try await operation()
+                        state.finish(.success(()))
+                    } catch {
+                        state.finish(.failure(error))
+                    }
+                }
+                let timeoutWork = DispatchWorkItem {
+                    state.finish(.failure(ShareImportError.timedOut))
+                }
+                state.setHandles(task: task, timeoutWork: timeoutWork)
+                DispatchQueue.global(qos: .userInitiated).asyncAfter(
+                    deadline: .now() + .seconds(Int(seconds)),
+                    execute: timeoutWork
+                )
+            }
+        } onCancel: {
+            state.finish(.failure(CancellationError()))
+        }
+    }
+
     private func cancelExtension() {
+        importTask?.cancel()
+        importTask = nil
         let error = NSError(domain: "com.acdian.reader.share", code: 1)
         extensionContext?.cancelRequest(withError: error)
     }
@@ -73,6 +178,7 @@ private final class ShareViewModel: ObservableObject {
     }
 
     @Published var phase: Phase = .processing
+    @Published var errorMessage: String?
     @Published var appeared = false
     @Published var dismissing = false
 }
@@ -149,7 +255,7 @@ private struct ShareOverlayView: View {
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture {
-                    if model.phase == .failed {
+                    if model.phase == .failed || model.phase == .processing {
                         onDismissError()
                     }
                 }
@@ -291,10 +397,16 @@ private struct ShareOverlayView: View {
             }
             .transition(.opacity)
         case .failed:
-            HStack(spacing: 14) {
+            HStack(spacing: 12) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 20, weight: .medium))
+                    .font(.system(size: 18, weight: .medium))
                     .foregroundStyle(Color.secondary)
+                if let msg = model.errorMessage, !msg.isEmpty {
+                    Text(msg)
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(Color.primary)
+                        .lineLimit(2)
+                }
                 Button(action: onDismissError) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 22, weight: .medium))
@@ -311,6 +423,17 @@ private enum ShareImportError: Error {
     case vaultUnavailable
     case nothingToImport
     case invalidPayload
+    case timedOut
+    case partialFailure
+
+    var conciseMessage: String {
+        switch self {
+        case .vaultUnavailable: return "iCloud 不可用"
+        case .timedOut: return "保存超时"
+        case .partialFailure: return "部分内容保存失败"
+        case .nothingToImport, .invalidPayload: return "保存失败"
+        }
+    }
 }
 
 private enum DataImportOutcome {
@@ -323,12 +446,20 @@ private enum ShareImporter {
     private static let containerIdentifier = "iCloud.com.acdian.reader"
     private static let epubTypeIdentifier = "org.idpf.epub-container"
     private static let markdownTypeIdentifier = "net.daringfireball.markdown"
+    private static let maxTextBytes = 512 * 1024
+    private static let maxImagePixels: CGFloat = 4096
     private static let bookExtensions: Set<String> = ["epub", "pdf"]
     private static let markdownExtensions: Set<String> = ["md", "markdown", "txt"]
     private static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "heic", "heif", "webp", "gif", "tiff", "bmp"]
     private static let nonStandardImageExtensions: Set<String> = ["pic_hd", "pic"]
 
+    private static func cappedText(_ raw: String) -> String {
+        if raw.utf8.count <= maxTextBytes { return raw }
+        return clampUTF8(raw, maxBytes: maxTextBytes)
+    }
+
     static func importItems(_ items: [NSExtensionItem]) async throws {
+        try Task.checkCancellation()
         guard let containerURL = FileManager.default.url(forUbiquityContainerIdentifier: containerIdentifier) else {
             throw ShareImportError.vaultUnavailable
         }
@@ -339,6 +470,7 @@ private enum ShareImporter {
         let inboxURL = documentsURL.appendingPathComponent("wandering-wondering", isDirectory: true)
 
         var savedCount = 0
+        var failedCount = 0
         var embeddedImages: [String] = []
         var collectedURLs: [URL] = []
         var collectedTexts: [String] = []
@@ -346,25 +478,28 @@ private enum ShareImporter {
         var lastError: Error?
 
         for item in items {
+            try Task.checkCancellation()
             if let rawTitle = item.attributedTitle?.string.trimmingCharacters(in: .whitespacesAndNewlines),
                !rawTitle.isEmpty,
                preferredTitle == nil,
                !isWebURLString(rawTitle) {
-                preferredTitle = rawTitle
+                preferredTitle = cappedText(rawTitle)
             }
 
             if let rawContent = item.attributedContentText?.string.trimmingCharacters(in: .whitespacesAndNewlines),
                !rawContent.isEmpty {
-                if let url = URL(string: rawContent), isWebURL(url) {
+                let bounded = cappedText(rawContent)
+                if let url = URL(string: bounded), isWebURL(url) {
                     if !collectedURLs.contains(url) {
                         collectedURLs.append(url)
                     }
-                } else if !collectedTexts.contains(rawContent) {
-                    collectedTexts.append(rawContent)
+                } else if !collectedTexts.contains(bounded) {
+                    collectedTexts.append(bounded)
                 }
             }
 
             for provider in item.attachments ?? [] {
+                try Task.checkCancellation()
                 do {
                     if provider.hasItemConformingToTypeIdentifier(epubTypeIdentifier) {
                         try await copyFileRepresentation(
@@ -419,7 +554,7 @@ private enum ShareImporter {
                         }
                     } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
                         if let text = try await loadText(provider: provider) {
-                            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                            let trimmed = cappedText(text.trimmingCharacters(in: .whitespacesAndNewlines))
                             if !trimmed.isEmpty {
                                 if let url = URL(string: trimmed), isWebURL(url) {
                                     if !collectedURLs.contains(url) {
@@ -446,7 +581,10 @@ private enum ShareImporter {
                             break
                         }
                     }
+                } catch is CancellationError {
+                    throw CancellationError()
                 } catch {
+                    failedCount += 1
                     lastError = error
                 }
             }
@@ -471,12 +609,11 @@ private enum ShareImporter {
                 urls: collectedURLs,
                 embeddedImages: embeddedImages
             )
-            let destination = uniqueDestinationURL(in: inboxURL, stem: noteTitle, ext: "md")
             let body = bodyParts.joined(separator: "\n\n") + "\n"
             guard let data = body.data(using: .utf8) else {
                 throw ShareImportError.invalidPayload
             }
-            try coordinatedWrite(data: data, to: destination)
+            _ = try coordinatedWriteUnique(data: data, toDirectory: inboxURL, stem: noteTitle, ext: "md")
             savedCount += 1
         } else if !embeddedImages.isEmpty {
             savedCount += embeddedImages.count
@@ -485,6 +622,42 @@ private enum ShareImporter {
         if savedCount == 0 {
             throw lastError ?? ShareImportError.nothingToImport
         }
+        if failedCount > 0 {
+            throw ShareImportError.partialFailure
+        }
+    }
+
+    private static func stageReadableCopy(from sourceURL: URL) throws -> (stagedURL: URL, resolvedExt: String, detectedImageExt: String?) {
+        let fm = FileManager.default
+        let fallbackExt = sourceURL.pathExtension.lowercased()
+        let stagingDir = fm.temporaryDirectory.appendingPathComponent("acdian-share-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+        let stagedURL = stagingDir.appendingPathComponent(sourceURL.lastPathComponent.isEmpty ? "payload" : sourceURL.lastPathComponent)
+
+        var readError: NSError?
+        var copyError: Error?
+        var resolvedExt = fallbackExt
+        var detectedExt: String?
+
+        NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: sourceURL, options: [], error: &readError) { readableURL in
+            do {
+                let readableExt = readableURL.pathExtension.lowercased()
+                resolvedExt = readableExt.isEmpty ? fallbackExt : readableExt
+                detectedExt = detectedImageExtension(from: readableURL, data: nil)
+                try fm.copyItem(at: readableURL, to: stagedURL)
+            } catch {
+                copyError = error
+            }
+        }
+        if let readError {
+            try? fm.removeItem(at: stagingDir)
+            throw readError
+        }
+        if let copyError {
+            try? fm.removeItem(at: stagingDir)
+            throw copyError
+        }
+        return (stagedURL, resolvedExt, detectedExt)
     }
 
     private static func importLocalFile(
@@ -502,50 +675,25 @@ private enum ShareImporter {
             }
         }
 
-        let ext = fileURL.pathExtension.lowercased()
         let stem = fileURL.deletingPathExtension().lastPathComponent
+        let staged = try stageReadableCopy(from: fileURL)
+        defer {
+            try? FileManager.default.removeItem(at: staged.stagedURL.deletingLastPathComponent())
+        }
 
-        var readError: NSError?
-        var importError: Error?
-        var localEmbeddedImage: String?
-        var didSaveFile = false
-
-        NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: fileURL, options: [], error: &readError) { readableURL in
-            do {
-                let readableExt = readableURL.pathExtension.lowercased()
-                let resolvedExt = readableExt.isEmpty ? ext : readableExt
-                if bookExtensions.contains(resolvedExt) {
-                    let destination = uniqueDestinationURL(in: booksURL, stem: stem, ext: resolvedExt)
-                    try writeCoordinatedCopy(from: readableURL, to: destination)
-                    didSaveFile = true
-                } else if markdownExtensions.contains(resolvedExt) {
-                    let destination = uniqueDestinationURL(in: inboxURL, stem: stem, ext: "md")
-                    try writeCoordinatedCopy(from: readableURL, to: destination)
-                    didSaveFile = true
-                } else if imageExtensions.contains(resolvedExt) || nonStandardImageExtensions.contains(resolvedExt) || detectedImageExtension(from: readableURL, data: nil) != nil {
-                    let finalExt = normalizedImageExtension(for: readableURL, data: nil)
-                    let destination = uniqueDestinationURL(in: attachmentsURL, stem: stem, ext: finalExt)
-                    try writeCoordinatedCopy(from: readableURL, to: destination)
-                    localEmbeddedImage = destination.lastPathComponent
-                } else {
-                    let destination = uniqueDestinationURL(in: attachmentsURL, stem: stem, ext: resolvedExt)
-                    try writeCoordinatedCopy(from: readableURL, to: destination)
-                    localEmbeddedImage = destination.lastPathComponent
-                }
-            } catch {
-                importError = error
-            }
-        }
-        if let readError {
-            throw readError
-        }
-        if let importError {
-            throw importError
-        }
-        if let localEmbeddedImage {
-            embeddedImages.append(localEmbeddedImage)
-        }
-        if didSaveFile {
+        let resolvedExt = staged.resolvedExt
+        if bookExtensions.contains(resolvedExt) {
+            _ = try coordinatedCopyUnique(from: staged.stagedURL, toDirectory: booksURL, stem: stem, ext: resolvedExt)
+            savedCount += 1
+        } else if markdownExtensions.contains(resolvedExt) {
+            _ = try coordinatedCopyUnique(from: staged.stagedURL, toDirectory: inboxURL, stem: stem, ext: "md")
+            savedCount += 1
+        } else if imageExtensions.contains(resolvedExt) || nonStandardImageExtensions.contains(resolvedExt) || staged.detectedImageExt != nil {
+            let finalExt = staged.detectedImageExt ?? (imageExtensions.contains(resolvedExt) ? resolvedExt : "jpg")
+            let dest = try coordinatedCopyUnique(from: staged.stagedURL, toDirectory: attachmentsURL, stem: stem, ext: finalExt)
+            embeddedImages.append(dest.lastPathComponent)
+        } else {
+            _ = try coordinatedCopyUnique(from: staged.stagedURL, toDirectory: attachmentsURL, stem: stem, ext: resolvedExt)
             savedCount += 1
         }
     }
@@ -570,8 +718,7 @@ private enum ShareImporter {
                 do {
                     let rawStem = nonEmptyStem(suggested: suggestedName, fallbackURL: tempURL)
                     let ext = forcedExtension ?? tempURL.pathExtension.lowercased()
-                    let destination = uniqueDestinationURL(in: directory, stem: rawStem, ext: ext)
-                    try coordinatedCopy(from: tempURL, to: destination)
+                    _ = try coordinatedCopyUnique(from: tempURL, toDirectory: directory, stem: rawStem, ext: ext)
                     continuation.resume()
                 } catch {
                     continuation.resume(throwing: error)
@@ -601,21 +748,17 @@ private enum ShareImporter {
                 let stem = nonEmptyStem(suggested: suggestedName, fallbackURL: tempURL)
                 do {
                     if bookExtensions.contains(ext) {
-                        let destination = uniqueDestinationURL(in: booksURL, stem: stem, ext: ext)
-                        try coordinatedCopy(from: tempURL, to: destination)
+                        _ = try coordinatedCopyUnique(from: tempURL, toDirectory: booksURL, stem: stem, ext: ext)
                         continuation.resume(returning: .savedFile)
                     } else if markdownExtensions.contains(ext) {
-                        let destination = uniqueDestinationURL(in: inboxURL, stem: stem, ext: "md")
-                        try coordinatedCopy(from: tempURL, to: destination)
+                        _ = try coordinatedCopyUnique(from: tempURL, toDirectory: inboxURL, stem: stem, ext: "md")
                         continuation.resume(returning: .savedFile)
                     } else if imageExtensions.contains(ext) || nonStandardImageExtensions.contains(ext) || detectedImageExtension(from: tempURL, data: nil) != nil {
                         let finalExt = normalizedImageExtension(for: tempURL, data: nil)
-                        let destination = uniqueDestinationURL(in: attachmentsURL, stem: stem, ext: finalExt)
-                        try coordinatedCopy(from: tempURL, to: destination)
-                        continuation.resume(returning: .embeddedImage(destination.lastPathComponent))
+                        let dest = try coordinatedCopyUnique(from: tempURL, toDirectory: attachmentsURL, stem: stem, ext: finalExt)
+                        continuation.resume(returning: .embeddedImage(dest.lastPathComponent))
                     } else if !ext.isEmpty {
-                        let destination = uniqueDestinationURL(in: attachmentsURL, stem: stem, ext: ext)
-                        try coordinatedCopy(from: tempURL, to: destination)
+                        _ = try coordinatedCopyUnique(from: tempURL, toDirectory: attachmentsURL, stem: stem, ext: ext)
                         continuation.resume(returning: .savedFile)
                     } else {
                         continuation.resume(returning: .ignored)
@@ -627,27 +770,86 @@ private enum ShareImporter {
         }
     }
 
+    private enum FileRepResult {
+        case saved(String)
+        case unavailable
+        case copyFailed(Error)
+    }
+
+    private static func encodeImageToTempFile(_ image: UIImage) throws -> (url: URL, ext: String) {
+        let fm = FileManager.default
+        let tempDir = fm.temporaryDirectory.appendingPathComponent("acdian-img-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let outURL = tempDir.appendingPathComponent("encoded.jpg")
+        let success: Bool = autoreleasepool {
+            let targetCG: CGImage?
+            if let cg = image.cgImage, image.imageOrientation == .up {
+                let w = CGFloat(cg.width), h = CGFloat(cg.height)
+                if max(w, h) > maxImagePixels {
+                    let scale = maxImagePixels / max(w, h)
+                    let newSize = CGSize(width: max(1, floor(w * scale)), height: max(1, floor(h * scale)))
+                    let fmt = UIGraphicsImageRendererFormat()
+                    fmt.scale = 1
+                    fmt.opaque = true
+                    let rendered = UIGraphicsImageRenderer(size: newSize, format: fmt).image { _ in
+                        image.draw(in: CGRect(origin: .zero, size: newSize))
+                    }
+                    targetCG = rendered.cgImage
+                } else {
+                    targetCG = cg
+                }
+            } else {
+                let w = image.size.width * image.scale, h = image.size.height * image.scale
+                let scale = max(w, h) > maxImagePixels ? (maxImagePixels / max(w, h)) : 1
+                let newSize = CGSize(width: max(1, floor(w * scale)), height: max(1, floor(h * scale)))
+                let fmt = UIGraphicsImageRendererFormat()
+                fmt.scale = 1
+                fmt.opaque = true
+                let rendered = UIGraphicsImageRenderer(size: newSize, format: fmt).image { _ in
+                    image.draw(in: CGRect(origin: .zero, size: newSize))
+                }
+                targetCG = rendered.cgImage
+            }
+            guard let cg = targetCG,
+                  let dest = CGImageDestinationCreateWithURL(outURL as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {
+                return false
+            }
+            let props: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.86]
+            CGImageDestinationAddImage(dest, cg, props as CFDictionary)
+            return CGImageDestinationFinalize(dest)
+        }
+        if success {
+            return (outURL, "jpg")
+        }
+        try? fm.removeItem(at: tempDir)
+        throw ShareImportError.invalidPayload
+    }
+
     private static func importImage(provider: NSItemProvider, toDirectory directory: URL) async throws -> String {
         let suggestedName = provider.suggestedName
-        let fileResult: String? = await withCheckedContinuation { continuation in
+        let fileResult: FileRepResult = await withCheckedContinuation { continuation in
             provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { tempURL, _ in
                 guard let tempURL else {
-                    continuation.resume(returning: nil)
+                    continuation.resume(returning: .unavailable)
                     return
                 }
                 do {
                     let finalExt = normalizedImageExtension(for: tempURL, data: nil)
                     let stem = nonEmptyStem(suggested: suggestedName, fallbackURL: tempURL, fallbackPrefix: "Image")
-                    let destination = uniqueDestinationURL(in: directory, stem: stem, ext: finalExt)
-                    try coordinatedCopy(from: tempURL, to: destination)
-                    continuation.resume(returning: destination.lastPathComponent)
+                    let dest = try coordinatedCopyUnique(from: tempURL, toDirectory: directory, stem: stem, ext: finalExt)
+                    continuation.resume(returning: .saved(dest.lastPathComponent))
                 } catch {
-                    continuation.resume(returning: nil)
+                    continuation.resume(returning: .copyFailed(error))
                 }
             }
         }
-        if let fileResult {
-            return fileResult
+        switch fileResult {
+        case .saved(let name):
+            return name
+        case .copyFailed(let error):
+            throw error
+        case .unavailable:
+            break
         }
 
         return try await withCheckedThrowingContinuation { continuation in
@@ -664,49 +866,27 @@ private enum ShareImporter {
                                 url.stopAccessingSecurityScopedResource()
                             }
                         }
-                        var readError: NSError?
-                        var copyError: Error?
-                        var savedName: String?
-                        NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: url, options: [], error: &readError) { readableURL in
-                            do {
-                                let ext = normalizedImageExtension(for: readableURL, data: nil)
-                                let stem = nonEmptyStem(suggested: suggestedName, fallbackURL: readableURL, fallbackPrefix: "Image")
-                                let destination = uniqueDestinationURL(in: directory, stem: stem, ext: ext)
-                                try writeCoordinatedCopy(from: readableURL, to: destination)
-                                savedName = destination.lastPathComponent
-                            } catch {
-                                copyError = error
-                            }
+                        let staged = try stageReadableCopy(from: url)
+                        defer {
+                            try? FileManager.default.removeItem(at: staged.stagedURL.deletingLastPathComponent())
                         }
-                        if let readError { throw readError }
-                        if let copyError { throw copyError }
-                        guard let savedName else { throw ShareImportError.invalidPayload }
-                        continuation.resume(returning: savedName)
+                        let ext = staged.detectedImageExt ?? normalizedImageExtension(for: staged.stagedURL, data: nil)
+                        let stem = nonEmptyStem(suggested: suggestedName, fallbackURL: url, fallbackPrefix: "Image")
+                        let dest = try coordinatedCopyUnique(from: staged.stagedURL, toDirectory: directory, stem: stem, ext: ext)
+                        continuation.resume(returning: dest.lastPathComponent)
                     } else if let image = item as? UIImage {
                         let stem = suggestedStem(suggestedName) ?? "Image-\(timestampString())"
-                        let savedName: String? = try autoreleasepool {
-                            if let jpeg = image.jpegData(compressionQuality: 0.88) {
-                                let destination = uniqueDestinationURL(in: directory, stem: stem, ext: "jpg")
-                                try coordinatedWrite(data: jpeg, to: destination)
-                                return destination.lastPathComponent
-                            } else if let png = image.pngData() {
-                                let destination = uniqueDestinationURL(in: directory, stem: stem, ext: "png")
-                                try coordinatedWrite(data: png, to: destination)
-                                return destination.lastPathComponent
-                            }
-                            return nil
+                        let encoded = try encodeImageToTempFile(image)
+                        defer {
+                            try? FileManager.default.removeItem(at: encoded.url.deletingLastPathComponent())
                         }
-                        if let savedName {
-                            continuation.resume(returning: savedName)
-                        } else {
-                            continuation.resume(throwing: ShareImportError.invalidPayload)
-                        }
+                        let dest = try coordinatedCopyUnique(from: encoded.url, toDirectory: directory, stem: stem, ext: encoded.ext)
+                        continuation.resume(returning: dest.lastPathComponent)
                     } else if let data = item as? Data {
                         let stem = suggestedStem(suggestedName) ?? "Image-\(timestampString())"
                         let ext = normalizedImageExtension(for: nil, data: data)
-                        let destination = uniqueDestinationURL(in: directory, stem: stem, ext: ext)
-                        try coordinatedWrite(data: data, to: destination)
-                        continuation.resume(returning: destination.lastPathComponent)
+                        let dest = try coordinatedWriteUnique(data: data, toDirectory: directory, stem: stem, ext: ext)
+                        continuation.resume(returning: dest.lastPathComponent)
                     } else {
                         continuation.resume(throwing: ShareImportError.invalidPayload)
                     }
@@ -727,11 +907,11 @@ private enum ShareImporter {
                 if let url = item as? URL {
                     continuation.resume(returning: url)
                 } else if let data = item as? Data,
-                          let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          let text = String(data: data.prefix(maxTextBytes), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
                           let url = URL(string: text) {
                     continuation.resume(returning: url)
                 } else if let text = item as? String,
-                          let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                          let url = URL(string: cappedText(text).trimmingCharacters(in: .whitespacesAndNewlines)) {
                     continuation.resume(returning: url)
                 } else {
                     continuation.resume(throwing: ShareImportError.invalidPayload)
@@ -748,11 +928,11 @@ private enum ShareImporter {
                     return
                 }
                 if let text = item as? String {
-                    continuation.resume(returning: text)
+                    continuation.resume(returning: cappedText(text))
                 } else if let attributed = item as? NSAttributedString {
-                    continuation.resume(returning: attributed.string)
-                } else if let data = item as? Data, let text = String(data: data, encoding: .utf8) {
-                    continuation.resume(returning: text)
+                    continuation.resume(returning: cappedText(attributed.string))
+                } else if let data = item as? Data, let text = String(data: data.prefix(maxTextBytes), encoding: .utf8) {
+                    continuation.resume(returning: cappedText(text))
                 } else {
                     continuation.resume(returning: nil)
                 }
@@ -760,86 +940,85 @@ private enum ShareImporter {
         }
     }
 
-    private static func coordinatedCopy(from sourceURL: URL, to destinationURL: URL) throws {
-        var readError: NSError?
-        var copyError: Error?
-        NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: sourceURL, options: [], error: &readError) { readableURL in
-            do {
-                try writeCoordinatedCopy(from: readableURL, to: destinationURL)
-            } catch {
-                copyError = error
-            }
-        }
-        if let readError {
-            throw readError
-        }
-        if let copyError {
-            throw copyError
-        }
+    private static func candidateURL(in directory: URL, baseStem: String, ext: String, attempt: Int) -> (url: URL, name: String) {
+        let suffix = ext.isEmpty ? "" : ".\(ext)"
+        let name = attempt == 1 ? "\(baseStem)\(suffix)" : "\(baseStem)-\(attempt)\(suffix)"
+        return (directory.appendingPathComponent(name), name)
     }
 
-    private static func writeCoordinatedCopy(from readableURL: URL, to destinationURL: URL) throws {
-        let fm = FileManager.default
-        try fm.createDirectory(at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        var coordinatorError: NSError?
-        var copyError: Error?
-        let coordinator = NSFileCoordinator(filePresenter: nil)
-        coordinator.coordinate(writingItemAt: destinationURL, options: .forReplacing, error: &coordinatorError) { targetURL in
-            do {
-                if fm.fileExists(atPath: targetURL.path) {
-                    try fm.removeItem(at: targetURL)
-                }
-                try fm.copyItem(at: readableURL, to: targetURL)
-            } catch {
-                copyError = error
-            }
-        }
-        if let coordinatorError {
-            throw coordinatorError
-        }
-        if let copyError {
-            throw copyError
-        }
-    }
-
-    private static func coordinatedWrite(data: Data, to destinationURL: URL) throws {
-        let fm = FileManager.default
-        try fm.createDirectory(at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        var coordinatorError: NSError?
-        var writeError: Error?
-        let coordinator = NSFileCoordinator(filePresenter: nil)
-        coordinator.coordinate(writingItemAt: destinationURL, options: .forReplacing, error: &coordinatorError) { targetURL in
-            do {
-                try data.write(to: targetURL, options: .atomic)
-            } catch {
-                writeError = error
-            }
-        }
-        if let coordinatorError {
-            throw coordinatorError
-        }
-        if let writeError {
-            throw writeError
-        }
-    }
-
-    private static func uniqueDestinationURL(in directory: URL, stem: String, ext: String) -> URL {
-        let fm = FileManager.default
+    private static func normalizedBaseStem(_ stem: String) -> String {
         let cleaned = sanitizedFilename(stem)
         let baseStem = cleaned.isEmpty ? "Shared-\(timestampString())" : cleaned
         let clampedStem = clampUTF8(baseStem, maxBytes: 180)
-        let finalStem = clampedStem.isEmpty ? "Shared-\(timestampString())" : clampedStem
-        let suffix = ext.isEmpty ? "" : ".\(ext)"
-        var candidateName = "\(finalStem)\(suffix)"
-        var candidate = directory.appendingPathComponent(candidateName)
-        var counter = 2
-        while fm.fileExists(atPath: candidate.path)
-                || fm.fileExists(atPath: directory.appendingPathComponent(".\(candidateName).icloud").path) {
-            candidateName = "\(finalStem)-\(counter)\(suffix)"
-            candidate = directory.appendingPathComponent(candidateName)
-            counter += 1
+        return clampedStem.isEmpty ? "Shared-\(timestampString())" : clampedStem
+    }
+
+    private static func coordinatedCopyUnique(from sourceURL: URL, toDirectory directory: URL, stem: String, ext: String) throws -> URL {
+        let fm = FileManager.default
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        let baseStem = normalizedBaseStem(stem)
+        for attempt in 1...500 {
+            let (candidate, name) = candidateURL(in: directory, baseStem: baseStem, ext: ext, attempt: attempt)
+            let placeholder = directory.appendingPathComponent(".\(name).icloud")
+            if fm.fileExists(atPath: candidate.path) || fm.fileExists(atPath: placeholder.path) {
+                continue
+            }
+            var coordinatorError: NSError?
+            var copyError: Error?
+            var collided = false
+            NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: candidate, options: [], error: &coordinatorError) { targetURL in
+                let targetPlaceholder = targetURL.deletingLastPathComponent().appendingPathComponent(".\(targetURL.lastPathComponent).icloud")
+                if fm.fileExists(atPath: targetURL.path) || fm.fileExists(atPath: targetPlaceholder.path) {
+                    collided = true
+                    return
+                }
+                do {
+                    try fm.copyItem(at: sourceURL, to: targetURL)
+                } catch let err as NSError where err.domain == NSCocoaErrorDomain && err.code == NSFileWriteFileExistsError {
+                    collided = true
+                } catch {
+                    copyError = error
+                }
+            }
+            if let coordinatorError { throw coordinatorError }
+            if let copyError { throw copyError }
+            if !collided { return candidate }
         }
-        return candidate
+        throw ShareImportError.invalidPayload
+    }
+
+    private static func coordinatedWriteUnique(data: Data, toDirectory directory: URL, stem: String, ext: String) throws -> URL {
+        let fm = FileManager.default
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        let baseStem = normalizedBaseStem(stem)
+        for attempt in 1...500 {
+            let (candidate, name) = candidateURL(in: directory, baseStem: baseStem, ext: ext, attempt: attempt)
+            let placeholder = directory.appendingPathComponent(".\(name).icloud")
+            if fm.fileExists(atPath: candidate.path) || fm.fileExists(atPath: placeholder.path) {
+                continue
+            }
+            var coordinatorError: NSError?
+            var writeError: Error?
+            var collided = false
+            NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: candidate, options: [], error: &coordinatorError) { targetURL in
+                let targetPlaceholder = targetURL.deletingLastPathComponent().appendingPathComponent(".\(targetURL.lastPathComponent).icloud")
+                if fm.fileExists(atPath: targetURL.path) || fm.fileExists(atPath: targetPlaceholder.path) {
+                    collided = true
+                    return
+                }
+                do {
+                    try data.write(to: targetURL, options: .withoutOverwriting)
+                } catch let err as NSError where err.domain == NSCocoaErrorDomain && err.code == NSFileWriteFileExistsError {
+                    collided = true
+                } catch {
+                    writeError = error
+                }
+            }
+            if let coordinatorError { throw coordinatorError }
+            if let writeError { throw writeError }
+            if !collided { return candidate }
+        }
+        throw ShareImportError.invalidPayload
     }
 
     private static func deriveTitle(

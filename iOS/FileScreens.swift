@@ -4,7 +4,8 @@ import WebKit
 import QuickLook
 
 struct PDFScreen: UIViewRepresentable {
-    let data: Data
+    var url: URL? = nil
+    var data: Data? = nil
     var fragment = ""
     var findSignal = 0
     var relativePath: String? = nil
@@ -34,11 +35,18 @@ struct PDFScreen: UIViewRepresentable {
             c.lastFindSignal = findSignal
             view.findInteraction.presentFindNavigator(showingReplace:false)
         }
-        let fp = Self.fingerprint(data)
-        guard c.shownFingerprint != fp else { return }
+        let fp: String
+        if let fileURL = url {
+            fp = Self.urlFingerprint(fileURL)
+        } else if let raw = data {
+            fp = Self.fingerprint(raw)
+        } else {
+            fp = ""
+        }
+        guard !fp.isEmpty, c.shownFingerprint != fp else { return }
         c.shownFingerprint = fp
         c.generation &+= 1
-        let gen = c.generation, raw = data, frag = fragment
+        let gen = c.generation, fileURL = url, raw = data, frag = fragment
         let rel = relativePath, root = vaultRoot
         let isLibraryBook = rel?.hasPrefix(BookStore.folderPath + "/") == true && root != nil
         c.view = view
@@ -48,7 +56,14 @@ struct PDFScreen: UIViewRepresentable {
         c.vaultRoot = root
         c.lastSavedPage = nil
         DispatchQueue.global(qos:.userInitiated).async {
-            let doc = PDFDocument(data:raw)
+            let doc: PDFDocument?
+            if let fileURL {
+                doc = PDFDocument(url:fileURL)
+            } else if let raw {
+                doc = PDFDocument(data:raw)
+            } else {
+                doc = nil
+            }
             var resolvedBookID: String?
             var savedProgress: BookReadingProgress?
             if isLibraryBook, let rel, let root {
@@ -95,10 +110,17 @@ struct PDFScreen: UIViewRepresentable {
     static func dismantleUIView(_ uiView: PDFView, coordinator: Coordinator) {
         coordinator.flush()
     }
+    private static func urlFingerprint(_ url: URL) -> String {
+        var st = stat()
+        if lstat(url.path,&st) == 0 {
+            return "url|\(url.path)|\(st.st_size)|\(st.st_mtimespec.tv_sec).\(st.st_mtimespec.tv_nsec)"
+        }
+        return "url|\(url.path)"
+    }
     private static func fingerprint(_ data: Data) -> String {
         let head = data.prefix(32).base64EncodedString()
         let tail = data.suffix(32).base64EncodedString()
-        return "\(data.count)|\(head)|\(tail)"
+        return "data|\(data.count)|\(head)|\(tail)"
     }
     func makeCoordinator() -> Coordinator { Coordinator(findSignal:findSignal) }
     final class Coordinator: NSObject {
@@ -214,16 +236,22 @@ private struct ZoomableImage: UIViewRepresentable {
         scroll.addGestureRecognizer(UITapGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.tap)))
         return scroll
     }
+    private static func dataStamp(_ data: Data) -> String {
+        let head = data.prefix(32).base64EncodedString()
+        let tail = data.suffix(32).base64EncodedString()
+        return "\(data.count)|\(head)|\(tail)"
+    }
     func updateUIView(_ scroll: UIScrollView, context: Context) {
         context.coordinator.tapped = tapped
-        if context.coordinator.shown != data {
-            context.coordinator.shown = data
+        let stamp = Self.dataStamp(data)
+        if context.coordinator.shownStamp != stamp {
+            context.coordinator.shownStamp = stamp
             context.coordinator.image?.image = UIImage(data:data)
         }
     }
     final class Coordinator: NSObject, UIScrollViewDelegate {
         weak var image: UIImageView?
-        var shown: Data?
+        var shownStamp = ""
         var tapped: () -> Void = {}
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { image }
         @objc func tap() { tapped() }
@@ -243,10 +271,16 @@ struct SVGScreen: UIViewRepresentable {
         view.backgroundColor = .clear
         return view
     }
+    private static func dataStamp(_ data: Data) -> String {
+        let head = data.prefix(32).base64EncodedString()
+        let tail = data.suffix(32).base64EncodedString()
+        return "\(data.count)|\(head)|\(tail)"
+    }
     func updateUIView(_ view: WKWebView, context: Context) {
-        guard context.coordinator.shown != data else { return }
-        context.coordinator.shown = data
+        let stamp = Self.dataStamp(data)
+        guard context.coordinator.shownStamp != stamp else { return }
+        context.coordinator.shownStamp = stamp
         view.load(data,mimeType:"image/svg+xml",characterEncodingName:"utf-8",baseURL:URL(string:"about:blank")!)
     }
-    final class Coordinator { var shown: Data? }
+    final class Coordinator { var shownStamp = "" }
 }

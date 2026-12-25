@@ -2,12 +2,14 @@ import Foundation
 import Compression
 
 enum EPUBZipArchive {
+    private static let maxUncompressedBytes = 128 * 1024 * 1024
+
     struct Entry {
         let path: String
         let compressionMethod: UInt16
-        let compressedSize: UInt32
-        let uncompressedSize: UInt32
-        let localHeaderOffset: UInt32
+        let compressedSize: UInt64
+        let uncompressedSize: UInt64
+        let localHeaderOffset: UInt64
     }
 
     private static func readUInt16(_ data: Data, _ offset: Int) -> UInt16 {
@@ -19,6 +21,52 @@ enum EPUBZipArchive {
             | (UInt32(data[offset + 1]) << 8)
             | (UInt32(data[offset + 2]) << 16)
             | (UInt32(data[offset + 3]) << 24)
+    }
+
+    private static func readUInt64(_ data: Data, _ offset: Int) -> UInt64 {
+        UInt64(readUInt32(data, offset)) | (UInt64(readUInt32(data, offset + 4)) << 32)
+    }
+
+    private static func parseZip64Extra(
+        in data: Data,
+        extraStart: Int,
+        extraEnd: Int,
+        rawUncomp: UInt32,
+        rawComp: UInt32,
+        rawLocalOff: UInt32
+    ) -> (uncomp: UInt64, comp: UInt64, localOff: UInt64) {
+        var uncomp = UInt64(rawUncomp)
+        var comp = UInt64(rawComp)
+        var localOff = UInt64(rawLocalOff)
+        let needUncomp = rawUncomp == 0xFFFFFFFF
+        let needComp = rawComp == 0xFFFFFFFF
+        let needLocal = rawLocalOff == 0xFFFFFFFF
+        guard needUncomp || needComp || needLocal else { return (uncomp, comp, localOff) }
+        var pos = extraStart
+        while pos + 4 <= extraEnd {
+            let headerID = readUInt16(data, pos)
+            let fieldSize = Int(readUInt16(data, pos + 2))
+            let fieldStart = pos + 4
+            let fieldEnd = fieldStart + fieldSize
+            guard fieldEnd <= extraEnd else { break }
+            if headerID == 0x0001 {
+                var fPos = fieldStart
+                if needUncomp, fPos + 8 <= fieldEnd {
+                    uncomp = readUInt64(data, fPos)
+                    fPos += 8
+                }
+                if needComp, fPos + 8 <= fieldEnd {
+                    comp = readUInt64(data, fPos)
+                    fPos += 8
+                }
+                if needLocal, fPos + 8 <= fieldEnd {
+                    localOff = readUInt64(data, fPos)
+                }
+                break
+            }
+            pos = fieldEnd
+        }
+        return (uncomp, comp, localOff)
     }
 
     static func listEntries(in data: Data) -> [Entry] {
@@ -37,36 +85,122 @@ enum EPUBZipArchive {
             i -= 1
         }
         guard eocdOffset >= 0 else { return [] }
-        let totalEntries = Int(readUInt16(data, eocdOffset + 10))
-        let cdOffset = Int(readUInt32(data, eocdOffset + 16))
+        var totalEntries = Int(readUInt16(data, eocdOffset + 10))
+        var cdOffset = Int(readUInt32(data, eocdOffset + 16))
+
+        if (totalEntries == 0xFFFF || cdOffset == Int(UInt32.max)) && eocdOffset >= 20 {
+            let locOff = eocdOffset - 20
+            if data[locOff] == 0x50, data[locOff + 1] == 0x4b, data[locOff + 2] == 0x06, data[locOff + 3] == 0x07 {
+                let z64OffU64 = readUInt64(data, locOff + 8)
+                if z64OffU64 <= UInt64(count), Int(z64OffU64) + 56 <= count {
+                    let z64Off = Int(z64OffU64)
+                    if data[z64Off] == 0x50, data[z64Off + 1] == 0x4b, data[z64Off + 2] == 0x06, data[z64Off + 3] == 0x06 {
+                        let z64Entries = readUInt64(data, z64Off + 32)
+                        let z64CdOff = readUInt64(data, z64Off + 48)
+                        if z64Entries <= UInt64(Int.max), z64CdOff <= UInt64(count) {
+                            totalEntries = Int(z64Entries)
+                            cdOffset = Int(z64CdOff)
+                        }
+                    }
+                }
+            }
+        }
         guard cdOffset >= 0, cdOffset < count else { return [] }
 
         var entries: [Entry] = []
-        entries.reserveCapacity(totalEntries)
+        entries.reserveCapacity(min(totalEntries, 65536))
         var cursor = cdOffset
         for _ in 0..<totalEntries {
             guard cursor + 46 <= count,
                   data[cursor] == 0x50, data[cursor + 1] == 0x4b,
                   data[cursor + 2] == 0x01, data[cursor + 3] == 0x02 else { break }
             let method = readUInt16(data, cursor + 10)
-            let compSize = readUInt32(data, cursor + 20)
-            let uncompSize = readUInt32(data, cursor + 24)
+            let rawCompSize = readUInt32(data, cursor + 20)
+            let rawUncompSize = readUInt32(data, cursor + 24)
             let nameLen = Int(readUInt16(data, cursor + 28))
             let extraLen = Int(readUInt16(data, cursor + 30))
             let commentLen = Int(readUInt16(data, cursor + 32))
-            let localOff = readUInt32(data, cursor + 42)
+            let rawLocalOff = readUInt32(data, cursor + 42)
             let nameStart = cursor + 46
             let nameEnd = nameStart + nameLen
-            guard nameEnd <= count else { break }
+            let extraEnd = nameEnd + extraLen
+            guard extraEnd <= count else { break }
+            let resolved = parseZip64Extra(
+                in:data,
+                extraStart:nameEnd,
+                extraEnd:extraEnd,
+                rawUncomp:rawUncompSize,
+                rawComp:rawCompSize,
+                rawLocalOff:rawLocalOff
+            )
             let path = String(data:data[nameStart..<nameEnd],encoding:.utf8) ?? String(decoding:data[nameStart..<nameEnd],as:UTF8.self)
-            entries.append(Entry(path:path,compressionMethod:method,compressedSize:compSize,uncompressedSize:uncompSize,localHeaderOffset:localOff))
-            cursor = nameEnd + extraLen + commentLen
+            entries.append(Entry(
+                path:path,
+                compressionMethod:method,
+                compressedSize:resolved.comp,
+                uncompressedSize:resolved.uncomp,
+                localHeaderOffset:resolved.localOff
+            ))
+            cursor = extraEnd + commentLen
         }
         return entries
     }
 
+    private static func inflateStream(from data: Data, payloadStart: Int, compLen: Int) -> Data? {
+        guard compLen > 0, payloadStart >= 0, payloadStart + compLen <= data.count else { return Data() }
+        return data.withUnsafeBytes { srcRaw -> Data? in
+            guard let base = srcRaw.baseAddress else { return nil }
+            let srcPtr = base.advanced(by:payloadStart).assumingMemoryBound(to:UInt8.self)
+            var stream = compression_stream(
+                dst_ptr:UnsafeMutablePointer<UInt8>.allocate(capacity:1),
+                dst_size:0,
+                src_ptr:srcPtr,
+                src_size:compLen,
+                state:nil
+            )
+            let dummyDst = stream.dst_ptr
+            defer { dummyDst.deallocate() }
+            guard compression_stream_init(&stream,COMPRESSION_STREAM_DECODE,COMPRESSION_ZLIB) == COMPRESSION_STATUS_OK else {
+                return nil
+            }
+            defer { compression_stream_destroy(&stream) }
+            stream.src_ptr = srcPtr
+            stream.src_size = compLen
+
+            let chunkSize = 65536
+            var chunk = [UInt8](repeating:0,count:chunkSize)
+            var output = Data()
+            while true {
+                let status: compression_status = chunk.withUnsafeMutableBytes { dstRaw in
+                    guard let dstPtr = dstRaw.baseAddress?.assumingMemoryBound(to:UInt8.self) else {
+                        return COMPRESSION_STATUS_ERROR
+                    }
+                    stream.dst_ptr = dstPtr
+                    stream.dst_size = chunkSize
+                    return compression_stream_process(&stream,Int32(COMPRESSION_STREAM_FINALIZE.rawValue))
+                }
+                let produced = chunkSize - stream.dst_size
+                if produced > 0 {
+                    if output.count + produced > maxUncompressedBytes { return nil }
+                    output.append(contentsOf:chunk[0..<produced])
+                }
+                if status == COMPRESSION_STATUS_END {
+                    return output
+                }
+                if status == COMPRESSION_STATUS_ERROR {
+                    return nil
+                }
+                if produced == 0 && stream.src_size == 0 {
+                    return output.isEmpty ? nil : output
+                }
+            }
+        }
+    }
+
     static func extract(_ entry: Entry, from data: Data) -> Data? {
-        guard entry.uncompressedSize <= 128 * 1024 * 1024 else { return nil }
+        guard entry.uncompressedSize <= UInt64(maxUncompressedBytes),
+              entry.localHeaderOffset <= UInt64(data.count),
+              entry.compressedSize <= UInt64(data.count) else { return nil }
         let off = Int(entry.localHeaderOffset)
         guard off >= 0, off + 30 <= data.count,
               data[off] == 0x50, data[off + 1] == 0x4b,
@@ -75,16 +209,19 @@ enum EPUBZipArchive {
         let extraLen = Int(readUInt16(data, off + 28))
         let payloadStart = off + 30 + nameLen + extraLen
         let compLen = Int(entry.compressedSize)
+        guard payloadStart >= 0, compLen >= 0, payloadStart <= data.count - compLen else { return nil }
         let payloadEnd = payloadStart + compLen
-        guard payloadStart >= 0, payloadEnd <= data.count else { return nil }
 
         if entry.compressionMethod == 0 {
             return data.subdata(in:payloadStart..<payloadEnd)
         }
         guard entry.compressionMethod == 8 else { return nil }
+        if compLen == 0 { return Data() }
         let expected = Int(entry.uncompressedSize)
-        if expected == 0 { return Data() }
-        let dstSize = max(expected + 64, 1024)
+        if expected == 0 {
+            return inflateStream(from:data,payloadStart:payloadStart,compLen:compLen)
+        }
+        let dstSize = min(maxUncompressedBytes, max(expected + 64, 1024))
         var dst = Data(count:dstSize)
         let decodedCount = data.withUnsafeBytes { srcRaw -> Int in
             guard let base = srcRaw.baseAddress else { return 0 }
@@ -94,9 +231,25 @@ enum EPUBZipArchive {
                 return compression_decode_buffer(dstPtr,dstSize,srcPtr,compLen,nil,COMPRESSION_ZLIB)
             }
         }
-        if decodedCount == 0 && expected > 0 { return nil }
+        if decodedCount == 0 || decodedCount == dstSize {
+            return inflateStream(from:data,payloadStart:payloadStart,compLen:compLen)
+        }
         dst.count = decodedCount
         return dst
+    }
+
+    static func normalizeEntryPath(_ raw: String) -> String {
+        var s = raw
+        while true {
+            if s.hasPrefix("/") {
+                s.removeFirst()
+            } else if s.hasPrefix("./") {
+                s.removeFirst(2)
+            } else {
+                break
+            }
+        }
+        return s
     }
 
     static func extractEntry(at zipURL: URL, entryPath: String) -> Data? {
@@ -105,7 +258,10 @@ enum EPUBZipArchive {
         }
         guard let data = try? Data(contentsOf:zipURL,options:.mappedIfSafe) else { return nil }
         let entries = listEntries(in:data)
-        guard let match = entries.first(where: { $0.path == entryPath }) ?? entries.first(where: { $0.path.lowercased() == entryPath.lowercased() }) else { return nil }
+        let normTarget = normalizeEntryPath(entryPath)
+        let lowTarget = normTarget.lowercased()
+        guard let match = entries.first(where: { normalizeEntryPath($0.path) == normTarget })
+                ?? entries.first(where: { normalizeEntryPath($0.path).lowercased() == lowTarget }) else { return nil }
         return extract(match,from:data)
     }
 }
@@ -180,9 +336,7 @@ final class EPUBArchiveIndex: @unchecked Sendable {
     }
 
     private static func normalizeEntryKey(_ raw: String) -> String {
-        var s = raw
-        while s.hasPrefix("/") { s.removeFirst() }
-        return s
+        EPUBZipArchive.normalizeEntryPath(raw)
     }
 
     func entry(for path: String) -> EPUBZipArchive.Entry? {

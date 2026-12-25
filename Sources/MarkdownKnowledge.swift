@@ -388,7 +388,7 @@ enum MarkdownKnowledge {
                         j += closeTicks
                     } else { j += 1 }
                 }
-                if !closed { break }
+                if !closed { i += ticks }
                 continue
             }
             if scrubWikiLinks, i + 1 < n, (chars[i] == 91 && chars[i + 1] == 91) || (chars[i] == 33 && i + 2 < n && chars[i + 1] == 91 && chars[i + 2] == 91) {
@@ -396,10 +396,13 @@ enum MarkdownKnowledge {
                 var j = chars[i] == 33 ? i + 3 : i + 2
                 var found = false
                 while j + 1 < n {
-                    if chars[j] == 93 && chars[j + 1] == 93 {
-                        blank(start, j + 2)
-                        i = j + 2
-                        found = true
+                    if chars[j] == 91 { break }
+                    if chars[j] == 93 {
+                        if chars[j + 1] == 93 {
+                            blank(start, j + 2)
+                            i = j + 2
+                            found = true
+                        }
                         break
                     }
                     j += 1
@@ -409,8 +412,14 @@ enum MarkdownKnowledge {
             if scrubMarkdownLinks, (chars[i] == 91 || (chars[i] == 33 && i + 1 < n && chars[i + 1] == 91)) {
                 let start = i
                 var j = chars[i] == 33 ? i + 2 : i + 1
-                while j < n && chars[j] != 93 { j += 1 }
-                if j + 1 < n && chars[j] == 93 && chars[j + 1] == 40 {
+                var bracketDepth = 1
+                while j < n && bracketDepth > 0 {
+                    if chars[j] == 92, j + 1 < n { j += 2; continue }
+                    if chars[j] == 91 { bracketDepth += 1 }
+                    else if chars[j] == 93 { bracketDepth -= 1; if bracketDepth == 0 { break } }
+                    j += 1
+                }
+                if bracketDepth == 0 && j + 1 < n && chars[j] == 93 && chars[j + 1] == 40 {
                     var k = j + 2
                     var depth = 1
                     while k < n && depth > 0 {
@@ -459,20 +468,37 @@ enum MarkdownKnowledge {
                 let bang = ch == 33
                 if (bang && idx + 2 < len && ns.character(at: idx + 1) == 91 && ns.character(at: idx + 2) == 91) || (!bang && ch == 91 && idx + 1 < len && ns.character(at: idx + 1) == 91) {
                     let openEnd = bang ? idx + 3 : idx + 2
-                    let close = ns.range(of: "]]", options: [], range: NSRange(location: openEnd, length: len - openEnd))
-                    if close.location != NSNotFound {
-                        let inner = ns.substring(with: NSRange(location: openEnd, length: close.location - openEnd))
+                    var w = openEnd
+                    var closeLoc: Int? = nil
+                    while w + 1 < len {
+                        let cw = ns.character(at: w)
+                        if cw == 91 { break }
+                        if cw == 93 {
+                            if ns.character(at: w + 1) == 93 { closeLoc = w }
+                            break
+                        }
+                        w += 1
+                    }
+                    if let closeLoc {
+                        let inner = ns.substring(with: NSRange(location: openEnd, length: closeLoc - openEnd))
                         let parsed = splitWikiInner(inner)
                         result.append(LinkOccurrence(isWiki: true, isEmbed: bang, target: parsed.target, fragment: parsed.fragment, alias: parsed.alias))
-                        idx = close.location + 2
+                        idx = closeLoc + 2
                         continue
                     }
                 }
                 if (bang && idx + 1 < len && ns.character(at: idx + 1) == 91) || (!bang && ch == 91) {
                     let labelStart = bang ? idx + 2 : idx + 1
                     var j = labelStart
-                    while j < len && ns.character(at: j) != 93 { j += 1 }
-                    if j + 1 < len && ns.character(at: j) == 93 && ns.character(at: j + 1) == 40 {
+                    var bracketDepth = 1
+                    while j < len && bracketDepth > 0 {
+                        let c = ns.character(at: j)
+                        if c == 92, j + 1 < len { j += 2; continue }
+                        if c == 91 { bracketDepth += 1 }
+                        else if c == 93 { bracketDepth -= 1; if bracketDepth == 0 { break } }
+                        j += 1
+                    }
+                    if bracketDepth == 0 && j + 1 < len && ns.character(at: j) == 93 && ns.character(at: j + 1) == 40 {
                         var k = j + 2
                         var depth = 1
                         while k < len && depth > 0 {
@@ -554,6 +580,24 @@ enum MarkdownKnowledge {
         return changed ? outLines.joined(separator: "\n") : text
     }
 
+    private static func encodeMarkdownLinkPath(_ path: String) -> String {
+        var result = ""
+        result.reserveCapacity(path.count)
+        for ch in path {
+            switch ch {
+            case "%": result += "%25"
+            case "#": result += "%23"
+            case ")": result += "%29"
+            case "(": result += "%28"
+            case " ": result += "%20"
+            case "<": result += "%3C"
+            case ">": result += "%3E"
+            default: result.append(ch)
+            }
+        }
+        return result
+    }
+
     private static func rewriteLine(_ line: String, oldSourcePath: String, newSourcePath: String, before: VaultIndex, after: VaultIndex, moved: [String: String]) -> String {
         let ns = line as NSString
         let len = ns.length
@@ -564,26 +608,47 @@ enum MarkdownKnowledge {
             if ch == 96 {
                 var ticks = 1
                 while idx + ticks < len && ns.character(at: idx + ticks) == 96 { ticks += 1 }
-                let marker = String(repeating: "`", count: ticks)
-                let searchStart = idx + ticks
-                let close = ns.range(of: marker, options: [], range: NSRange(location: searchStart, length: len - searchStart))
-                if close.location != NSNotFound {
-                    let end = close.location + close.length
+                var j = idx + ticks
+                var closedEnd: Int? = nil
+                while j < len {
+                    if ns.character(at: j) == 96 {
+                        var closeTicks = 1
+                        while j + closeTicks < len && ns.character(at: j + closeTicks) == 96 { closeTicks += 1 }
+                        if closeTicks == ticks {
+                            closedEnd = j + closeTicks
+                            break
+                        }
+                        j += closeTicks
+                    } else {
+                        j += 1
+                    }
+                }
+                if let end = closedEnd {
                     out += ns.substring(with: NSRange(location: idx, length: end - idx))
                     idx = end
-                    continue
                 } else {
-                    out += ns.substring(from: idx)
-                    break
+                    out += ns.substring(with: NSRange(location: idx, length: ticks))
+                    idx += ticks
                 }
+                continue
             }
             let bang = ch == 33
             if (bang && idx + 2 < len && ns.character(at: idx + 1) == 91 && ns.character(at: idx + 2) == 91) || (!bang && ch == 91 && idx + 1 < len && ns.character(at: idx + 1) == 91) {
                 let openEnd = bang ? idx + 3 : idx + 2
-                let close = ns.range(of: "]]", options: [], range: NSRange(location: openEnd, length: len - openEnd))
-                if close.location != NSNotFound {
-                    let fullRange = NSRange(location: idx, length: close.location + 2 - idx)
-                    let inner = ns.substring(with: NSRange(location: openEnd, length: close.location - openEnd))
+                var w = openEnd
+                var closeLoc: Int? = nil
+                while w + 1 < len {
+                    let cw = ns.character(at: w)
+                    if cw == 91 { break }
+                    if cw == 93 {
+                        if ns.character(at: w + 1) == 93 { closeLoc = w }
+                        break
+                    }
+                    w += 1
+                }
+                if let closeLoc {
+                    let fullRange = NSRange(location: idx, length: closeLoc + 2 - idx)
+                    let inner = ns.substring(with: NSRange(location: openEnd, length: closeLoc - openEnd))
                     let parsed = splitWikiInner(inner)
                     if !parsed.target.isEmpty, let oldEntry = before.resolvedEntry(parsed.target, from: oldSourcePath) {
                         let desired = moved[oldEntry.relativePath] ?? oldEntry.relativePath
@@ -594,20 +659,27 @@ enum MarkdownKnowledge {
                             let fragPart = parsed.fragment.isEmpty ? "" : (parsed.usedCaretWithoutHash ? parsed.fragment : "#" + parsed.fragment)
                             let aliasPart = parsed.alias.map { "|" + $0 } ?? ""
                             out += (bang ? "![[" : "[[") + nextTarget + fragPart + aliasPart + "]]"
-                            idx = close.location + 2
+                            idx = closeLoc + 2
                             continue
                         }
                     }
                     out += ns.substring(with: fullRange)
-                    idx = close.location + 2
+                    idx = closeLoc + 2
                     continue
                 }
             }
             if (bang && idx + 1 < len && ns.character(at: idx + 1) == 91) || (!bang && ch == 91) {
                 let labelStart = bang ? idx + 2 : idx + 1
                 var j = labelStart
-                while j < len && ns.character(at: j) != 93 { j += 1 }
-                if j + 1 < len && ns.character(at: j) == 93 && ns.character(at: j + 1) == 40 {
+                var bracketDepth = 1
+                while j < len && bracketDepth > 0 {
+                    let c = ns.character(at: j)
+                    if c == 92, j + 1 < len { j += 2; continue }
+                    if c == 91 { bracketDepth += 1 }
+                    else if c == 93 { bracketDepth -= 1; if bracketDepth == 0 { break } }
+                    j += 1
+                }
+                if bracketDepth == 0 && j + 1 < len && ns.character(at: j) == 93 && ns.character(at: j + 1) == 40 {
                     var k = j + 2
                     var depth = 1
                     while k < len && depth > 0 {
@@ -633,21 +705,27 @@ enum MarkdownKnowledge {
                         }
                         if !urlPart.hasPrefix("#"), !urlPart.isEmpty,
                            !hasURIScheme(urlPart) {
-                            let parts = urlPart.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
-                            let pathPart = String(parts[0])
-                            let fragSuffix = parts.count > 1 ? "#" + String(parts[1]) : ""
-                            if !pathPart.isEmpty, let oldEntry = before.resolvedEntry(pathPart, from: oldSourcePath) {
+                            let oldEntry: VaultEntry?
+                            let pathPart: String
+                            let fragSuffix: String
+                            if let direct = before.resolvedEntry(urlPart, from: oldSourcePath) {
+                                oldEntry = direct
+                                pathPart = urlPart
+                                fragSuffix = ""
+                            } else {
+                                let parts = urlPart.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
+                                pathPart = String(parts[0])
+                                fragSuffix = parts.count > 1 ? "#" + String(parts[1]) : ""
+                                oldEntry = pathPart.isEmpty ? nil : before.resolvedEntry(pathPart, from: oldSourcePath)
+                            }
+                            if let oldEntry {
                                 let desired = moved[oldEntry.relativePath] ?? oldEntry.relativePath
                                 let targetMoved = moved[oldEntry.relativePath] != nil
                                 let stillValid = !targetMoved && after.resolvedEntry(pathPart, from: newSourcePath)?.relativePath == desired
                                 if !stillValid {
                                     let rel = relativeMarkdownTarget(to: desired, from: newSourcePath)
-                                    let formatted: String
-                                    if angled || rel.contains(" ") {
-                                        formatted = "<" + rel + fragSuffix + ">"
-                                    } else {
-                                        formatted = rel + fragSuffix
-                                    }
+                                    let encodedRel = encodeMarkdownLinkPath(rel)
+                                    let formatted = angled ? "<" + encodedRel + fragSuffix + ">" : encodedRel + fragSuffix
                                     out += (bang ? "![" : "[") + label + "](" + formatted + titleSuffix + ")"
                                     idx = k
                                     continue

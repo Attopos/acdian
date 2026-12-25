@@ -74,7 +74,7 @@ enum StickerStore {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted,.sortedKeys]
             if let data = try? encoder.encode(snapshot) {
-                try? data.write(to:url,options:.atomic)
+                try? FileCoordination.write(data,to:url)
             }
         }
     }
@@ -98,6 +98,8 @@ enum StickerStore {
     }
 
     static func importImage(from source: URL, root: URL) -> String? {
+        let accessed = source.startAccessingSecurityScopedResource()
+        defer { if accessed { source.stopAccessingSecurityScopedResource() } }
         let ext = source.pathExtension.isEmpty ? "png" : source.pathExtension.lowercased()
         let rawBase = source.deletingPathExtension().lastPathComponent
         let cleanBase = rawBase.replacingOccurrences(of:"/",with:"-").trimmingCharacters(in:.whitespacesAndNewlines)
@@ -176,29 +178,70 @@ enum StickerImages {
     private static let invertedCache: NSCache<NSString,CGImage> = {
         let c = NSCache<NSString,CGImage>()
         c.countLimit = 32
+        c.totalCostLimit = 32 * 1024 * 1024
         return c
     }()
 
-    static func cgImage(from image: NSImage, inverted: Bool = false, cacheKey: String? = nil) -> CGImage? {
-        if inverted, let cacheKey, let hit = invertedCache.object(forKey:cacheKey as NSString) { return hit }
+    private static let cgCache: NSCache<NSString,CGImage> = {
+        let c = NSCache<NSString,CGImage>()
+        c.countLimit = 32
+        c.totalCostLimit = 32 * 1024 * 1024
+        return c
+    }()
+
+    private static func versionedKey(for url: URL) -> NSString {
+        let mtime = (try? url.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate?.timeIntervalSinceReferenceDate) ?? 0
+        return "\(url.path)|\(mtime)" as NSString
+    }
+
+    static func cachedCGImage(for relativePath: String, root: URL, inverted: Bool) -> CGImage? {
+        let key = versionedKey(for:root.appendingPathComponent(relativePath))
+        return inverted ? invertedCache.object(forKey:key) : cgCache.object(forKey:key)
+    }
+
+    static func loadCGImageAsync(for relativePath: String, root: URL, inverted: Bool) async -> CGImage? {
+        let url = root.appendingPathComponent(relativePath)
+        return await Task.detached(priority:.userInitiated) {
+            let key = versionedKey(for:url)
+            if inverted, let hit = invertedCache.object(forKey:key) { return hit }
+            if !inverted, let hit = cgCache.object(forKey:key) { return hit }
+            let image: NSImage?
+            if let hit = cache.object(forKey:url.path as NSString) {
+                image = hit
+            } else {
+                let decoded = decodeDownsampled(url:url,maxPixels:768)
+                if let decoded {
+                    let cost = Int(decoded.size.width * decoded.size.height * 4)
+                    cache.setObject(decoded,forKey:url.path as NSString,cost:max(1,cost))
+                }
+                image = decoded
+            }
+            guard let image, let base = renderCGImage(from:image) else { return nil }
+            let baseCost = max(1,base.bytesPerRow * base.height)
+            cgCache.setObject(base,forKey:key,cost:baseCost)
+            guard inverted else { return base }
+            let inv = invertRGB(base)
+            let invCost = max(1,inv.bytesPerRow * inv.height)
+            invertedCache.setObject(inv,forKey:key,cost:invCost)
+            return inv
+        }.value
+    }
+
+    private static func renderCGImage(from image: NSImage) -> CGImage? {
         var rect = CGRect(origin:.zero,size:image.size)
-        let base: CGImage
         if let direct = image.cgImage(forProposedRect:&rect,context:nil,hints:nil) {
-            base = direct
-        } else {
-            let w = max(1,Int(ceil(image.size.width * 2))), h = max(1,Int(ceil(image.size.height * 2)))
-            guard let ctx = CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:0,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = NSGraphicsContext(cgContext:ctx,flipped:false)
-            image.draw(in:CGRect(x:0,y:0,width:w,height:h))
-            NSGraphicsContext.restoreGraphicsState()
-            guard let rendered = ctx.makeImage() else { return nil }
-            base = rendered
+            return direct
         }
-        guard inverted else { return base }
-        let inv = invertRGB(base)
-        if let cacheKey { invertedCache.setObject(inv,forKey:cacheKey as NSString) }
-        return inv
+        let maxDim: CGFloat = 1024
+        let rawW = max(1,image.size.width * 2), rawH = max(1,image.size.height * 2)
+        let factor = max(rawW,rawH) > maxDim ? (maxDim / max(rawW,rawH)) : 1
+        let w = max(1,Int(ceil(rawW * factor))), h = max(1,Int(ceil(rawH * factor)))
+        guard let ctx = CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:0,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext:ctx,flipped:false)
+        image.draw(in:CGRect(x:0,y:0,width:w,height:h))
+        NSGraphicsContext.restoreGraphicsState()
+        return ctx.makeImage()
     }
 
     private static let ciContext = CIContext(options:nil)
@@ -285,9 +328,9 @@ private struct StickerCanvasStage: View {
                         .frame(width:0,height:0)
                         .allowsHitTesting(false)
                     }
-                    if showRight, let root {
+                    if (showRight || showLeft), let root {
                         StickerInteractiveCanvas(
-                            items:items.filter { $0.side == .right || showLeft },
+                            items:items.filter { ($0.side == .right && showRight) || ($0.side == .left && showLeft) },
                             root:root,
                             accent:NSColor(accent),
                             canvasSize:geo.size,
@@ -577,7 +620,7 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
             let sideWidth = sticker.side == .left ? leftMarginWidth : rightMarginWidth
             let baseMargin = max(64,sideWidth)
             let cap = max(44,baseMargin * Self.maxMarginScale)
-            return min(cap,max(20,rightMarginWidth * CGFloat(ratio)))
+            return min(cap,max(20,baseMargin * CGFloat(ratio)))
         }
 
         private func horizontalBounds(side: HomepageSticker.Side, size: CGFloat) -> (minX: CGFloat, maxX: CGFloat) {
@@ -617,10 +660,18 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
         }
 
         private func clampedPosition(_ raw: CGPoint, ratio: Double) -> (point: CGPoint, side: HomepageSticker.Side, relX: Double, relY: Double) {
-            let side: HomepageSticker.Side = (raw.x < canvasSize.width / 2 && leftMarginWidth >= 64) ? .left : .right
+            let side: HomepageSticker.Side
+            if raw.x < canvasSize.width / 2 && leftMarginWidth >= 64 {
+                side = .left
+            } else if rightMarginWidth >= 72 {
+                side = .right
+            } else {
+                side = .left
+            }
             let sideWidth = side == .left ? leftMarginWidth : rightMarginWidth
-            let cap = max(44,max(64,sideWidth) * Self.maxMarginScale)
-            let size = min(cap,max(20,rightMarginWidth * CGFloat(ratio)))
+            let baseMargin = max(64,sideWidth)
+            let cap = max(44,baseMargin * Self.maxMarginScale)
+            let size = min(cap,max(20,baseMargin * CGFloat(ratio)))
             let result = clampedPoint(raw,side:side,size:size)
             return (result.point,side,result.relX,result.relY)
         }
@@ -689,19 +740,20 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
                 node.renderedFile = sticker.file
                 node.renderedMultiply = sticker.multiply
                 node.renderedDark = dark
-                if let cached = StickerImages.cached(for:sticker.file,root:rootURL) {
-                    node.imageLayer.contents = StickerImages.cgImage(from:cached,inverted:sticker.multiply && dark,cacheKey:sticker.file)
+                let invert = sticker.multiply && dark
+                if let cached = StickerImages.cachedCGImage(for:sticker.file,root:rootURL,inverted:invert) {
+                    node.loadingTask?.cancel()
+                    node.imageLayer.contents = cached
                 } else {
                     node.loadingTask?.cancel()
                     let file = sticker.file
-                    let invert = sticker.multiply && dark
                     node.loadingTask = Task { @MainActor [weak self, weak node] in
-                        let img = await StickerImages.loadAsync(for:file,root:rootURL)
-                        guard let self, let node, !Task.isCancelled, node.sticker.file == file else { return }
-                        if let img {
+                        let cg = await StickerImages.loadCGImageAsync(for:file,root:rootURL,inverted:invert)
+                        guard let self, let node, !Task.isCancelled, node.sticker.file == file, (node.sticker.multiply && self.isDark) == invert else { return }
+                        if let cg {
                             CATransaction.begin()
                             CATransaction.setDisableActions(true)
-                            node.imageLayer.contents = StickerImages.cgImage(from:img,inverted:invert,cacheKey:file)
+                            node.imageLayer.contents = cg
                             CATransaction.commit()
                             self.needsDisplay = true
                         }
@@ -929,7 +981,8 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
             case .scale(let id, let center, let baseSize, let rotation, _):
                 guard let node = nodes[id] else { break }
                 let dist = hypot(Double(pt.x - center.x),Double(pt.y - center.y)) * 1.42
-                let nextRatio = min(Self.maxRatio,max(Self.minRatio,dist / max(1,Double(rightMarginWidth))))
+                let sideWidth = node.sticker.side == .left ? leftMarginWidth : rightMarginWidth
+                let nextRatio = min(Self.maxRatio,max(Self.minRatio,dist / max(1,Double(max(64,sideWidth)))))
                 let targetSize = resolvedSize(for:node.sticker,ratio:nextRatio)
                 let s = baseSize > 0 ? targetSize / baseSize : 1
                 let rot = CATransform3DMakeRotation(CGFloat(rotation * .pi / 180),0,0,1)
@@ -1180,6 +1233,7 @@ struct StickerLibraryOverlay: View {
     }
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
+        guard let root = model.index?.root else { return false }
         let items = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
         guard !items.isEmpty else { return false }
         let group = DispatchGroup()
@@ -1196,8 +1250,15 @@ struct StickerLibraryOverlay: View {
                 group.leave()
             }
         }
-        group.notify(queue:.main) {
-            if !urls.isEmpty { model.importStickersToLibrary(urls:urls) }
+        group.notify(queue:.global(qos:.userInitiated)) {
+            let dropped = urls
+            guard !dropped.isEmpty else { return }
+            let imported = StickerStore.importImages(from:dropped,root:root)
+            guard !imported.isEmpty else { return }
+            DispatchQueue.main.async {
+                model.stickerLibraryRevision += 1
+                model.refresh()
+            }
         }
         return true
     }

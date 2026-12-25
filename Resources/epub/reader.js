@@ -15,6 +15,7 @@
     activeChapterIndex: 0,
     windowRange: [0, 0],
     windowGeneration: 0,
+    windowLoading: false,
     pendingWindowTarget: null,
     windowSlideTimer: null,
     spreadIndex: 0,
@@ -47,6 +48,7 @@
     pendingRelayoutAnchor: null,
     pendingReflowAnchor: null,
     pendingPrefsAnchor: null,
+    pendingResizeAnchor: null,
     pendingSearchFlashRange: null,
     reflowTimer: null,
     slideTimer: null,
@@ -58,8 +60,12 @@
     initialReadyPosted: false,
     safeTop: 0,
     safeBot: 0,
+    safeLeft: 0,
+    safeRight: 0,
     slideDragging: false,
     prefsRaf: 0,
+    lastScrollY: 0,
+    ignoreScrollUntil: 0,
     highlights: [],
     pendingSel: null,
     activeHlId: null,
@@ -503,7 +509,7 @@
       }
       var fracS = spS ? Math.min(1, Math.max(0, spS.startWeight + spS.weight * localFracS)) : currentFraction();
       return {
-        pageIndex: 0,
+        pageIndex: activeChScroll,
         pageCount: Math.max(1, state.spine.length),
         chapterIndex: activeChScroll,
         overallFraction: fracS
@@ -942,7 +948,9 @@
       var el = document.getElementById(target.elementId);
       if (!el) return false;
       if (state.prefs.layout === 'scroll') {
+        state.ignoreScrollUntil = performance.now() + 180;
         el.scrollIntoView({ behavior: 'auto', block: 'start' });
+        state.lastScrollY = window.scrollY || 0;
         return true;
       }
       var frameLeftE = els.frame.getBoundingClientRect().left;
@@ -967,7 +975,9 @@
         return target.fallback ? restoreTargetPosition(target.fallback) : false;
       }
       if (state.prefs.layout === 'scroll') {
+        state.ignoreScrollUntil = performance.now() + 180;
         mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        state.lastScrollY = window.scrollY || 0;
       } else {
         var frameLeftH = els.frame.getBoundingClientRect().left;
         var colH = Math.max(0, Math.min(state.totalCols - 1, state.renderedLeftCol + Math.floor((mark.getBoundingClientRect().left - frameLeftH + 6) / state.colStep)));
@@ -985,7 +995,11 @@
       if (sRange) {
         if (state.prefs.layout === 'scroll') {
           var sEl = sRange.startContainer.nodeType === 1 ? sRange.startContainer : sRange.startContainer.parentElement;
-          if (sEl && sEl.scrollIntoView) sEl.scrollIntoView({ behavior: 'auto', block: 'center' });
+          if (sEl && sEl.scrollIntoView) {
+            state.ignoreScrollUntil = performance.now() + 180;
+            sEl.scrollIntoView({ behavior: 'auto', block: 'center' });
+            state.lastScrollY = window.scrollY || 0;
+          }
         } else {
           var frameLeftS = els.frame.getBoundingClientRect().left;
           var sr = sRange.getBoundingClientRect();
@@ -1010,9 +1024,17 @@
     if (!sec) return false;
 
     if (state.prefs.layout === 'scroll') {
+      if (target.type === 'scrollOffset' && typeof target.offsetFromTop === 'number') {
+        state.ignoreScrollUntil = performance.now() + 180;
+        window.scrollTo(0, Math.max(0, Math.round(sec.offsetTop + target.offsetFromTop)));
+        state.lastScrollY = window.scrollY || 0;
+        return true;
+      }
       var fracScroll = typeof target.chapterFraction === 'number' ? target.chapterFraction : 0;
       var y = sec.offsetTop + Math.round(Math.max(0, sec.offsetHeight - state.vh * 0.4) * fracScroll);
+      state.ignoreScrollUntil = performance.now() + 180;
       window.scrollTo(0, Math.max(0, y));
+      state.lastScrollY = window.scrollY || 0;
       return true;
     }
 
@@ -1112,13 +1134,18 @@
 
     refreshMountedChaptersList();
     var baseVMargin = p.verticalMargin || 96;
+    var isIOS = document.documentElement.classList.contains('ac-ios');
+    var rootStyle = getComputedStyle(document.documentElement);
+    var cssSafeTop = parseInt(rootStyle.getPropertyValue('--ac-safe-top') || '0', 10) || state.safeTop || 0;
+    var cssSafeBot = parseInt(rootStyle.getPropertyValue('--ac-safe-bottom') || '0', 10) || state.safeBot || 0;
+    var cssSafeLeft = parseInt(rootStyle.getPropertyValue('--ac-safe-left') || '0', 10) || state.safeLeft || 0;
+    var cssSafeRight = parseInt(rootStyle.getPropertyValue('--ac-safe-right') || '0', 10) || state.safeRight || 0;
+    var sideSafeMax = isIOS ? Math.max(cssSafeLeft, cssSafeRight) : 0;
 
     if (!paged) {
       var scrollMargin = p.margin || 96;
-      var scrollPadX = vw < 740 ? (scrollMargin <= 70 ? 24 : (scrollMargin >= 120 ? 52 : 36)) : Math.max(40, Math.round(scrollMargin * 0.72));
-      var safeTopS = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-top') || '0', 10) || 0;
-      var safeBotS = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-bottom') || '0', 10) || 0;
-      var baseBandS = Math.max(safeTopS, safeBotS, vw < 740 ? 44 : 36);
+      var scrollPadX = (vw < 740 ? (scrollMargin <= 70 ? 24 : (scrollMargin >= 120 ? 52 : 36)) : Math.max(40, Math.round(scrollMargin * 0.72))) + sideSafeMax;
+      var baseBandS = Math.max(cssSafeTop, cssSafeBot, (isIOS || vw < 740) ? 44 : 36);
       var vExtraS = baseVMargin <= 70 ? 18 : (baseVMargin >= 120 ? 52 : 34);
       var scrollPadY = baseBandS + vExtraS;
       document.documentElement.style.setProperty('--ac-scroll-pad-x', scrollPadX + 'px');
@@ -1134,9 +1161,13 @@
       });
       if (restoreTarget && typeof restoreTarget.legacyFraction === 'number') {
         var maxY = Math.max(0, document.documentElement.scrollHeight - vh);
+        state.ignoreScrollUntil = performance.now() + 180;
         window.scrollTo(0, Math.round(maxY * restoreTarget.legacyFraction));
+        state.lastScrollY = window.scrollY || 0;
       } else if (restoreTarget) {
+        state.ignoreScrollUntil = performance.now() + 180;
         restoreTargetPosition(restoreTarget);
+        state.lastScrollY = window.scrollY || 0;
       }
       renderHighlightOverlay();
       reportMetrics();
@@ -1146,20 +1177,21 @@
     var vExtra = baseVMargin <= 70 ? 12 : (baseVMargin >= 120 ? 38 : 24);
     var topY = 52 + vExtra;
     var botY = 44 + vExtra;
-    if (vw < 740) {
-      var rawSafeTop = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-top') || '0', 10) || 0;
-      var rawSafeBot = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ac-safe-bottom') || '0', 10) || 0;
-      var safeTop = rawSafeTop > 0 ? rawSafeTop : (vh >= 780 ? 54 : 20);
-      var safeBot = rawSafeBot > 0 ? rawSafeBot : (vh >= 780 ? 34 : 0);
+    if (isIOS || vw < 740) {
+      var safeTop = cssSafeTop > 0 ? cssSafeTop : (vw < 740 ? (vh >= 780 ? 54 : 20) : 0);
+      var safeBot = cssSafeBot > 0 ? cssSafeBot : (vw < 740 ? (vh >= 780 ? 34 : 0) : 0);
       var gapHud = baseVMargin <= 70 ? 8 : (baseVMargin >= 120 ? 36 : 20);
       topY = safeTop + 42 + gapHud;
       botY = safeBot + 50 + gapHud;
       if (els.topTitle) {
         els.topTitle.style.top = Math.round(safeTop + 15) + 'px';
-        els.topTitle.style.padding = '0 64px';
+        els.topTitle.style.padding = vw < 740 ? '0 64px' : ('0 ' + Math.max(120, sideSafeMax + 80) + 'px');
       }
       if (els.numLeft) {
         els.numLeft.style.bottom = Math.round(safeBot + 18) + 'px';
+      }
+      if (els.numRight) {
+        els.numRight.style.bottom = Math.round(safeBot + 18) + 'px';
       }
     } else if (els.topTitle) {
       els.topTitle.style.padding = '0 160px';
@@ -1179,24 +1211,26 @@
       botY += (extraSlack - addTop);
     }
     var baseMargin = p.margin || 86;
+    var minSafePadX = sideSafeMax > 0 ? (sideSafeMax + 16) : 0;
     var padX, gap, colW, frameW;
     if (spread) {
-      padX = Math.round(Math.max(40, Math.min(vw * 0.12, baseMargin * (vw / 1280))));
-      var usable = vw - padX * 2;
+      padX = Math.max(minSafePadX, Math.round(Math.max(40, Math.min(vw * 0.12, baseMargin * (vw / 1280)))));
+      var usable = Math.max(360, vw - padX * 2);
       gap = Math.round(Math.max(68, Math.min(usable * 0.14, padX * 1.42)));
       if ((usable - gap) % 2 !== 0) gap += 1;
       colW = Math.max(180, (usable - gap) / 2);
       frameW = colW * 2 + gap;
     } else if (vw < 740) {
       var mobileMargin = baseMargin <= 70 ? 18 : (baseMargin >= 120 ? 36 : 22);
-      padX = mobileMargin;
+      padX = Math.max(minSafePadX, mobileMargin);
       colW = Math.max(180, vw - padX * 2);
       gap = 40;
       frameW = colW;
     } else {
-      var targetCol = Math.min(680, vw - Math.max(64, baseMargin));
-      colW = Math.max(220, Math.round(targetCol));
-      padX = Math.floor((vw - colW) / 2);
+      var availW = Math.max(220, vw - minSafePadX * 2);
+      var targetCol = Math.min(680, availW - Math.max(minSafePadX > 0 ? 16 : 64, minSafePadX > 0 ? 16 : baseMargin));
+      colW = Math.max(220, Math.min(availW, Math.round(targetCol)));
+      padX = Math.max(minSafePadX, Math.floor((vw - colW) / 2));
       gap = 80;
       frameW = colW;
     }
@@ -1458,6 +1492,9 @@
   function applyWindow(start, end, center, payloadsByIdx, restoreTarget) {
     ensureShell();
     if (!els.content) return;
+    if (state.prefs.layout === 'scroll') {
+      state.ignoreScrollUntil = performance.now() + 180;
+    }
     var anchor = restoreTarget || (state.mountedChapters.has(center) ? captureSemanticAnchor() : { chapterIndex: center, edge: 'start' });
 
     var keys = Array.from(state.mountedChapters.keys());
@@ -1602,7 +1639,29 @@
       if (state.mountedChapters.has(j) || payloadsByIdx[j]) continue;
       (function(chIdx){
         tasks.push(fetchChapter(chIdx).then(function(payload){
-          if (payload) payloadsByIdx[chIdx] = payload;
+          if (payload) {
+            payloadsByIdx[chIdx] = payload;
+          } else {
+            var spEmpty = spineEntryForChapter(chIdx);
+            payloadsByIdx[chIdx] = {
+              chapterIndex: chIdx,
+              href: (spEmpty && spEmpty.href) || '',
+              title: (spEmpty && spEmpty.title) || '',
+              isCover: false,
+              scopedCSS: '',
+              html: ''
+            };
+          }
+        }).catch(function(){
+          var spErr = spineEntryForChapter(chIdx);
+          payloadsByIdx[chIdx] = {
+            chapterIndex: chIdx,
+            href: (spErr && spErr.href) || '',
+            title: (spErr && spErr.title) || '',
+            isCover: false,
+            scopedCSS: '',
+            html: ''
+          };
         }));
       })(j);
     }
@@ -2303,33 +2362,131 @@
     }
   }
 
-  function wrapRangeInSection(sec, startOff, endOff, hlId) {
+  function sectionFullText(sec) {
     var walker = document.createTreeWalker(sec, NodeFilter.SHOW_TEXT, null);
-    var pos = 0;
-    var segments = [];
+    var out = '';
     var node;
     while ((node = walker.nextNode())) {
+      out += node.nodeValue || '';
+    }
+    return out;
+  }
+
+  function resolveHighlightOffsets(fullText, h) {
+    var len = fullText.length;
+    var s = typeof h.startOffset === 'number' ? h.startOffset : 0;
+    var e = typeof h.endOffset === 'number' ? h.endOffset : 0;
+    var quote = typeof h.text === 'string' ? h.text : '';
+    if (s >= 0 && e > s && e <= len) {
+      if (!quote || fullText.slice(s, e) === quote) {
+        return { start: s, end: e };
+      }
+    }
+    if (!quote) {
+      if (s >= 0 && e > s && e <= len) return { start: s, end: e };
+      return null;
+    }
+    var prefix = typeof h.contextPrefix === 'string' ? h.contextPrefix : '';
+    if (prefix) {
+      var combined = prefix + quote;
+      var cIdx = fullText.indexOf(combined);
+      if (cIdx >= 0) {
+        var startC = cIdx + prefix.length;
+        return { start: startC, end: startC + quote.length };
+      }
+    }
+    var bestIdx = -1;
+    var bestDist = Infinity;
+    var searchPos = 0;
+    while (searchPos <= len - quote.length) {
+      var idx = fullText.indexOf(quote, searchPos);
+      if (idx < 0) break;
+      var dist = Math.abs(idx - s);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = idx;
+      }
+      searchPos = idx + 1;
+    }
+    if (bestIdx >= 0) {
+      return { start: bestIdx, end: bestIdx + quote.length };
+    }
+    return null;
+  }
+
+  function flattenHighlightSpans(spans) {
+    if (!spans.length) return [];
+    var points = [];
+    for (var i = 0; i < spans.length; i++) {
+      points.push(spans[i].start, spans[i].end);
+    }
+    points.sort(function(a, b){ return a - b; });
+    var unique = [];
+    for (var j = 0; j < points.length; j++) {
+      if (!unique.length || points[j] !== unique[unique.length - 1]) {
+        unique.push(points[j]);
+      }
+    }
+    var flat = [];
+    for (var k = 0; k + 1 < unique.length; k++) {
+      var segStart = unique[k];
+      var segEnd = unique[k + 1];
+      if (segEnd <= segStart) continue;
+      var winner = null;
+      for (var m = 0; m < spans.length; m++) {
+        if (spans[m].start <= segStart && spans[m].end >= segEnd) {
+          winner = spans[m];
+        }
+      }
+      if (!winner) continue;
+      var prev = flat.length ? flat[flat.length - 1] : null;
+      if (prev && prev.end === segStart && prev.id === winner.id) {
+        prev.end = segEnd;
+      } else {
+        flat.push({ start: segStart, end: segEnd, id: winner.id });
+      }
+    }
+    return flat;
+  }
+
+  function wrapDisjointSegmentsInSection(sec, flatSpans) {
+    if (!flatSpans.length) return;
+    var walker = document.createTreeWalker(sec, NodeFilter.SHOW_TEXT, null);
+    var pos = 0;
+    var ops = [];
+    var spanIdx = 0;
+    var node;
+    while ((node = walker.nextNode()) && spanIdx < flatSpans.length) {
       var len = node.nodeValue ? node.nodeValue.length : 0;
       var nextPos = pos + len;
-      if (nextPos > startOff && pos < endOff) {
-        segments.push({
-          node: node,
-          s: Math.max(0, startOff - pos),
-          e: Math.min(len, endOff - pos)
-        });
+      while (spanIdx < flatSpans.length && flatSpans[spanIdx].end <= pos) {
+        spanIdx += 1;
+      }
+      var curIdx = spanIdx;
+      while (curIdx < flatSpans.length && flatSpans[curIdx].start < nextPos) {
+        var sp = flatSpans[curIdx];
+        var s = Math.max(0, sp.start - pos);
+        var e = Math.min(len, sp.end - pos);
+        if (e > s) {
+          ops.push({ node: node, s: s, e: e, id: sp.id });
+        }
+        if (sp.end <= nextPos) {
+          curIdx += 1;
+        } else {
+          break;
+        }
       }
       pos = nextPos;
-      if (pos >= endOff) break;
     }
-    for (var i = segments.length - 1; i >= 0; i--) {
-      var seg = segments[i];
+    for (var i = ops.length - 1; i >= 0; i--) {
+      var seg = ops[i];
       var target = seg.node;
       if (seg.e < target.nodeValue.length) target.splitText(seg.e);
       if (seg.s > 0) target = target.splitText(seg.s);
       if (!target.nodeValue) continue;
       var mark = document.createElement('mark');
       mark.className = 'ac-hl';
-      mark.setAttribute('data-hl-id', hlId);
+      mark.setAttribute('data-hl-id', seg.id);
       mark.setAttribute('data-color', 'pink');
       target.parentNode.insertBefore(mark, target);
       mark.appendChild(target);
@@ -2339,24 +2496,52 @@
   function renderHighlightsForChapter(chIdx) {
     var sec = mountedSection(chIdx);
     if (!sec) return;
+    var chapterList = [];
     for (var i = 0; i < state.highlights.length; i++) {
       var h = state.highlights[i];
       var targetIdx = h.chapterHref ? chapterIndexForHref(h.chapterHref) : null;
       var matchesCh = (targetIdx !== null ? targetIdx === chIdx : h.chapterIndex === chIdx);
-      if (!matchesCh) continue;
-      wrapRangeInSection(sec, h.startOffset, h.endOffset, h.id);
+      if (matchesCh) chapterList.push(h);
     }
+    if (!chapterList.length) return;
+    var fullText = sectionFullText(sec);
+    var resolved = [];
+    for (var j = 0; j < chapterList.length; j++) {
+      var item = chapterList[j];
+      var range = resolveHighlightOffsets(fullText, item);
+      if (range && range.end > range.start) {
+        resolved.push({ start: range.start, end: range.end, id: item.id });
+      }
+    }
+    wrapDisjointSegmentsInSection(sec, flattenHighlightSpans(resolved));
   }
 
   function renderAllHighlights() {
     unwrapAllHighlights();
+    var byChapter = {};
     for (var i = 0; i < state.highlights.length; i++) {
       var h = state.highlights[i];
       var targetIdx = h.chapterHref ? chapterIndexForHref(h.chapterHref) : null;
       var chIdx = targetIdx !== null ? targetIdx : h.chapterIndex;
-      var sec = mountedSection(chIdx);
+      if (!byChapter[chIdx]) byChapter[chIdx] = [];
+      byChapter[chIdx].push(h);
+    }
+    var keys = Object.keys(byChapter);
+    for (var k = 0; k < keys.length; k++) {
+      var cIdx = parseInt(keys[k], 10);
+      var sec = mountedSection(cIdx);
       if (!sec) continue;
-      wrapRangeInSection(sec, h.startOffset, h.endOffset, h.id);
+      var fullText = sectionFullText(sec);
+      var list = byChapter[keys[k]];
+      var resolved = [];
+      for (var j = 0; j < list.length; j++) {
+        var item = list[j];
+        var range = resolveHighlightOffsets(fullText, item);
+        if (range && range.end > range.start) {
+          resolved.push({ start: range.start, end: range.end, id: item.id });
+        }
+      }
+      wrapDisjointSegmentsInSection(sec, flattenHighlightSpans(resolved));
     }
     renderHighlightOverlay();
   }
@@ -2388,7 +2573,9 @@
     var mark = els.content && els.content.querySelector('mark.ac-hl[data-hl-id="' + hlId + '"]');
     if (!mark) return;
     if (state.prefs.layout === 'scroll') {
+      state.ignoreScrollUntil = performance.now() + 180;
       mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      state.lastScrollY = window.scrollY || 0;
     } else {
       els.content.style.transition = 'none';
       els.content.style.transform = 'translate3d(0, 0, 0)';
@@ -2617,20 +2804,22 @@
     return chapterForCol(leftCol);
   }
 
-  function reportMetrics() {
-    if (!state.initialReadyPosted) return;
-    var m = bookMetrics();
+  function reportMetrics(isInitial) {
+    if (typeof document === 'undefined' || !document || !els.content) return;
     var anchor = captureSemanticAnchor();
     if (anchor && anchor.cfi) {
       state.lastAnchor = anchor;
     }
+    if (!state.initialReadyPosted) return;
+    var m = bookMetrics();
     post({
       type: 'metrics',
       pageIndex: m.pageIndex,
       pageCount: m.pageCount,
       chapterIndex: m.chapterIndex,
       fraction: m.overallFraction,
-      semanticAnchor: anchor
+      semanticAnchor: anchor,
+      isInitial: !!isInitial
     });
   }
 
@@ -2641,19 +2830,29 @@
     els.topTitle.style.top = Math.round(centerY - 7) + 'px';
   };
 
-  window.acdianEpubSetSafeArea = function(topPx, botPx) {
+  window.acdianEpubSetSafeArea = function(topPx, botPx, leftPx, rightPx) {
     var nt = Math.round(topPx || 0);
     var nb = Math.round(botPx || 0);
-    if (nt === state.safeTop && nb === state.safeBot) return;
+    var nl = Math.round(leftPx || 0);
+    var nr = Math.round(rightPx || 0);
+    if (nt === state.safeTop && nb === state.safeBot && nl === state.safeLeft && nr === state.safeRight) return;
+    if (!state.pendingResizeAnchor) {
+      state.pendingResizeAnchor = captureSemanticAnchor();
+    }
     state.safeTop = nt;
     state.safeBot = nb;
+    state.safeLeft = nl;
+    state.safeRight = nr;
     var r = document.documentElement.style;
-    var captured = captureSemanticAnchor();
     r.setProperty('--ac-safe-top', nt + 'px');
     r.setProperty('--ac-safe-bottom', nb + 'px');
+    r.setProperty('--ac-safe-left', nl + 'px');
+    r.setProperty('--ac-safe-right', nr + 'px');
     if (resizeTimer) clearTimeout(resizeTimer);
     resizeTimer = setTimeout(function(){
       resizeTimer = null;
+      var captured = state.pendingResizeAnchor;
+      state.pendingResizeAnchor = null;
       relayoutPreservingAnchor(captured);
     }, 90);
   };
@@ -2788,7 +2987,9 @@
     var el = document.getElementById(elId);
     if (!el) return Promise.resolve();
     if (state.prefs.layout === 'scroll') {
+      state.ignoreScrollUntil = performance.now() + 180;
       el.scrollIntoView({ behavior: 'auto', block: 'start' });
+      state.lastScrollY = window.scrollY || 0;
       reportMetrics();
       return Promise.resolve();
     }
@@ -2917,6 +3118,14 @@
       state.safeBot = Math.round(p.safeBot);
       r.setProperty('--ac-safe-bottom', state.safeBot + 'px');
     }
+    if (typeof p.safeLeft === 'number' && p.safeLeft > 0) {
+      state.safeLeft = Math.round(p.safeLeft);
+      r.setProperty('--ac-safe-left', state.safeLeft + 'px');
+    }
+    if (typeof p.safeRight === 'number' && p.safeRight > 0) {
+      state.safeRight = Math.round(p.safeRight);
+      r.setProperty('--ac-safe-right', state.safeRight + 'px');
+    }
     if (Array.isArray(p.initialHighlights)) {
       state.highlights = p.initialHighlights.slice();
     }
@@ -2968,7 +3177,7 @@
 
     var readyStarted = false;
     function finishInitialReady() {
-      if (readyStarted) return;
+      if (readyStarted || typeof document === 'undefined' || !document || !document.documentElement) return;
       readyStarted = true;
       var wasLoading = document.documentElement.classList.contains('ac-font-loading');
       document.documentElement.classList.remove('ac-font-loading');
@@ -2978,10 +3187,12 @@
       }
       renderHighlightOverlay();
       requestAnimationFrame(function(){
+        if (typeof document === 'undefined' || !document || !els.content) return;
         requestAnimationFrame(function(){
+          if (typeof document === 'undefined' || !document || !els.content) return;
           if (state.initialReadyPosted) return;
           state.initialReadyPosted = true;
-          reportMetrics();
+          reportMetrics(true);
           post({ type: 'ready' });
         });
       });
@@ -2992,7 +3203,8 @@
     if (document.fonts) {
       if (typeof document.fonts.addEventListener === 'function') {
         document.fonts.addEventListener('loadingdone', function(){
-          if (state.initialReadyPosted) {
+          if (typeof document === 'undefined' || !document || !document.documentElement) return;
+          if (state.initialReadyPosted || readyStarted || !document.documentElement.classList.contains('ac-font-loading')) {
             scheduleReflowPreservingAnchor(80);
           }
         });
@@ -3025,12 +3237,16 @@
 
   var resizeTimer = null;
   window.addEventListener('resize', function(){
-    var captured = captureSemanticAnchor();
+    if (!state.pendingResizeAnchor) {
+      state.pendingResizeAnchor = captureSemanticAnchor();
+    }
     cancelFlip();
     resetUnmountedEstimates();
     if (resizeTimer) clearTimeout(resizeTimer);
     resizeTimer = setTimeout(function(){
       resizeTimer = null;
+      var captured = state.pendingResizeAnchor;
+      state.pendingResizeAnchor = null;
       cancelFlip();
       layoutContentWithAnchor(captured);
     }, 90);
@@ -3052,6 +3268,39 @@
     renderHighlightOverlay();
     if (scrollTimer) clearTimeout(scrollTimer);
     scrollTimer = setTimeout(reportMetrics, 160);
+    var scrollY = window.scrollY || 0;
+    if (performance.now() < state.ignoreScrollUntil) {
+      state.lastScrollY = scrollY;
+      return;
+    }
+    var prevScrollY = state.lastScrollY;
+    state.lastScrollY = scrollY;
+    if (!state.windowLoading && state.spine.length > 0) {
+      var docH = document.documentElement ? document.documentElement.scrollHeight : 0;
+      var maxScroll = Math.max(0, docH - state.vh);
+      var nextCenter = null;
+      if (scrollY > prevScrollY && maxScroll > 0 && (maxScroll - scrollY) < 600 && state.windowRange[1] + 1 < state.spine.length) {
+        nextCenter = Math.min(state.spine.length - 1, state.windowRange[1]);
+      } else if (scrollY < prevScrollY && scrollY < 600 && state.windowRange[0] > 0) {
+        nextCenter = Math.max(0, state.windowRange[0]);
+      }
+      if (nextCenter !== null) {
+        var newStart = Math.max(0, nextCenter - 1);
+        var newEnd = Math.min(state.spine.length - 1, nextCenter + 1);
+        var curCh = currentChapterIndex();
+        var anchorCh = Math.max(newStart, Math.min(newEnd, curCh));
+        var anchorSec = mountedSection(anchorCh);
+        var scrollAnchor = anchorSec
+          ? { type: 'scrollOffset', chapterIndex: anchorCh, offsetFromTop: scrollY - anchorSec.offsetTop }
+          : captureSemanticAnchor();
+        state.windowLoading = true;
+        Promise.resolve(ensureWindow(nextCenter, scrollAnchor)).then(function(){
+          state.windowLoading = false;
+        }, function(){
+          state.windowLoading = false;
+        });
+      }
+    }
   }, { passive: true });
 
   window.addEventListener('mousemove', function(e){
@@ -3093,7 +3342,10 @@
     var forward = ratio >= 0.78;
     var baseSpread = (state.flipTargetSpread !== null) ? state.flipTargetSpread : state.spreadIndex;
     var target = baseSpread + (forward ? 1 : -1);
-    if (target < 0 || target >= state.spreadCount) return;
+    var canCrossPrev = state.windowRange[0] > 0;
+    var canCrossNext = state.windowRange[1] + 1 < state.spine.length;
+    if (target < 0 && !canCrossPrev) return;
+    if (target >= state.spreadCount && !canCrossNext) return;
     if (state.flipping) {
       cancelFlip();
       state.spreadIndex = Math.max(0, Math.min(state.spreadCount - 1, baseSpread));
@@ -3117,6 +3369,7 @@
     if (!drag.startedRig) {
       if (Math.hypot(dx, e.clientY - drag.startY) < 6) return;
       if (state.prefs.animation !== 'curl') return;
+      if (drag.target < 0 || drag.target >= state.spreadCount) return;
       drag.startedRig = true;
       drag.sessionId = beginFlipSession(drag.target, drag.origin);
       hideHighlightPopover();

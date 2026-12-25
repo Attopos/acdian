@@ -46,7 +46,7 @@ struct ComponentPage: View {
             switch instance.component {
             case .cardIndex: CardIndexView(title:title,folder:instance.source,initialColumns:instance.columns,initialSaved:instance.saved) { columns,saved in
                 var updated = instance; updated.columns = columns; updated.saved = saved; model.updateComponent(file,updated)
-            }
+            }.id(file.relativePath)
             case .roadmap: RoadmapView(model:model,file:file).id(file.relativePath)
             case .workspace: WorkspaceView(file:file).id(file.relativePath)
             }
@@ -70,13 +70,15 @@ struct CardIndexView: View {
     @State private var savedList: [String]?
     @State private var group: String?
     @State private var query = ""
+    @State private var debouncedQuery = ""
     @State private var notes: [String:String] = [:]
+    @State private var foldedNotes: [String:String] = [:]
     private struct Card: Identifiable { let page: VaultEntry; let name: String; let foldedName: String; let key: String; let group: String; var id: String { page.relativePath } }
     private var perRow: Int { columnCount ?? initialColumns }
     private var saved: [String] { savedList ?? initialSaved }
     static let all = "\u{2217}all", starred = "\u{2217}saved"
     var body: some View {
-        let prefix = folder + "/"
+        let prefix = folder.isEmpty ? "" : folder + "/"
         let cards: [Card] = model.memo("cards:" + folder) {
             (model.index?.files ?? []).filter { $0.relativePath.hasPrefix(prefix) && $0.ext == "md" }.map { page in
                 let name = String(page.name.dropLast(3)), first = name.prefix(1).uppercased()
@@ -84,16 +86,16 @@ struct CardIndexView: View {
             }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         }
         let groups = [Self.all,Self.starred] + Array(Set(cards.map(\.group))).sorted()
-        let needle = AppModel.searchFold(query.trimmingCharacters(in:.whitespaces))
+        let needle = AppModel.searchFold(debouncedQuery.trimmingCharacters(in:.whitespaces))
         let current = (group ?? model.frontTabCardGroup).flatMap { groups.contains($0) ? $0 : nil } ?? Self.starred
         let savedKeys = Set(saved)
         let byKey: [String:Card] = current == Self.starred ? Dictionary(cards.map { ($0.key,$0) },uniquingKeysWith: { first,_ in first }) : [:]
         let starredCards: [Card] = saved.compactMap { byKey[$0] }
-        let shown: [Card] = needle.isEmpty ? (current == Self.all ? cards : current == Self.starred ? starredCards : cards.filter { $0.group == current }) : Array(cards.filter { $0.foldedName.contains(needle) || AppModel.searchFold(notes[$0.id] ?? "").contains(needle) }
+        let shown: [Card] = needle.isEmpty ? (current == Self.all ? cards : current == Self.starred ? starredCards : cards.filter { $0.group == current }) : Array(cards.filter { $0.foldedName.contains(needle) || (foldedNotes[$0.id] ?? "").contains(needle) }
             .sorted { $0.foldedName.hasPrefix(needle) && !$1.foldedName.hasPrefix(needle) }.prefix(500))
         HStack(alignment:.top,spacing:18*zoom) {
             if !cards.isEmpty {
-                IndexRail(groups:groups,selection:Binding(get:{ needle.isEmpty ? current : nil },set:{ group = $0; model.frontTabCardGroup = $0; query = "" }),labels:[Self.all:model.localized("全部"),Self.starred:"★"]).padding(.top,92*zoom)
+                IndexRail(groups:groups,selection:Binding(get:{ needle.isEmpty ? current : nil },set:{ group = $0; model.frontTabCardGroup = $0; query = ""; debouncedQuery = "" }),labels:[Self.all:model.localized("全部"),Self.starred:"★"]).padding(.top,92*zoom)
                     .help(model.localized("★ 是收藏的卡片，按收藏先后排列"))
             }
             VStack(alignment:.leading,spacing:14*zoom) {
@@ -115,27 +117,55 @@ struct CardIndexView: View {
                     Image(systemName:"magnifyingglass").font(.system(size:12*zoom)).foregroundStyle(.secondary)
                     TextField(model.localized("搜索"),text:$query).textFieldStyle(.plain).font(.system(size:13*zoom))
                         .onSubmit { if let first = shown.first { model.open(first.page) } }
-                    if !query.isEmpty { Button { query = "" } label: { Image(systemName:"xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(.secondary) }
+                    if !query.isEmpty { Button { query = ""; debouncedQuery = "" } label: { Image(systemName:"xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(.secondary) }
                 }.padding(10*zoom).background(Color.wash,in:RoundedRectangle(cornerRadius:9*zoom)).overlay(RoundedRectangle(cornerRadius:9*zoom).strokeBorder(Color.faint))
-                BookScrollView(accent:model.accentColor,inset:18,trailing:6) {
-                    LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:10*zoom,alignment:.top),count:perRow),spacing:10*zoom) {
-                        ForEach(shown) { card in
-                            IndexCard(name:card.name,note:notes[card.id] ?? "",perRow:perRow,saved:savedKeys.contains(card.key),toggleSaved:{ toggleSaved(card.key) }) { model.open(card.page) }
+                ScrollViewReader { proxy in
+                    BookScrollView(accent:model.accentColor,inset:18,trailing:6) {
+                        Color.clear.frame(height:0).id("cardIndexTop")
+                        LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:10*zoom,alignment:.top),count:perRow),spacing:10*zoom) {
+                            ForEach(shown) { card in
+                                IndexCard(name:card.name,note:notes[card.id] ?? "",perRow:perRow,saved:savedKeys.contains(card.key),toggleSaved:{ toggleSaved(card.key) }) { model.open(card.page) }
+                            }
+                        }.padding(.bottom,24*zoom)
+                        if shown.isEmpty {
+                            Text(model.localized(needle.isEmpty && current == Self.starred ? "还没有收藏。点卡片右上角的星标收藏。" : "没有找到匹配的文件")).font(.system(size:12*zoom)).foregroundStyle(.tertiary).padding(.top,40*zoom)
                         }
-                    }.padding(.bottom,24*zoom)
-                    if shown.isEmpty {
-                        Text(model.localized(needle.isEmpty && current == Self.starred ? "还没有收藏。点卡片右上角的星标收藏。" : "没有找到匹配的文件")).font(.system(size:12*zoom)).foregroundStyle(.tertiary).padding(.top,40*zoom)
                     }
-                }.id(current + "|" + needle)
+                    .onChange(of:current) { _, _ in proxy.scrollTo("cardIndexTop",anchor:.top) }
+                    .onChange(of:needle) { _, _ in proxy.scrollTo("cardIndexTop",anchor:.top) }
+                }
             }
         }
         .padding(.horizontal,36*zoom).padding(.top,30*zoom).frame(maxWidth:1100*zoom,maxHeight:.infinity,alignment:.topLeading).frame(maxWidth:.infinity)
         .background(Color.canvas)
         .onChange(of:initialColumns) { columnCount = nil }
         .onChange(of:initialSaved) { savedList = nil }
+        .task(id:query) {
+            let trimmed = query.trimmingCharacters(in:.whitespaces)
+            if trimmed.isEmpty {
+                debouncedQuery = ""
+                return
+            }
+            try? await Task.sleep(nanoseconds:120_000_000)
+            guard !Task.isCancelled else { return }
+            debouncedQuery = trimmed
+        }
         .task(id:"\(folder)-\(model.searchedPageCount)") {
             let pages = model.searchedPages.filter { $0.path.hasPrefix(prefix) }
-            notes = await Task.detached(priority:.userInitiated) { Dictionary(pages.map { ($0.path,ComponentStore.cardNote($0.text)) },uniquingKeysWith: { first,_ in first }) }.value
+            let computed = await Task.detached(priority:.userInitiated) { () -> ([String:String], [String:String]) in
+                var rawMap: [String:String] = [:]
+                var foldedMap: [String:String] = [:]
+                rawMap.reserveCapacity(pages.count)
+                foldedMap.reserveCapacity(pages.count)
+                for page in pages where rawMap[page.path] == nil {
+                    let note = ComponentStore.cardNote(page.text)
+                    rawMap[page.path] = note
+                    foldedMap[page.path] = AppModel.searchFold(note)
+                }
+                return (rawMap, foldedMap)
+            }.value
+            notes = computed.0
+            foldedNotes = computed.1
         }
     }
 }

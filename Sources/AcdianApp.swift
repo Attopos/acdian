@@ -9,18 +9,40 @@ import AppKit
     }
     var body: some Scene {
         WindowGroup("ACdian") {
-            ContentView().environmentObject(model).onAppear { delegate.model = model; LiveEditorHost.shared.model = model; DispatchQueue.main.async { delegate.configureWindow() } }
+            ContentView().environmentObject(model).onAppear { delegate.model = model; DispatchQueue.main.async { delegate.configureWindow() } }
         }.defaultSize(width:1260,height:840).windowStyle(.hiddenTitleBar).commands {
             CommandGroup(replacing:.newItem) {
                 Button(model.localized("新建页面")) { model.newPageFromEditor() }.keyboardShortcut("n")
                 Button(model.localized("跳转到页面…")) { model.showingSearch = false; model.showingJump = true }.keyboardShortcut("o")
             }
-            let focusedEntry = (model.splitFocused && model.splitEntry != nil && model.selected != nil) ? model.splitEntry : model.selected
+            let inSplit = model.splitFocused && model.splitEntry != nil && model.selected != nil
+            let focusedEntry = inSplit ? model.splitEntry : model.selected
+            let focusedReadOnly = inSplit ? model.isReadOnly(model.splitEntry?.relativePath ?? "") : model.selectedIsReadOnly
             let hasAnyMarkdown = model.selected?.ext == "md" || model.splitEntry?.ext == "md"
             let onModuleHomeWithComponent = model.selected == nil && !model.showingTrash && !model.showingMarket && model.activeModule?.home != nil
             let canFindInPage = DocumentKernel.shared.capabilities(for: focusedEntry).contains(.findInPage) || onModuleHomeWithComponent
-            CommandGroup(replacing:.saveItem) { Button(model.localized("关闭标签页")) { model.closeCurrentTab() }.keyboardShortcut("w"); Button(model.localized("保存页面")) { model.saveFromEditor() }.keyboardShortcut("s").disabled(!hasAnyMarkdown); Button(model.localized("重新载入文件")) { model.reload() }.disabled(model.persistedPage == nil) }
-            CommandGroup(after:.textEditing) { Button(model.localized("在页面中查找")) { model.findInPage(replace:false) }.keyboardShortcut("f").disabled(!canFindInPage); Button(model.localized("查找并替换")) { model.findInPage(replace:true) }.keyboardShortcut("f",modifiers:[.command,.option]).disabled(focusedEntry?.ext != "md"); Button(model.localized("搜索全部页面")) { model.showingJump = false; model.showingSearch = true }.keyboardShortcut("f",modifiers:[.command,.shift]); Button(model.localized("添加批注")) { NotificationCenter.default.post(name:Notification.Name("acdianStartComment"),object:nil) }.keyboardShortcut("l").disabled(focusedEntry?.ext != "md"); Button(model.localized("问 DeepSeek")) { NotificationCenter.default.post(name:Notification.Name("acdianAskAI"),object:nil) }.keyboardShortcut("e").disabled(focusedEntry?.ext != "md"); Button(model.localized("插入附件…")) { model.importAttachment() }.keyboardShortcut("i",modifiers:[.command,.shift]).disabled(model.selected?.ext != "md" || model.selectedIsReadOnly) }
+            CommandGroup(replacing:.saveItem) {
+                Button(model.localized("关闭标签页")) {
+                    if model.selected == nil && !model.tabs.isEmpty {
+                        let target = model.activeTabID.flatMap { id in model.tabs.contains(where: { $0.id == id }) ? id : nil } ?? model.tabs.last?.id
+                        if let target { model.closeTab(target) }
+                    } else {
+                        model.closeCurrentTab()
+                    }
+                }.keyboardShortcut("w")
+                Button(model.localized("保存页面")) { model.saveFromEditor() }.keyboardShortcut("s").disabled(!hasAnyMarkdown)
+                Button(model.localized("重新载入文件")) { model.reload() }.disabled(model.persistedPage == nil)
+            }
+            CommandGroup(after:.textEditing) {
+                Button(model.localized("在页面中查找")) { model.findInPage(replace:false) }.keyboardShortcut("f").disabled(!canFindInPage)
+                Button(model.localized("查找并替换")) { model.findInPage(replace:true) }.keyboardShortcut("f",modifiers:[.command,.option]).disabled(focusedEntry?.ext != "md")
+                Button(model.localized("搜索全部页面")) { model.showingJump = false; model.showingSearch = true }.keyboardShortcut("f",modifiers:[.command,.shift])
+                Button(model.localized("添加批注")) { NotificationCenter.default.post(name:Notification.Name("acdianStartComment"),object:nil) }.keyboardShortcut("l").disabled(focusedEntry?.ext != "md")
+                Button(model.localized("问 DeepSeek")) { NotificationCenter.default.post(name:Notification.Name("acdianAskAI"),object:nil) }.keyboardShortcut("e").disabled(focusedEntry?.ext != "md")
+                Button(model.localized("插入附件…")) {
+                    if inSplit { SplitEditorHost.shared.importAttachment() } else { model.importAttachment() }
+                }.keyboardShortcut("i",modifiers:[.command,.shift]).disabled(focusedEntry?.ext != "md" || focusedReadOnly)
+            }
             CommandMenu(model.localized("视图")) {
                 Button(model.localized(model.focusMode ? "退出沉浸模式" : "沉浸阅读模式")) { model.toggleFocusMode() }.keyboardShortcut("\\",modifiers:[.command,.shift])
                 Picker(model.localized("外观"),selection:$model.appearance) { ForEach(AppAppearance.allCases) { Text(model.localized($0.title)).tag($0) } }
@@ -57,24 +79,33 @@ import AppKit
     private var terminationPending = false
     private var lastWindowCloseApproved = false
     func applicationDidFinishLaunching(_ notification: Notification) {
-        _ = LiveEditorHost.shared
+        DispatchQueue.main.asyncAfter(deadline:.now() + 0.4) { [weak self] in
+            let host = LiveEditorHost.shared
+            if host.model == nil { host.model = self?.model }
+        }
         NSEvent.addLocalMonitorForEvents(matching:[.leftMouseUp,.leftMouseDown,.keyDown]) { [weak self] event in
             if let model = self?.model, model.sidebarDrop != nil || model.draggingPath != nil { DispatchQueue.main.async { model.setSidebarDrop(nil); model.draggingPath = nil } }
             return event
         }
         NSApp.appearance = model?.appearance.nsAppearance ?? AppAppearance(rawValue:UserDefaults.standard.string(forKey:"appAppearance") ?? "")?.nsAppearance; AppIconStyle.stored().apply(); AppDelegate.syncSystemLanguage(AppLanguage.stored()); NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps:true) }
+    private static func snapshotAll(_ model: AppModel, done: @escaping () -> Void, onFailure: (() -> Void)? = nil) {
+        model.withEditorSnapshot(done,onFailure:onFailure)
+    }
     static func syncSystemLanguage(_ language: AppLanguage) { UserDefaults.standard.set([language.rawValue],forKey:"AppleLanguages") }
     static func switchLanguage(to language: AppLanguage, model: AppModel) {
         guard language != model.language else { return }
-        model.language = language
-        syncSystemLanguage(language)
-        UserDefaults.standard.synchronize()
-        let script = "for i in $(seq 1 150); do kill -0 \(ProcessInfo.processInfo.processIdentifier) 2>/dev/null || { /usr/bin/open \"$0\"; exit 0; }; sleep 0.2; done"
-        let helper = Process()
-        helper.executableURL = URL(fileURLWithPath:"/bin/sh")
-        helper.arguments = ["-c",script,Bundle.main.bundlePath]
-        guard (try? helper.run()) != nil else { return }
-        NSApp.terminate(nil)
+        snapshotAll(model,done:{
+            guard model.leavePage(), model.saveSplit(), model.splitTitleEditEnded() else { return }
+            model.language = language
+            syncSystemLanguage(language)
+            UserDefaults.standard.synchronize()
+            let script = "for i in $(seq 1 150); do kill -0 \(ProcessInfo.processInfo.processIdentifier) 2>/dev/null || { /usr/bin/open \"$0\"; exit 0; }; sleep 0.2; done"
+            let helper = Process()
+            helper.executableURL = URL(fileURLWithPath:"/bin/sh")
+            helper.arguments = ["-c",script,Bundle.main.bundlePath]
+            guard (try? helper.run()) != nil else { return }
+            NSApp.terminate(nil)
+        })
     }
     func applicationDidBecomeActive(_ notification: Notification) { model?.refreshTrash() }
     func applicationWillResignActive(_ notification: Notification) {
@@ -122,7 +153,7 @@ import AppKit
         closePending = true
         DispatchQueue.main.async { [weak self, weak sender] in
             guard let self else { return }
-            model.withEditorSnapshot({
+            Self.snapshotAll(model,done:{
                 self.closePending = false
                 guard let sender, sender.attachedSheet == nil, model.leavePage(), model.saveSplit(), model.splitTitleEditEnded() else { return }
                 let isLastMain = NSApp.windows.filter { $0.isVisible && $0.canBecomeMain }.count <= 1
@@ -149,7 +180,7 @@ import AppKit
         terminationPending = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { NSApp.reply(toApplicationShouldTerminate:false); return }
-            model.withEditorSnapshot({
+            Self.snapshotAll(model,done:{
                 self.terminationPending = false
                 let saved = model.leavePage() && model.saveSplit() && model.splitTitleEditEnded()
                 if saved {

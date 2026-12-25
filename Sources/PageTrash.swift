@@ -45,11 +45,20 @@ final class PageTrash {
     private let nowDate: () -> Date
     private let isSettled: (URL) -> Bool
     private let lock = NSRecursiveLock()
+    static let drawingName = "drawing.data"
     private let storageName = ".acdian-trash"
     private let metadataName = "metadata.json"
     private let pendingName = "pending.json"
     private let payloadName = "payload"
     private let commentsName = "comments.json"
+
+    private static func drawingSidecarName(_ name: String) -> String {
+        "." + name + ".drawing"
+    }
+
+    private static func drawingSidecar(of url: URL) -> URL {
+        url.deletingLastPathComponent().appendingPathComponent(drawingSidecarName(url.lastPathComponent))
+    }
 
     init(root: URL, nowDate: @escaping () -> Date = Date.init, isSettled: @escaping (URL) -> Bool = CloudFiles.isSettled) throws {
         guard root.isFileURL else { throw VaultCoreError.notDirectory(root) }
@@ -72,7 +81,7 @@ final class PageTrash {
             CloudFiles.requestDownload(source)
             throw CloudFiles.ReadError.timedOut
         }
-        return try FileCoordination.writing([(source, .forMoving), (PageComments.sidecar(of: source), .forMoving), (storageURL, .forMerging)]) { _ in
+        return try FileCoordination.writing([(source, .forMoving), (PageComments.sidecar(of: source), .forMoving), (Self.drawingSidecar(of: source), .forMoving), (storageURL, .forMerging)]) { _ in
             try coordinatedMoveToTrash(relativePath: relativePath)
         }
     }
@@ -108,7 +117,10 @@ final class PageTrash {
                   try validPayload(directory.fd, isDirectory: entry.isDirectory) else { throw TrashError.invalidEntry }
             try writeJSON(entry, to: metadataName, in: directory.fd)
             _ = unlinkat(directory.fd, pendingName, 0)
-            if !entry.isDirectory { _ = renameatx_np(parent.fd, PageComments.sidecarName(name), directory.fd, commentsName, UInt32(RENAME_EXCL)) }
+            if !entry.isDirectory {
+                _ = renameatx_np(parent.fd, PageComments.sidecarName(name), directory.fd, commentsName, UInt32(RENAME_EXCL))
+                _ = renameatx_np(parent.fd, Self.drawingSidecarName(name), directory.fd, Self.drawingName, UInt32(RENAME_EXCL))
+            }
             _ = fsync(parent.fd)
             _ = fsync(storage.fd)
             return entry
@@ -140,7 +152,13 @@ final class PageTrash {
 
     @discardableResult func restore(_ id: UUID) throws -> URL {
         lock.lock(); defer { lock.unlock() }
-        var items: [(url: URL, options: NSFileCoordinator.WritingOptions)] = [(storageURL.appendingPathComponent(id.uuidString, isDirectory: true), .forMoving)]
+        let entryDir = storageURL.appendingPathComponent(id.uuidString, isDirectory: true)
+        let payloadURL = entryDir.appendingPathComponent(payloadName)
+        if !FileManager.default.fileExists(atPath: payloadURL.path), CloudFiles.isNotDownloaded(payloadURL) {
+            CloudFiles.requestDownload(payloadURL)
+            throw CloudFiles.ReadError.timedOut
+        }
+        var items: [(url: URL, options: NSFileCoordinator.WritingOptions)] = [(entryDir, .forMoving)]
         if let storage = try? trashDirectory(create: false), let directory = try? openDirectory(storage.fd, id.uuidString), let entry = try? validatedEntry(id, in: directory.fd) {
             items.append((root.appendingPathComponent(entry.originalRelativePath).deletingLastPathComponent(), .forMerging))
         }
@@ -159,19 +177,63 @@ final class PageTrash {
         var number = 1
         while true {
             let name = restoredName(entry.name, isDirectory: entry.isDirectory, number: number)
+            if (try? node(parent.fd, "." + name + ".icloud")) != nil {
+                number += 1
+                continue
+            }
             do {
                 try move(directory.fd, payloadName, parent.fd, name)
-                if !entry.isDirectory, renameatx_np(directory.fd, commentsName, parent.fd, PageComments.sidecarName(name), UInt32(RENAME_EXCL)) != 0, errno == EEXIST {
-                    let waiting = PageComments.sidecar(of: root.appendingPathComponent((components.dropLast() + [name]).joined(separator: "/")))
-                    let kept = storageURL.appendingPathComponent(id.uuidString).appendingPathComponent(commentsName)
-                    let read = { (url: URL) in (try? Data(contentsOf: url)).flatMap { String(data: $0, encoding: .utf8) } }
-                    if let merged = MetadataMerge.comments(base: nil, local: read(kept), disk: read(waiting), now: nowDate().timeIntervalSince1970 * 1000) {
-                        if let old = read(waiting) { PageComments.history?.keep(old, root: root, path: (components.dropLast() + [name]).joined(separator: "/"), force: true) }
-                        try? Data(merged.utf8).write(to: waiting, options: .atomic)
+                var keepCommentsRecord = false
+                var keepDrawingRecord = false
+                if !entry.isDirectory {
+                    let sidecar = PageComments.sidecarName(name)
+                    let restoredRelativePath = (components.dropLast() + [name]).joined(separator: "/")
+                    let waiting = PageComments.sidecar(of: root.appendingPathComponent(restoredRelativePath))
+                    if (try? node(parent.fd, "." + sidecar + ".icloud")) != nil {
+                        keepCommentsRecord = true
+                    } else if renameatx_np(directory.fd, commentsName, parent.fd, sidecar, UInt32(RENAME_EXCL)) != 0 {
+                        if errno == EEXIST {
+                            let kept = storageURL.appendingPathComponent(id.uuidString).appendingPathComponent(commentsName)
+                            let read = { (url: URL) in (try? Data(contentsOf: url)).flatMap { String(data: $0, encoding: .utf8) } }
+                            if let merged = MetadataMerge.comments(base: nil, local: read(kept), disk: read(waiting), now: nowDate().timeIntervalSince1970 * 1000) {
+                                if let old = read(waiting) { PageComments.history?.keep(old, root: root, path: restoredRelativePath, force: true) }
+                                do {
+                                    try Data(merged.utf8).write(to: waiting, options: .atomic)
+                                } catch {
+                                    keepCommentsRecord = true
+                                }
+                            } else if read(kept) != nil {
+                                keepCommentsRecord = true
+                            }
+                        } else if errno != ENOENT {
+                            keepCommentsRecord = true
+                        }
+                    }
+
+                    let drawingSidecar = Self.drawingSidecarName(name)
+                    let hasDrawing = (try? node(directory.fd, Self.drawingName)) != nil
+                    let hasDrawingPlaceholder = (try? node(directory.fd, "." + Self.drawingName + ".icloud")) != nil
+                    if hasDrawing || hasDrawingPlaceholder {
+                        if (try? node(parent.fd, "." + drawingSidecar + ".icloud")) != nil {
+                            keepDrawingRecord = true
+                        } else if hasDrawing {
+                            if renameatx_np(directory.fd, Self.drawingName, parent.fd, drawingSidecar, UInt32(RENAME_EXCL)) != 0 {
+                                if errno == EEXIST, let existing = try? node(parent.fd, drawingSidecar), Self.isRegular(existing) {
+                                    if renameat(directory.fd, Self.drawingName, parent.fd, drawingSidecar) != 0 {
+                                        keepDrawingRecord = true
+                                    }
+                                } else if errno != ENOENT {
+                                    keepDrawingRecord = true
+                                }
+                            }
+                        } else {
+                            keepDrawingRecord = true
+                        }
                     }
                 }
-                removeRecords(in: directory.fd)
-                _ = unlinkat(storage.fd, id.uuidString, AT_REMOVEDIR)
+                let keepEntryDirectory = keepCommentsRecord || keepDrawingRecord
+                removeRecords(in: directory.fd, includeComments: !keepCommentsRecord, includeDrawing: !keepDrawingRecord)
+                if !keepEntryDirectory { _ = unlinkat(storage.fd, id.uuidString, AT_REMOVEDIR) }
                 _ = fsync(parent.fd)
                 _ = fsync(storage.fd)
                 let path = (components.dropLast() + [name]).joined(separator: "/")
@@ -248,9 +310,18 @@ final class PageTrash {
 
     private func validatedEntry(_ id: UUID, in directory: Int32) throws -> Entry {
         let entry: Entry
-        if try node(directory, metadataName) != nil {
+        if let metaInfo = try node(directory, metadataName) {
+            if Self.isDataless(metaInfo) { throw CloudFiles.ReadError.timedOut }
             entry = try readJSON(Entry.self, from: metadataName, in: directory)
+        } else if (try node(directory, "." + metadataName + ".icloud")) != nil {
+            throw CloudFiles.ReadError.timedOut
         } else {
+            if let pendingInfo = try node(directory, pendingName), Self.isDataless(pendingInfo) {
+                throw CloudFiles.ReadError.timedOut
+            }
+            if (try node(directory, "." + pendingName + ".icloud")) != nil {
+                throw CloudFiles.ReadError.timedOut
+            }
             let pending = try readJSON(Pending.self, from: pendingName, in: directory)
             guard pending.id == id, validPath(pending.originalRelativePath, name: pending.name),
                   try validPayload(directory, isDirectory: pending.isDirectory) else { throw TrashError.invalidEntry }
@@ -271,8 +342,7 @@ final class PageTrash {
     private func valid(_ entry: Entry) -> Bool {
         let deleted = entry.deletedAt.timeIntervalSince1970, expires = entry.expiresAt.timeIntervalSince1970
         return deleted.isFinite && expires.isFinite
-            && expires > deleted
-            && entry.expiresAt == entry.deletedAt.addingTimeInterval(Self.retentionInterval)
+            && entry.expiresAt > entry.deletedAt
             && validPath(entry.originalRelativePath, name: entry.name)
     }
 
@@ -282,8 +352,13 @@ final class PageTrash {
     }
 
     private func validPayload(_ directory: Int32, isDirectory: Bool) throws -> Bool {
-        guard let info = try node(directory, payloadName) else { return false }
-        return isDirectory ? Self.isDirectory(info) : Self.isRegular(info)
+        if let info = try node(directory, payloadName) {
+            return isDirectory ? Self.isDirectory(info) : Self.isRegular(info)
+        }
+        if !isDirectory, let placeholder = try node(directory, "." + payloadName + ".icloud") {
+            return Self.isRegular(placeholder)
+        }
+        return false
     }
 
     private func restoredName(_ name: String, isDirectory: Bool, number: Int) -> String {
@@ -314,6 +389,10 @@ final class PageTrash {
 
     private static func isDirectory(_ info: stat) -> Bool { info.st_mode & S_IFMT == S_IFDIR }
     private static func isRegular(_ info: stat) -> Bool { info.st_mode & S_IFMT == S_IFREG }
+    private static func isDataless(_ info: stat) -> Bool {
+        let dataless: UInt32 = 0x40000000
+        return info.st_flags & dataless != 0
+    }
 
     private func move(_ sourceDirectory: Int32, _ source: String, _ destinationDirectory: Int32, _ destination: String) throws {
         guard renameatx_np(sourceDirectory, source, destinationDirectory, destination, UInt32(RENAME_EXCL)) == 0 else {
@@ -341,6 +420,11 @@ final class PageTrash {
     }
 
     private func readJSON<T: Decodable>(_ type: T.Type, from name: String, in directory: Int32) throws -> T {
+        var preInfo = stat()
+        guard fstatat(directory, name, &preInfo, AT_SYMLINK_NOFOLLOW) == 0, Self.isRegular(preInfo) else {
+            throw TrashError.invalidEntry
+        }
+        if Self.isDataless(preInfo) { throw CloudFiles.ReadError.timedOut }
         let fd = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { throw TrashError.invalidEntry }
         defer { Darwin.close(fd) }
@@ -382,10 +466,11 @@ final class PageTrash {
         _ = fsync(directory)
     }
 
-    private func removeRecords(in directory: Int32) {
+    private func removeRecords(in directory: Int32, includeComments: Bool = true, includeDrawing: Bool = true) {
         _ = unlinkat(directory, metadataName, 0)
         _ = unlinkat(directory, pendingName, 0)
-        _ = unlinkat(directory, commentsName, 0)
+        if includeComments { _ = unlinkat(directory, commentsName, 0) }
+        if includeDrawing { _ = unlinkat(directory, Self.drawingName, 0) }
     }
 
     private func removeNode(_ parent: Int32, _ name: String) throws {

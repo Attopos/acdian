@@ -73,37 +73,69 @@ enum ReaderFiles {
     static func enumerate(root: URL) -> Scan {
         var result = Scan(), seen = Set<String>()
         let keys: [URLResourceKey] = [.isDirectoryKey,.isRegularFileKey,.isSymbolicLinkKey,.contentModificationDateKey,.fileSizeKey,.ubiquitousItemDownloadingStatusKey]
-        let base = root.standardizedFileURL.resolvingSymlinksInPath().path + "/"
-        guard let walk = FileManager.default.enumerator(at:root,includingPropertiesForKeys:keys,options:[],errorHandler:{ _,_ in true }) else { return result }
+        let keySet = Set(keys)
+        let canonicalRoot = root.standardizedFileURL.resolvingSymlinksInPath()
+        let base = canonicalRoot.path + "/"
+        guard let walk = FileManager.default.enumerator(at:canonicalRoot,includingPropertiesForKeys:keys,options:[],errorHandler:{ _,_ in true }) else { return result }
         for case let url as URL in walk {
-            let full = url.standardizedFileURL.resolvingSymlinksInPath().path
+            let name = url.lastPathComponent
+            guard let values = try? url.resourceValues(forKeys:keySet) else { continue }
+            if values.isSymbolicLink == true {
+                walk.skipDescendants()
+                continue
+            }
+            let rawFull = url.standardizedFileURL.path
+            let full = rawFull.hasPrefix(base) ? rawFull : url.standardizedFileURL.resolvingSymlinksInPath().path
             guard full.hasPrefix(base) else { continue }
-            let relative = String(full.dropFirst(base.count)), name = url.lastPathComponent
+            let relative = String(full.dropFirst(base.count))
             let parent = (relative as NSString).deletingLastPathComponent
             if name.hasPrefix(".") {
                 if let logical = logicalName(ofPlaceholder:name), !logical.hasPrefix(".") {
-                    let path = parent.isEmpty ? logical : parent + "/" + logical
+                    let path = (parent.isEmpty ? logical : parent + "/" + logical).precomposedStringWithCanonicalMapping
                     if seen.insert(path).inserted { result.listing.append(VaultListing(relativePath:path,isDirectory:false,modified:nil,size:0)); result.remote.insert(path) }
                 } else if parent.isEmpty { result.rootConfig.insert(logicalName(ofPlaceholder:name) ?? name) }
                 walk.skipDescendants(); continue
             }
-            guard let values = try? url.resourceValues(forKeys:Set(keys)), values.isSymbolicLink != true else { continue }
-            guard seen.insert(relative).inserted else { continue }
-            if values.isDirectory == true { result.listing.append(VaultListing(relativePath:relative,isDirectory:true,modified:values.contentModificationDate,size:0)) }
+            let normalized = relative.precomposedStringWithCanonicalMapping
+            guard seen.insert(normalized).inserted else { continue }
+            if values.isDirectory == true { result.listing.append(VaultListing(relativePath:normalized,isDirectory:true,modified:values.contentModificationDate,size:0)) }
             else if values.isRegularFile == true {
-                result.listing.append(VaultListing(relativePath:relative,isDirectory:false,modified:values.contentModificationDate,size:values.fileSize ?? 0))
-                if notDownloaded(values) { result.remote.insert(relative) }
+                result.listing.append(VaultListing(relativePath:normalized,isDirectory:false,modified:values.contentModificationDate,size:values.fileSize ?? 0))
+                if notDownloaded(values) { result.remote.insert(normalized) }
             }
         }
         return result
     }
     static func scan(root: URL, query: [QueryItem], base: Scan? = nil) -> Scan {
         var result = base ?? Scan()
-        var seen = Set(result.listing.map { $0.relativePath.precomposedStringWithCanonicalMapping })
-        func add(_ path: String, isDirectory: Bool, modified: Date?, size: Int, remote: Bool) {
-            guard seen.insert(path.precomposedStringWithCanonicalMapping).inserted else { return }
-            result.listing.append(VaultListing(relativePath:path,isDirectory:isDirectory,modified:modified,size:size))
-            if remote { result.remote.insert(path) }
+        var indexByPath: [String: Int] = [:]
+        indexByPath.reserveCapacity(result.listing.count)
+        for (idx, item) in result.listing.enumerated() {
+            let key = item.relativePath.precomposedStringWithCanonicalMapping
+            if indexByPath[key] == nil { indexByPath[key] = idx }
+        }
+        func upsert(_ path: String, isDirectory: Bool, modified: Date?, size: Int, remote: Bool) {
+            let normalized = path.precomposedStringWithCanonicalMapping
+            if let existingIndex = indexByPath[normalized] {
+                let existing = result.listing[existingIndex]
+                result.listing[existingIndex] = VaultListing(
+                    relativePath:existing.relativePath,
+                    isDirectory:isDirectory,
+                    modified:modified ?? existing.modified,
+                    size:(size > 0 || !remote) ? size : existing.size
+                )
+                if remote {
+                    result.remote.insert(existing.relativePath)
+                } else {
+                    result.remote.remove(existing.relativePath)
+                    result.remote.remove(normalized)
+                    result.remote.remove(path)
+                }
+                return
+            }
+            indexByPath[normalized] = result.listing.count
+            result.listing.append(VaultListing(relativePath:normalized,isDirectory:isDirectory,modified:modified,size:size))
+            if remote { result.remote.insert(normalized) }
         }
         for item in query {
             guard let relative = relativePath(item.path,root:root) else { continue }
@@ -112,7 +144,7 @@ enum ReaderFiles {
             let name = logicalName(ofPlaceholder:last) ?? last
             if name.hasPrefix(".") { if parts.isEmpty { result.rootConfig.insert(name) }; continue }
             let path = (parts + [name]).joined(separator:"/")
-            add(path,isDirectory:item.isDirectory,modified:item.modified,size:item.size,remote:!item.isDirectory && !item.downloaded)
+            upsert(path,isDirectory:item.isDirectory,modified:item.modified,size:item.size,remote:!item.isDirectory && !item.downloaded)
         }
         return result
     }

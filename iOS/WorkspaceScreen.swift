@@ -5,19 +5,21 @@ struct EditableWorkspace: View {
     let file: VaultEntry
 
     private var document: WorkspaceDocument? {
-        let _ = model.indexGeneration
-        return WorkspaceDocument.read(file.url)?.mergingUnlisted(from: model.index?.files ?? [])
+        model.memo("ws:" + file.relativePath) {
+            WorkspaceDocument.read(file.url)?.mergingUnlisted(from: model.index?.files ?? [])
+        }
     }
 
     var body: some View {
+        let doc = document
         ZStack {
             PaperSurface()
             IOSWorkspaceContent(
-                document: document,
+                document: doc,
                 file: file,
                 model: model,
                 openPath: { raw in
-                    if let match = WorkspaceDocument.resolveEntry(raw, in: model.index?.files) {
+                    if let match = WorkspaceDocument.resolveEntry(raw, in: model.index?.files, source: doc?.source) {
                         model.open(match)
                     }
                 }

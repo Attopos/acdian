@@ -1,4 +1,5 @@
 import CryptoKit
+import ImageIO
 import SwiftUI
 #if os(macOS)
 import AppKit
@@ -284,6 +285,14 @@ enum BookStore {
     private static let progressIOQueue = DispatchQueue(label:"acdian.book.progress",qos:.utility)
     private static var lastSyncedVaultStamp: (rootPath: String, stamp: String)?
     private static var cachedVaultProgress: (rootPath: String, stamp: String, map: [String:BookReadingProgress])?
+    private static var progressPendingDownloadRoots = Set<String>()
+
+    static func isProgressPendingDownload(root: URL) -> Bool {
+        metaLock.lock()
+        let pending = progressPendingDownloadRoots.contains(root.path)
+        metaLock.unlock()
+        return pending
+    }
 
     private static func progressFileURL(root: URL) -> URL {
         root.appendingPathComponent(folderPath,isDirectory:true).appendingPathComponent(progressFileName)
@@ -455,8 +464,19 @@ enum BookStore {
         let url = progressFileURL(root:root)
         if CloudFiles.isNotDownloaded(url) {
             CloudFiles.requestDownload(url)
-            return
+            if !Thread.isMainThread {
+                _ = try? CloudFiles.coordinatedRead(url,timeout:1.5) { _ in true }
+            }
+            if CloudFiles.isNotDownloaded(url) {
+                metaLock.lock()
+                progressPendingDownloadRoots.insert(root.path)
+                metaLock.unlock()
+                return
+            }
         }
+        metaLock.lock()
+        progressPendingDownloadRoots.remove(root.path)
+        metaLock.unlock()
         let syncedMap: [String:BookReadingProgress]? = progressIOQueue.sync {
             let currentStamp = fileStamp(for:url)
             if !force, let last = lastSyncedVaultStamp, last.rootPath == root.path, last.stamp == currentStamp {
@@ -672,6 +692,15 @@ enum BookStore {
         var incoming = progress
         incoming.bookID = resolvedID
 
+        if let targetRoot {
+            metaLock.lock()
+            let pendingDownload = progressPendingDownloadRoots.contains(targetRoot.path)
+            metaLock.unlock()
+            if pendingDownload && incoming.chapterIndex == 0 && incoming.overallFraction <= 0.0001 {
+                return
+            }
+        }
+
         if let existing = cachedProgressInMemory(for:resolvedID,bookID:bookID,legacyRelativePath:effectiveLegacy,root:targetRoot),
            existing.lastReadAt > incoming.lastReadAt {
             var adopted = existing
@@ -813,9 +842,18 @@ enum BookStore {
         let dir = root.appendingPathComponent(folderPath,isDirectory:true)
         let url = progressFileURL(root:root)
         if CloudFiles.isNotDownloaded(url) {
-            try? FileManager.default.startDownloadingUbiquitousItem(at:url)
-            return
+            CloudFiles.requestDownload(url)
+            _ = try? CloudFiles.coordinatedRead(url,timeout:1.5) { _ in true }
+            if CloudFiles.isNotDownloaded(url) {
+                metaLock.lock()
+                progressPendingDownloadRoots.insert(root.path)
+                metaLock.unlock()
+                return
+            }
         }
+        metaLock.lock()
+        progressPendingDownloadRoots.remove(root.path)
+        metaLock.unlock()
         try? FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
         var writtenMap: [String:BookReadingProgress]?
         var newerLocalUpdates: [(String, BookReadingProgress)] = []
@@ -930,27 +968,47 @@ enum BookStore {
         let resolvedID = resolvedBookID(for:key,root:root)
         let stripped = stripPathPrefix(key)
         let trimmed = title.trimmingCharacters(in:.whitespacesAndNewlines)
-        var map = customTitles(root:root)
-        if trimmed.isEmpty {
-            map.removeValue(forKey:resolvedID)
-            if resolvedID.hasPrefix("b1:") {
-                if resolvedID != key { map.removeValue(forKey:key) }
-                if let stripped, stripped != resolvedID { map.removeValue(forKey:stripped) }
-            }
-        } else {
-            map[resolvedID] = trimmed
-            if resolvedID.hasPrefix("b1:") {
-                if resolvedID != key { map.removeValue(forKey:key) }
-                if let stripped, stripped != resolvedID { map.removeValue(forKey:stripped) }
-            }
-        }
         let dir = root.appendingPathComponent(folderPath,isDirectory:true)
-        try? FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
-        let enc = JSONEncoder()
-        enc.outputFormatting = [.prettyPrinted,.sortedKeys]
-        if let data = try? enc.encode(map) {
-            try? FileCoordination.write(data,to:titlesFileURL(root:root))
+        let tURL = titlesFileURL(root:root)
+        let fm = FileManager.default
+        if CloudFiles.isNotDownloaded(tURL) || (!fm.fileExists(atPath:tURL.path) && fm.fileExists(atPath:CloudFiles.placeholder(of:tURL).path)) {
+            CloudFiles.requestDownload(tURL)
+            return
         }
+        try? fm.createDirectory(at:dir,withIntermediateDirectories:true)
+        var didWrite = false
+        try? FileCoordination.writing(tURL,options:.forReplacing) {
+            let exists = fm.fileExists(atPath:tURL.path) || fm.fileExists(atPath:CloudFiles.placeholder(of:tURL).path) || CloudFiles.isNotDownloaded(tURL)
+            var map: [String:String] = [:]
+            if exists {
+                guard !CloudFiles.isNotDownloaded(tURL),
+                      let data = try? Data(contentsOf:tURL),
+                      let decoded = try? JSONDecoder().decode([String:String].self,from:data) else {
+                    return
+                }
+                map = decoded
+            }
+            if trimmed.isEmpty {
+                map.removeValue(forKey:resolvedID)
+                if resolvedID.hasPrefix("b1:") {
+                    if resolvedID != key { map.removeValue(forKey:key) }
+                    if let stripped, stripped != resolvedID { map.removeValue(forKey:stripped) }
+                }
+            } else {
+                map[resolvedID] = trimmed
+                if resolvedID.hasPrefix("b1:") {
+                    if resolvedID != key { map.removeValue(forKey:key) }
+                    if let stripped, stripped != resolvedID { map.removeValue(forKey:stripped) }
+                }
+            }
+            let enc = JSONEncoder()
+            enc.outputFormatting = [.prettyPrinted,.sortedKeys]
+            if let data = try? enc.encode(map) {
+                try data.write(to:tURL,options:.atomic)
+                didWrite = true
+            }
+        }
+        guard didWrite else { return }
         metaLock.lock()
         metaCache.removeValue(forKey:key)
         if let stripped { metaCache.removeValue(forKey:stripped) }
@@ -985,30 +1043,36 @@ enum BookStore {
         let pURL = progressFileURL(root:root)
         if FileManager.default.fileExists(atPath:pURL.path), !CloudFiles.isNotDownloaded(pURL) {
             progressIOQueue.sync {
-                guard let data = try? Data(contentsOf:pURL),
-                      var map = try? JSONDecoder().decode([String:BookReadingProgress].self,from:data) else { return }
-                var changed = false
-                for book in downloaded {
-                    let relEntry = map[book.relativePath]
-                    let pathEntry = map["path:" + book.relativePath]
-                    if relEntry != nil || pathEntry != nil {
-                        if var winner = maxProgress(map[book.bookID],maxProgress(relEntry,pathEntry)) {
-                            winner.bookID = book.bookID
-                            map[book.bookID] = winner
+                var updatedMap: [String:BookReadingProgress]?
+                try? FileCoordination.writing(pURL,options:.forReplacing) {
+                    guard FileManager.default.fileExists(atPath:pURL.path),
+                          !CloudFiles.isNotDownloaded(pURL),
+                          let data = try? Data(contentsOf:pURL),
+                          var map = try? JSONDecoder().decode([String:BookReadingProgress].self,from:data) else { return }
+                    var changed = false
+                    for book in downloaded {
+                        let relEntry = map[book.relativePath]
+                        let pathEntry = map["path:" + book.relativePath]
+                        if relEntry != nil || pathEntry != nil {
+                            if var winner = maxProgress(map[book.bookID],maxProgress(relEntry,pathEntry)) {
+                                winner.bookID = book.bookID
+                                map[book.bookID] = winner
+                            }
+                            map.removeValue(forKey:book.relativePath)
+                            map.removeValue(forKey:"path:" + book.relativePath)
+                            changed = true
                         }
-                        map.removeValue(forKey:book.relativePath)
-                        map.removeValue(forKey:"path:" + book.relativePath)
-                        changed = true
                     }
-                }
-                if changed {
-                    try? FileCoordination.writing(pURL,options:.forReplacing) {
+                    if changed {
                         let enc = JSONEncoder()
                         enc.outputFormatting = [.prettyPrinted,.sortedKeys]
                         if let out = try? enc.encode(map) {
                             try out.write(to:pURL,options:.atomic)
                         }
+                        updatedMap = map
                     }
+                }
+                if let map = updatedMap {
                     let newStamp = fileStamp(for:pURL)
                     lastSyncedVaultStamp = (root.path,newStamp)
                     metaLock.lock()
@@ -1025,24 +1089,29 @@ enum BookStore {
 
         let tURL = titlesFileURL(root:root)
         if FileManager.default.fileExists(atPath:tURL.path), !CloudFiles.isNotDownloaded(tURL) {
-            var titleMap = customTitles(root:root)
-            var titleChanged = false
-            for book in downloaded {
-                let legacyTitle = titleMap[book.relativePath] ?? titleMap["path:" + book.relativePath]
-                if let legacyTitle {
-                    if titleMap[book.bookID] == nil {
-                        titleMap[book.bookID] = legacyTitle
+            try? FileCoordination.writing(tURL,options:.forReplacing) {
+                guard FileManager.default.fileExists(atPath:tURL.path),
+                      !CloudFiles.isNotDownloaded(tURL),
+                      let data = try? Data(contentsOf:tURL),
+                      var titleMap = try? JSONDecoder().decode([String:String].self,from:data) else { return }
+                var titleChanged = false
+                for book in downloaded {
+                    let legacyTitle = titleMap[book.relativePath] ?? titleMap["path:" + book.relativePath]
+                    if let legacyTitle {
+                        if titleMap[book.bookID] == nil {
+                            titleMap[book.bookID] = legacyTitle
+                        }
+                        titleMap.removeValue(forKey:book.relativePath)
+                        titleMap.removeValue(forKey:"path:" + book.relativePath)
+                        titleChanged = true
                     }
-                    titleMap.removeValue(forKey:book.relativePath)
-                    titleMap.removeValue(forKey:"path:" + book.relativePath)
-                    titleChanged = true
                 }
-            }
-            if titleChanged {
-                let enc = JSONEncoder()
-                enc.outputFormatting = [.prettyPrinted,.sortedKeys]
-                if let data = try? enc.encode(titleMap) {
-                    try? FileCoordination.write(data,to:tURL)
+                if titleChanged {
+                    let enc = JSONEncoder()
+                    enc.outputFormatting = [.prettyPrinted,.sortedKeys]
+                    if let out = try? enc.encode(titleMap) {
+                        try out.write(to:tURL,options:.atomic)
+                    }
                 }
             }
         }
@@ -1176,12 +1245,14 @@ enum BookStore {
             return item
         }
         migrateLegacyRecords(books:items,root:root)
-        return items.sorted { lhs, rhs in
-            let lDate = max(progress(for:lhs.bookID,legacyRelativePath:lhs.relativePath,root:root)?.lastReadAt ?? .distantPast,lhs.modified)
-            let rDate = max(progress(for:rhs.bookID,legacyRelativePath:rhs.relativePath,root:root)?.lastReadAt ?? .distantPast,rhs.modified)
-            if lDate != rDate { return lDate > rDate }
-            return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
+        let keyed = items.map { item -> (item: BookItem, sortDate: Date) in
+            let lastRead = progress(for:item.bookID,legacyRelativePath:item.relativePath,root:root)?.lastReadAt ?? .distantPast
+            return (item, max(lastRead, item.modified))
         }
+        return keyed.sorted { lhs, rhs in
+            if lhs.sortDate != rhs.sortDate { return lhs.sortDate > rhs.sortDate }
+            return lhs.item.title.localizedStandardCompare(rhs.item.title) == .orderedAscending
+        }.map(\.item)
     }
 
     static func latestProgressRecord(root: URL) -> (relativePath: String, title: String, progress: BookReadingProgress)? {
@@ -1431,20 +1502,26 @@ enum BookStore {
         let pURL = progressFileURL(root:root)
         if FileManager.default.fileExists(atPath:pURL.path), !CloudFiles.isNotDownloaded(pURL) {
             progressIOQueue.sync {
-                guard let data = try? Data(contentsOf:pURL),
-                      var map = try? JSONDecoder().decode([String:BookReadingProgress].self,from:data) else { return }
-                var changed = false
-                for key in keysToClear {
-                    if map.removeValue(forKey:key) != nil { changed = true }
-                }
-                if changed {
-                    try? FileCoordination.writing(pURL,options:.forReplacing) {
+                var updatedMap: [String:BookReadingProgress]?
+                try? FileCoordination.writing(pURL,options:.forReplacing) {
+                    guard FileManager.default.fileExists(atPath:pURL.path),
+                          !CloudFiles.isNotDownloaded(pURL),
+                          let data = try? Data(contentsOf:pURL),
+                          var map = try? JSONDecoder().decode([String:BookReadingProgress].self,from:data) else { return }
+                    var changed = false
+                    for key in keysToClear {
+                        if map.removeValue(forKey:key) != nil { changed = true }
+                    }
+                    if changed {
                         let enc = JSONEncoder()
                         enc.outputFormatting = [.prettyPrinted,.sortedKeys]
                         if let out = try? enc.encode(map) {
                             try out.write(to:pURL,options:.atomic)
                         }
+                        updatedMap = map
                     }
+                }
+                if let map = updatedMap {
                     let newStamp = fileStamp(for:pURL)
                     lastSyncedVaultStamp = (root.path,newStamp)
                     metaLock.lock()
@@ -1464,16 +1541,21 @@ enum BookStore {
 
         let tURL = titlesFileURL(root:root)
         if FileManager.default.fileExists(atPath:tURL.path), !CloudFiles.isNotDownloaded(tURL) {
-            var titleMap = customTitles(root:root)
-            var titleChanged = false
-            for key in keysToClear {
-                if titleMap.removeValue(forKey:key) != nil { titleChanged = true }
-            }
-            if titleChanged {
-                let enc = JSONEncoder()
-                enc.outputFormatting = [.prettyPrinted,.sortedKeys]
-                if let data = try? enc.encode(titleMap) {
-                    try? FileCoordination.write(data,to:tURL)
+            try? FileCoordination.writing(tURL,options:.forReplacing) {
+                guard FileManager.default.fileExists(atPath:tURL.path),
+                      !CloudFiles.isNotDownloaded(tURL),
+                      let data = try? Data(contentsOf:tURL),
+                      var titleMap = try? JSONDecoder().decode([String:String].self,from:data) else { return }
+                var titleChanged = false
+                for key in keysToClear {
+                    if titleMap.removeValue(forKey:key) != nil { titleChanged = true }
+                }
+                if titleChanged {
+                    let enc = JSONEncoder()
+                    enc.outputFormatting = [.prettyPrinted,.sortedKeys]
+                    if let out = try? enc.encode(titleMap) {
+                        try out.write(to:tURL,options:.atomic)
+                    }
                 }
             }
         }
@@ -1489,8 +1571,44 @@ enum BookCovers {
     private static let cache: NSCache<NSString,PlatformBookImage> = {
         let c = NSCache<NSString,PlatformBookImage>()
         c.countLimit = 48
+        c.totalCostLimit = 64 * 1024 * 1024
         return c
     }()
+
+    private static func downsampledImage(from data: Data, maxPixelSize: Int = 480) -> PlatformBookImage? {
+        let srcOpts: [CFString:Any] = [kCGImageSourceShouldCache: false]
+        guard let src = CGImageSourceCreateWithData(data as CFData, srcOpts as CFDictionary) else {
+            return PlatformBookImage(data:data)
+        }
+        let thumbOpts: [CFString:Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts as CFDictionary) else {
+            return PlatformBookImage(data:data)
+        }
+        #if os(macOS)
+        return NSImage(cgImage:cg,size:NSSize(width:cg.width,height:cg.height))
+        #else
+        return UIImage(cgImage:cg)
+        #endif
+    }
+
+    private static func imageByteCost(_ img: PlatformBookImage) -> Int {
+        #if os(macOS)
+        if let cg = img.cgImage(forProposedRect:nil,context:nil,hints:nil) {
+            return max(1, cg.bytesPerRow * cg.height)
+        }
+        return max(1, Int(img.size.width * img.size.height) * 4)
+        #else
+        if let cg = img.cgImage {
+            return max(1, cg.bytesPerRow * cg.height)
+        }
+        return max(1, Int(img.size.width * img.scale * img.size.height * img.scale) * 4)
+        #endif
+    }
 
     static func cached(for key: String, fallbackRelativePath: String? = nil) -> PlatformBookImage? {
         if let hit = cache.object(forKey:key as NSString) { return hit }
@@ -1523,8 +1641,9 @@ enum BookCovers {
                     coverEntry = nil
                 }
                 guard let coverEntry,
+                      !coverEntry.lowercased().hasSuffix(".svg"),
                       let data = EPUBParser.extractEntryData(epubURL:book.url,entryPath:coverEntry),
-                      let image = PlatformBookImage(data:data) else { return nil }
+                      let image = downsampledImage(from:data,maxPixelSize:480) else { return nil }
                 return image
             } else if book.ext == "pdf" {
                 guard let doc = PDFDocument(url:book.url), let page = doc.page(at:0) else { return nil }
@@ -1533,7 +1652,7 @@ enum BookCovers {
             return nil
         }.value
         if let img {
-            cache.setObject(img,forKey:book.bookID as NSString)
+            cache.setObject(img,forKey:book.bookID as NSString,cost:imageByteCost(img))
         }
         return img
     }
@@ -1567,6 +1686,7 @@ struct BookLibraryPage: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.colorScheme) private var scheme
     @State private var books: [BookItem] = []
+    @State private var progressByBookID: [String:BookReadingProgress] = [:]
     @State private var searchText = ""
     @State private var dropTargeted = false
 
@@ -1609,9 +1729,9 @@ struct BookLibraryPage: View {
                                     let showAddSlot = rowIndex == shelfCount - 1 && rowBooks.count < perRow && searchText.isEmpty
                                     BookshelfRow(
                                         books:rowBooks,
+                                        progressByBookID:progressByBookID,
                                         perRow:perRow,
                                         showAddSlot:showAddSlot,
-                                        root:root,
                                         accent:accent,
                                         onOpen:{ model.openBook($0.relativePath) },
                                         onAdd:{ model.pickBooksForLibrary() },
@@ -1647,8 +1767,23 @@ struct BookLibraryPage: View {
             handleDrop(providers)
         }
         .task(id:model.bookLibraryRevision) {
-            guard let root = model.index?.root else { books = []; return }
-            books = await Task.detached(priority:.userInitiated) { BookStore.libraryBooks(root:root) }.value
+            guard let root = model.index?.root else {
+                books = []
+                progressByBookID = [:]
+                return
+            }
+            let (found, progressMap) = await Task.detached(priority:.userInitiated) {
+                let list = BookStore.libraryBooks(root:root)
+                var map: [String:BookReadingProgress] = [:]
+                for item in list {
+                    if let prog = BookStore.progress(for:item.bookID,legacyRelativePath:item.relativePath,root:root) {
+                        map[item.bookID] = prog
+                    }
+                }
+                return (list, map)
+            }.value
+            books = found
+            progressByBookID = progressMap
         }
     }
 
@@ -1710,9 +1845,9 @@ private struct BookshelfRow: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.colorScheme) private var scheme
     let books: [BookItem]
+    let progressByBookID: [String:BookReadingProgress]
     let perRow: Int
     let showAddSlot: Bool
-    let root: URL
     let accent: Color
     let onOpen: (BookItem) -> Void
     let onAdd: () -> Void
@@ -1729,7 +1864,7 @@ private struct BookshelfRow: View {
                         let book = books[idx]
                         BookShelfVolume(
                             book:book,
-                            progress:BookStore.progress(for:book.bookID,legacyRelativePath:book.relativePath,root:root),
+                            progress:progressByBookID[book.bookID],
                             accent:accent,
                             onOpen:{ onOpen(book) },
                             onReveal:{ onReveal(book) },
@@ -1758,7 +1893,7 @@ private struct BookshelfRow: View {
                             let book = books[idx]
                             BookShelfCaption(
                                 book:book,
-                                progress:BookStore.progress(for:book.bookID,legacyRelativePath:book.relativePath,root:root),
+                                progress:progressByBookID[book.bookID],
                                 accent:accent,
                                 onRename:{ newTitle in onRename(book,newTitle) }
                             )

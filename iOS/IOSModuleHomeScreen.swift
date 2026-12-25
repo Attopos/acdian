@@ -24,6 +24,8 @@ struct IOSLauncherView: View {
     @State private var showHidden = false
     @State private var pullTriggered = false
     @State private var resumeTarget: ResumeTarget? = Self.loadCachedResumeTarget()
+    @State private var searchNames: [VaultEntry] = []
+    @State private var searchHits: [AppModel.SearchHit] = []
     @FocusState private var searchFocused: Bool
 
     private static func loadCachedResumeTarget() -> ResumeTarget? {
@@ -197,17 +199,22 @@ struct IOSLauncherView: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .animation(.spring(response:0.32,dampingFraction:0.88),value:isSearching)
-        .onAppear {
-            if sizeClass == .compact { Task { await refreshResumeTarget() } }
+        .task(id:"\(sizeClass == .compact)|\(model.bookLibraryRevision)|\(model.indexGeneration)|\(model.selected?.id ?? "")") {
+            guard sizeClass == .compact, model.selected == nil else { return }
+            await refreshResumeTarget()
         }
-        .task(id:model.bookLibraryRevision) {
-            if sizeClass == .compact { await refreshResumeTarget() }
-        }
-        .onChange(of:model.indexGeneration) { _,_ in
-            if sizeClass == .compact { Task { await refreshResumeTarget() } }
-        }
-        .onChange(of:model.selected?.id) { _, nextID in
-            if sizeClass == .compact && nextID == nil { Task { await refreshResumeTarget() } }
+        .task(id:"\(isSearching)|\(model.query)|\(model.indexGeneration)|\(model.searchedPageCount)") {
+            let trimmed = model.query.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard isSearching, !trimmed.isEmpty else {
+                searchNames = []
+                searchHits = []
+                return
+            }
+            try? await Task.sleep(for:.milliseconds(80))
+            guard !Task.isCancelled else { return }
+            let grouped = model.sidebarSearchResults()
+            searchNames = grouped.names
+            searchHits = grouped.content
         }
         .onChange(of:isSearching) { _, active in
             if active {
@@ -437,49 +444,72 @@ struct IOSLauncherView: View {
     private func refreshResumeTarget() async {
         guard let index = model.index else { return }
         let root = index.root
-        let bookCandidate: (target: ResumeTarget, date: Date)? = await Task.detached(priority:.utility) {
-            guard let latest = BookStore.latestProgressRecord(root:root) else { return nil }
-            let pct = Int((latest.progress.overallFraction * 100).rounded())
-            return (.book(relativePath:latest.relativePath,title:latest.title,percent:pct),latest.progress.lastReadAt)
+        let files = index.files
+        let modules = model.modules
+        let homes = model.moduleHomes
+        let lastOpened = model.lastOpenedMarkdown
+        let activeTabPath = (model.tabs.first(where: { $0.id == model.activeTabID }) ?? model.tabs.last)?.path
+
+        let nextTarget: ResumeTarget? = await Task.detached(priority:.utility) {
+            let bookCandidate: (target: ResumeTarget, date: Date)? = {
+                guard let latest = BookStore.latestProgressRecord(root:root) else { return nil }
+                let pct = Int((latest.progress.overallFraction * 100).rounded())
+                return (.book(relativePath:latest.relativePath,title:latest.title,percent:pct),latest.progress.lastReadAt)
+            }()
+
+            func moduleName(for path: String) -> String {
+                modules.filter { $0.contains(path) }.max { $0.folder.count < $1.folder.count }?.name ?? ""
+            }
+            func isReadOnlyPath(_ path: String) -> Bool {
+                modules.contains { $0.readOnly && ($0.contains(path) || $0.folder == path) }
+            }
+            func editableName(_ entry: VaultEntry) -> String {
+                entry.ext == "md" ? String(entry.name.dropLast(3)) : entry.name
+            }
+
+            var pageCandidate: (target: ResumeTarget, date: Date)?
+            func considerPage(_ entry: VaultEntry, date: Date) {
+                guard entry.ext == "md", date > .distantPast else { return }
+                if pageCandidate == nil || date > pageCandidate!.date {
+                    pageCandidate = (.page(relativePath:entry.relativePath,title:editableName(entry),moduleName:moduleName(for:entry.relativePath)),date)
+                }
+            }
+
+            var newest: VaultEntry?
+            var newestDate = Date.distantPast
+            for entry in files {
+                guard entry.ext == "md" else { continue }
+                if let opened = lastOpened, entry.relativePath == opened.path {
+                    considerPage(entry,date:max(opened.date,entry.modified ?? .distantPast))
+                }
+                if let tabPath = activeTabPath, entry.relativePath == tabPath {
+                    considerPage(entry,date:entry.modified ?? .distantPast)
+                }
+                if !entry.relativePath.hasPrefix("Attachments/"), !homes.contains(entry.relativePath), !isReadOnlyPath(entry.relativePath) {
+                    let mod = entry.modified ?? .distantPast
+                    if newest == nil || mod > newestDate {
+                        newest = entry
+                        newestDate = mod
+                    }
+                }
+            }
+            if let newest {
+                considerPage(newest,date:newest.modified ?? .distantPast)
+            }
+
+            switch (bookCandidate, pageCandidate) {
+            case (let b?, let p?):
+                return b.date >= p.date ? b.target : p.target
+            case (let b?, nil):
+                return b.target
+            case (nil, let p?):
+                return p.target
+            case (nil, nil):
+                return nil
+            }
         }.value
 
-        var pageCandidate: (target: ResumeTarget, date: Date)?
-        func considerPage(_ entry: VaultEntry, date: Date) {
-            guard entry.ext == "md", date > .distantPast else { return }
-            if pageCandidate == nil || date > pageCandidate!.date {
-                let modName = model.module(containing:entry.relativePath)?.name ?? ""
-                pageCandidate = (.page(relativePath:entry.relativePath,title:AppModel.editableName(entry),moduleName:modName),date)
-            }
-        }
-
-        if let opened = model.lastOpenedMarkdown,
-           let entry = index.files.first(where: { $0.relativePath == opened.path && $0.ext == "md" }) {
-            let bestDate = max(opened.date,entry.modified ?? .distantPast)
-            considerPage(entry,date:bestDate)
-        }
-        if let tab = model.tabs.first(where: { $0.id == model.activeTabID }) ?? model.tabs.last,
-           let entry = index.files.first(where: { $0.relativePath == tab.path && $0.ext == "md" }) {
-            considerPage(entry,date:entry.modified ?? .distantPast)
-        }
-        let homes = model.moduleHomes
-        if let newest = index.files
-            .filter({ $0.ext == "md" && !$0.relativePath.hasPrefix("Attachments/") && !homes.contains($0.relativePath) && !model.isReadOnly($0.relativePath) })
-            .max(by: { ($0.modified ?? .distantPast) < ($1.modified ?? .distantPast) }) {
-            considerPage(newest,date:newest.modified ?? .distantPast)
-        }
-
-        let nextTarget: ResumeTarget?
-        switch (bookCandidate, pageCandidate) {
-        case (let b?, let p?):
-            nextTarget = b.date >= p.date ? b.target : p.target
-        case (let b?, nil):
-            nextTarget = b.target
-        case (nil, let p?):
-            nextTarget = p.target
-        case (nil, nil):
-            nextTarget = nil
-        }
-
+        guard !Task.isCancelled else { return }
         Self.saveCachedResumeTarget(nextTarget)
         if nextTarget != resumeTarget {
             withAnimation(.easeOut(duration:0.18)) {
@@ -528,15 +558,14 @@ struct IOSLauncherView: View {
     }
 
     private var launcherSearchResults: some View {
-        let grouped = model.sidebarSearchResults()
-        return VStack(alignment:.leading,spacing:18) {
-            if !grouped.names.isEmpty {
+        VStack(alignment:.leading,spacing:18) {
+            if !searchNames.isEmpty {
                 VStack(alignment:.leading,spacing:8) {
                     Text(model.localized("文件名"))
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                     VStack(spacing:0) {
-                        ForEach(Array(grouped.names.enumerated()),id:\.element.id) { idx, item in
+                        ForEach(Array(searchNames.enumerated()),id:\.element.id) { idx, item in
                             let name = AppModel.editableName(item)
                             let parent = (item.relativePath as NSString).deletingLastPathComponent
                             Button {
@@ -567,7 +596,7 @@ struct IOSLauncherView: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            if idx < grouped.names.count - 1 {
+                            if idx < searchNames.count - 1 {
                                 Divider().overlay(Color.faint).padding(.leading,12)
                             }
                         }
@@ -577,13 +606,13 @@ struct IOSLauncherView: View {
                 }
             }
 
-            if !grouped.content.isEmpty {
+            if !searchHits.isEmpty {
                 VStack(alignment:.leading,spacing:8) {
                     Text(model.localized("正文提到"))
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                     VStack(spacing:0) {
-                        ForEach(Array(grouped.content.enumerated()),id:\.element.id) { idx, hit in
+                        ForEach(Array(searchHits.enumerated()),id:\.element.id) { idx, hit in
                             let name = AppModel.editableName(hit.entry)
                             let topModule = hit.entry.relativePath.split(separator:"/").first.map(String.init) ?? ""
                             let cleanSnippet = hit.snippet
@@ -622,7 +651,7 @@ struct IOSLauncherView: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            if idx < grouped.content.count - 1 {
+                            if idx < searchHits.count - 1 {
                                 Divider().overlay(Color.faint).padding(.leading,12)
                             }
                         }
@@ -632,7 +661,7 @@ struct IOSLauncherView: View {
                 }
             }
 
-            if grouped.names.isEmpty && grouped.content.isEmpty {
+            if searchNames.isEmpty && searchHits.isEmpty {
                 VStack(spacing:10) {
                     Image(systemName:"magnifyingglass")
                         .font(.system(size:26,weight:.ultraLight))
@@ -784,12 +813,7 @@ struct IOSModuleHomeView: View {
                                 ForEach(sections) { section in
                                     VStack(alignment:.leading,spacing:8) {
                                         if let heading = section.heading {
-                                            Button {
-                                                withAnimation(ACMotion.silk) {
-                                                    if activeTop == nil { selectedTop = heading; selectedSub = nil }
-                                                    else { selectedSub = heading }
-                                                }
-                                            } label: {
+                                            if section.id == "__root__" {
                                                 VStack(alignment:.leading,spacing:7) {
                                                     HStack(alignment:.firstTextBaseline,spacing:4) {
                                                         Text(heading)
@@ -803,9 +827,30 @@ struct IOSModuleHomeView: View {
                                                     }
                                                     Rectangle().fill(Color.faint).frame(height:0.8)
                                                 }
-                                                .contentShape(Rectangle())
+                                            } else {
+                                                Button {
+                                                    withAnimation(ACMotion.silk) {
+                                                        if activeTop == nil { selectedTop = heading; selectedSub = nil }
+                                                        else { selectedSub = heading }
+                                                    }
+                                                } label: {
+                                                    VStack(alignment:.leading,spacing:7) {
+                                                        HStack(alignment:.firstTextBaseline,spacing:4) {
+                                                            Text(heading)
+                                                                .font(.editorial(13.5,weight:.medium))
+                                                                .foregroundStyle(Color.secondary.opacity(0.82))
+                                                            Text("\(section.pages.count)")
+                                                                .font(.system(size:9.5,weight:.medium).monospacedDigit())
+                                                                .foregroundStyle(Color.secondary.opacity(0.5))
+                                                                .baselineOffset(4)
+                                                            Spacer()
+                                                        }
+                                                        Rectangle().fill(Color.faint).frame(height:0.8)
+                                                    }
+                                                    .contentShape(Rectangle())
+                                                }
+                                                .buttonStyle(.plain)
                                             }
-                                            .buttonStyle(.plain)
                                         }
 
                                         let twoCol = !isCompact && colWidth >= 560 && isCompactGrid(section.pages.map { AppModel.editableName($0) })
@@ -849,31 +894,36 @@ struct IOSModuleHomeView: View {
                 }
 
                 if showRail {
-                    VStack(alignment:.leading,spacing:10) {
-                        railButton(title:model.localized("全部"),count:sorted.count,active:activeTop == nil,accent:accent,indent:false) {
-                            withAnimation(ACMotion.silk) { selectedTop = nil; selectedSub = nil }
-                        }
-                        ForEach(groups) { grp in
-                            railButton(title:grp.name,count:grp.count,active:activeTop == grp.name && activeSub == nil,accent:accent,indent:false) {
-                                withAnimation(ACMotion.silk) {
-                                    if activeTop == grp.name && activeSub == nil { selectedTop = nil }
-                                    else { selectedTop = grp.name; selectedSub = nil }
-                                }
+                    ScrollView(.vertical,showsIndicators:false) {
+                        VStack(alignment:.leading,spacing:10) {
+                            railButton(title:model.localized("全部"),count:sorted.count,active:activeTop == nil,accent:accent,indent:false) {
+                                withAnimation(ACMotion.silk) { selectedTop = nil; selectedSub = nil }
                             }
-                            if activeTop == grp.name {
-                                ForEach(grp.children) { child in
-                                    railButton(title:child.name,count:child.count,active:activeSub == child.name,accent:accent,indent:true) {
-                                        withAnimation(ACMotion.silk) {
-                                            selectedSub = activeSub == child.name ? nil : child.name
+                            ForEach(groups) { grp in
+                                railButton(title:grp.name,count:grp.count,active:activeTop == grp.name && activeSub == nil,accent:accent,indent:false) {
+                                    withAnimation(ACMotion.silk) {
+                                        if activeTop == grp.name && activeSub == nil { selectedTop = nil }
+                                        else { selectedTop = grp.name; selectedSub = nil }
+                                    }
+                                }
+                                if activeTop == grp.name {
+                                    ForEach(grp.children) { child in
+                                        railButton(title:child.name,count:child.count,active:activeSub == child.name,accent:accent,indent:true) {
+                                            withAnimation(ACMotion.silk) {
+                                                selectedSub = activeSub == child.name ? nil : child.name
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
+                        .frame(width:railWidth,alignment:.leading)
+                        .padding(.top,46)
+                        .padding(.bottom,48)
                     }
                     .frame(width:railWidth,alignment:.leading)
+                    .frame(maxHeight:.infinity,alignment:.top)
                     .padding(.leading,max(20,textLeft - railWidth - 36))
-                    .padding(.top,46)
                 }
             }
         }
@@ -926,9 +976,7 @@ struct IOSModuleHomeView: View {
     }
 
     private func modulePageRow(_ page: VaultEntry, accent: Color) -> some View {
-        let author: String? = model.memo("author:" + page.relativePath) {
-            page.ext == "md" ? MarkdownKnowledge.frontmatterAuthor(at:page.url) : nil
-        }
+        let author: String? = page.ext == "md" ? model.author(for:page.relativePath) : nil
         let readOnly = model.isReadOnly(page.relativePath)
         return IOSEditorialIndexRow(title:AppModel.editableName(page),byline:author,accent:accent) {
             model.open(page)

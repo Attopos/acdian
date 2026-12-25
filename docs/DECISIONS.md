@@ -412,3 +412,8 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - WebKit `@font-face` 加载整包 `.ttc` 强制读取第 0 号字重（`Songti.ttc[0]` 为 900 超黑且仅 8,535 字）；现用纯 Swift `TTCFaceExtractor` 按 PostScript 名拆出独立常规/粗体 `.ttf` 并缓存落盘，同时按实测墨度统一校准 5 套书体（楷体用 `Bold`/`Black`、圆体用 `Light`/`Regular`、明朝用 `Songti-Light` + `Charter`）。
 - 关闭 `font-synthesis` 避免汉字伪斜/苹方伪粗，通过 `unicode-range` 隔离中英标点，并把 iOS 笔记编辑器与 `Font.editorial` 统一到匹配的字重与字体族。
+
+## 2026-12-25 全仓五大板块系统性加固
+
+- 经五路并行审计与一轮独立对抗复审，修复 60+ 文件中的数据丢失、OOM、安全、死锁与万页性能问题；核心原则包括：不持 `dbLock` 解压 EPUB、打开只读笔记不因 H1 剥离自动写盘、失败不销毁用户语音/未下载云端画稿、PDF 改 URL 惰性加载、将高频 `scrollMetrics` 从 `EditorHost` 拆分消除 iPad 120FPS 整页重绘。
+- 垃圾桶同步纳入 `.drawing` 手写边车文件实现 15 天恢复，并补齐双端 `splitEditorSnapshot` 接线与全仓零缺失多语言键。

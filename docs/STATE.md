@@ -1,17 +1,17 @@
 # 状态
 
-更新：2026-12-24
+更新：2026-12-25
 
 ## 现在
 
-Mac 和 iOS / iPadOS 版 **1.9.9**（TestFlight 最新已上传 **1.9.9 Build 1**；最新翻页、续读与中英文字体系统性修复已装入真机 `Hermes 🪽` 与本机 Mac）。
-- **iOS 中英文字体系统性重构**：新增纯 Swift `TTCFaceExtractor` 从 `.ttc` 按 PostScript 名拆出独立常规/粗体 `.ttf` 并落盘缓存（根治宋体误加载 `Songti.ttc[0]` `Black 900` 过粗与缺字）；光学重校准宋体/明朝/楷体/圆体/黑体五套字重（楷体正文用 `STKaitiSC-Bold` + 粗体 `Black`，圆体正文用 `Light` + 粗体 `Regular`，明朝用 `STSongti-SC-Light` + `Charter`）；用 `unicode-range` 保护中文标点；关 `font-synthesis` 去伪粗伪斜、恢复代码等宽、OPF `<dc:language>` 锁全书语言、对齐设置预览 1:1；修复 Markdown 编辑器 18px 锁死、双重中英间距与 `Font.editorial` 衬线/无衬线混搭。
-- **iOS 翻页零黑点与零摩擦续读**：不透明纸色 `WKWebView` + P3 同步提交 Metal 卷页 + `.slide` 120fps 跟手；主页首帧续读缓存、冷启动防重载、主题配色开场幕布与 PDF 续读页码恢复。
-- **外部文章统一剪藏入口**：`acdian-clip`（`scripts/clip.py`）升级 Readability 打分、表格/代码块与图片去噪，配跨 Agent skill 硬约束。
+Mac 和 iOS / iPadOS 版 **1.9.9**（已完成全仓五大板块系统性 bug / 性能 / edge-case 排查、三波修复、对抗复审与双端验证）。
+- **核心存储、同步与搜索加固**：修复读取笔记静默删 H1 自动落盘、无改动标题卡死退出、磁盘检查掐断自动保存、批量删除与后台垃圾桶清理（保留 `.drawing` 手写画稿）、`%`/`#`/`.` 特殊文件名、只读模块大小写绕过、`vault_fts` 主线程锁死与 `TieredSearchEngine` `dbLock` 解压阻塞、短中文 B-tree 检索与历史栈污染。
+- **EPUB / PDF 与编辑体验加固**：补齐 EPUB HTML 清理与外链协议白名单、修复滚动模式跨章加载与短章分栏死锁、iOS PDF URL 惰性加载防 OOM、iCloud 高亮冲突合并与进度防覆写、Zip64/流式解压、封面降采样、Mac 夜间卷页与 PDF 进度；修复实时编辑器同文档 `revision` 丢编辑、iOS 拼音回车删英文、重命名孤儿批注、表格与长文档 O(N) 卡顿、Mac 代码复制与分屏快照接线。
+- **组件、AI 语音、分享扩展与双端壳**：修复 JD 抽屉保存失效、路线图 NaN 崩溃与栅格死锁、语音首次授权/蓝牙路由/失败删音频、分享扩展大图 OOM/嵌套协调器/真超时、手写画板云端覆盖、iPad 120FPS 滚动重绘风暴、iOS 清理附件保护贴纸、多语言补齐与首启语言。
 
 ## 下一步
 
-- 真机验收 iOS 宋体/楷体/明朝/圆体/黑体与中英文混排、翻页与续读效果；确认满意后发 1.9.10 TestFlight。
+- 真机体验全量加固版本；按需升版本号（重置 `CURRENT_PROJECT_VERSION` 为 `"1"`）发 1.9.10 TestFlight。
 
 ## 注意
 

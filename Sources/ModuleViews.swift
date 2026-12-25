@@ -361,9 +361,7 @@ struct ModuleHomeView: View {
         let pages: [VaultEntry]
     }
     private func modulePageRow(_ page: VaultEntry, accent: Color) -> some View {
-        let author: String? = model.memo("author:" + page.relativePath) {
-            page.ext == "md" ? MarkdownKnowledge.frontmatterAuthor(at: page.url) : nil
-        }
+        let author: String? = page.ext == "md" ? model.author(for: page.relativePath) : nil
         return EditorialIndexRow(title:AppModel.editableName(page),accent:accent,byline:author,onOpen:{ model.open(page) })
             .contextMenu {
                 Button { model.openInSplit(page) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
@@ -462,6 +460,13 @@ struct SectionTopKey: PreferenceKey {
     }
 }
 
+private final class ScrollSpyBox: ObservableObject {
+    var groups: [SubtagGroup] = []
+    var activeTop: String? = nil
+    var sectionTops: [String:CGFloat] = [:]
+    var viewportHeight: CGFloat = 0
+}
+
 struct StickySubtagRailOverlay: View {
     let scroll: BookScrollState
     let groups: [SubtagGroup]
@@ -475,27 +480,34 @@ struct StickySubtagRailOverlay: View {
     let viewportHeight: CGFloat
     let leading: CGFloat
 
+    @StateObject private var box = ScrollSpyBox()
     @State private var spyTop: String? = nil
     @State private var topPad: CGFloat = 58
     @State private var listenerID: UUID? = nil
 
-    private func computeSpy(fraction: CGFloat, offsetY: CGFloat) -> String? {
-        guard activeTop == nil, offsetY >= 48 else { return nil }
-        let ordered = groups.map(\.name).filter { sectionTops[$0] != nil }
+    private static func computeSpy(box: ScrollSpyBox, fraction: CGFloat, offsetY: CGFloat) -> String? {
+        guard box.activeTop == nil, offsetY >= 48 else { return nil }
+        let ordered = box.groups.map(\.name).filter { box.sectionTops[$0] != nil }
         if fraction >= 0.985, let last = ordered.last { return last }
-        let lead = 120 + pow(max(0,fraction),1.6) * max(0,viewportHeight - 200)
+        let lead = 120 + pow(max(0,fraction),1.6) * max(0,box.viewportHeight - 200)
         let threshold = offsetY + lead
-        return ordered.last { (sectionTops[$0] ?? .infinity) <= threshold }
+        return ordered.last { (box.sectionTops[$0] ?? .infinity) <= threshold }
     }
 
     private func syncFromScroll(fraction: CGFloat, offsetY: CGFloat) {
         let nextPad = max(28,(58 - offsetY).rounded())
-        let nextSpy = computeSpy(fraction:fraction,offsetY:offsetY)
+        let nextSpy = Self.computeSpy(box:box,fraction:fraction,offsetY:offsetY)
         if abs(nextPad - topPad) >= 1 { topPad = nextPad }
         if nextSpy != spyTop { spyTop = nextSpy }
     }
 
     var body: some View {
+        let _ = {
+            box.groups = groups
+            box.activeTop = activeTop
+            box.sectionTops = sectionTops
+            box.viewportHeight = viewportHeight
+        }()
         ScrollView(.vertical,showsIndicators:false) {
             SubtagRail(groups:groups,totalCount:totalCount,allLabel:allLabel,selectedTop:$selectedTop,selectedSub:$selectedSub,scrollSpyTop:spyTop) {
                 scroll.scrollTo(fraction:0)
@@ -512,8 +524,12 @@ struct StickySubtagRailOverlay: View {
         .onAppear {
             syncFromScroll(fraction:scroll.fraction,offsetY:scroll.offsetY)
             if listenerID == nil {
+                let spyBox = box
                 listenerID = scroll.addListener { frac, off in
-                    syncFromScroll(fraction:frac,offsetY:off)
+                    let nextPad = max(28,(58 - off).rounded())
+                    let nextSpy = Self.computeSpy(box:spyBox,fraction:frac,offsetY:off)
+                    if abs(nextPad - topPad) >= 1 { topPad = nextPad }
+                    if nextSpy != spyTop { spyTop = nextSpy }
                 }
             }
         }
@@ -525,6 +541,7 @@ struct StickySubtagRailOverlay: View {
         }
         .onChange(of:sectionTops) { _, _ in syncFromScroll(fraction:scroll.fraction,offsetY:scroll.offsetY) }
         .onChange(of:activeTop) { _, _ in syncFromScroll(fraction:scroll.fraction,offsetY:scroll.offsetY) }
+        .onChange(of:viewportHeight) { _, _ in syncFromScroll(fraction:scroll.fraction,offsetY:scroll.offsetY) }
     }
 }
 
@@ -776,10 +793,11 @@ struct AttachmentsView: View {
     enum Filter: String, CaseIterable, Identifiable { case all, images, videos, unused; var id: String { rawValue } }
     @State private var filter: Filter = .all
     @State private var usage: [String:[String]] = [:]
+    @State private var addedDates: [String:Date] = [:]
     @State private var counted = false
     @State private var confirmingClean = false
     private let columns = [GridItem(.adaptive(minimum:150,maximum:190),spacing:16,alignment:.top)]
-    private static func addedDate(of file: VaultEntry) -> Date {
+    private nonisolated static func addedDate(of file: VaultEntry) -> Date {
         let vals = try? file.url.resourceValues(forKeys:[.addedToDirectoryDateKey,.creationDateKey,.contentModificationDateKey])
         return vals?.addedToDirectoryDate ?? vals?.creationDate ?? vals?.contentModificationDate ?? file.modified ?? .distantPast
     }
@@ -788,16 +806,17 @@ struct AttachmentsView: View {
     }
     var body: some View {
         let prefix = module.folder + "/"
-        let media: [VaultEntry] = model.memo("media:" + module.folder) {
-            let items = (model.index?.files ?? []).filter { $0.relativePath.hasPrefix(prefix) && MediaKinds.isMedia($0.ext) }
-            let dated = items.map { ($0, Self.addedDate(of:$0)) }
-            return dated.sorted { a, b in
-                if a.1 != b.1 { return a.1 > b.1 }
-                return a.0.name.localizedStandardCompare(b.0.name) == .orderedAscending
-            }.map(\.0)
+        let rawMedia: [VaultEntry] = model.memo("rawMedia:" + module.folder) {
+            (model.index?.files ?? []).filter { $0.relativePath.hasPrefix(prefix) && MediaKinds.isMedia($0.ext) }
+        }
+        let media: [VaultEntry] = rawMedia.sorted { a, b in
+            let da = addedDates[a.relativePath] ?? a.modified ?? .distantPast
+            let db = addedDates[b.relativePath] ?? b.modified ?? .distantPast
+            if da != db { return da > db }
+            return a.name.localizedStandardCompare(b.name) == .orderedAscending
         }
         let totalBytes: Int64 = model.memo("mediaBytes:" + module.folder) {
-            Int64(media.reduce(0) { $0 + $1.size })
+            Int64(rawMedia.reduce(0) { $0 + $1.size })
         }
         let stickerFiles = Set(model.stickers.map(\.file))
         let isProtected: (String) -> Bool = { path in
@@ -861,7 +880,7 @@ struct AttachmentsView: View {
             titleVisibility:.visible
         ) {
             Button(role:.destructive) {
-                for file in unusedFiles { model.delete(file) }
+                model.deleteBatch(unusedFiles)
             } label: {
                 let bytes = Int64(unusedFiles.reduce(0) { $0 + $1.size })
                 let sizeStr = ByteCountFormatter.string(fromByteCount:bytes,countStyle:.file)
@@ -869,10 +888,26 @@ struct AttachmentsView: View {
             }
             Button(model.localized("取消"),role:.cancel) {}
         }
+        .task(id:"\(model.indexGeneration)-\(module.folder)") { await loadAddedDates() }
         .task(id:"\(model.index?.files.count ?? 0)-\(model.searchedPageCount)-\(module.folder)") { await countUsage() }
     }
     private func title(_ filter: Filter) -> String {
         switch filter { case .all: return model.localized("全部"); case .images: return model.localized("图片"); case .videos: return model.localized("视频"); case .unused: return model.localized("未被引用") }
+    }
+    private func loadAddedDates() async {
+        let prefix = module.folder + "/"
+        let items = (model.index?.files ?? []).filter { $0.relativePath.hasPrefix(prefix) && MediaKinds.isMedia($0.ext) }
+        let dates = await Task.detached(priority:.utility) {
+            var map: [String:Date] = [:]
+            map.reserveCapacity(items.count)
+            for item in items {
+                if Task.isCancelled { return [String:Date]() }
+                map[item.relativePath] = Self.addedDate(of:item)
+            }
+            return map
+        }.value
+        guard !Task.isCancelled else { return }
+        addedDates = dates
     }
     private func countUsage() async {
         guard let index = model.index else { return }
@@ -1039,7 +1074,7 @@ struct ModuleWheelOverlay: View {
                 let totalHeight = min(geo.size.height - 40,radius * 2 + 40)
                 ZStack(alignment:.leading) {
                     Color.clear
-                        .frame(width:36,height:min(geo.size.height - 80,720))
+                        .frame(width:14,height:min(geo.size.height - 80,720))
                         .contentShape(Rectangle())
                         .overlay(alignment:.leading) {
                             Capsule()

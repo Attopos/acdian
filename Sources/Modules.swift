@@ -40,7 +40,15 @@ struct PageModule: Codable, Identifiable, Equatable {
         if readOnly { try values.encode(readOnly,forKey:.readOnly) }
         try values.encodeIfPresent(home,forKey:.home)
     }
-    func contains(_ path: String) -> Bool { path.hasPrefix(folder + "/") }
+    func contains(_ path: String) -> Bool {
+        let folderNorm = folder.precomposedStringWithCanonicalMapping.lowercased()
+        let pathNorm = path.precomposedStringWithCanonicalMapping.lowercased()
+        guard !folderNorm.isEmpty else { return false }
+        let folderParts = folderNorm.split(separator: "/")
+        let pathParts = pathNorm.split(separator: "/")
+        guard pathParts.count > folderParts.count else { return false }
+        return zip(folderParts, pathParts).allSatisfy(==)
+    }
 }
 
 enum ModuleStore {
@@ -97,11 +105,8 @@ enum ModuleStore {
         swatch(name == "black" ? "pink" : name).hex(dark:dark)
     }
 
-    static func load(root: URL) -> [PageModule] {
-        var list: [PageModule]
-        if let data = try? Data(contentsOf:root.appendingPathComponent(fileName)),
-           let file = try? JSONDecoder().decode(File.self,from:data) { list = file.modules }
-        else { list = discover(root:root) }
+    private static func ensureBooks(_ modules: [PageModule]) -> [PageModule] {
+        var list = modules
         if !list.contains(where: { $0.kind == .books }) {
             let books = PageModule(name:"Library",folder:BookStore.folderPath,icon:"books.vertical",color:"amber",kind:.books)
             if let idx = list.firstIndex(where: { $0.kind == .attachments }) { list.insert(books,at:idx) }
@@ -109,17 +114,78 @@ enum ModuleStore {
         }
         return list
     }
+
+    static func loadSafely(root: URL) -> (modules: [PageModule], unreadableExisting: Bool) {
+        let file = root.appendingPathComponent(fileName)
+        let fm = FileManager.default
+        let fileExists = fm.fileExists(atPath:file.path)
+        let placeholderExists = fm.fileExists(atPath:CloudFiles.placeholder(of:file).path)
+        let notDownloaded = CloudFiles.isNotDownloaded(file)
+        if fileExists || placeholderExists || notDownloaded {
+            let data: Data?
+            if notDownloaded || !fileExists {
+                data = try? CloudFiles.coordinatedRead(file,timeout:5) { try Data(contentsOf:$0) }
+            } else if let direct = try? Data(contentsOf:file) {
+                data = direct
+            } else {
+                data = try? CloudFiles.coordinatedRead(file,timeout:5) { try Data(contentsOf:$0) }
+            }
+            if let data, let decoded = try? JSONDecoder().decode(File.self,from:data) {
+                return (ensureBooks(decoded.modules),false)
+            }
+            let fallback = discover(root:root).map { item -> PageModule in
+                var locked = item
+                locked.readOnly = true
+                return locked
+            }
+            return (ensureBooks(fallback),true)
+        }
+        return (ensureBooks(discover(root:root)),false)
+    }
+
+    static func hasUnreadableConfig(root: URL) -> Bool {
+        loadSafely(root:root).unreadableExisting
+    }
+
+    static func load(root: URL) -> [PageModule] {
+        loadSafely(root:root).modules
+    }
     static func save(_ modules: [PageModule], root: URL, base: [PageModule]? = nil) throws {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted,.sortedKeys,.withoutEscapingSlashes]
+        let file = root.appendingPathComponent(fileName)
+        let fm = FileManager.default
+        if CloudFiles.isNotDownloaded(file) || (!fm.fileExists(atPath:file.path) && fm.fileExists(atPath:CloudFiles.placeholder(of:file).path)) {
+            _ = try? CloudFiles.coordinatedRead(file,timeout:5) { _ in true }
+        }
         if let base, CloudFiles.isSynced(root) {
-            let file = root.appendingPathComponent(fileName)
             try FileCoordination.writing(file,options:.forReplacing) {
-                let disk = (try? Data(contentsOf:file)).flatMap { try? JSONDecoder().decode(File.self,from:$0) }?.modules ?? base
+                let exists = fm.fileExists(atPath:file.path) || fm.fileExists(atPath:CloudFiles.placeholder(of:file).path) || CloudFiles.isNotDownloaded(file)
+                let disk: [PageModule]
+                if exists {
+                    guard !CloudFiles.isNotDownloaded(file),
+                          let data = try? Data(contentsOf:file),
+                          let decoded = try? JSONDecoder().decode(File.self,from:data) else {
+                        throw VaultCoreError.conflict(file)
+                    }
+                    disk = decoded.modules
+                } else {
+                    disk = base
+                }
                 try encoder.encode(File(modules:MetadataMerge.modules(base:base,local:modules,disk:disk))).write(to:file,options:.atomic)
             }
             return
         }
-        try FileCoordination.write(encoder.encode(File(modules:modules)),to:root.appendingPathComponent(fileName))
+        try FileCoordination.writing(file,options:.forReplacing) {
+            let exists = fm.fileExists(atPath:file.path) || fm.fileExists(atPath:CloudFiles.placeholder(of:file).path) || CloudFiles.isNotDownloaded(file)
+            if exists {
+                guard !CloudFiles.isNotDownloaded(file),
+                      let data = try? Data(contentsOf:file),
+                      (try? JSONDecoder().decode(File.self,from:data)) != nil else {
+                    throw VaultCoreError.conflict(file)
+                }
+            }
+            try encoder.encode(File(modules:modules)).write(to:file,options:.atomic)
+        }
     }
     static func mergedData(_ current: Data, _ other: Data) -> Data? {
         guard let mine = try? JSONDecoder().decode(File.self,from:current), let theirs = try? JSONDecoder().decode(File.self,from:other) else { return nil }
@@ -167,12 +233,16 @@ enum AttachmentReferences {
                 if (bang && idx + 1 < len && ns.character(at:idx + 1) == 91) || (!bang && ch == 91) {
                     let labelStart = bang ? idx + 2 : idx + 1
                     var j = labelStart
-                    while j < len {
+                    var bracketDepth = 1
+                    while j < len && bracketDepth > 0 {
                         let cj = ns.character(at:j)
-                        if cj == 93 || cj == 10 || cj == 13 { break }
+                        if cj == 10 || cj == 13 { break }
+                        if cj == 92, j + 1 < len { j += 2; continue }
+                        if cj == 91 { bracketDepth += 1 }
+                        else if cj == 93 { bracketDepth -= 1; if bracketDepth == 0 { break } }
                         j += 1
                     }
-                    if j + 1 < len && ns.character(at:j) == 93 && ns.character(at:j + 1) == 40 {
+                    if bracketDepth == 0 && j + 1 < len && ns.character(at:j) == 93 && ns.character(at:j + 1) == 40 {
                         var k = j + 2
                         var depth = 1
                         while k < len && depth > 0 {
@@ -236,22 +306,29 @@ enum AttachmentReferences {
         return result
     }
     static func isReferenced(_ mediaPath: String, pages: [(path: String, text: String)], index: VaultIndex, folder: String? = nil) -> Bool {
-        let name = (mediaPath as NSString).lastPathComponent
-        let encoded = name.addingPercentEncoding(withAllowedCharacters:.urlPathAllowed) ?? name
-        for page in pages where page.text.localizedCaseInsensitiveContains(name) || page.text.localizedCaseInsensitiveContains(encoded) {
-            if targets(in:page.text).contains(where: { media($0,from:page.path,index:index,folder:folder) == mediaPath }) { return true }
+        let targetName = ((mediaPath as NSString).lastPathComponent).precomposedStringWithCanonicalMapping.lowercased()
+        for page in pages {
+            guard page.text.contains("[") || page.text.contains("<") else { continue }
+            for target in targets(in:page.text) {
+                let withoutAlias = target.split(separator:"|",maxSplits:1,omittingEmptySubsequences:false).first.map(String.init) ?? target
+                let rawDecoded = (withoutAlias.removingPercentEncoding ?? withoutAlias).trimmingCharacters(in:.whitespaces)
+                let rawName = (rawDecoded as NSString).lastPathComponent.precomposedStringWithCanonicalMapping.lowercased()
+                let candidateName = fileName(target).precomposedStringWithCanonicalMapping.lowercased()
+                if candidateName == targetName || rawName == targetName {
+                    if media(target,from:page.path,index:index,folder:folder) == mediaPath { return true }
+                }
+            }
         }
         return false
     }
     static func pagesOnDisk(_ index: VaultIndex) -> [(path: String, text: String)]? {
         var pages: [(path: String, text: String)] = []
-        var complete = true
         for file in index.files where ["md","markdown","canvas"].contains(file.ext) {
-            if CloudFiles.isNotDownloaded(file.url) { CloudFiles.requestDownload(file.url); complete = false; continue }
-            guard let text = try? VaultFileIO.readMarkdown(at:file.url,allowedRoot:index.root) else { complete = false; continue }
+            if CloudFiles.isNotDownloaded(file.url) { return nil }
+            guard let text = try? VaultFileIO.readMarkdown(at:file.url,allowedRoot:index.root) else { return nil }
             pages.append((file.relativePath,text))
         }
-        return complete ? pages : nil
+        return pages
     }
 }
 
@@ -259,12 +336,20 @@ extension MetadataMerge {
     static func modules(base: [PageModule], local: [PageModule], disk: [PageModule]) -> [PageModule] {
         let before = Dictionary(base.map { ($0.folder, $0) }, uniquingKeysWith: { first, _ in first })
         let onDisk = Dictionary(disk.map { ($0.folder, $0) }, uniquingKeysWith: { first, _ in first })
-        var result = local.map { module -> PageModule in
-            if let unchanged = before[module.folder], unchanged == module, let theirs = onDisk[module.folder] { return theirs }
-            return module
+        var result: [PageModule] = []
+        for module in local {
+            if let previous = before[module.folder] {
+                if let theirs = onDisk[module.folder] {
+                    result.append(previous == module ? theirs : module)
+                } else if previous != module {
+                    result.append(module)
+                }
+            } else {
+                result.append(module)
+            }
         }
         let folders = Set(local.map(\.folder))
         result += disk.filter { !folders.contains($0.folder) && before[$0.folder] == nil }
-        return result.filter { before[$0.folder] == nil || onDisk[$0.folder] != nil || folders.contains($0.folder) }
+        return result
     }
 }

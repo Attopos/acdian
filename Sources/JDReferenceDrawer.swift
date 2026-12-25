@@ -41,7 +41,12 @@ struct RefDocItem: Identifiable {
         let dir = (file.relativePath as NSString).deletingLastPathComponent
         guard !dir.isEmpty else { return false }
         let dest = root.appendingPathComponent(dir,isDirectory:true).appendingPathComponent("JD.md")
-        guard !FileManager.default.fileExists(atPath:dest.path) else { return true }
+        if FileManager.default.fileExists(atPath:dest.path)
+            || CloudFiles.isNotDownloaded(dest)
+            || FileManager.default.fileExists(atPath:CloudFiles.placeholder(of:dest).path) {
+            if CloudFiles.isNotDownloaded(dest) { CloudFiles.requestDownload(dest) }
+            return true
+        }
         let starter = "## 岗位职责\n\n## 任职要求\n"
         do {
             try FileCoordination.write(Data(starter.utf8),to:dest)
@@ -78,9 +83,22 @@ struct JDReferenceDrawer: View {
         saveWork = nil
         guard let item = loadedItem, draftText != diskText, !model.isReadOnly(item.file.relativePath) else { return }
         let textToSave = draftText
-        if (try? VaultFileIO.saveMarkdown(textToSave,at:item.file.url,expectedContent:nil,allowedRoot:model.index?.root)) != nil {
-            diskText = textToSave
+        do {
+            let outcome = try VaultFileIO.saveMerging(textToSave,at:item.file.url,base:diskText,allowedRoot:model.index?.root)
+            switch outcome {
+            case .saved:
+                diskText = textToSave
+            case .merged(let merged):
+                diskText = merged
+                if draftText == textToSave {
+                    loadingItem = true
+                    draftText = merged
+                    loadingItem = false
+                }
+            }
             model.refreshSilently(force:true)
+        } catch {
+            model.error = model.localizedError(error)
         }
     }
 
@@ -98,14 +116,27 @@ struct JDReferenceDrawer: View {
         defer { loadingItem = false }
         guard let item = activeItem else {
             loadedItem = nil
+            isEditing = false
             draftText = ""
             diskText = ""
             return
         }
+        if model.isReadOnly(item.file.relativePath) { isEditing = false }
         loadedItem = item
         let content = (try? VaultFileIO.readMarkdown(at:item.file.url,allowedRoot:model.index?.root)) ?? ""
         diskText = content
         draftText = content
+    }
+
+    private func reloadFromDiskIfIdle() {
+        guard !isEditing, saveWork == nil, draftText == diskText, let item = activeItem else { return }
+        guard let content = try? VaultFileIO.readMarkdown(at:item.file.url,allowedRoot:model.index?.root) else { return }
+        guard content != diskText else { return }
+        loadingItem = true
+        loadedItem = item
+        diskText = content
+        draftText = content
+        loadingItem = false
     }
 
     var body: some View {
@@ -135,7 +166,7 @@ struct JDReferenceDrawer: View {
                     Text(item.key).font(.system(size:13,weight:.semibold))
                 }
                 Spacer()
-                if activeItem != nil {
+                if let item = activeItem, !model.isReadOnly(item.file.relativePath) {
                     Button {
                         isEditing.toggle()
                     } label: {
@@ -202,6 +233,8 @@ struct JDReferenceDrawer: View {
         .onDisappear { flushPendingSave() }
         .onChange(of:isEditing) { _, editing in if !editing { flushPendingSave() } }
         .onChange(of:activeItem?.id) { _, _ in loadActive() }
+        .onChange(of:activeItem?.file.modified) { _, _ in reloadFromDiskIfIdle() }
+        .onChange(of:model.indexGeneration) { _, _ in reloadFromDiskIfIdle() }
     }
 
     @ViewBuilder private func renderedLine(_ raw: String) -> some View {
