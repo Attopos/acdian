@@ -3345,7 +3345,9 @@ struct EPUBPane: View {
     @State private var trafficRightX: CGFloat = 68
     @State private var trafficLeftX: CGFloat = 14
     @State private var tocFilter = ""
+    @State private var hoveredTOCItemID: String? = nil
     @State private var prefs = EPUBPreferences.load()
+    private static let inkOnPink = Color(red:0.067,green:0.063,blue:0.063)
 
     private var accentHex: String {
         let ns = NSColor(model.accentColor).usingColorSpace(.sRGB) ?? NSColor(red:0.85,green:0.23,blue:0.53,alpha:1)
@@ -3497,12 +3499,56 @@ struct EPUBPane: View {
                     }
                 }
             } else if let loadError {
-                VStack(spacing:14) {
-                    Image(systemName:"book.closed").font(.system(size:42,weight:.ultraLight)).foregroundStyle(model.accentColor)
-                    Text(loadError).font(.system(size:13)).foregroundStyle(.secondary)
+                VStack(spacing:16) {
+                    ZStack {
+                        ACChamferedShape(chamfer:8)
+                            .fill(Color.acPink)
+                            .overlay(ACWornInkOverlay(seed:0x49B21F03,opacity:0.12))
+                            .frame(width:54,height:54)
+                            .offset(x:7,y:7)
+                        ZStack {
+                            Rectangle().fill(Color.canvas)
+                            Rectangle().strokeBorder(Color.ink,lineWidth:1.8)
+                            Image(systemName:"book.closed")
+                                .font(.system(size:22,weight:.medium))
+                                .foregroundStyle(Color.ink)
+                        }
+                        .frame(width:54,height:54)
+                    }
+                    Text(loadError)
+                        .font(ACFont.tech(11.5))
+                        .foregroundStyle(Color.ink.opacity(0.72))
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth:360)
                     HStack(spacing:10) {
-                        Button(model.localized("返回书库")) { model.openBookLibrary() }.buttonStyle(.borderedProminent)
-                        Button(model.localized("在系统默认应用中打开")) { NSWorkspace.shared.open(url) }.buttonStyle(.bordered)
+                        Button { model.openBookLibrary() } label: {
+                            Text(model.localized("返回书库"))
+                                .font(ACFont.tech(11,weight:.bold))
+                                .tracking(0.5)
+                                .foregroundStyle(Self.inkOnPink)
+                                .padding(.horizontal,14)
+                                .padding(.vertical,8)
+                                .background {
+                                    ZStack {
+                                        ACChamferedShape(chamfer:7).fill(Color.acPink)
+                                        ACWornInkOverlay(seed:0x13D48B09,opacity:0.11)
+                                            .clipShape(ACChamferedShape(chamfer:7))
+                                    }
+                                }
+                                .contentShape(ACChamferedShape(chamfer:7))
+                        }
+                        .buttonStyle(.plain)
+                        Button { NSWorkspace.shared.open(url) } label: {
+                            Text(model.localized("在系统默认应用中打开"))
+                                .font(ACFont.tech(11,weight:.semibold))
+                                .foregroundStyle(Color.ink)
+                                .padding(.horizontal,12)
+                                .padding(.vertical,8)
+                                .background(Color.canvas)
+                                .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.2))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -3650,20 +3696,15 @@ struct EPUBPane: View {
     }
 
     private func inBookSearchPanel(book: EPUBBook) -> some View {
-        let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
-        let panelBg: Color = isDarkTheme
-            ? Color(red:0.14,green:0.14,blue:0.13).opacity(0.96)
-            : Color(red:0.975,green:0.945,blue:0.895).opacity(0.97)
-        let borderCol: Color = isDarkTheme ? Color.white.opacity(0.12) : Color.black.opacity(0.10)
-
-        return VStack(spacing:0) {
+        VStack(spacing:0) {
             HStack(spacing:8) {
                 Image(systemName:"magnifyingglass")
-                    .font(.system(size:12))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size:11.5,weight:.bold))
+                    .foregroundStyle(Color.ink.opacity(0.65))
                 TextField(model.localized("书内搜索…"),text:$searchQuery)
                     .textFieldStyle(.plain)
-                    .font(.system(size:12.5))
+                    .font(ACFont.tech(12))
+                    .foregroundStyle(Color.ink)
                     .focused($searchFieldFocused)
                     .onSubmit {
                         if !searchHits.isEmpty {
@@ -3682,27 +3723,34 @@ struct EPUBPane: View {
                     ProgressView().controlSize(.mini)
                 } else if !searchHits.isEmpty {
                     Text("\(activeSearchHitIndex + 1)/\(searchHits.count)")
-                        .font(.system(size:11).monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .font(ACFont.tech(10.5,weight:.bold))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.ink.opacity(0.68))
                 }
 
                 Button { stepSearchHit(delta:-1) } label: {
                     Image(systemName:"chevron.up")
-                        .font(.system(size:11,weight:.semibold))
+                        .font(.system(size:10.5,weight:.bold))
+                        .foregroundStyle(Color.ink)
                         .frame(width:22,height:22)
+                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.25),lineWidth:1))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(searchHits.isEmpty)
+                .opacity(searchHits.isEmpty ? 0.35 : 1)
 
                 Button { stepSearchHit(delta:1) } label: {
                     Image(systemName:"chevron.down")
-                        .font(.system(size:11,weight:.semibold))
+                        .font(.system(size:10.5,weight:.bold))
+                        .foregroundStyle(Color.ink)
                         .frame(width:22,height:22)
+                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.25),lineWidth:1))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(searchHits.isEmpty)
+                .opacity(searchHits.isEmpty ? 0.35 : 1)
 
                 Button {
                     withAnimation(.easeOut(duration:0.15)) {
@@ -3710,9 +3758,10 @@ struct EPUBPane: View {
                     }
                 } label: {
                     Image(systemName:"xmark")
-                        .font(.system(size:11,weight:.semibold))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size:10,weight:.bold))
+                        .foregroundStyle(Color.ink)
                         .frame(width:22,height:22)
+                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.25),lineWidth:1))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -3721,40 +3770,52 @@ struct EPUBPane: View {
             .padding(.vertical,9)
 
             if !searchQuery.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
-                Rectangle().fill(borderCol).frame(height:0.5)
+                Rectangle().fill(Color.ink.opacity(0.28)).frame(height:1)
                 if searchHits.isEmpty && !isSearching {
                     Text(model.localized("未找到匹配内容"))
-                        .font(.system(size:12))
-                        .foregroundStyle(.secondary)
+                        .font(ACFont.tech(11))
+                        .foregroundStyle(Color.ink.opacity(0.55))
                         .padding(.vertical,16)
                         .frame(maxWidth:.infinity)
                 } else if !searchHits.isEmpty {
-                    BookScrollView(accent:model.accentColor,inset:6,trailing:4) {
+                    BookScrollView(accent:Color.acPink,inset:6,trailing:4) {
                         LazyVStack(alignment:.leading,spacing:0) {
                             ForEach(Array(searchHits.enumerated()),id:\.element.id) { idx, hit in
+                                let active = idx == activeSearchHitIndex
                                 Button {
                                     activeSearchHitIndex = idx
                                     jumpToSearchHit(hit)
                                 } label: {
                                     VStack(alignment:.leading,spacing:3) {
-                                        Text(hit.chapterTitle.isEmpty ? "Chapter \(hit.chapterIndex + 1)" : hit.chapterTitle)
-                                            .font(.system(size:11,weight:.semibold))
-                                            .foregroundStyle(idx == activeSearchHitIndex ? model.accentColor : .secondary)
+                                        Text(hit.chapterTitle.isEmpty ? "CH \(String(format:"%02d",hit.chapterIndex + 1))" : hit.chapterTitle)
+                                            .font(ACFont.tech(10,weight:.bold))
+                                            .foregroundStyle(active ? Self.inkOnPink : Color.ink.opacity(0.55))
                                             .lineLimit(1)
                                         Text(hit.snippet)
-                                            .font(.system(size:12))
-                                            .foregroundStyle(Color.primary)
+                                            .font(.editorial(12.5,weight:active ? .semibold : .regular))
+                                            .foregroundStyle(active ? Self.inkOnPink : Color.ink)
                                             .lineLimit(2)
                                             .multilineTextAlignment(.leading)
                                     }
                                     .frame(maxWidth:.infinity,alignment:.leading)
                                     .padding(.horizontal,12)
-                                    .padding(.vertical,8)
-                                    .background(idx == activeSearchHitIndex ? model.accentColor.opacity(0.10) : Color.clear)
+                                    .padding(.vertical,8.5)
+                                    .background {
+                                        if active {
+                                            ZStack {
+                                                Color.acPink
+                                                ACWornInkOverlay(seed:0x71D34E05,opacity:0.10)
+                                            }
+                                        }
+                                    }
+                                    .overlay(alignment:.bottom) {
+                                        if !active {
+                                            Rectangle().fill(Color.faint).frame(height:0.75)
+                                        }
+                                    }
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
-                                Rectangle().fill(borderCol).frame(height:0.5).padding(.horizontal,10)
                             }
                         }
                     }
@@ -3762,10 +3823,13 @@ struct EPUBPane: View {
                 }
             }
         }
-        .frame(width:340)
-        .background(panelBg,in:RoundedRectangle(cornerRadius:12,style:.continuous))
-        .overlay(RoundedRectangle(cornerRadius:12,style:.continuous).strokeBorder(borderCol,lineWidth:0.8))
-        .shadow(color:.black.opacity(isDarkTheme ? 0.45 : 0.16),radius:16,y:8)
+        .frame(width:348)
+        .background(PaperSurface())
+        .overlay(alignment:.top) {
+            Rectangle().fill(Color.acPink).frame(height:2)
+        }
+        .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
+        .shadow(color:.black.opacity(scheme == .dark ? 0.52 : 0.22),radius:0,x:4,y:4)
     }
 
     private func measureTrafficLights() {
@@ -3831,62 +3895,65 @@ struct EPUBPane: View {
     }
 
     private func topAutoHideBar(book: EPUBBook) -> some View {
-        let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
-        let fg: Color = isDarkTheme ? Color(white:0.88) : Color(red:0.22,green:0.18,blue:0.15)
-        let subFg: Color = isDarkTheme ? Color(white:0.62) : Color(red:0.46,green:0.40,blue:0.34)
-        let pillBg: Color = isDarkTheme
-            ? Color(red:0.18,green:0.18,blue:0.17).opacity(0.88)
-            : Color(red:0.975,green:0.945,blue:0.895).opacity(0.90)
-        let pillBorder: Color = isDarkTheme ? Color.white.opacity(0.12) : Color.black.opacity(0.10)
-
-        let pillHeight: CGFloat = 30
-        let topPad = max(4, trafficCenterY - pillHeight / 2)
+        let barHeight: CGFloat = 30
+        let topPad = max(4, trafficCenterY - barHeight / 2)
         let leftPad = model.fullScreen ? max(16, trafficLeftX) : (trafficRightX + 16)
         let rightPad = max(16, trafficLeftX + 2)
+        let barShape = RoundedRectangle(cornerRadius:ACRadius.sharp)
+        let barShadow = Color.black.opacity(scheme == .dark ? 0.50 : 0.20)
+        let pct = Int((min(1,max(0,overallFraction)) * 100).rounded())
 
         return HStack(spacing:10) {
-            HStack(spacing:2) {
+            HStack(spacing:0) {
                 Button {
                     model.openBookLibrary()
                 } label: {
                     Image(systemName:"chevron.left")
-                        .font(.system(size:12.5,weight:.semibold))
-                        .foregroundStyle(fg)
-                        .frame(width:30,height:26)
+                        .font(.system(size:11.5,weight:.bold))
+                        .foregroundStyle(Color.ink)
+                        .frame(width:32,height:barHeight)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(model.localized("书库"))
+
+                Rectangle().fill(Color.ink.opacity(0.20)).frame(width:1,height:16)
 
                 Button {
                     withAnimation(.easeOut(duration:0.18)) {
                         activePanel = activePanel == .toc ? nil : .toc
                     }
                 } label: {
+                    let on = activePanel == .toc
                     Image(systemName:"list.bullet")
-                        .font(.system(size:13,weight:.medium))
-                        .foregroundStyle(activePanel == .toc ? model.accentColor : fg)
-                        .frame(width:30,height:26)
-                        .background(activePanel == .toc ? Color.primary.opacity(0.09) : Color.clear,in:Capsule())
+                        .font(.system(size:12,weight:on ? .bold : .semibold))
+                        .foregroundStyle(on ? Self.inkOnPink : Color.ink)
+                        .frame(width:32,height:barHeight)
+                        .background(on ? Color.acPink : Color.clear)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(model.localized("目录"))
+
+                Rectangle().fill(Color.ink.opacity(0.20)).frame(width:1,height:16)
 
                 Button {
                     withAnimation(.easeOut(duration:0.18)) {
                         activePanel = activePanel == .highlights ? nil : .highlights
                     }
                 } label: {
+                    let on = activePanel == .highlights
                     Image(systemName:"text.badge.star")
-                        .font(.system(size:13,weight:.medium))
-                        .foregroundStyle(activePanel == .highlights ? model.accentColor : fg)
-                        .frame(width:30,height:26)
-                        .background(activePanel == .highlights ? Color.primary.opacity(0.09) : Color.clear,in:Capsule())
+                        .font(.system(size:12,weight:on ? .bold : .semibold))
+                        .foregroundStyle(on ? Self.inkOnPink : Color.ink)
+                        .frame(width:32,height:barHeight)
+                        .background(on ? Color.acPink : Color.clear)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(model.localized("高亮与笔记"))
+
+                Rectangle().fill(Color.ink.opacity(0.20)).frame(width:1,height:16)
 
                 Button {
                     withAnimation(.easeOut(duration:0.16)) {
@@ -3896,52 +3963,60 @@ struct EPUBPane: View {
                         DispatchQueue.main.async { searchFieldFocused = true }
                     }
                 } label: {
+                    let on = showSearchBar
                     Image(systemName:"magnifyingglass")
-                        .font(.system(size:12.5,weight:.medium))
-                        .foregroundStyle(showSearchBar ? model.accentColor : fg)
-                        .frame(width:30,height:26)
-                        .background(showSearchBar ? Color.primary.opacity(0.09) : Color.clear,in:Capsule())
+                        .font(.system(size:11.5,weight:on ? .bold : .semibold))
+                        .foregroundStyle(on ? Self.inkOnPink : Color.ink)
+                        .frame(width:32,height:barHeight)
+                        .background(on ? Color.acPink : Color.clear)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(model.localized("搜索"))
             }
-            .padding(.horizontal,4)
-            .frame(height:pillHeight)
-            .background(pillBg,in:Capsule())
-            .overlay(Capsule().strokeBorder(pillBorder,lineWidth:0.6))
-            .shadow(color:.black.opacity(isDarkTheme ? 0.32 : 0.08),radius:8,y:2)
+            .frame(height:barHeight)
+            .background(Color.canvas,in:barShape)
+            .overlay(barShape.strokeBorder(Color.ink,lineWidth:1.5))
+            .shadow(color:barShadow,radius:0,x:3,y:3)
 
             Spacer()
 
-            HStack(spacing:10) {
+            HStack(spacing:0) {
                 if pageCount > 1 {
-                    EPUBBookmarkRibbonScrubber(
-                        value:Binding(
-                            get:{ overallFraction },
-                            set:{ next in
-                                overallFraction = next
-                                jumpSignal = (jumpSignal.id + 1, nil, next, nil)
-                            }
-                        ),
-                        pageNumber:pageIndex + 1,
-                        pageCount:pageCount,
-                        accent:model.accentColor,
-                        inkColor:subFg,
-                        isDark:isDarkTheme,
-                        trackWidth:104
-                    )
-                    .padding(.leading,10)
+                    HStack(spacing:9) {
+                        EPUBBookmarkRibbonScrubber(
+                            value:Binding(
+                                get:{ overallFraction },
+                                set:{ next in
+                                    overallFraction = next
+                                    jumpSignal = (jumpSignal.id + 1, nil, next, nil)
+                                }
+                            ),
+                            pageNumber:pageIndex + 1,
+                            pageCount:pageCount,
+                            accent:Color.acPink,
+                            inkColor:Color.ink,
+                            isDark:scheme == .dark,
+                            trackWidth:96,
+                            showPercentage:false
+                        )
+                        Text("\(pageIndex + 1)/\(pageCount) · \(pct)%")
+                            .font(ACFont.tech(10.5,weight:.bold))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.ink.opacity(0.78))
+                    }
+                    .padding(.horizontal,11)
 
-                    Rectangle().fill(pillBorder).frame(width:0.6,height:14)
+                    Rectangle().fill(Color.ink.opacity(0.22)).frame(width:1,height:16)
                 }
 
                 Button { showAppearance.toggle() } label: {
+                    let on = showAppearance
                     Text("Aa")
-                        .font(.editorial(13,weight:.semibold))
-                        .foregroundStyle(showAppearance ? model.accentColor : fg)
-                        .frame(width:32,height:26)
-                        .background(showAppearance ? Color.primary.opacity(0.09) : Color.clear,in:Capsule())
+                        .font(.editorial(13,weight:.bold))
+                        .foregroundStyle(on ? Self.inkOnPink : Color.ink)
+                        .frame(width:36,height:barHeight)
+                        .background(on ? Color.acPink : Color.clear)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -3950,11 +4025,10 @@ struct EPUBPane: View {
                     appearancePopover
                 }
             }
-            .padding(.horizontal,4)
-            .frame(height:pillHeight)
-            .background(pillBg,in:Capsule())
-            .overlay(Capsule().strokeBorder(pillBorder,lineWidth:0.6))
-            .shadow(color:.black.opacity(isDarkTheme ? 0.32 : 0.08),radius:8,y:2)
+            .frame(height:barHeight)
+            .background(Color.canvas,in:barShape)
+            .overlay(barShape.strokeBorder(Color.ink,lineWidth:1.5))
+            .shadow(color:barShadow,radius:0,x:3,y:3)
         }
         .padding(.leading,leftPad)
         .padding(.trailing,rightPad)
@@ -3976,36 +4050,56 @@ struct EPUBPane: View {
     }
 
     private var appearancePopover: some View {
-        let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
-        let pillBg: Color = isDarkTheme ? Color.white.opacity(0.08) : Color.black.opacity(0.055)
-        let cardBorder: Color = isDarkTheme ? Color.white.opacity(0.14) : Color.black.opacity(0.12)
-
-        return VStack(spacing:14) {
-            Text(model.localized("主题与设置"))
-                .font(.system(size:12,weight:.semibold))
-                .foregroundStyle(.secondary)
+        VStack(spacing:12) {
+            VStack(spacing:0) {
+                HStack(spacing:8) {
+                    VStack(alignment:.leading,spacing:1) {
+                        Text("TYPOGRAPHY")
+                            .font(ACFont.tech(10.5,weight:.bold))
+                            .tracking(1.4)
+                            .foregroundStyle(Color.canvas)
+                        Text(model.localized("主题与设置"))
+                            .font(.editorial(11.5,weight:.medium))
+                            .foregroundStyle(Color.canvas.opacity(0.75))
+                    }
+                    Spacer()
+                    ACKnockoutStamp(text:"\(Int(prefs.fontSize))PT",accent:true,size:10)
+                }
+                .padding(.horizontal,11)
+                .padding(.vertical,9)
+                .background {
+                    ZStack {
+                        Color.ink
+                        ACWornInkOverlay(seed:0x29A4C713,opacity:0.12)
+                    }
+                }
+                Rectangle().fill(Color.acPink).frame(height:2)
+            }
 
             HStack(spacing:8) {
                 HStack(spacing:0) {
                     Button { prefs.fontSize = max(13,prefs.fontSize - 1) } label: {
-                        Text("A")
-                            .font(.system(size:12.5,weight:.medium))
-                            .frame(maxWidth:.infinity,minHeight:34)
+                        Text("A−")
+                            .font(ACFont.tech(12,weight:.bold))
+                            .foregroundStyle(Color.ink)
+                            .frame(maxWidth:.infinity,minHeight:32)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
 
-                    Rectangle().fill(Color.primary.opacity(0.10)).frame(width:0.8,height:16)
+                    Rectangle().fill(Color.ink.opacity(0.24)).frame(width:1,height:16)
 
                     Button { prefs.fontSize = min(28,prefs.fontSize + 1) } label: {
-                        Text("A")
-                            .font(.system(size:17,weight:.medium))
-                            .frame(maxWidth:.infinity,minHeight:34)
+                        Text("A+")
+                            .font(ACFont.tech(13.5,weight:.bold))
+                            .foregroundStyle(Color.ink)
+                            .frame(maxWidth:.infinity,minHeight:32)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
-                .background(pillBg,in:Capsule())
+                .background(Color.canvas)
+                .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.2))
 
                 Button {
                     let all = EPUBLayoutMode.allCases
@@ -4014,19 +4108,22 @@ struct EPUBPane: View {
                     }
                 } label: {
                     Image(systemName:prefs.layout.icon)
-                        .font(.system(size:14,weight:.medium))
-                        .frame(width:46,height:34)
-                        .background(pillBg,in:Capsule())
+                        .font(.system(size:13,weight:.bold))
+                        .foregroundStyle(Color.ink)
+                        .frame(width:44,height:32)
+                        .background(Color.canvas)
+                        .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.2))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(model.localized(prefs.layout.label))
             }
 
-            LazyVGrid(columns:[GridItem(.flexible(),spacing:10),GridItem(.flexible(),spacing:10)],spacing:10) {
+            LazyVGrid(columns:[GridItem(.flexible(),spacing:8),GridItem(.flexible(),spacing:8)],spacing:8) {
                 ForEach(EPUBThemeMode.allCases) { mode in
                     let on = prefs.theme == mode
                     let pal = themeCardColors(mode)
+                    let cardShape = RoundedRectangle(cornerRadius:ACRadius.control)
                     Button { prefs.theme = mode } label: {
                         VStack(spacing:3) {
                             HStack(alignment:.firstTextBaseline,spacing:1) {
@@ -4035,15 +4132,23 @@ struct EPUBPane: View {
                             }
                             .foregroundStyle(pal.fg)
                             Text(model.localized(mode.label))
-                                .font(.system(size:10.5,weight:on ? .semibold : .regular))
-                                .foregroundStyle(pal.fg.opacity(0.76))
+                                .font(ACFont.tech(10,weight:on ? .bold : .medium))
+                                .foregroundStyle(pal.fg.opacity(0.80))
                         }
                         .frame(maxWidth:.infinity)
-                        .frame(height:64)
-                        .background(pal.bg,in:RoundedRectangle(cornerRadius:12,style:.continuous))
+                        .frame(height:60)
+                        .background(pal.bg,in:cardShape)
+                        .overlay(alignment:.topTrailing) {
+                            if on {
+                                Rectangle()
+                                    .fill(Color.acPink)
+                                    .frame(width:7,height:7)
+                                    .padding(4)
+                            }
+                        }
                         .overlay(
-                            RoundedRectangle(cornerRadius:12,style:.continuous)
-                                .strokeBorder(on ? Color.primary.opacity(0.78) : cardBorder,lineWidth:on ? 1.8 : 0.8)
+                            cardShape
+                                .strokeBorder(on ? Color.acPink : Color.ink.opacity(0.30),lineWidth:on ? 2 : 1)
                         )
                         .contentShape(Rectangle())
                     }
@@ -4058,25 +4163,30 @@ struct EPUBPane: View {
                 }
             } label: {
                 HStack(spacing:6) {
-                    Image(systemName:"slider.horizontal.3").font(.system(size:12,weight:.medium))
-                    Text(model.localized("自定义")).font(.system(size:12.5,weight:.medium))
+                    Image(systemName:"slider.horizontal.3").font(.system(size:11.5,weight:.bold))
+                    Text(model.localized("自定义")).font(ACFont.tech(11,weight:.bold)).tracking(0.6)
                 }
+                .foregroundStyle(Color.canvas)
                 .frame(maxWidth:.infinity)
-                .frame(height:34)
-                .background(pillBg,in:Capsule())
+                .frame(height:32)
+                .background {
+                    ZStack {
+                        Color.ink
+                        ACWornInkOverlay(seed:0x68E1042B,opacity:0.12)
+                    }
+                }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
-        .padding(16)
-        .frame(width:264)
+        .padding(14)
+        .frame(width:268)
+        .background(Color.canvas)
     }
 
     private var customizeThemeSheet: some View {
         let accent = model.accentColor
         let pal = themeCardColors(prefs.theme)
-        let cardBg = scheme == .dark ? Color.white.opacity(0.06) : Color.white
-        let sheetBg = scheme == .dark ? Color(red:0.10,green:0.10,blue:0.10) : Color(red:0.945,green:0.945,blue:0.953)
 
         return VStack(spacing:0) {
             ZStack(alignment:.top) {
@@ -4085,27 +4195,30 @@ struct EPUBPane: View {
                     HStack {
                         Button { showCustomizeTheme = false } label: {
                             Image(systemName:"xmark")
-                                .font(.system(size:12,weight:.semibold))
-                                .foregroundStyle(pal.fg.opacity(0.8))
-                                .frame(width:28,height:28)
-                                .background(pal.fg.opacity(0.08),in:Circle())
+                                .font(.system(size:11,weight:.bold))
+                                .foregroundStyle(pal.fg)
+                                .frame(width:26,height:26)
+                                .overlay(Rectangle().strokeBorder(pal.fg.opacity(0.45),lineWidth:1.2))
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
 
                         Spacer()
 
-                        Text(model.localized("自定义主题"))
-                            .font(.system(size:13,weight:.semibold))
+                        Text(model.localized("自定义主题").uppercased())
+                            .font(ACFont.tech(11,weight:.bold))
+                            .tracking(1.2)
                             .foregroundStyle(pal.fg)
 
                         Spacer()
 
                         Button { showCustomizeTheme = false } label: {
                             Image(systemName:"checkmark")
-                                .font(.system(size:12,weight:.bold))
-                                .foregroundStyle(.white)
-                                .frame(width:28,height:28)
-                                .background(accent,in:Circle())
+                                .font(.system(size:11,weight:.bold))
+                                .foregroundStyle(Self.inkOnPink)
+                                .frame(width:26,height:26)
+                                .background(Color.acPink)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
@@ -4136,19 +4249,24 @@ struct EPUBPane: View {
             }
             .frame(height:186)
 
+            ACDoubleRule()
+
             ScrollView {
                 VStack(alignment:.leading,spacing:16) {
-                    VStack(alignment:.leading,spacing:6) {
-                        Text(model.localized("文字"))
-                            .font(.system(size:11.5,weight:.medium))
-                            .foregroundStyle(.secondary)
-                            .padding(.leading,6)
+                    VStack(alignment:.leading,spacing:7) {
+                        HStack(spacing:6) {
+                            Rectangle().fill(Color.acPink).frame(width:5,height:5)
+                            Text(model.localized("文字").uppercased())
+                                .font(ACFont.tech(10.5,weight:.bold))
+                                .tracking(1.2)
+                                .foregroundStyle(Color.ink.opacity(0.65))
+                        }
 
                         VStack(spacing:0) {
                             HStack {
                                 Label(model.localized("字体"),systemImage:"textformat")
-                                    .font(.system(size:13))
-                                    .foregroundStyle(Color.primary)
+                                    .font(.editorial(13,weight:.medium))
+                                    .foregroundStyle(Color.ink)
                                 Spacer()
                                 Picker("",selection:$prefs.font) {
                                     ForEach(EPUBFontFamily.allCases) { fam in
@@ -4158,57 +4276,67 @@ struct EPUBPane: View {
                                 .labelsHidden()
                                 .frame(width:120)
                             }
-                            .padding(.horizontal,14)
+                            .padding(.horizontal,13)
                             .padding(.vertical,10)
 
-                            Divider().padding(.leading,14)
+                            Rectangle().fill(Color.ink.opacity(0.18)).frame(height:1)
 
                             Toggle(isOn:$prefs.boldText) {
                                 Label(model.localized("粗体文字"),systemImage:"bold")
-                                    .font(.system(size:13))
+                                    .font(.editorial(13,weight:.medium))
+                                    .foregroundStyle(Color.ink)
                             }
                             .toggleStyle(.switch)
                             .controlSize(.small)
                             .tint(accent)
-                            .padding(.horizontal,14)
+                            .padding(.horizontal,13)
                             .padding(.vertical,10)
                         }
-                        .background(cardBg,in:RoundedRectangle(cornerRadius:11,style:.continuous))
+                        .background(Color.canvas)
+                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1.2))
                     }
 
-                    VStack(alignment:.leading,spacing:6) {
-                        Text(model.localized("排版与间距"))
-                            .font(.system(size:11.5,weight:.medium))
-                            .foregroundStyle(.secondary)
-                            .padding(.leading,6)
+                    VStack(alignment:.leading,spacing:7) {
+                        HStack(spacing:6) {
+                            Rectangle().fill(Color.acPink).frame(width:5,height:5)
+                            Text(model.localized("排版与间距").uppercased())
+                                .font(ACFont.tech(10.5,weight:.bold))
+                                .tracking(1.2)
+                                .foregroundStyle(Color.ink.opacity(0.65))
+                        }
 
                         VStack(spacing:12) {
                             customizeSliderRow(title:"行距",icon:"arrow.up.and.down.text.horizontal",value:$prefs.lineHeight,range:1.20...2.40,step:0.05,display:String(format:"%.2f",prefs.lineHeight),accent:accent)
                             customizeSliderRow(title:"字距",icon:"character.textbox",value:$prefs.letterSpacing,range:0.0...0.12,step:0.01,display:"\(Int((prefs.letterSpacing * 100).rounded()))%",accent:accent)
                             customizeSliderRow(title:"段距",icon:"paragraphsign",value:$prefs.paragraphSpacing,range:0.35...1.6,step:0.05,display:String(format:"%.2f",prefs.paragraphSpacing),accent:accent)
 
-                            Divider()
+                            Rectangle().fill(Color.ink.opacity(0.18)).frame(height:1)
 
                             HStack {
-                                Text(model.localized("页边距")).font(.system(size:13))
+                                Text(model.localized("页边距"))
+                                    .font(.editorial(13,weight:.medium))
+                                    .foregroundStyle(Color.ink)
                                 Spacer()
-                                Picker("",selection:$prefs.margin) {
-                                    ForEach(EPUBMarginSize.allCases) { m in
-                                        Text(model.localized(m.label)).tag(m)
-                                    }
-                                }
-                                .pickerStyle(.segmented)
-                                .labelsHidden()
+                                SettingsSegments(
+                                    options:EPUBMarginSize.allCases,
+                                    selection:prefs.margin,
+                                    title:{ model.localized($0.label) },
+                                    choose:{ prefs.margin = $0 },
+                                    accent:accent
+                                )
                                 .frame(width:186)
                             }
                         }
                         .padding(14)
-                        .background(cardBg,in:RoundedRectangle(cornerRadius:11,style:.continuous))
+                        .background(Color.canvas)
+                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1.2))
                     }
 
                     VStack(spacing:0) {
                         HStack {
-                            Text(model.localized("渲染模式")).font(.system(size:13))
+                            Text(model.localized("渲染模式"))
+                                .font(.editorial(13,weight:.medium))
+                                .foregroundStyle(Color.ink)
                             Spacer()
                             Picker("",selection:$prefs.layout) {
                                 ForEach(EPUBLayoutMode.allCases) { mode in
@@ -4218,13 +4346,15 @@ struct EPUBPane: View {
                             .labelsHidden()
                             .frame(width:120)
                         }
-                        .padding(.horizontal,14)
+                        .padding(.horizontal,13)
                         .padding(.vertical,10)
 
                         if prefs.layout != .scroll {
-                            Divider().padding(.leading,14)
+                            Rectangle().fill(Color.ink.opacity(0.18)).frame(height:1)
                             HStack {
-                                Text(model.localized("翻页动画")).font(.system(size:13))
+                                Text(model.localized("翻页动画"))
+                                    .font(.editorial(13,weight:.medium))
+                                    .foregroundStyle(Color.ink)
                                 Spacer()
                                 Picker("",selection:Binding(get:{ prefs.animation },set:{ prefs.animation = $0 })) {
                                     ForEach(EPUBPageAnimation.allCases) { anim in
@@ -4234,48 +4364,53 @@ struct EPUBPane: View {
                                 .labelsHidden()
                                 .frame(width:120)
                             }
-                            .padding(.horizontal,14)
+                            .padding(.horizontal,13)
                             .padding(.vertical,10)
                         }
 
-                        Divider().padding(.leading,14)
+                        Rectangle().fill(Color.ink.opacity(0.18)).frame(height:1)
 
                         Toggle(model.localized("首行缩进"),isOn:$prefs.firstLineIndent)
-                            .font(.system(size:13))
+                            .font(.editorial(13,weight:.medium))
+                            .foregroundStyle(Color.ink)
                             .toggleStyle(.switch)
                             .controlSize(.small)
                             .tint(accent)
-                            .padding(.horizontal,14)
+                            .padding(.horizontal,13)
                             .padding(.vertical,10)
 
-                        Divider().padding(.leading,14)
+                        Rectangle().fill(Color.ink.opacity(0.18)).frame(height:1)
 
                         Toggle(model.localized("两端对齐"),isOn:$prefs.justify)
-                            .font(.system(size:13))
+                            .font(.editorial(13,weight:.medium))
+                            .foregroundStyle(Color.ink)
                             .toggleStyle(.switch)
                             .controlSize(.small)
                             .tint(accent)
-                            .padding(.horizontal,14)
+                            .padding(.horizontal,13)
                             .padding(.vertical,10)
                     }
-                    .background(cardBg,in:RoundedRectangle(cornerRadius:11,style:.continuous))
+                    .background(Color.canvas)
+                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1.2))
 
                     Button {
                         prefs = EPUBPreferences()
                     } label: {
                         Text(model.localized("重置主题"))
-                            .font(.system(size:13,weight:.medium))
-                            .foregroundStyle(.red)
+                            .font(ACFont.tech(11,weight:.bold))
+                            .tracking(0.8)
+                            .foregroundStyle(Color.acPink)
                             .frame(maxWidth:.infinity)
-                            .padding(.vertical,11)
-                            .background(cardBg,in:RoundedRectangle(cornerRadius:11,style:.continuous))
+                            .padding(.vertical,10)
+                            .background(Color.canvas)
+                            .overlay(Rectangle().strokeBorder(Color.acPink,lineWidth:1.2))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
                 .padding(18)
             }
-            .background(sheetBg)
+            .background(PaperSurface())
         }
         .frame(width:440,height:620)
     }
@@ -4290,91 +4425,110 @@ struct EPUBPane: View {
         )
         return VStack(alignment:.leading,spacing:5) {
             Text(model.localized(title).uppercased())
-                .font(.system(size:10.5,weight:.medium))
-                .foregroundStyle(.secondary)
+                .font(ACFont.tech(10,weight:.bold))
+                .tracking(0.8)
+                .foregroundStyle(Color.ink.opacity(0.60))
             HStack(spacing:10) {
                 Image(systemName:icon)
-                    .font(.system(size:12))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size:11.5,weight:.semibold))
+                    .foregroundStyle(Color.ink.opacity(0.65))
                     .frame(width:18)
                 Slider(value:snapped,in:range)
                     .tint(accent)
                     .controlSize(.small)
                 Text(display)
-                    .font(.system(size:11.5).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .frame(width:38,alignment:.trailing)
+                    .font(ACFont.tech(11,weight:.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.ink.opacity(0.75))
+                    .frame(width:42,alignment:.trailing)
             }
         }
     }
 
     private func floatingPanel(panel: SidePanel, book: EPUBBook) -> some View {
-        let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
-        let panelBg: Color = isDarkTheme
-            ? Color(red:0.14,green:0.14,blue:0.13).opacity(0.95)
-            : Color(red:0.965,green:0.925,blue:0.855).opacity(0.95)
-        let borderCol: Color = isDarkTheme ? Color.white.opacity(0.10) : Color.black.opacity(0.10)
-
-        return Group {
+        Group {
             switch panel {
             case .toc:
                 tocSidebar(book:book)
             case .highlights:
-                highlightsPanel(book:book,isDarkTheme:isDarkTheme)
+                highlightsPanel(book:book,isDarkTheme:scheme == .dark)
             }
         }
         .frame(width:320)
         .frame(maxHeight:.infinity)
-        .background(panelBg,in:RoundedRectangle(cornerRadius:14,style:.continuous))
-        .overlay(RoundedRectangle(cornerRadius:14,style:.continuous).strokeBorder(borderCol,lineWidth:0.8))
-        .shadow(color:.black.opacity(isDarkTheme ? 0.45 : 0.16),radius:18,y:8)
+        .background(PaperSurface())
+        .overlay(alignment:.trailing) {
+            ACPerforation(axis:.vertical,color:Color.ink,opacity:0.32)
+                .padding(.trailing,7)
+        }
+        .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:2))
+        .shadow(color:.black.opacity(scheme == .dark ? 0.55 : 0.22),radius:0,x:5,y:5)
     }
 
     private func highlightsPanel(book: EPUBBook, isDarkTheme: Bool) -> some View {
-        VStack(spacing:0) {
-            ZStack {
-                Text(model.localized("高亮与笔记"))
-                    .font(.system(size:12.5,weight:.semibold))
-                    .foregroundStyle(isDarkTheme ? Color(white:0.78) : Color(red:0.42,green:0.37,blue:0.32))
-                HStack {
+        VStack(alignment:.leading,spacing:0) {
+            VStack(alignment:.leading,spacing:0) {
+                HStack(alignment:.center,spacing:8) {
+                    VStack(alignment:.leading,spacing:2) {
+                        Text("NOTES")
+                            .font(ACFont.tech(12,weight:.bold))
+                            .tracking(1.6)
+                            .foregroundStyle(Color.canvas)
+                        Text(model.localized("高亮与笔记"))
+                            .font(.editorial(12,weight:.medium))
+                            .foregroundStyle(Color.canvas.opacity(0.74))
+                    }
                     Spacer()
                     Button {
                         model.openBookNotes(bookTitle:book.title,bookRelativePath:relativePath,author:book.author,bookID:book.bookID)
                     } label: {
                         Image(systemName:"doc.text")
-                            .font(.system(size:12))
-                            .foregroundStyle(.secondary)
-                            .frame(width:26,height:26)
+                            .font(.system(size:11.5,weight:.bold))
+                            .foregroundStyle(Color.canvas)
+                            .frame(width:24,height:24)
+                            .overlay(Rectangle().strokeBorder(Color.canvas.opacity(0.35),lineWidth:1))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help(model.localized("打开书摘笔记"))
+                    ACKnockoutStamp(text:String(format:"%02d",highlights.count),accent:true,size:11)
                 }
+                .padding(.horizontal,14)
+                .padding(.vertical,13)
+                .background {
+                    ZStack {
+                        Color.ink
+                        ACWornInkOverlay(seed:0x57B209E3,opacity:0.12)
+                    }
+                }
+                Rectangle().fill(Color.acPink).frame(height:2.5)
             }
-            .padding(.horizontal,12)
-            .padding(.vertical,10)
-
-            Rectangle().fill(Color.primary.opacity(0.08)).frame(height:0.5)
+            .padding(.leading,14)
+            .padding(.trailing,18)
+            .padding(.top,14)
+            .padding(.bottom,10)
 
             if highlights.isEmpty {
-                VStack(spacing:10) {
+                VStack(spacing:12) {
                     Image(systemName:"highlighter")
-                        .font(.system(size:26,weight:.ultraLight))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size:22,weight:.medium))
+                        .foregroundStyle(Color.ink.opacity(0.45))
                     Text(model.localized("暂无高亮"))
-                        .font(.system(size:12.5))
-                        .foregroundStyle(.secondary)
+                        .font(ACFont.tech(11,weight:.medium))
+                        .tracking(0.6)
+                        .foregroundStyle(Color.ink.opacity(0.55))
                 }
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
             } else {
-                BookScrollView(accent:model.accentColor,inset:6,trailing:4) {
+                BookScrollView(accent:Color.acPink,inset:8,trailing:10) {
                     LazyVStack(alignment:.leading,spacing:0) {
                         ForEach(highlights) { item in
                             Button {
                                 jumpSignal = (jumpSignal.id + 1, nil, nil, item.id)
                             } label: {
                                 EPUBHighlightRow(item:item,isDark:isDarkTheme,localeIdentifier:localeID)
-                                    .padding(.horizontal,14)
+                                    .padding(.leading,14)
+                                    .padding(.trailing,18)
                             }
                             .buttonStyle(.plain)
                             .contextMenu {
@@ -4394,13 +4548,29 @@ struct EPUBPane: View {
                                 }
                             }
                             Rectangle()
-                                .fill(Color.primary.opacity(0.08))
-                                .frame(height:0.5)
-                                .padding(.horizontal,14)
+                                .fill(Color.faint)
+                                .frame(height:0.75)
+                                .padding(.leading,14)
+                                .padding(.trailing,18)
                         }
                     }
                     .padding(.vertical,4)
                 }
+            }
+
+            HStack {
+                ACCropMark(size:8,opacity:0.50)
+                Spacer()
+                Text("EPUB // NOTES")
+                    .font(ACFont.tech(9.5,weight:.medium))
+                    .tracking(0.8)
+                    .foregroundStyle(Color.ink.opacity(0.42))
+            }
+            .padding(.leading,14)
+            .padding(.trailing,18)
+            .padding(.vertical,10)
+            .overlay(alignment:.top) {
+                Rectangle().fill(Color.ink.opacity(0.22)).frame(height:1).padding(.leading,14).padding(.trailing,18)
             }
         }
     }
@@ -4409,72 +4579,152 @@ struct EPUBPane: View {
         let needle = tocFilter.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
         let filtered = needle.isEmpty ? book.toc : book.toc.filter { $0.title.lowercased().contains(needle) }
         return VStack(alignment:.leading,spacing:0) {
-            VStack(alignment:.leading,spacing:4) {
-                Text(book.title)
-                    .font(.editorial(15,weight:.semibold))
-                    .foregroundStyle(Color.ink)
-                    .lineLimit(2)
-                if !book.author.isEmpty {
-                    Text(book.author)
-                        .font(.system(size:11.5))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+            VStack(alignment:.leading,spacing:0) {
+                HStack(alignment:.center,spacing:8) {
+                    VStack(alignment:.leading,spacing:2) {
+                        Text("CONTENTS")
+                            .font(ACFont.tech(12,weight:.bold))
+                            .tracking(1.6)
+                            .foregroundStyle(Color.canvas)
+                        Text(book.title)
+                            .font(.editorial(12,weight:.medium))
+                            .foregroundStyle(Color.canvas.opacity(0.76))
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength:8)
+                    ACKnockoutStamp(text:String(format:"%02d",book.toc.count),accent:true,size:11)
                 }
-                HStack(spacing:6) {
-                    Image(systemName:"magnifyingglass").font(.system(size:10.5)).foregroundStyle(.tertiary)
-                    TextField(model.localized("筛选目录…"),text:$tocFilter)
-                        .textFieldStyle(.plain)
-                        .font(.system(size:12))
-                    if !tocFilter.isEmpty {
-                        Button { tocFilter = "" } label: { Image(systemName:"xmark.circle.fill").font(.system(size:11)).foregroundStyle(.tertiary) }
-                            .buttonStyle(.plain)
+                .padding(.horizontal,14)
+                .padding(.vertical,13)
+                .background {
+                    ZStack {
+                        Color.ink
+                        ACWornInkOverlay(seed:0x42F911C7,opacity:0.12)
                     }
                 }
-                .padding(.horizontal,10).padding(.vertical,7)
-                .background(Color.wash,in:RoundedRectangle(cornerRadius:8,style:.continuous))
-                .padding(.top,8)
+                Rectangle().fill(Color.acPink).frame(height:2.5)
             }
-            .padding(.horizontal,18)
-            .padding(.top,18)
-            .padding(.bottom,14)
+            .padding(.leading,14)
+            .padding(.trailing,18)
+            .padding(.top,14)
 
-            Rectangle().fill(Color.faint).frame(height:1)
-
-            BookScrollView(accent:model.accentColor,inset:10,trailing:4) {
-                LazyVStack(alignment:.leading,spacing:5) {
-                    ForEach(Array(filtered.enumerated()),id:\.element.id) { idx, item in
-                        let isCurrent = item.chapterIndex == chapterIndex
-                        if idx > 0 && item.depth == 0 {
-                            Rectangle()
-                                .fill(Color.primary.opacity(0.07))
-                                .frame(height:0.5)
-                                .padding(.horizontal,12)
-                                .padding(.top,8)
-                                .padding(.bottom,4)
-                        }
-                        Button {
-                            let targetID = item.fragment.map { "ac-c\(item.chapterIndex)-\($0)" } ?? "ac-ch-\(item.chapterIndex)"
-                            chapterIndex = item.chapterIndex
-                            jumpSignal = (jumpSignal.id + 1, targetID, nil, nil)
-                        } label: {
-                            Text(item.title)
-                                .font(item.depth == 0 ? .editorial(13,weight:isCurrent ? .semibold : .medium) : .editorial(12.5,weight:isCurrent ? .semibold : .regular))
-                                .foregroundStyle(isCurrent ? model.accentColor : Color.ink.opacity(item.depth == 0 ? 0.90 : 0.74))
-                                .lineSpacing(3.5)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
-                                .frame(maxWidth:.infinity,alignment:.leading)
-                                .padding(.leading,CGFloat(min(3,item.depth)) * 16 + 12)
-                                .padding(.trailing,12)
-                                .padding(.vertical,8.5)
-                                .background(isCurrent ? model.accentColor.opacity(0.09) : Color.clear,in:RoundedRectangle(cornerRadius:7,style:.continuous))
+            VStack(alignment:.leading,spacing:8) {
+                if !book.author.isEmpty {
+                    HStack(spacing:6) {
+                        ACCropMark(size:7,opacity:0.45)
+                        Text(book.author)
+                            .font(ACFont.tech(10,weight:.medium))
+                            .tracking(0.4)
+                            .foregroundStyle(Color.ink.opacity(0.55))
+                            .lineLimit(1)
+                    }
+                }
+                HStack(spacing:6) {
+                    Image(systemName:"magnifyingglass")
+                        .font(.system(size:10.5,weight:.bold))
+                        .foregroundStyle(Color.ink.opacity(0.52))
+                    TextField(model.localized("筛选目录…"),text:$tocFilter)
+                        .textFieldStyle(.plain)
+                        .font(ACFont.tech(11.5))
+                        .foregroundStyle(Color.ink)
+                    if !tocFilter.isEmpty {
+                        Button { tocFilter = "" } label: {
+                            Image(systemName:"xmark")
+                                .font(.system(size:9.5,weight:.bold))
+                                .foregroundStyle(Color.ink.opacity(0.65))
+                                .frame(width:16,height:16)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal,8)
-                .padding(.vertical,12)
+                .padding(.horizontal,9)
+                .padding(.vertical,6.5)
+                .background(Color.canvas)
+                .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.35),lineWidth:1.2))
+            }
+            .padding(.leading,14)
+            .padding(.trailing,18)
+            .padding(.top,10)
+            .padding(.bottom,10)
+
+            Rectangle()
+                .fill(Color.ink.opacity(0.22))
+                .frame(height:1)
+                .padding(.leading,14)
+                .padding(.trailing,18)
+
+            BookScrollView(accent:Color.acPink,inset:10,trailing:10) {
+                LazyVStack(alignment:.leading,spacing:0) {
+                    ForEach(filtered) { item in
+                        let isCurrent = item.chapterIndex == chapterIndex
+                        let isHover = hoveredTOCItemID == item.id && !isCurrent
+                        Button {
+                            let targetID = item.fragment.map { "ac-c\(item.chapterIndex)-\($0)" } ?? "ac-ch-\(item.chapterIndex)"
+                            chapterIndex = item.chapterIndex
+                            jumpSignal = (jumpSignal.id + 1, targetID, nil, nil)
+                        } label: {
+                            HStack(alignment:.center,spacing:8) {
+                                if isCurrent {
+                                    Text("■")
+                                        .font(ACFont.tech(8))
+                                        .foregroundStyle(Self.inkOnPink)
+                                } else {
+                                    Rectangle()
+                                        .fill(isHover ? Color.acPink : Color.ink.opacity(0.32))
+                                        .frame(width:item.depth == 0 ? 8 : 5,height:1.2)
+                                }
+                                Text(item.title)
+                                    .font(item.depth == 0 ? .editorial(13.5,weight:isCurrent ? .bold : .medium) : .editorial(12.5,weight:isCurrent ? .bold : .regular))
+                                    .foregroundStyle(isCurrent ? Self.inkOnPink : (isHover ? Color.canvas : Color.ink.opacity(item.depth == 0 ? 0.90 : 0.74)))
+                                    .lineSpacing(3)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
+                                Spacer(minLength:4)
+                            }
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                            .padding(.leading,10 + CGFloat(min(3,item.depth)) * 12)
+                            .padding(.trailing,10)
+                            .padding(.vertical,8)
+                            .background {
+                                if isCurrent {
+                                    ZStack {
+                                        Color.acPink
+                                        ACWornInkOverlay(seed:0x8831A9E1,opacity:0.10)
+                                    }
+                                } else if isHover {
+                                    Color.ink
+                                }
+                            }
+                            .overlay(alignment:.bottom) {
+                                if !isCurrent && !isHover {
+                                    Rectangle().fill(Color.faint).frame(height:0.75)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .onHover { hoveredTOCItemID = $0 ? item.id : (hoveredTOCItemID == item.id ? nil : hoveredTOCItemID) }
+                    }
+                }
+                .padding(.leading,14)
+                .padding(.trailing,18)
+                .padding(.bottom,16)
+            }
+
+            HStack {
+                ACCropMark(size:8,opacity:0.50)
+                Spacer()
+                Text("EPUB // TOC")
+                    .font(ACFont.tech(9.5,weight:.medium))
+                    .tracking(0.8)
+                    .foregroundStyle(Color.ink.opacity(0.42))
+            }
+            .padding(.leading,14)
+            .padding(.trailing,18)
+            .padding(.vertical,10)
+            .overlay(alignment:.top) {
+                Rectangle().fill(Color.ink.opacity(0.22)).frame(height:1).padding(.leading,14).padding(.trailing,18)
             }
         }
     }

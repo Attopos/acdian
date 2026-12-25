@@ -627,15 +627,112 @@ struct AIProviderLogo: View {
 struct AISummaryOverlay: View {
     @EnvironmentObject var model: AppModel
     @State private var copied = false
+    @State private var closeHovered = false
 
     var body: some View {
+        let rawTitle = model.aiSummaryTitle?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
+        let displayTitle = rawTitle.isEmpty ? model.localized("页面摘要") : rawTitle
         PaletteOverlay(width:620,onClose:{ model.dismissAISummary() }) {
-            HStack(spacing:10) {
-                Image(systemName:"sparkles").font(.system(size:14,weight:.medium)).foregroundStyle(model.accentColor)
-                Text(model.aiSummaryTitle ?? "")
-                    .font(.system(size:15,weight:.semibold,design:.serif))
-                    .lineLimit(1)
+            HStack(alignment:.center,spacing:12) {
+                VStack(alignment:.leading,spacing:3) {
+                    Text("AI // SUMMARY")
+                        .font(ACFont.tech(10.5,weight:.bold))
+                        .tracking(1.5)
+                        .foregroundStyle(Color.canvas.opacity(0.76))
+                    Text(displayTitle)
+                        .font(.editorial(15.5,weight:.bold))
+                        .foregroundStyle(Color.canvas)
+                        .lineLimit(1)
+                }
                 Spacer()
+                Button { model.dismissAISummary() } label: {
+                    Image(systemName:"xmark")
+                        .font(.system(size:10.5,weight:.bold))
+                        .foregroundStyle(Color.canvas)
+                        .frame(width:24,height:24)
+                        .overlay(Rectangle().strokeBorder(Color.canvas.opacity(0.32),lineWidth:1))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(model.localized("收起"))
+            }
+            .padding(.horizontal,18)
+            .padding(.vertical,13)
+            .background {
+                ZStack {
+                    Color.ink
+                    ACWornInkOverlay(seed:0x6D41E2A9,opacity:0.13)
+                }
+            }
+
+            Rectangle().fill(Color.acPink).frame(height:2.5)
+
+            BookScrollView(accent:Color.acPink,inset:12,trailing:4) {
+                VStack(alignment:.leading,spacing:12) {
+                    if model.aiSummaryLoading {
+                        HStack(spacing:10) {
+                            Spacer()
+                            ACCropMark(size:8,opacity:0.55)
+                            Image(systemName:"sparkles")
+                                .font(.system(size:17,weight:.semibold))
+                                .foregroundStyle(Color.acPink)
+                                .symbolEffect(.pulse)
+                            Text("SYNTHESIZING // AI")
+                                .font(ACFont.tech(11,weight:.bold))
+                                .tracking(1.2)
+                                .foregroundStyle(Color.ink.opacity(0.65))
+                            Spacer()
+                        }
+                        .padding(.vertical,28)
+                    } else if let error = model.aiSummaryError {
+                        Text(error)
+                            .font(.system(size:13,weight:.medium))
+                            .foregroundStyle(Color.acPink)
+                            .textSelection(.enabled)
+                            .padding(.leading,12)
+                            .overlay(alignment:.leading) {
+                                Rectangle().fill(Color.acPink).frame(width:2.5)
+                            }
+                    } else if let attributed = try? AttributedString(markdown:model.aiSummaryBody,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) {
+                        Text(attributed)
+                            .font(.system(size:14))
+                            .lineSpacing(6)
+                            .foregroundStyle(Color.ink)
+                            .textSelection(.enabled)
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                    } else {
+                        Text(model.aiSummaryBody)
+                            .font(.system(size:14))
+                            .lineSpacing(6)
+                            .foregroundStyle(Color.ink)
+                            .textSelection(.enabled)
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                    }
+                }
+                .padding(20)
+            }
+            .frame(maxHeight:440)
+            .fixedSize(horizontal:false,vertical:true)
+
+            HStack(spacing:10) {
+                ACCropMark(size:8,opacity:0.48)
+                Text("ESC CLOSE")
+                    .font(ACFont.tech(9.5,weight:.medium))
+                    .tracking(0.6)
+                    .foregroundStyle(Color.ink.opacity(0.45))
+                Spacer()
+                Button { model.dismissAISummary() } label: {
+                    Text(model.localized("收起"))
+                        .font(ACFont.tech(11,weight:.semibold))
+                        .foregroundStyle(closeHovered ? Color.canvas : Color.ink)
+                        .padding(.horizontal,12)
+                        .padding(.vertical,6)
+                        .background(closeHovered ? Color.ink : Color.clear)
+                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.80),lineWidth:1.2))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { closeHovered = $0 }
                 if !model.aiSummaryBody.isEmpty {
                     Button {
                         NSPasteboard.general.clearContents()
@@ -643,59 +740,33 @@ struct AISummaryOverlay: View {
                         copied = true
                         DispatchQueue.main.asyncAfter(deadline:.now() + 1.5) { copied = false }
                     } label: {
-                        Image(systemName:copied ? "checkmark" : "doc.on.doc")
-                            .font(.system(size:12,weight:.semibold))
-                            .foregroundStyle(copied ? model.accentColor : .secondary)
-                            .contentTransition(.symbolEffect(.replace))
-                            .frame(width:28,height:24)
-                            .background(Color.wash,in:Capsule())
+                        HStack(spacing:6) {
+                            Image(systemName:copied ? "checkmark" : "doc.on.doc")
+                                .font(.system(size:11,weight:.bold))
+                                .contentTransition(.symbolEffect(.replace))
+                            Text(model.localized(copied ? "已复制" : "复制"))
+                                .font(ACFont.tech(11,weight:.bold))
+                        }
+                        .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063))
+                        .padding(.horizontal,14)
+                        .padding(.vertical,6.5)
+                        .background {
+                            ZStack {
+                                ACChamferedShape(chamfer:7).fill(Color.acPink)
+                                ACWornInkOverlay(seed:0x39B1D204,opacity:0.10)
+                                    .clipShape(ACChamferedShape(chamfer:7))
+                            }
+                        }
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
-                Button { model.dismissAISummary() } label: {
-                    Image(systemName:"xmark").font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary)
-                        .frame(width:24,height:24).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
             }
-            .padding(.horizontal,18).frame(height:50)
-
-            Rectangle().fill(Color.faint).frame(height:1)
-
-            BookScrollView(accent:model.accentColor,inset:12,trailing:4) {
-                VStack(alignment:.leading,spacing:12) {
-                    if model.aiSummaryLoading {
-                        HStack {
-                            Spacer()
-                            Image(systemName:"sparkles")
-                                .font(.system(size:22,weight:.light))
-                                .foregroundStyle(model.accentColor)
-                                .symbolEffect(.pulse)
-                                .padding(.vertical,28)
-                            Spacer()
-                        }
-                    } else if let error = model.aiSummaryError {
-                        Text(error).font(.system(size:13)).foregroundStyle(model.accentColor).textSelection(.enabled)
-                    } else if let attributed = try? AttributedString(markdown:model.aiSummaryBody,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) {
-                        Text(attributed)
-                            .font(.system(size:14))
-                            .lineSpacing(6)
-                            .foregroundStyle(.primary)
-                            .textSelection(.enabled)
-                            .frame(maxWidth:.infinity,alignment:.leading)
-                    } else {
-                        Text(model.aiSummaryBody)
-                            .font(.system(size:14))
-                            .lineSpacing(6)
-                            .foregroundStyle(.primary)
-                            .textSelection(.enabled)
-                            .frame(maxWidth:.infinity,alignment:.leading)
-                    }
-                }
-                .padding(20)
+            .padding(.horizontal,18)
+            .padding(.vertical,11)
+            .overlay(alignment:.top) {
+                Rectangle().fill(Color.ink.opacity(0.22)).frame(height:1)
             }
-            .frame(maxHeight:460)
-            .fixedSize(horizontal:false,vertical:true)
         }
     }
 }

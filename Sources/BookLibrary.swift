@@ -1682,7 +1682,6 @@ struct BookLibraryButton: View {
 
 struct BookLibraryPage: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.colorScheme) private var scheme
     @State private var books: [BookItem] = []
     @State private var progressByBookID: [String:BookReadingProgress] = [:]
     @State private var searchText = ""
@@ -1707,21 +1706,30 @@ struct BookLibraryPage: View {
             BookScrollView(accent:accent,inset:20,trailing:6) {
                 VStack(alignment:.leading,spacing:0) {
                     headerBar(accent:accent)
-                        .padding(.bottom,28)
+                        .padding(.bottom,30)
 
                     if let root {
                         if filteredBooks.isEmpty && !books.isEmpty {
-                            VStack(spacing:10) {
-                                Image(systemName:"magnifyingglass").font(.system(size:28,weight:.ultraLight)).foregroundStyle(.tertiary)
-                                Text(model.localized("没有匹配的书籍")).font(.editorial(14)).foregroundStyle(.secondary)
+                            VStack(spacing:12) {
+                                HStack(spacing:8) {
+                                    ACCropMark(size:8,opacity:0.45)
+                                    ACKnockoutStamp(text:"00 MATCH",accent:false,size:10)
+                                    ACCropMark(size:8,opacity:0.45)
+                                }
+                                Text(model.localized("没有匹配的书籍"))
+                                    .font(.editorial(14,weight:.medium))
+                                    .foregroundStyle(Color.ink.opacity(0.68))
                             }
                             .frame(maxWidth:.infinity)
-                            .padding(.vertical,96)
+                            .padding(.vertical,64)
+                            .background(Color.canvas)
+                            .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
+                            .padding(.vertical,32)
                         } else {
                             let rows = shelfRows(from:filteredBooks,perRow:perRow)
                             let needExtraAddRow = searchText.isEmpty && !rows.isEmpty && (rows.last?.count ?? 0) >= perRow
                             let shelfCount = max(1,rows.count + (needExtraAddRow ? 1 : 0))
-                            VStack(spacing:38) {
+                            VStack(spacing:40) {
                                 ForEach(0..<shelfCount,id:\.self) { rowIndex in
                                     let rowBooks = rowIndex < rows.count ? rows[rowIndex] : []
                                     let showAddSlot = rowIndex == shelfCount - 1 && rowBooks.count < perRow && searchText.isEmpty
@@ -1747,16 +1755,16 @@ struct BookLibraryPage: View {
                     }
                 }
                 .frame(width:contentWidth,alignment:.leading)
-                .padding(.top,42)
+                .padding(.top,44)
                 .frame(maxWidth:.infinity,alignment:.center)
             }
         }
         .background(PaperSurface())
         .overlay {
             if dropTargeted {
-                RoundedRectangle(cornerRadius:14,style:.continuous)
-                    .strokeBorder(model.accentColor.opacity(0.65),style:StrokeStyle(lineWidth:2,dash:[8,6]))
-                    .background(model.accentColor.opacity(0.04),in:RoundedRectangle(cornerRadius:14,style:.continuous))
+                Rectangle()
+                    .strokeBorder(Color.acPink,style:StrokeStyle(lineWidth:2,dash:[8,6]))
+                    .background(Color.acPink.opacity(0.05))
                     .padding(16)
                     .allowsHitTesting(false)
             }
@@ -1786,20 +1794,27 @@ struct BookLibraryPage: View {
     }
 
     private func headerBar(accent: Color) -> some View {
-        HStack(alignment:.firstTextBaseline,spacing:12) {
-            Text(model.localized("书库"))
-                .font(.editorial(32,weight:.semibold))
-                .foregroundStyle(Color.ink)
-            if !books.isEmpty {
-                Text(books.count == 1 ? model.localized("1 册") : model.localized("%@ 册",model.language.number(books.count)))
-                    .font(.editorial(13.5))
-                    .foregroundStyle(.secondary)
+        VStack(alignment:.leading,spacing:14) {
+            HStack(spacing:8) {
+                ACCropMark(size:9,opacity:0.55)
+                Text("LIBRARY // READING STACK")
+                    .font(ACFont.tech(10.5,weight:.semibold))
+                    .tracking(1.3)
+                    .foregroundStyle(Color.ink.opacity(0.54))
+                Spacer()
+                ACKnockoutStamp(text:String(format:"%02d VOLS",books.count),accent:false,size:10)
             }
-            Spacer()
-        }
-        .padding(.bottom,14)
-        .overlay(alignment:.bottom) {
-            Rectangle().fill(Color.faint).frame(height:1)
+            HStack(alignment:.bottom,spacing:16) {
+                Text(model.localized("书库"))
+                    .font(.editorial(44,weight:.bold))
+                    .tracking(-1.2)
+                    .foregroundStyle(Color.ink)
+                Spacer(minLength:12)
+                AddBookTicketButton(helpText:model.localized("放一本书")) {
+                    model.pickBooksForLibrary()
+                }
+            }
+            ACDoubleRule()
         }
     }
 
@@ -1839,9 +1854,52 @@ struct BookLibraryPage: View {
     }
 }
 
+private struct AddBookTicketButton: View {
+    let helpText: String
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action:action) {
+            HStack(spacing:0) {
+                Text("+")
+                    .font(ACFont.tech(13,weight:.bold))
+                    .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063))
+                    .padding(.leading,14)
+                    .padding(.trailing,8)
+                ACPerforation(axis:.vertical,color:Color(red:0.067,green:0.063,blue:0.063),opacity:0.45)
+                    .padding(.vertical,5)
+                Text("ADD BOOK")
+                    .font(ACFont.tech(11,weight:.bold))
+                    .tracking(1.1)
+                    .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063))
+                    .padding(.horizontal,12)
+            }
+            .frame(height:36)
+            .background {
+                ZStack {
+                    ACChamferedShape(chamfer:9).fill(Color.acPink)
+                    ACWornInkOverlay(seed:0x58B2E411,opacity:0.13)
+                        .clipShape(ACChamferedShape(chamfer:9))
+                }
+            }
+            .background {
+                ACChamferedShape(chamfer:9)
+                    .fill(Color.ink)
+                    .offset(x:hovered ? 4 : 2.5,y:hovered ? 4 : 2.5)
+            }
+            .offset(x:hovered ? -1.5 : 0,y:hovered ? -1.5 : 0)
+            .animation(ACMotion.gentle,value:hovered)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .help(helpText)
+    }
+}
+
 private struct BookshelfRow: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.colorScheme) private var scheme
     let books: [BookItem]
     let progressByBookID: [String:BookReadingProgress]
     let perRow: Int
@@ -1877,7 +1935,8 @@ private struct BookshelfRow: View {
                 }
             }
             .padding(.horizontal,32)
-            .frame(minHeight:206,alignment:.bottom)
+            .padding(.bottom,6)
+            .frame(minHeight:208,alignment:.bottom)
             .zIndex(2)
 
             shelfPlank
@@ -1902,87 +1961,81 @@ private struct BookshelfRow: View {
                     }
                 }
                 .padding(.horizontal,32)
-                .padding(.top,12)
+                .padding(.top,11)
             }
         }
     }
 
     private var shelfPlank: some View {
-        VStack(spacing:0) {
-            LinearGradient(
-                colors:scheme == .dark
-                    ? [Color(red:0.20,green:0.18,blue:0.16),Color(red:0.15,green:0.135,blue:0.12)]
-                    : [Color(red:0.935,green:0.910,blue:0.862),Color(red:0.892,green:0.860,blue:0.802)],
-                startPoint:.top,
-                endPoint:.bottom
-            )
-            .frame(height:9)
-            .overlay(alignment:.top) {
+        HStack(alignment:.center,spacing:8) {
+            ACCropMark(size:7,opacity:0.45)
+            VStack(spacing:2.5) {
                 Rectangle()
-                    .fill(scheme == .dark ? Color.white.opacity(0.08) : Color.white.opacity(0.70))
-                    .frame(height:1)
+                    .fill(Color.ink.opacity(0.88))
+                    .frame(height:2)
+                Rectangle()
+                    .fill(Color.ink.opacity(0.35))
+                    .frame(height:0.75)
             }
-
-            LinearGradient(
-                colors:scheme == .dark
-                    ? [Color(red:0.13,green:0.115,blue:0.10),Color(red:0.10,green:0.09,blue:0.08)]
-                    : [Color(red:0.855,green:0.818,blue:0.754),Color(red:0.815,green:0.774,blue:0.706)],
-                startPoint:.top,
-                endPoint:.bottom
-            )
-            .frame(height:11)
-            .clipShape(RoundedRectangle(cornerRadius:2.5,style:.continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius:2.5,style:.continuous)
-                    .strokeBorder(scheme == .dark ? Color.black.opacity(0.45) : Color.black.opacity(0.08),lineWidth:0.6)
-            )
-            .shadow(color:.black.opacity(scheme == .dark ? 0.55 : 0.16),radius:10,y:6)
-
-            LinearGradient(
-                colors:[
-                    Color.black.opacity(scheme == .dark ? 0.28 : 0.07),
-                    Color.clear
-                ],
-                startPoint:.top,
-                endPoint:.bottom
-            )
-            .frame(height:12)
-            .padding(.horizontal,6)
+            ACCropMark(size:7,opacity:0.45)
         }
     }
 }
 
 private struct AddBookSlot: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.colorScheme) private var scheme
     let accent: Color
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action:action) {
-            VStack(spacing:8) {
-                Image(systemName:"plus")
-                    .font(.system(size:18,weight:.light))
-                    .foregroundStyle(hovering ? accent : .secondary)
-                Text(model.localized("放一本书"))
-                    .font(.editorial(12))
-                    .foregroundStyle(hovering ? accent : .secondary)
+            VStack(spacing:10) {
+                if hovering {
+                    ACKnockoutStamp(text:"++",accent:true,size:14)
+                } else {
+                    Text("++")
+                        .font(ACFont.tech(20,weight:.bold))
+                        .foregroundStyle(Color.ink.opacity(0.45))
+                }
+                VStack(spacing:3) {
+                    Text("ADD VOLUME")
+                        .font(ACFont.tech(10,weight:.bold))
+                        .tracking(1.1)
+                        .foregroundStyle(hovering ? Color.canvas : Color.ink.opacity(0.64))
+                    Text(model.localized("放一本书"))
+                        .font(.editorial(11.5,weight:.medium))
+                        .foregroundStyle(hovering ? Color.canvas.opacity(0.72) : Color.ink.opacity(0.42))
+                }
             }
             .frame(width:136,height:196)
-            .background(
-                RoundedRectangle(cornerRadius:5,style:.continuous)
-                    .fill(hovering ? accent.opacity(0.05) : Color.wash.opacity(scheme == .dark ? 0.35 : 0.5))
-            )
+            .background {
+                if hovering {
+                    ZStack {
+                        Color.ink
+                        ACWornInkOverlay(seed:0x41B9E205,opacity:0.12)
+                    }
+                } else {
+                    Color.clear
+                }
+            }
             .overlay(
-                RoundedRectangle(cornerRadius:5,style:.continuous)
+                Rectangle()
                     .strokeBorder(
-                        hovering ? accent.opacity(0.55) : Color.faint,
-                        style:StrokeStyle(lineWidth:1.2,dash:[5,4])
+                        hovering ? Color.ink : Color.ink.opacity(0.35),
+                        style:hovering ? StrokeStyle(lineWidth:1.5) : StrokeStyle(lineWidth:1.2,dash:[5,4])
                     )
             )
-            .offset(y:hovering ? -3 : 0)
-            .animation(ACMotion.overlay,value:hovering)
+            .background {
+                if hovering {
+                    Rectangle()
+                        .fill(Color.acPink)
+                        .offset(x:3.5,y:3.5)
+                }
+            }
+            .offset(x:hovering ? -1.5 : 0,y:hovering ? -1.5 : 0)
+            .animation(ACMotion.gentle,value:hovering)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -2003,7 +2056,7 @@ private struct BookShelfCaption: View {
             guard let progress else { return 0 }
             return Int((progress.overallFraction * 100).rounded())
         }()
-        return VStack(alignment:.leading,spacing:2.5) {
+        return VStack(alignment:.leading,spacing:4) {
             if editing {
                 TextField("",text:$draft)
                     .textFieldStyle(.plain)
@@ -2011,8 +2064,8 @@ private struct BookShelfCaption: View {
                     .foregroundStyle(Color.ink)
                     .padding(.horizontal,5)
                     .padding(.vertical,2)
-                    .background(Color.wash,in:RoundedRectangle(cornerRadius:5,style:.continuous))
-                    .overlay(RoundedRectangle(cornerRadius:5,style:.continuous).strokeBorder(accent.opacity(0.55),lineWidth:1))
+                    .background(Color.canvas)
+                    .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
                     .focused($focused)
                     .onSubmit { commit() }
                     .onExitCommand { cancel() }
@@ -2032,17 +2085,19 @@ private struct BookShelfCaption: View {
                         DispatchQueue.main.async { focused = true }
                     }
             }
-            HStack(spacing:6) {
-                if !book.author.isEmpty {
-                    Text(book.author)
-                        .font(.system(size:11))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                if pct > 0 {
-                    Text("\(pct)%")
-                        .font(.system(size:10.5).monospacedDigit())
-                        .foregroundStyle(accent.opacity(0.9))
+            if !book.author.isEmpty || pct > 0 {
+                HStack(alignment:.center,spacing:6) {
+                    if !book.author.isEmpty {
+                        Text(book.author)
+                            .font(ACFont.tech(10))
+                            .foregroundStyle(Color.ink.opacity(0.55))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    if pct > 0 {
+                        ACKnockoutStamp(text:"\(pct)%",accent:true,size:9)
+                            .fixedSize()
+                    }
                 }
             }
         }
@@ -2065,7 +2120,6 @@ private struct BookShelfCaption: View {
 
 private struct BookShelfVolume: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.colorScheme) private var scheme
     let book: BookItem
     let progress: BookReadingProgress?
     let accent: Color
@@ -2081,81 +2135,49 @@ private struct BookShelfVolume: View {
     var body: some View {
         Button(action:onOpen) {
             ZStack(alignment:.bottom) {
-                Ellipse()
-                    .fill(Color.black.opacity(scheme == .dark ? 0.60 : 0.22))
-                    .frame(width:coverWidth - 10,height:8)
-                    .blur(radius:hovering ? 5 : 2.5)
-                    .offset(y:3)
-
-                ZStack(alignment:.bottom) {
-                    Group {
-                        if let img = cover ?? BookCovers.cached(for:book.bookID,fallbackRelativePath:book.relativePath) {
-                            Image(nsImage:img)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width:coverWidth,height:coverHeight)
-                                .clipped()
-                        } else {
-                            fallbackCover
-                        }
-                    }
-                    .overlay(alignment:.leading) {
-                        LinearGradient(
-                            colors:[
-                                Color.black.opacity(0.24),
-                                Color.white.opacity(0.18),
-                                Color.black.opacity(0.08),
-                                Color.clear
-                            ],
-                            startPoint:.leading,
-                            endPoint:.trailing
-                        )
-                        .frame(width:13)
-                    }
-                    .overlay(alignment:.trailing) {
-                        Rectangle()
-                            .fill(Color.white.opacity(scheme == .dark ? 0.14 : 0.45))
-                            .frame(width:2)
-                    }
-                    .overlay(alignment:.topTrailing) {
-                        if hovering {
-                            Text(book.ext.uppercased())
-                                .font(.system(size:9,weight:.semibold))
-                                .tracking(0.5)
-                                .foregroundStyle(.white)
-                                .padding(.horizontal,6)
-                                .padding(.vertical,2.5)
-                                .background(Color.black.opacity(0.55),in:Capsule())
-                                .padding(7)
-                                .transition(.opacity)
-                        }
-                    }
-                    if let progress, progress.overallFraction > 0.005 {
-                        GeometryReader { geo in
-                            ZStack(alignment:.leading) {
-                                Rectangle().fill(Color.black.opacity(0.32))
-                                Rectangle().fill(accent).frame(width:geo.size.width * progress.overallFraction)
-                            }
-                        }
-                        .frame(height:3)
+                Group {
+                    if let img = cover ?? BookCovers.cached(for:book.bookID,fallbackRelativePath:book.relativePath) {
+                        Image(nsImage:img)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width:coverWidth,height:coverHeight)
+                            .clipped()
+                    } else {
+                        fallbackCover
                     }
                 }
-                .frame(width:coverWidth,height:coverHeight)
-                .clipShape(RoundedRectangle(cornerRadius:4,style:.continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius:4,style:.continuous)
-                        .strokeBorder(scheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.11),lineWidth:0.8)
-                )
-                .shadow(
-                    color:.black.opacity(hovering ? (scheme == .dark ? 0.60 : 0.28) : (scheme == .dark ? 0.42 : 0.16)),
-                    radius:hovering ? 16 : 6,
-                    x:hovering ? 2 : 1,
-                    y:hovering ? 10 : 3
-                )
-                .scaleEffect(hovering ? 1.035 : 1,anchor:.bottom)
-                .offset(y:hovering ? -6 : 0)
-                .animation(ACMotion.overlay,value:hovering)
+                .overlay(alignment:.topTrailing) {
+                    if hovering {
+                        ACKnockoutStamp(text:book.ext.uppercased(),accent:false,size:9)
+                            .padding(6)
+                            .transition(.opacity)
+                    }
+                }
+                if let progress, progress.overallFraction > 0.005 {
+                    GeometryReader { geo in
+                        ZStack(alignment:.leading) {
+                            Rectangle().fill(Color.ink.opacity(0.30))
+                            Rectangle().fill(Color.acPink).frame(width:geo.size.width * progress.overallFraction)
+                        }
+                    }
+                    .frame(height:2.5)
+                }
             }
+            .frame(width:coverWidth,height:coverHeight)
+            .clipShape(Rectangle())
+            .overlay(
+                Rectangle()
+                    .strokeBorder(hovering ? Color.ink : Color.ink.opacity(0.32),lineWidth:hovering ? 1.5 : 1)
+            )
+            .background {
+                if hovering {
+                    Rectangle()
+                        .fill(Color.acPink)
+                        .offset(x:3.5,y:3.5)
+                }
+            }
+            .offset(x:hovering ? -1.5 : 0,y:hovering ? -1.5 : 0)
+            .animation(ACMotion.gentle,value:hovering)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -2181,33 +2203,35 @@ private struct BookShelfVolume: View {
 
     private var fallbackCover: some View {
         ZStack(alignment:.topLeading) {
-            LinearGradient(
-                colors:scheme == .dark
-                    ? [Color(white:0.18),Color(white:0.13)]
-                    : [Color(red:0.93,green:0.90,blue:0.84),Color(red:0.88,green:0.84,blue:0.77)],
-                startPoint:.topLeading,
-                endPoint:.bottomTrailing
-            )
-            VStack(alignment:.leading,spacing:8) {
-                Text(book.title)
-                    .font(.editorial(14,weight:.semibold))
-                    .foregroundStyle(Color.ink)
-                    .lineLimit(4)
-                if !book.author.isEmpty {
-                    Text(book.author)
-                        .font(.system(size:11))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
+            Color.rail
+            HStack(spacing:0) {
+                Rectangle()
+                    .fill(Color.ink.opacity(0.88))
+                    .frame(width:5)
+                VStack(alignment:.leading,spacing:8) {
+                    HStack {
+                        Spacer()
+                        ACCropMark(size:7,opacity:0.42)
+                    }
+                    Text(book.title)
+                        .font(.editorial(14,weight:.bold))
+                        .foregroundStyle(Color.ink)
+                        .lineLimit(4)
+                    if !book.author.isEmpty {
+                        Text(book.author)
+                            .font(ACFont.tech(10))
+                            .foregroundStyle(Color.ink.opacity(0.58))
+                            .lineLimit(2)
+                    }
+                    Spacer()
+                    Rectangle()
+                        .fill(Color.ink.opacity(0.24))
+                        .frame(height:1)
+                    ACKnockoutStamp(text:book.ext.uppercased(),accent:false,size:9)
                 }
-                Spacer()
-                Text(book.ext.uppercased())
-                    .font(.system(size:9.5,weight:.medium))
-                    .tracking(1.0)
-                    .foregroundStyle(.tertiary)
+                .padding(.horizontal,11)
+                .padding(.vertical,12)
             }
-            .padding(.leading,18)
-            .padding(.trailing,12)
-            .padding(.vertical,16)
         }
         .frame(width:coverWidth,height:coverHeight)
     }

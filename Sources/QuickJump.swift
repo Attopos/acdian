@@ -115,11 +115,13 @@ struct PaletteOverlay<Content: View>: View {
 
     var body: some View {
         ZStack(alignment:.top) {
-            Color.black.opacity(appeared ? (scheme == .dark ? 0.45 : 0.16) : 0).ignoresSafeArea().onTapGesture { onClose() }
+            Color.black.opacity(appeared ? (scheme == .dark ? 0.50 : 0.20) : 0).ignoresSafeArea().onTapGesture { onClose() }
             VStack(spacing:0) { content() }
                 .frame(width:width)
-                .background(Color.rail,in:RoundedRectangle(cornerRadius:16,style:.continuous))
-                .overlay(RoundedRectangle(cornerRadius:16,style:.continuous).strokeBorder(model.accentColor,lineWidth:1))
+                .background { PaperSurface() }
+                .clipShape(Rectangle())
+                .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:2))
+                .shadow(color:.black.opacity(scheme == .dark ? 0.56 : 0.24),radius:22,x:6,y:8)
                 .scaleEffect(appeared ? 1 : 0.975,anchor:.top)
                 .opacity(appeared ? 1 : 0)
                 .offset(y:appeared ? 0 : -8)
@@ -145,27 +147,82 @@ struct QuickJumpView: View {
     var body: some View {
         let all = results.titles + results.body
         PaletteOverlay(onClose:close) {
+            HStack(spacing:8) {
+                Text("QUICK JUMP // ⌘K")
+                    .font(ACFont.tech(10.5,weight:.bold))
+                    .tracking(1.4)
+                    .foregroundStyle(Color.canvas)
+                Spacer()
+                ACKnockoutStamp(text:String(format:"%02d",all.count),accent:true,size:10)
+            }
+            .padding(.horizontal,18)
+            .padding(.vertical,10)
+            .background {
+                ZStack {
+                    Color.ink
+                    ACWornInkOverlay(seed:0x5A1C88D3,opacity:0.13)
+                }
+            }
+            Rectangle().fill(Color.acPink).frame(height:2.5)
             field
-            Rectangle().fill(Color.faint).frame(height:1)
+            Rectangle().fill(Color.ink).frame(height:1.5)
             ScrollViewReader { proxy in
-                BookScrollView(accent:model.accentColor,inset:12,trailing:4) {
+                BookScrollView(accent:Color.acPink,inset:12,trailing:4) {
                     VStack(alignment:.leading,spacing:0) {
                         ForEach(Array(results.titles.enumerated()),id:\.element.id) { i,entry in
                             JumpRow(entry:entry,query:text,chain:true,selected:i == selection).id(i).onTapGesture { open(entry,split:false) }
                         }
                         if !results.body.isEmpty {
-                            Text(model.localized("正文提到")).font(.system(size:11,weight:.semibold)).foregroundStyle(Color.secondary.opacity(0.7))
-                                .padding(.horizontal,18).padding(.top,12).padding(.bottom,4)
+                            HStack(spacing:7) {
+                                ACCropMark(size:7,opacity:0.48)
+                                Text(model.localized("正文提到"))
+                                    .font(ACFont.tech(10.5,weight:.bold))
+                                    .tracking(0.8)
+                                    .foregroundStyle(Color.ink.opacity(0.68))
+                                ACKnockoutStamp(text:String(format:"%02d",results.body.count),accent:false,size:9.5)
+                                Spacer(minLength:0)
+                            }
+                            .padding(.horizontal,18)
+                            .padding(.top,10)
+                            .padding(.bottom,6)
+                            .overlay(alignment:.bottom) {
+                                Rectangle().fill(Color.ink.opacity(0.22)).frame(height:0.75)
+                            }
                             ForEach(Array(results.body.enumerated()),id:\.element.id) { i,entry in
                                 let n = results.titles.count + i
                                 JumpRow(entry:entry,query:"",chain:false,selected:n == selection).id(n).onTapGesture { open(entry,split:false) }
                             }
                         }
-                        if all.isEmpty { Text(model.localized("没有找到匹配的文件")).font(.system(size:12)).foregroundStyle(.tertiary).padding(18) }
-                    }.padding(.vertical,6)
+                        if all.isEmpty {
+                            HStack(spacing:8) {
+                                ACCropMark(size:8,opacity:0.42)
+                                Text(model.localized("没有找到匹配的文件"))
+                                    .font(ACFont.tech(11.5,weight:.medium))
+                                    .foregroundStyle(Color.ink.opacity(0.48))
+                            }
+                            .padding(18)
+                        }
+                    }
                 }
-                .frame(maxHeight:520).fixedSize(horizontal:false,vertical:true)
+                .frame(maxHeight:460).fixedSize(horizontal:false,vertical:true)
                 .onChange(of:selection) { _,value in proxy.scrollTo(value) }
+            }
+            HStack(spacing:8) {
+                ACCropMark(size:8,opacity:0.48)
+                Text(model.activeModule != nil ? "↑↓ SELECT · ⏎ OPEN · ⌥⏎ SPLIT · ⇥ SCOPE" : "↑↓ SELECT · ⏎ OPEN · ⌥⏎ SPLIT")
+                    .font(ACFont.tech(9.5,weight:.medium))
+                    .tracking(0.6)
+                    .foregroundStyle(Color.ink.opacity(0.50))
+                Spacer()
+                Text("ESC CLOSE")
+                    .font(ACFont.tech(9.5,weight:.medium))
+                    .tracking(0.6)
+                    .foregroundStyle(Color.ink.opacity(0.42))
+            }
+            .padding(.horizontal,18)
+            .padding(.vertical,9)
+            .overlay(alignment:.top) {
+                Rectangle().fill(Color.ink.opacity(0.22)).frame(height:1)
             }
         }
         .onAppear {
@@ -198,17 +255,24 @@ struct QuickJumpView: View {
     }
     private var field: some View {
         HStack(spacing:10) {
-            Image(systemName:"magnifyingglass").font(.system(size:16)).foregroundStyle(.secondary)
-            TextField(model.localized("跳转到页面"),text:$text).textFieldStyle(.plain).font(.system(size:18)).focused($focused)
+            ACCropMark(size:9,opacity:0.55)
+            Image(systemName:"magnifyingglass")
+                .font(.system(size:14,weight:.semibold))
+                .foregroundStyle(Color.ink.opacity(0.65))
+            TextField(model.localized("跳转到页面"),text:$text)
+                .textFieldStyle(.plain)
+                .font(.editorial(17,weight:.medium))
+                .foregroundStyle(Color.ink)
+                .focused($focused)
                 .onSubmit { openSelected(split:NSEvent.modifierFlags.contains(.option)) }
                 .onExitCommand { close() }
             if let module = model.activeModule {
-                HStack(spacing:6) {
+                HStack(spacing:5) {
                     ScopeChip(title:model.localized("全部模块"),on:everywhere) { everywhere = true }
                     ScopeChip(title:module.name,on:!everywhere) { everywhere = false }
                 }
             }
-        }.padding(.horizontal,18).frame(height:58)
+        }.padding(.horizontal,18).frame(height:52)
     }
     private func scheduleJump(immediate: Bool) {
         jumpTask?.cancel()
@@ -279,13 +343,21 @@ private struct ScopeChip: View {
     let title: String
     let on: Bool
     let action: () -> Void
+    @State private var hovered = false
     var body: some View {
         Button(action:action) {
-            Text(title).font(.system(size:11.5,weight:on ? .semibold : .regular)).lineLimit(1)
-                .foregroundStyle(on ? Color(white:0.09) : Color.secondary)
-                .padding(.horizontal,9).frame(height:24)
-                .background(on ? Color.acPink : Color.wash,in:Capsule())
-        }.buttonStyle(.plain)
+            Text(title)
+                .font(.system(size:11,weight:on ? .bold : .medium))
+                .lineLimit(1)
+                .foregroundStyle(on ? Color(red:0.067,green:0.063,blue:0.063) : (hovered ? Color.ink : Color.ink.opacity(0.68)))
+                .padding(.horizontal,9)
+                .frame(height:24)
+                .background(on ? Color.acPink : (hovered ? Color.wash : Color.clear))
+                .overlay(Rectangle().strokeBorder(on ? Color.acPink : Color.ink.opacity(hovered ? 0.65 : 0.28),lineWidth:1))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
     }
 }
 
@@ -295,15 +367,45 @@ private struct JumpRow: View {
     let query: String
     let chain: Bool
     let selected: Bool
+    @State private var hovered = false
     var body: some View {
         let name = AppModel.editableName(entry)
+        let folder = (entry.relativePath as NSString).deletingLastPathComponent
         let facts = model.linkFacts[entry.relativePath]
-        HStack(alignment:.top,spacing:12) {
-            Image(systemName:FileRow.symbol(ext:entry.ext)).font(.system(size:14)).foregroundStyle(model.accentColor).frame(width:16).padding(.top,2)
-            VStack(alignment:.leading,spacing:7) {
-                Text.highlighted(name,needle:query).font(.system(size:14,weight:chain ? .semibold : .regular)).lineLimit(1)
+        HStack(alignment:.top,spacing:11) {
+            if selected {
+                Rectangle()
+                    .fill(Color.acPink)
+                    .frame(width:5,height:5)
+                    .padding(.top,6)
+            } else {
+                Image(systemName:FileRow.symbol(ext:entry.ext))
+                    .font(.system(size:12.5,weight:.medium))
+                    .foregroundStyle(hovered ? Color.acPink : Color.ink.opacity(0.52))
+                    .frame(width:14)
+                    .padding(.top,2)
+            }
+            VStack(alignment:.leading,spacing:6) {
+                HStack(alignment:.firstTextBaseline,spacing:8) {
+                    Text.highlighted(
+                        name,
+                        needle:query,
+                        opacity:selected ? 0.94 : 0.30,
+                        foreground:selected ? Color(red:0.067,green:0.063,blue:0.063) : nil
+                    )
+                    .font(.editorial(14.5,weight:chain || selected ? .bold : .medium))
+                    .foregroundStyle(selected ? Color.canvas : Color.ink)
+                    .lineLimit(1)
+                    if !folder.isEmpty {
+                        Text(folder)
+                            .font(ACFont.tech(10.5,weight:.regular))
+                            .foregroundStyle(selected ? Color.canvas.opacity(0.65) : Color.ink.opacity(0.44))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
                 if chain, facts?.from != nil || facts?.to != nil {
-                    HStack(spacing:6) {
+                    HStack(spacing:5) {
                         if let from = facts?.from { pill(from,main:false); arrow }
                         pill(name,main:true)
                         if let to = facts?.to { arrow; pill(to,main:false) }
@@ -312,18 +414,42 @@ private struct JumpRow: View {
             }
             Spacer(minLength:0)
         }
-        .padding(.horizontal,18).padding(.vertical,chain ? 10 : 7)
+        .padding(.horizontal,18).padding(.vertical,chain ? 10 : 8)
         .frame(maxWidth:.infinity,alignment:.leading)
-        .background(selected ? model.accentColor.opacity(0.14) : .clear)
+        .background {
+            if selected {
+                ZStack {
+                    Color.ink
+                    ACWornInkOverlay(seed:0x2F41B8A5,opacity:0.09)
+                }
+            } else if hovered {
+                Color.wash
+            }
+        }
+        .overlay(alignment:.bottom) {
+            if !selected {
+                Rectangle().fill(Color.faint).frame(height:0.75)
+            }
+        }
         .contentShape(Rectangle())
+        .onHover { hovered = $0 }
     }
-    private var arrow: some View { Image(systemName:"arrow.right").font(.system(size:10,weight:.semibold)).foregroundStyle(.tertiary) }
+    private var arrow: some View {
+        Image(systemName:"arrow.right")
+            .font(.system(size:9,weight:.bold))
+            .foregroundStyle(selected ? Color.canvas.opacity(0.55) : Color.ink.opacity(0.38))
+    }
     private func pill(_ name: String, main: Bool) -> some View {
         let stripped = AppModel.titleTags(name).title, title = stripped.isEmpty ? name : stripped
-        return Text(title.count > 22 ? title.prefix(21) + "…" : title).font(.system(size:11.5,weight:main ? .semibold : .regular)).lineLimit(1).fixedSize()
-            .foregroundStyle(main ? Color(white:0.09) : Color.secondary)
-            .padding(.horizontal,8).frame(height:22)
-            .background(main ? Color.acPink : Color.wash,in:RoundedRectangle(cornerRadius:6,style:.continuous))
+        return Text(title.count > 22 ? title.prefix(21) + "…" : title)
+            .font(ACFont.tech(10.5,weight:main ? .bold : .regular))
+            .lineLimit(1)
+            .fixedSize()
+            .foregroundStyle(main ? Color(red:0.067,green:0.063,blue:0.063) : (selected ? Color.canvas.opacity(0.84) : Color.ink.opacity(0.72)))
+            .padding(.horizontal,7)
+            .frame(height:20)
+            .background(main ? Color.acPink : (selected ? Color.canvas.opacity(0.14) : Color.wash))
+            .overlay(Rectangle().strokeBorder(main ? Color.acPink : (selected ? Color.canvas.opacity(0.32) : Color.ink.opacity(0.20)),lineWidth:0.75))
     }
 }
 
@@ -345,20 +471,44 @@ struct VaultSearchView: View {
     var body: some View {
         let hasQuery = !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
         GeometryReader { geo in
-            let maxResultsHeight = max(200,min(520,geo.size.height - 170))
+            let maxResultsHeight = max(180,min(480,geo.size.height - 240))
             let showAI = aiLoading || !aiResults.isEmpty || aiError != nil || (!aiSearchedQuery.isEmpty && aiSearchedQuery == text)
             let titleHits = hits.filter(\.titleMatch)
             let bodyHits = hits.filter { !$0.titleMatch }
             let showHeaders = !titleHits.isEmpty && !bodyHits.isEmpty
-            let sectionOverhead = showHeaders ? 73 : 0
-            let aiHeight: CGFloat = !showAI ? 0 : (aiResults.isEmpty ? 78 : CGFloat(aiResults.count) * 58 + 38)
+            let sectionOverhead = showHeaders ? 76 : 0
+            let aiHeight: CGFloat = !showAI ? 0 : (aiResults.isEmpty ? 84 : CGFloat(aiResults.count) * 62 + 40)
             let hitsHeight: CGFloat = hits.isEmpty
-                ? (showAI ? 0 : 54)
-                : CGFloat(hits.count) * 62 + CGFloat(sectionOverhead) + 12
+                ? (showAI ? 0 : 58)
+                : CGFloat(hits.count) * 66 + CGFloat(sectionOverhead) + 12
             PaletteOverlay(onClose:{ model.showingSearch = false }) {
+                HStack(spacing:8) {
+                    Text("ARCHIVE SEARCH // ⌘⇧F")
+                        .font(ACFont.tech(10.5,weight:.bold))
+                        .tracking(1.4)
+                        .foregroundStyle(Color.canvas)
+                    Spacer()
+                    ACKnockoutStamp(text:String(format:"%02d",hits.count + aiResults.count),accent:true,size:10)
+                }
+                .padding(.horizontal,18)
+                .padding(.vertical,10)
+                .background {
+                    ZStack {
+                        Color.ink
+                        ACWornInkOverlay(seed:0x7E32C4B1,opacity:0.13)
+                    }
+                }
+                Rectangle().fill(Color.acPink).frame(height:2.5)
                 HStack(spacing:10) {
-                    Image(systemName:"magnifyingglass").font(.system(size:16)).foregroundStyle(.secondary)
-                    TextField(model.localized("搜索全部页面"),text:$text).textFieldStyle(.plain).font(.system(size:18)).focused($focused)
+                    ACCropMark(size:9,opacity:0.55)
+                    Image(systemName:"magnifyingglass")
+                        .font(.system(size:14,weight:.semibold))
+                        .foregroundStyle(Color.ink.opacity(0.65))
+                    TextField(model.localized("搜索全部页面"),text:$text)
+                        .textFieldStyle(.plain)
+                        .font(.editorial(17,weight:.medium))
+                        .foregroundStyle(Color.ink)
+                        .focused($focused)
                         .onSubmit { openSelected() }
                         .onExitCommand { model.showingSearch = false }
                     Button {
@@ -368,24 +518,39 @@ struct VaultSearchView: View {
                             if aiLoading {
                                 ProgressView().controlSize(.mini)
                             } else {
-                                Image(systemName:"sparkles").font(.system(size:11.5,weight:.semibold))
+                                Image(systemName:"sparkles").font(.system(size:11,weight:.bold))
                             }
-                            Text(model.localized("AI 搜")).font(.system(size:12,weight:.medium))
+                            Text(model.localized("AI 搜")).font(ACFont.tech(11,weight:.bold))
                         }
-                        .foregroundStyle(hasQuery ? model.accentColor : .secondary)
-                        .padding(.horizontal,9)
-                        .padding(.vertical,5)
-                        .background(hasQuery ? model.accentColor.opacity(0.12) : Color.wash,in:Capsule())
-                        .contentShape(Capsule())
+                        .foregroundStyle(hasQuery ? Color(red:0.067,green:0.063,blue:0.063) : Color.ink.opacity(0.38))
+                        .padding(.horizontal,11)
+                        .padding(.vertical,5.5)
+                        .background {
+                            if hasQuery {
+                                ZStack {
+                                    ACChamferedShape(chamfer:6).fill(Color.acPink)
+                                    ACWornInkOverlay(seed:0x19C2A74F,opacity:0.10)
+                                        .clipShape(ACChamferedShape(chamfer:6))
+                                }
+                            } else {
+                                Rectangle().fill(Color.wash)
+                            }
+                        }
+                        .overlay {
+                            if !hasQuery {
+                                Rectangle().strokeBorder(Color.ink.opacity(0.20),lineWidth:1)
+                            }
+                        }
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .disabled(!hasQuery || aiLoading)
                     .help(model.localized("让 AI 按语义检索资料库"))
-                }.padding(.horizontal,18).frame(height:58)
+                }.padding(.horizontal,18).frame(height:52)
                 if hasQuery {
-                    Rectangle().fill(Color.faint).frame(height:1)
+                    Rectangle().fill(Color.ink).frame(height:1.5)
                     ScrollViewReader { proxy in
-                        BookScrollView(accent:model.accentColor,inset:12,trailing:4) {
+                        BookScrollView(accent:Color.acPink,inset:12,trailing:4) {
                             LazyVStack(alignment:.leading,spacing:0) {
                                 if showAI {
                                     aiSearchSection
@@ -393,12 +558,18 @@ struct VaultSearchView: View {
                                 if hits.isEmpty {
                                     if aiResults.isEmpty && !aiLoading && aiError == nil && aiSearchedQuery != text {
                                         HStack(spacing:10) {
-                                            Text(model.localized("没有找到匹配的文件")).font(.system(size:12)).foregroundStyle(.tertiary)
+                                            ACCropMark(size:8,opacity:0.42)
+                                            Text(model.localized("没有找到匹配的文件"))
+                                                .font(ACFont.tech(11.5,weight:.medium))
+                                                .foregroundStyle(Color.ink.opacity(0.48))
                                             Spacer(minLength:0)
                                             Button { runAISearch() } label: {
                                                 Label(model.localized("用 AI 帮我搜"),systemImage:"sparkles")
-                                                    .font(.system(size:12,weight:.medium))
-                                                    .foregroundStyle(model.accentColor)
+                                                    .font(ACFont.tech(11,weight:.bold))
+                                                    .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063))
+                                                    .padding(.horizontal,10)
+                                                    .padding(.vertical,5)
+                                                    .background(ACChamferedShape(chamfer:6).fill(Color.acPink))
                                             }
                                             .buttonStyle(.plain)
                                         }
@@ -407,36 +578,53 @@ struct VaultSearchView: View {
                                 } else {
                                     if !titleHits.isEmpty {
                                         if showHeaders {
-                                            SearchSectionHeader(title:model.localized("标题匹配"),count:titleHits.count,icon:"doc.text.fill",tint:model.accentColor,prominent:true)
+                                            SearchSectionHeader(title:model.localized("标题匹配"),count:titleHits.count,icon:"doc.text.fill",tint:Color.acPink,prominent:true)
                                         }
                                         ForEach(Array(titleHits.enumerated()),id:\.element.id) { i,hit in
-                                            SearchHitRow(hit:hit,query:settledQuery,selected:i == selection,accent:model.accentColor)
+                                            SearchHitRow(hit:hit,query:settledQuery,selected:i == selection,accent:Color.acPink)
                                                 .equatable()
                                                 .id(i)
                                                 .onTapGesture { model.openHit(hit.entry,text:text) }
                                         }
                                     }
                                     if showHeaders {
-                                        Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,18).padding(.vertical,6)
+                                        Rectangle().fill(Color.ink.opacity(0.28)).frame(height:1)
                                     }
                                     if !bodyHits.isEmpty {
                                         if showHeaders {
-                                            SearchSectionHeader(title:model.localized("正文提到"),count:bodyHits.count,icon:"text.alignleft",tint:.secondary,prominent:false)
+                                            SearchSectionHeader(title:model.localized("正文提到"),count:bodyHits.count,icon:"text.alignleft",tint:Color.ink,prominent:false)
                                         }
                                         ForEach(Array(bodyHits.enumerated()),id:\.element.id) { i,hit in
                                             let idx = titleHits.count + i
-                                            SearchHitRow(hit:hit,query:settledQuery,selected:idx == selection,accent:model.accentColor)
+                                            SearchHitRow(hit:hit,query:settledQuery,selected:idx == selection,accent:Color.acPink)
                                                 .equatable()
                                                 .id(idx)
                                                 .onTapGesture { model.openHit(hit.entry,text:text) }
                                         }
                                     }
                                 }
-                            }.padding(.vertical,6)
+                            }
                         }
                         .frame(height:min(aiHeight + hitsHeight,maxResultsHeight))
                         .onChange(of:selection) { _,value in proxy.scrollTo(value) }
                     }
+                }
+                HStack(spacing:8) {
+                    ACCropMark(size:8,opacity:0.48)
+                    Text("↑↓ SELECT · ⏎ OPEN")
+                        .font(ACFont.tech(9.5,weight:.medium))
+                        .tracking(0.6)
+                        .foregroundStyle(Color.ink.opacity(0.50))
+                    Spacer()
+                    Text("ESC CLOSE")
+                        .font(ACFont.tech(9.5,weight:.medium))
+                        .tracking(0.6)
+                        .foregroundStyle(Color.ink.opacity(0.42))
+                }
+                .padding(.horizontal,18)
+                .padding(.vertical,9)
+                .overlay(alignment:.top) {
+                    Rectangle().fill(Color.ink.opacity(0.22)).frame(height:1)
                 }
             }
         }
@@ -531,36 +719,37 @@ struct VaultSearchView: View {
                 title:model.localized("AI 语义匹配"),
                 count:aiResults.count,
                 icon:"sparkles",
-                tint:model.accentColor,
+                tint:Color.acPink,
                 prominent:true
             )
             if aiLoading {
                 HStack(spacing:8) {
                     ProgressView().controlSize(.small)
-                    Text(model.localized("正在结合上下文检索…")).font(.system(size:12)).foregroundStyle(.secondary)
+                    Text(model.localized("正在结合上下文检索…"))
+                        .font(ACFont.tech(11.5,weight:.medium))
+                        .foregroundStyle(Color.ink.opacity(0.65))
                 }
                 .padding(.horizontal,18).padding(.vertical,10)
             } else if let aiError {
                 Text(aiError)
-                    .font(.system(size:12))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal,18).padding(.vertical,8)
+                    .font(ACFont.tech(11.5,weight:.medium))
+                    .foregroundStyle(Color.acPink)
+                    .padding(.horizontal,18).padding(.vertical,9)
             } else if aiResults.isEmpty {
                 Text(model.localized("AI 未找到足够相关的笔记"))
-                    .font(.system(size:12))
-                    .foregroundStyle(.tertiary)
-                    .padding(.horizontal,18).padding(.vertical,8)
+                    .font(ACFont.tech(11.5,weight:.medium))
+                    .foregroundStyle(Color.ink.opacity(0.48))
+                    .padding(.horizontal,18).padding(.vertical,9)
             } else {
                 ForEach(aiResults) { item in
-                    AISearchResultRow(result:item,accent:model.accentColor)
+                    AISearchResultRow(result:item,accent:Color.acPink)
                         .onTapGesture { model.openHit(item.entry,text:text) }
                 }
             }
             if !hits.isEmpty {
-                Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,18).padding(.top,6)
+                Rectangle().fill(Color.ink.opacity(0.28)).frame(height:1)
             }
         }
-        .padding(.bottom,hits.isEmpty ? 8 : 0)
     }
 
     private func runAISearch() {
@@ -713,25 +902,57 @@ private struct AISearchResultRow: View {
     var body: some View {
         let name = AppModel.editableName(result.entry)
         let folder = (result.entry.relativePath as NSString).deletingLastPathComponent
-        HStack(alignment:.top,spacing:12) {
-            Image(systemName:"sparkles")
-                .font(.system(size:12.5,weight:.medium))
-                .foregroundStyle(accent)
-                .frame(width:16).padding(.top,2)
+        HStack(alignment:.top,spacing:11) {
+            if hovered {
+                Rectangle()
+                    .fill(Color.acPink)
+                    .frame(width:5,height:5)
+                    .padding(.top,6)
+            } else {
+                Image(systemName:"sparkles")
+                    .font(.system(size:12,weight:.semibold))
+                    .foregroundStyle(Color.acPink)
+                    .frame(width:14)
+                    .padding(.top,2)
+            }
             VStack(alignment:.leading,spacing:3) {
-                HStack(spacing:8) {
-                    Text(name).font(.system(size:14,weight:.semibold)).foregroundStyle(.primary).lineLimit(1)
-                    Text(folder).font(.system(size:11)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
+                HStack(alignment:.firstTextBaseline,spacing:8) {
+                    Text(name)
+                        .font(.editorial(14.5,weight:.bold))
+                        .foregroundStyle(hovered ? Color.canvas : Color.ink)
+                        .lineLimit(1)
+                    if !folder.isEmpty {
+                        Text(folder)
+                            .font(ACFont.tech(10.5,weight:.regular))
+                            .foregroundStyle(hovered ? Color.canvas.opacity(0.65) : Color.ink.opacity(0.44))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
                 }
                 if !result.reason.isEmpty {
-                    Text(result.reason).font(.system(size:12)).foregroundStyle(.secondary).lineLimit(2)
+                    Text(result.reason)
+                        .font(.system(size:12))
+                        .foregroundStyle(hovered ? Color.canvas.opacity(0.82) : Color.ink.opacity(0.68))
+                        .lineLimit(2)
                 }
             }
             Spacer(minLength:0)
         }
-        .padding(.horizontal,18).padding(.vertical,8)
+        .padding(.horizontal,18).padding(.vertical,9)
         .frame(maxWidth:.infinity,alignment:.leading)
-        .background(hovered ? accent.opacity(0.10) : .clear)
+        .background {
+            if hovered {
+                ZStack {
+                    Color.ink
+                    ACWornInkOverlay(seed:0x41B9D3E2,opacity:0.09)
+                }
+            }
+        }
+        .overlay(alignment:.bottom) {
+            if !hovered {
+                Rectangle().fill(Color.faint).frame(height:0.75)
+            }
+        }
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
     }
@@ -744,16 +965,22 @@ private struct SearchSectionHeader: View {
     let tint: Color
     let prominent: Bool
     var body: some View {
-        HStack(spacing:6) {
-            Image(systemName:icon).font(.system(size:10.5,weight:.semibold)).foregroundStyle(prominent ? tint : .secondary)
-            Text(title).font(.system(size:11,weight:.semibold)).foregroundStyle(prominent ? tint : .secondary)
-            Text("\(count)").font(.system(size:10,weight:.semibold).monospacedDigit())
-                .foregroundStyle(prominent ? tint : .secondary)
-                .padding(.horizontal,6).padding(.vertical,1.5)
-                .background(prominent ? tint.opacity(0.14) : Color.wash,in:Capsule())
+        HStack(spacing:7) {
+            ACCropMark(size:7,opacity:0.48)
+            Image(systemName:icon)
+                .font(.system(size:10,weight:.bold))
+                .foregroundStyle(prominent ? Color.acPink : Color.ink.opacity(0.55))
+            Text(title)
+                .font(ACFont.tech(10.5,weight:.bold))
+                .tracking(0.8)
+                .foregroundStyle(Color.ink.opacity(prominent ? 0.90 : 0.65))
+            ACKnockoutStamp(text:String(format:"%02d",count),accent:prominent,size:9.5)
             Spacer(minLength:0)
         }
-        .padding(.horizontal,18).padding(.top,8).padding(.bottom,4)
+        .padding(.horizontal,18).padding(.top,9).padding(.bottom,6)
+        .overlay(alignment:.bottom) {
+            Rectangle().fill(Color.ink.opacity(0.22)).frame(height:0.75)
+        }
     }
 }
 
@@ -762,47 +989,90 @@ private struct SearchHitRow: View, Equatable {
     let query: String
     let selected: Bool
     let accent: Color
+    @State private var hovered = false
     static func == (lhs: SearchHitRow, rhs: SearchHitRow) -> Bool {
         lhs.hit == rhs.hit && lhs.query == rhs.query && lhs.selected == rhs.selected
     }
     var body: some View {
         let name = AppModel.editableName(hit.entry), folder = (hit.entry.relativePath as NSString).deletingLastPathComponent
         let isTitle = hit.titleMatch
-        HStack(alignment:.top,spacing:12) {
-            Image(systemName:isTitle ? "doc.text.fill" : "text.alignleft")
-                .font(.system(size:isTitle ? 14 : 13))
-                .foregroundStyle(isTitle ? accent : .secondary)
-                .frame(width:16).padding(.top,2)
-            VStack(alignment:.leading,spacing:3) {
-                HStack(spacing:8) {
+        HStack(alignment:.top,spacing:11) {
+            if selected {
+                Rectangle()
+                    .fill(Color.acPink)
+                    .frame(width:5,height:5)
+                    .padding(.top,6)
+            } else {
+                Image(systemName:isTitle ? "doc.text.fill" : "text.alignleft")
+                    .font(.system(size:isTitle ? 12.5 : 12,weight:.medium))
+                    .foregroundStyle(isTitle ? Color.acPink : Color.ink.opacity(0.50))
+                    .frame(width:14).padding(.top,2)
+            }
+            VStack(alignment:.leading,spacing:3.5) {
+                HStack(alignment:.firstTextBaseline,spacing:8) {
                     if isTitle {
-                        Text.highlighted(name,needle:query,opacity:0.34).font(.system(size:14.5,weight:.semibold)).lineLimit(1)
+                        Text.highlighted(
+                            name,
+                            needle:query,
+                            opacity:selected ? 0.94 : 0.34,
+                            foreground:selected ? Color(red:0.067,green:0.063,blue:0.063) : nil
+                        )
+                        .font(.editorial(14.5,weight:.bold))
+                        .foregroundStyle(selected ? Color.canvas : Color.ink)
+                        .lineLimit(1)
                     } else {
-                        Text(name).font(.system(size:13.5,weight:.medium)).foregroundStyle(.primary.opacity(0.84)).lineLimit(1)
+                        Text(name)
+                            .font(.editorial(13.5,weight:selected ? .bold : .medium))
+                            .foregroundStyle(selected ? Color.canvas : Color.ink.opacity(0.88))
+                            .lineLimit(1)
                     }
-                    Text(folder).font(.system(size:11)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
+                    if !folder.isEmpty {
+                        Text(folder)
+                            .font(ACFont.tech(10.5,weight:.regular))
+                            .foregroundStyle(selected ? Color.canvas.opacity(0.65) : Color.ink.opacity(0.44))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
                 }
                 if !hit.snippet.isEmpty {
-                    Text.highlighted(hit.snippet,needle:query,opacity:isTitle ? 0.22 : 0.30)
-                        .font(.system(size:12))
-                        .foregroundStyle(Color.secondary.opacity(isTitle ? 0.85 : 1))
-                        .lineLimit(2)
+                    Text.highlighted(
+                        hit.snippet,
+                        needle:query,
+                        opacity:selected ? 0.92 : (isTitle ? 0.24 : 0.32),
+                        foreground:selected ? Color(red:0.067,green:0.063,blue:0.063) : nil
+                    )
+                    .font(.system(size:12))
+                    .foregroundStyle(selected ? Color.canvas.opacity(0.80) : Color.ink.opacity(isTitle ? 0.62 : 0.72))
+                    .lineLimit(2)
                 }
             }
             Spacer(minLength:0)
         }
-        .padding(.horizontal,18).padding(.vertical,isTitle ? 9 : 8)
+        .padding(.horizontal,18).padding(.vertical,isTitle ? 10 : 8.5)
         .frame(maxWidth:.infinity,alignment:.leading)
-        .background(selected ? accent.opacity(0.14) : .clear)
+        .background {
+            if selected {
+                ZStack {
+                    Color.ink
+                    ACWornInkOverlay(seed:0x63A2E91C,opacity:0.09)
+                }
+            } else if hovered {
+                Color.wash
+            }
+        }
         .overlay(alignment:.leading) {
-            if isTitle {
-                RoundedRectangle(cornerRadius:1.5)
-                    .fill(accent.opacity(selected ? 0.9 : 0.45))
-                    .frame(width:3)
-                    .padding(.vertical,7)
-                    .padding(.leading,6)
+            if isTitle && !selected {
+                Rectangle()
+                    .fill(Color.acPink.opacity(hovered ? 0.95 : 0.55))
+                    .frame(width:2.5)
+            }
+        }
+        .overlay(alignment:.bottom) {
+            if !selected {
+                Rectangle().fill(Color.faint).frame(height:0.75)
             }
         }
         .contentShape(Rectangle())
+        .onHover { hovered = $0 }
     }
 }

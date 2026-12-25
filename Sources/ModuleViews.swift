@@ -935,6 +935,7 @@ struct AttachmentsView: View {
     @State private var addedDates: [String:Date] = [:]
     @State private var counted = false
     @State private var confirmingClean = false
+    @State private var cleanHovering = false
     private let columns = [GridItem(.adaptive(minimum:150,maximum:190),spacing:16,alignment:.top)]
     private nonisolated static func addedDate(of file: VaultEntry) -> Date {
         let vals = try? file.url.resourceValues(forKeys:[.addedToDirectoryDateKey,.creationDateKey,.contentModificationDateKey])
@@ -974,11 +975,33 @@ struct AttachmentsView: View {
         }
         let accent = ModuleStyle.accentColor(module.color)
         BookScrollView(accent:accent,inset:22,trailing:6) {
-            VStack(alignment:.leading,spacing:18) {
-                HStack(alignment:.firstTextBaseline,spacing:12) {
-                    Text(module.name).font(.editorial(32,weight:.bold)).tracking(-0.3)
-                    Text(ByteCountFormatter.string(fromByteCount:totalBytes,countStyle:.file)).font(.editorial(13)).foregroundStyle(.secondary)
-                    Spacer()
+            VStack(alignment:.leading,spacing:22) {
+                VStack(alignment:.leading,spacing:14) {
+                    HStack(spacing:8) {
+                        ACCropMark(size:9,opacity:0.55)
+                        Text("ARCHIVE // ATTACHMENTS")
+                            .font(ACFont.tech(10.5,weight:.semibold))
+                            .tracking(1.3)
+                            .foregroundStyle(Color.ink.opacity(0.54))
+                        Spacer()
+                        ACKnockoutStamp(
+                            text:ByteCountFormatter.string(fromByteCount:totalBytes,countStyle:.file).uppercased(),
+                            accent:false,
+                            size:10
+                        )
+                    }
+                    HStack(alignment:.lastTextBaseline,spacing:14) {
+                        Text(module.name)
+                            .font(.editorial(44,weight:.bold))
+                            .tracking(-1.2)
+                            .foregroundStyle(Color.ink)
+                        Spacer()
+                        Text(String(format:"%02d ITEMS",shown.count))
+                            .font(ACFont.tech(10.5,weight:.bold))
+                            .tracking(1.4)
+                            .foregroundStyle(Color.ink.opacity(0.42))
+                    }
+                    ACDoubleRule()
                 }
                 HStack(spacing:12) {
                     SettingsSegments(options:Filter.allCases,selection:filter,title:{ title($0) },choose:{ filter = $0 },accent:accent).frame(maxWidth:360)
@@ -987,16 +1010,34 @@ struct AttachmentsView: View {
                         Button {
                             confirmingClean = true
                         } label: {
-                            HStack(spacing:5) {
-                                Image(systemName:"trash").font(.system(size:11,weight:.medium))
-                                Text("\(model.localized("清除未使用")) (\(unusedFiles.count))").font(.system(size:11.5,weight:.medium))
+                            HStack(spacing:6) {
+                                Image(systemName:"trash")
+                                    .font(.system(size:10.5,weight:.bold))
+                                Text("\(model.localized("清除未使用")) (\(unusedFiles.count))")
+                                    .font(ACFont.tech(11,weight:.bold))
+                                    .tracking(0.5)
                             }
-                            .foregroundStyle(Color.acPink)
-                            .padding(.horizontal,11).padding(.vertical,6)
-                            .background(Color.acPink.opacity(0.11),in:Capsule())
-                            .overlay(Capsule().strokeBorder(Color.acPink.opacity(0.24),lineWidth:0.8))
+                            .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063))
+                            .padding(.horizontal,14)
+                            .padding(.vertical,8)
+                            .background {
+                                ZStack {
+                                    ACChamferedShape(chamfer:8).fill(Color.acPink)
+                                    ACWornInkOverlay(seed:0x89D1A237,opacity:0.13)
+                                        .clipShape(ACChamferedShape(chamfer:8))
+                                }
+                            }
+                            .background {
+                                ACChamferedShape(chamfer:8)
+                                    .fill(Color.ink)
+                                    .offset(x:cleanHovering ? 3.5 : 2,y:cleanHovering ? 3.5 : 2)
+                            }
+                            .offset(x:cleanHovering ? -1.5 : 0,y:cleanHovering ? -1.5 : 0)
+                            .animation(ACMotion.gentle,value:cleanHovering)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .onHover { cleanHovering = $0 }
                     }
                 }
                 LazyVGrid(columns:columns,spacing:18) {
@@ -1005,7 +1046,21 @@ struct AttachmentsView: View {
                     }
                 }
                 .padding(.top,4)
-                if shown.isEmpty { Text(model.localized("没有找到匹配的文件")).font(.system(size:12)).foregroundStyle(.tertiary).frame(maxWidth:.infinity).padding(.top,40) }
+                if shown.isEmpty {
+                    VStack(spacing:10) {
+                        ACKnockoutStamp(text:"00 ITEMS",accent:false,size:10)
+                        Text(model.localized("没有找到匹配的文件"))
+                            .font(ACFont.tech(11.5,weight:.medium))
+                            .foregroundStyle(Color.ink.opacity(0.52))
+                    }
+                    .frame(maxWidth:.infinity)
+                    .padding(.vertical,44)
+                    .overlay(
+                        Rectangle()
+                            .strokeBorder(Color.ink.opacity(0.24),style:StrokeStyle(lineWidth:1,dash:[4,4]))
+                    )
+                    .padding(.top,16)
+                }
             }
             .padding(.horizontal,48)
             .padding(.vertical,44)
@@ -1091,51 +1146,121 @@ struct AttachmentCard: View {
     }
 
     var body: some View {
-        VStack(alignment:.leading,spacing:7) {
+        let unused = counted && !protected && pages.isEmpty
+        VStack(alignment:.leading,spacing:0) {
             Button { model.open(file) } label: {
-                Color.wash.frame(height:118).frame(maxWidth:.infinity)
-                .overlay {
-                    if let thumbnail { Image(nsImage:thumbnail).resizable().scaledToFill() }
-                    else { Image(systemName:MediaKinds.videos.contains(file.ext) ? "film" : "photo").font(.system(size:24,weight:.light)).foregroundStyle(.tertiary) }
-                }
-                .overlay { if MediaKinds.videos.contains(file.ext) { Image(systemName:"play.circle.fill").font(.system(size:26)).foregroundStyle(.white.opacity(0.9)).shadow(radius:3) } }
-                .overlay(alignment:.topTrailing) {
-                    if counted && !protected && pages.isEmpty {
-                        Circle()
-                            .fill(model.accentColor)
-                            .frame(width:6.5,height:6.5)
-                            .padding(6)
-                            .help(model.localized("未被引用"))
+                Color.wash
+                    .frame(maxWidth:.infinity)
+                    .aspectRatio(1,contentMode:.fit)
+                    .overlay {
+                        if let thumbnail {
+                            Image(nsImage:thumbnail).resizable().scaledToFill()
+                        } else {
+                            Image(systemName:MediaKinds.videos.contains(file.ext) ? "film" : "photo")
+                                .font(.system(size:22,weight:.light))
+                                .foregroundStyle(Color.ink.opacity(0.28))
+                        }
                     }
-                }
-                .clipped()
-                .clipShape(RoundedRectangle(cornerRadius:9,style:.continuous))
-                .overlay(RoundedRectangle(cornerRadius:9,style:.continuous).strokeBorder(hovering ? model.accentColor.opacity(0.7) : Color.faint))
+                    .overlay {
+                        if MediaKinds.videos.contains(file.ext) {
+                            Image(systemName:"play.fill")
+                                .font(.system(size:12,weight:.bold))
+                                .foregroundStyle(Color.canvas)
+                                .frame(width:28,height:28)
+                                .background(Color.ink)
+                                .overlay(Rectangle().strokeBorder(Color.acPink,lineWidth:1.5))
+                        }
+                    }
+                    .overlay(alignment:.topTrailing) {
+                        if unused {
+                            ACKnockoutStamp(text:"UNUSED",accent:true,size:8.5)
+                                .padding(6)
+                                .help(model.localized("未被引用"))
+                        }
+                    }
+                    .clipped()
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
-            if renaming {
-                TextField("",text:$draftName)
-                    .textFieldStyle(.plain)
-                    .font(.system(size:11,weight:.medium))
-                    .padding(.horizontal,5).padding(.vertical,2)
-                    .background(Color.wash,in:RoundedRectangle(cornerRadius:4,style:.continuous))
-                    .overlay(RoundedRectangle(cornerRadius:4,style:.continuous).strokeBorder(model.accentColor.opacity(0.7),lineWidth:1))
-                    .focused($nameFocused)
-                    .onSubmit { commitRename() }
-                    .onExitCommand { renaming = false }
-                    .onChange(of:nameFocused) { _, focused in if !focused { commitRename() } }
-            } else {
-                Text(file.name)
-                    .font(.system(size:11,weight:.medium))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .frame(maxWidth:.infinity,alignment:.leading)
-                    .contentShape(Rectangle())
-                    .onTapGesture(count:2) { beginRename() }
-                    .onTapGesture(count:1) { model.open(file) }
+            Rectangle()
+                .fill(hovering ? Color.ink : Color.ink.opacity(0.20))
+                .frame(height:1)
+
+            VStack(alignment:.leading,spacing:4) {
+                if renaming {
+                    TextField("",text:$draftName)
+                        .textFieldStyle(.plain)
+                        .font(ACFont.tech(10.5,weight:.medium))
+                        .foregroundStyle(Color.ink)
+                        .padding(.horizontal,5)
+                        .padding(.vertical,2)
+                        .background(Color.wash)
+                        .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
+                        .focused($nameFocused)
+                        .onSubmit { commitRename() }
+                        .onExitCommand { renaming = false }
+                        .onChange(of:nameFocused) { _, focused in if !focused { commitRename() } }
+                } else {
+                    Text(file.name)
+                        .font(ACFont.tech(10.5,weight:.semibold))
+                        .foregroundStyle(Color.ink)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth:.infinity,alignment:.leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture(count:2) { beginRename() }
+                        .onTapGesture(count:1) { model.open(file) }
+                }
+                HStack(spacing:4) {
+                    Text(file.ext.uppercased())
+                        .font(ACFont.tech(9,weight:.bold))
+                        .foregroundStyle(Color.ink.opacity(0.62))
+                    Text("·")
+                        .font(ACFont.tech(9))
+                        .foregroundStyle(Color.ink.opacity(0.32))
+                    Text(ByteCountFormatter.string(fromByteCount:Int64(file.size),countStyle:.file))
+                        .font(ACFont.tech(9))
+                        .foregroundStyle(Color.ink.opacity(0.48))
+                        .lineLimit(1)
+                    Spacer(minLength:4)
+                    if counted {
+                        if !pages.isEmpty {
+                            Text(String(format:"%02d REF",pages.count))
+                                .font(ACFont.tech(9,weight:.bold))
+                                .foregroundStyle(Color.ink.opacity(0.74))
+                                .fixedSize()
+                        } else if protected {
+                            Text("SYS")
+                                .font(ACFont.tech(9,weight:.bold))
+                                .foregroundStyle(Color.ink.opacity(0.42))
+                                .fixedSize()
+                        } else {
+                            Text("00 REF")
+                                .font(ACFont.tech(9,weight:.bold))
+                                .foregroundStyle(Color.acPink)
+                                .fixedSize()
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal,8)
+            .padding(.vertical,7)
+        }
+        .background(Color.canvas)
+        .overlay(
+            Rectangle()
+                .strokeBorder(hovering ? Color.ink : Color.ink.opacity(0.24),lineWidth:hovering ? 1.5 : 1)
+        )
+        .background {
+            if hovering {
+                Rectangle()
+                    .fill(Color.acPink)
+                    .offset(x:3,y:3)
             }
         }
+        .offset(x:hovering ? -1.5 : 0,y:hovering ? -1.5 : 0)
+        .animation(ACMotion.gentle,value:hovering)
         .contentShape(Rectangle())
         .help(file.relativePath)
         .onHover { hovering = $0 }
