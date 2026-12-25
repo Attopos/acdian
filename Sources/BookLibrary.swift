@@ -1894,7 +1894,7 @@ private struct AddBookTicketButton: View {
             .animation(ACMotion.gentle,value:hovered)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ACStampPressStyle(depth:2))
         .onHover { hovered = $0 }
         .help(helpText)
     }
@@ -1918,10 +1918,12 @@ private struct BookshelfRow: View {
         VStack(spacing:0) {
             ZStack(alignment:.top) {
                 hangingWire
-                    .padding(.top,10)
                     .zIndex(1)
                 HStack(alignment:.top,spacing:0) {
                     ForEach(0..<perRow,id:\.self) { idx in
+                        let tRaw: CGFloat = perRow > 1 ? CGFloat(idx) / CGFloat(perRow - 1) : 0.5
+                        let t = 0.10 + 0.80 * tRaw
+                        let sagOffset = 12.0 * t * (1.0 - t)
                         if idx > 0 { Spacer(minLength:26) }
                         if idx < books.count {
                             let book = books[idx]
@@ -1943,9 +1945,11 @@ private struct BookshelfRow: View {
                                     onRename:{ newTitle in onRename(book,newTitle) }
                                 )
                             }
+                            .padding(.top,sagOffset)
                             .id(book.id)
                         } else if idx == books.count && showAddSlot {
                             AddBookSlot(accent:accent,action:onAdd)
+                                .padding(.top,sagOffset)
                         } else {
                             Color.clear.frame(width:142,height:1)
                         }
@@ -1958,23 +1962,39 @@ private struct BookshelfRow: View {
     }
 
     private var hangingWire: some View {
-        HStack(alignment:.center,spacing:6) {
+        HStack(alignment:.top,spacing:6) {
             ACCropMark(size:8,opacity:0.52)
-            Rectangle()
-                .fill(Color.ink.opacity(0.85))
-                .frame(width:4,height:4)
             ZStack {
-                Rectangle()
-                    .fill(Color.black.opacity(0.10))
-                    .frame(height:1)
-                    .offset(y:2)
-                Rectangle()
-                    .fill(Color.ink.opacity(0.74))
-                    .frame(height:1.25)
+                Circle()
+                    .fill(Color.ink.opacity(0.88))
+                    .frame(width:5,height:5)
+                Circle()
+                    .fill(Color.canvas)
+                    .frame(width:1.5,height:1.5)
             }
-            Rectangle()
-                .fill(Color.ink.opacity(0.85))
-                .frame(width:4,height:4)
+            .padding(.top,1.5)
+            Canvas { ctx, size in
+                let y0: CGFloat = 4
+                let ctrlY: CGFloat = y0 + 6.0
+                var shadowPath = Path()
+                shadowPath.move(to:CGPoint(x:0,y:y0 + 2.5))
+                shadowPath.addQuadCurve(to:CGPoint(x:size.width,y:y0 + 2.5),control:CGPoint(x:size.width / 2,y:ctrlY + 2.5))
+                ctx.stroke(shadowPath,with:.color(Color.black.opacity(0.10)),lineWidth:1)
+                var wirePath = Path()
+                wirePath.move(to:CGPoint(x:0,y:y0))
+                wirePath.addQuadCurve(to:CGPoint(x:size.width,y:y0),control:CGPoint(x:size.width / 2,y:ctrlY))
+                ctx.stroke(wirePath,with:.color(Color.ink.opacity(0.78)),lineWidth:1.3)
+            }
+            .frame(height:14)
+            ZStack {
+                Circle()
+                    .fill(Color.ink.opacity(0.88))
+                    .frame(width:5,height:5)
+                Circle()
+                    .fill(Color.canvas)
+                    .frame(width:1.5,height:1.5)
+            }
+            .padding(.top,1.5)
             ACCropMark(size:8,opacity:0.52)
         }
     }
@@ -2090,9 +2110,8 @@ private struct AddBookSlot: View {
                     if hovering {
                         ACKnockoutStamp(text:"++",accent:true,size:14)
                     } else {
-                        Text("++")
-                            .font(ACFont.tech(20,weight:.bold))
-                            .foregroundStyle(Color.ink.opacity(0.42))
+                        ACSpotIllustration(kind:.emptyLibrary,height:86)
+                            .padding(.horizontal,8)
                     }
                     VStack(spacing:3) {
                         Text("HANG POSTER")
@@ -2128,10 +2147,10 @@ private struct AddBookSlot: View {
                 .scaleEffect(hovering ? 1.02 : 1,anchor:.top)
                 PosterBinderClip(accented:hovering)
             }
-            .animation(.spring(response:0.34,dampingFraction:0.74),value:hovering)
+            .animation(ACPaperMotion.posterPendulum,value:hovering)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ACStampPressStyle(depth:1.5))
         .onHover { hovering = $0 }
     }
 }
@@ -2315,14 +2334,15 @@ private struct BookShelfVolume: View {
                 )
                 .padding(.top,14)
                 .rotationEffect(.degrees(hovering ? 0 : restAngle),anchor:.top)
+                .rotation3DEffect(.degrees(hovering ? -6.0 : 0),axis:(x:1,y:0,z:0),anchor:.top,perspective:0.45)
                 .scaleEffect(hovering ? 1.035 : 1,anchor:.top)
 
                 PosterBinderClip(accented:hovering)
             }
-            .animation(.spring(response:0.34,dampingFraction:0.72),value:hovering)
+            .animation(ACPaperMotion.posterPendulum,value:hovering)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ACStampPressStyle(depth:1.5))
         .onHover { hovering = $0 }
         .contextMenu {
             Button(action:onOpen) { Label(model.localized("打开阅读"),systemImage:"book.pages") }

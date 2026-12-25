@@ -239,17 +239,21 @@ struct ModuleTile: View {
                 Rectangle()
                     .strokeBorder(hovering || isActive ? Color.ink : Color.ink.opacity(0.28),lineWidth:hovering || isActive ? 1.5 : 1)
             )
+            .overlay(alignment:.bottomTrailing) {
+                ACDogEarCorner(size:13,curled:hovering,accentFlip:true)
+            }
+            .acStackedSheet(layers:1,step:3)
             .background {
                 if hovering {
                     Rectangle()
                         .fill(Color.acPink)
-                        .offset(x:4,y:4)
+                        .offset(x:5.5,y:5.5)
                 }
             }
             .offset(x:hovering ? -1.5 : 0,y:hovering ? -1.5 : 0)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).help(module.folder)
+        .buttonStyle(ACStampPressStyle(depth:2)).help(module.folder)
         .onHover { hover in withAnimation(ACMotion.gentle) { hovering = hover } }
         .contextMenu {
             Button { model.enterModule(module.id) } label: { Label(model.localized("打开"),systemImage:"arrow.up.forward.app") }
@@ -795,51 +799,91 @@ struct ContinueReadingRow: View {
     @State private var hovered = false
 
     var body: some View {
+        let ticketWidth: CGFloat = 290
+        let ticketHeight: CGFloat = 44
+        let splitRatio: CGFloat = 0.66
+        let splitX = (ticketWidth * splitRatio).rounded()
+        let resolvedRatio = splitX / ticketWidth
+        let pad: CGFloat = 6
+        let boxW = ticketWidth + pad * 2
+        let boxH = ticketHeight + pad * 2
+        let ticketShape = ACScallopedTicketShape(cornerNotch:4,splitNotch:4.5,splitRatio:resolvedRatio)
+        let anchorX = (pad + splitX) / boxW
+        let anchorY = (pad + ticketHeight) / boxH
         Button(action:action) {
-            HStack(spacing:0) {
-                VStack(alignment:.leading,spacing:1) {
-                    Text("RESUME")
-                        .font(ACFont.tech(8.5,weight:.bold))
-                        .tracking(1.2)
-                    Text("↗")
-                        .font(ACFont.tech(11,weight:.bold))
+            ZStack(alignment:.topLeading) {
+                ZStack(alignment:.leading) {
+                    ticketShape
+                        .fill(Color.ink)
+                        .offset(x:2,y:2)
+                    ticketShape
+                        .fill(Color.canvas)
+                    ticketShape
+                        .stroke(Color.ink,lineWidth:1.2)
+                    VStack(alignment:.leading,spacing:1.5) {
+                        Text(model.localized("继续阅读"))
+                            .font(ACFont.tech(9,weight:.semibold))
+                            .tracking(0.6)
+                            .foregroundStyle(Color.ink.opacity(0.56))
+                        Text(title)
+                            .font(.editorial(13,weight:.bold))
+                            .foregroundStyle(Color.ink)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    .padding(.leading,13)
+                    .padding(.trailing,10)
+                    .frame(width:splitX,height:ticketHeight,alignment:.leading)
+                    .frame(maxWidth:195,alignment:.leading)
                 }
-                .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063))
-                .padding(.leading,15)
-                .padding(.trailing,9)
-                ACPerforation(axis:.vertical,color:Color(red:0.067,green:0.063,blue:0.063),opacity:0.45)
-                    .padding(.vertical,5)
-                VStack(alignment:.leading,spacing:1) {
-                    Text(model.localized("继续阅读"))
-                        .font(ACFont.tech(9,weight:.semibold))
-                        .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063).opacity(0.70))
-                    Text(title)
-                        .font(.editorial(13,weight:.bold))
-                        .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                .frame(width:ticketWidth,height:ticketHeight)
+                .padding(pad)
+                .frame(width:boxW,height:boxH)
+                .mask {
+                    Path(CGRect(x:0,y:0,width:pad + splitX,height:boxH))
                 }
-                .padding(.horizontal,11)
-                .frame(maxWidth:220,alignment:.leading)
-            }
-            .frame(height:42)
-            .background {
-                ZStack {
-                    ACChamferedShape(chamfer:11).fill(Color.acPink)
+                .offset(x:-pad,y:-pad)
+
+                ZStack(alignment:.leading) {
+                    ticketShape
+                        .fill(Color.ink)
+                        .offset(x:hovered ? 3 : 2,y:hovered ? 3 : 2)
+                    ticketShape
+                        .fill(Color.acPink)
                     ACWornInkOverlay(seed:0x62E91C45,opacity:0.13)
-                        .clipShape(ACChamferedShape(chamfer:11))
+                        .clipShape(ticketShape)
+                    ticketShape
+                        .stroke(Color.ink,lineWidth:1.2)
+                    HStack(spacing:4) {
+                        Text("RESUME")
+                            .font(ACFont.tech(10,weight:.bold))
+                            .tracking(0.9)
+                        Text("↗")
+                            .font(ACFont.tech(11,weight:.bold))
+                    }
+                    .foregroundStyle(ACPalette.pureCarbon)
+                    .frame(width:ticketWidth - splitX,height:ticketHeight)
+                    .offset(x:splitX)
                 }
+                .frame(width:ticketWidth,height:ticketHeight)
+                .padding(pad)
+                .frame(width:boxW,height:boxH)
+                .mask {
+                    Path(CGRect(x:pad + splitX,y:0,width:ticketWidth - splitX + pad,height:boxH))
+                }
+                .rotationEffect(.degrees(hovered ? -2 : 0),anchor:UnitPoint(x:anchorX,y:anchorY))
+                .offset(x:-pad + (hovered ? 3.5 : 0),y:-pad + (hovered ? -1 : 0))
+                .animation(ACPaperMotion.ticketTug,value:hovered)
+
+                ACPerforation(axis:.vertical,color:Color.ink,opacity:0.46)
+                    .frame(width:2,height:ticketHeight - 10)
+                    .offset(x:splitX - 1,y:5)
+                    .zIndex(2)
             }
-            .background {
-                ACChamferedShape(chamfer:11)
-                    .fill(Color.ink)
-                    .offset(x:hovered ? 4 : 2.5,y:hovered ? 4 : 2.5)
-            }
-            .offset(x:hovered ? -1.5 : 0,y:hovered ? -1.5 : 0)
-            .animation(ACMotion.gentle,value:hovered)
+            .frame(width:ticketWidth,height:ticketHeight,alignment:.topLeading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ACStampPressStyle(depth:2))
         .onHover { hovered = $0 }
     }
 }
@@ -1313,6 +1357,20 @@ struct VideoPane: NSViewRepresentable {
     static func dismantleNSView(_ view: AVPlayerView, coordinator: ()) { view.player?.pause(); view.player = nil }
 }
 
+private struct DrumRollModifier: ViewModifier {
+    let degrees: Double
+    let scale: CGFloat
+    let offsetX: CGFloat
+    let opacity: Double
+    func body(content: Content) -> some View {
+        content
+            .rotationEffect(.degrees(degrees),anchor:.leading)
+            .scaleEffect(scale,anchor:.leading)
+            .offset(x:offsetX)
+            .opacity(opacity)
+    }
+}
+
 struct ModuleDrawerOverlay: View {
     @EnvironmentObject var model: AppModel
     @State private var open = false
@@ -1474,6 +1532,7 @@ struct ModuleDrawerOverlay: View {
                                     module:mod,
                                     index:globalIndex,
                                     seed:stableSeed(mod.id),
+                                    rowHeight:stepY,
                                     active:isActive,
                                     hovered:isHover
                                 ) {
@@ -1503,13 +1562,19 @@ struct ModuleDrawerOverlay: View {
                             syncHover()
                         }
                         .transition(.asymmetric(
-                            insertion:.opacity.combined(with:.scale(scale:0.90,anchor:.leading)).combined(with:.offset(x:-28)),
-                            removal:.opacity.combined(with:.scale(scale:0.94,anchor:.leading)).combined(with:.offset(x:-20))
+                            insertion:.modifier(
+                                active:DrumRollModifier(degrees:-10,scale:0.88,offsetX:-30,opacity:0),
+                                identity:DrumRollModifier(degrees:0,scale:1,offsetX:0,opacity:1)
+                            ),
+                            removal:.modifier(
+                                active:DrumRollModifier(degrees:-6,scale:0.92,offsetX:-20,opacity:0),
+                                identity:DrumRollModifier(degrees:0,scale:1,offsetX:0,opacity:1)
+                            )
                         ))
                     }
                 }
                 .frame(maxHeight:.infinity,alignment:.leading)
-                .animation(ACMotion.overlay,value:open)
+                .animation(ACPaperMotion.flapUnfold,value:open)
                 .onChange(of:model.activeOverlay != nil || model.editingStickers) { _, blocked in
                     if blocked && open {
                         closeImmediately()
@@ -1531,7 +1596,9 @@ struct ModuleDrawerOverlay: View {
         if hoverEdge || hoverPanel {
             guard model.activeOverlay == nil && !model.editingStickers else { return }
             cancelClose()
-            if !open { withAnimation(ACMotion.overlay) { open = true } }
+            if !open {
+                withAnimation(ACPaperMotion.flapUnfold) { open = true }
+            }
         } else {
             scheduleClose()
         }
@@ -1546,7 +1613,7 @@ struct ModuleDrawerOverlay: View {
         cancelClose()
         let task = DispatchWorkItem {
             guard !hoverEdge && !hoverPanel else { return }
-            withAnimation(ACMotion.overlay) {
+            withAnimation(ACPaperMotion.flapUnfold) {
                 open = false
                 hoveredID = nil
             }
@@ -1559,9 +1626,50 @@ struct ModuleDrawerOverlay: View {
         cancelClose()
         hoverEdge = false
         hoverPanel = false
-        withAnimation(ACMotion.gentle) {
+        withAnimation(ACPaperMotion.flapUnfold) {
             open = false
             hoveredID = nil
+        }
+    }
+}
+
+private struct PressDialNeedle: View, Animatable {
+    let radius: CGFloat
+    let inset: CGFloat
+    var angle: Double
+
+    var animatableData: Double {
+        get { angle }
+        set { angle = newValue }
+    }
+
+    var body: some View {
+        Canvas { ctx, size in
+            let cx = -inset
+            let cy = size.height / 2
+            let innerR = max(radius * 0.66,inset + 132)
+            let tipR = radius - 20
+            let cosA = cos(angle)
+            let sinA = sin(angle)
+            let p0 = CGPoint(x:cx + cosA * innerR,y:cy + sinA * innerR)
+            let p1 = CGPoint(x:cx + cosA * tipR,y:cy + sinA * tipR)
+            let px = -sinA
+            let py = cosA
+            let baseHalf: CGFloat = 3.0
+            let tipHalf: CGFloat = 0.75
+            var needle = Path()
+            needle.move(to:CGPoint(x:p0.x + px * baseHalf,y:p0.y + py * baseHalf))
+            needle.addLine(to:CGPoint(x:p1.x + px * tipHalf,y:p1.y + py * tipHalf))
+            needle.addLine(to:CGPoint(x:p1.x - px * tipHalf,y:p1.y - py * tipHalf))
+            needle.addLine(to:CGPoint(x:p0.x - px * baseHalf,y:p0.y - py * baseHalf))
+            needle.closeSubpath()
+            ctx.fill(needle,with:.color(Color.acPink))
+            ctx.stroke(needle,with:.color(Color.ink),style:StrokeStyle(lineWidth:1.3,lineJoin:.miter))
+            let bossRect = CGRect(x:p0.x - 5,y:p0.y - 5,width:10,height:10)
+            ctx.fill(Path(ellipseIn:bossRect),with:.color(Color.acPink))
+            ctx.stroke(Path(ellipseIn:bossRect),with:.color(Color.ink),lineWidth:1.6)
+            let rivetRect = CGRect(x:p0.x - 1.5,y:p0.y - 1.5,width:3,height:3)
+            ctx.fill(Path(ellipseIn:rivetRect),with:.color(Color.canvas))
         }
     }
 }
@@ -1570,37 +1678,37 @@ private struct PressDialScaleCanvas: View {
     let radius: CGFloat
     let inset: CGFloat
     let pointerAngle: Double?
+    @State private var lastAngle: Double = 0
 
     var body: some View {
-        Canvas { ctx, size in
-            let cx = -inset
-            let cy = size.height / 2
-            let outerR = radius - 9
-            for deg in stride(from:-66,through:66,by:3) {
-                let rad = Double(deg) * .pi / 180.0
-                let major = deg % 15 == 0
-                let tickLen: CGFloat = major ? 10 : 4.5
-                let r1 = outerR
-                let r0 = outerR - tickLen
-                var tick = Path()
-                tick.move(to:CGPoint(x:cx + cos(rad) * r0,y:cy + sin(rad) * r0))
-                tick.addLine(to:CGPoint(x:cx + cos(rad) * r1,y:cy + sin(rad) * r1))
-                ctx.stroke(tick,with:.color(Color.ink.opacity(major ? 0.52 : 0.24)),lineWidth:major ? 1.15 : 0.75)
+        ZStack {
+            Canvas { ctx, size in
+                let cx = -inset
+                let cy = size.height / 2
+                let outerR = radius - 9
+                for deg in stride(from:-66,through:66,by:3) {
+                    let rad = Double(deg) * .pi / 180.0
+                    let major = deg % 15 == 0
+                    let tickLen: CGFloat = major ? 10 : 4.5
+                    let r1 = outerR
+                    let r0 = outerR - tickLen
+                    var tick = Path()
+                    tick.move(to:CGPoint(x:cx + cos(rad) * r0,y:cy + sin(rad) * r0))
+                    tick.addLine(to:CGPoint(x:cx + cos(rad) * r1,y:cy + sin(rad) * r1))
+                    ctx.stroke(tick,with:.color(Color.ink.opacity(major ? 0.52 : 0.24)),lineWidth:major ? 1.15 : 0.75)
+                }
             }
-            if let angle = pointerAngle {
-                let innerR = radius * 0.56
-                let tipR = radius - 22
-                let p0 = CGPoint(x:cx + cos(angle) * innerR,y:cy + sin(angle) * innerR)
-                let p1 = CGPoint(x:cx + cos(angle) * tipR,y:cy + sin(angle) * tipR)
-                var ray = Path()
-                ray.move(to:p0)
-                ray.addLine(to:p1)
-                ctx.stroke(ray,with:.color(Color.acPink),style:StrokeStyle(lineWidth:1.6,lineCap:.butt))
-                let dotRect = CGRect(x:p0.x - 3,y:p0.y - 3,width:6,height:6)
-                ctx.fill(Path(ellipseIn:dotRect),with:.color(Color.acPink))
-            }
+            PressDialNeedle(radius:radius,inset:inset,angle:pointerAngle ?? lastAngle)
+                .opacity(pointerAngle == nil ? 0 : 1)
+                .animation(ACPaperMotion.flapUnfold,value:pointerAngle ?? lastAngle)
+                .animation(ACMotion.gentle,value:pointerAngle == nil)
         }
-        .animation(ACMotion.overlay,value:pointerAngle)
+        .onAppear {
+            if let pointerAngle { lastAngle = pointerAngle }
+        }
+        .onChange(of:pointerAngle) { _, next in
+            if let next { lastAngle = next }
+        }
     }
 }
 
@@ -1608,6 +1716,7 @@ private struct PressDialNode: View {
     let module: PageModule
     let index: Int
     let seed: UInt32
+    let rowHeight: CGFloat
     let active: Bool
     let hovered: Bool
     let action: () -> Void
@@ -1686,6 +1795,7 @@ private struct PressDialNode: View {
                 }
             }
             .scaleEffect(hovered && !active ? 1.03 : 1,anchor:.leading)
+            .frame(minHeight:rowHeight,alignment:.leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

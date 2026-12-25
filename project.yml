@@ -57,6 +57,7 @@ targets:
           - "roadmap/**"
           - "kit/**"
           - "epub/**"
+          - "print/**"
           - "AppIcon*"
       - path: Resources/vendor
         type: folder
@@ -71,6 +72,9 @@ targets:
         type: folder
         buildPhase: resources
       - path: Resources/epub
+        type: folder
+        buildPhase: resources
+      - path: Resources/print
         type: folder
         buildPhase: resources
     dependencies:

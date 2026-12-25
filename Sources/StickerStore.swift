@@ -382,6 +382,7 @@ private struct StickerCanvasStage: View {
                     if (showRight || showLeft), let root {
                         StickerInteractiveCanvas(
                             items:items.filter { ($0.side == .right && showRight) || ($0.side == .left && showLeft) },
+                            contextKey:"\(moduleFolder)|\(pagePath ?? "")",
                             root:root,
                             accent:NSColor(accent),
                             canvasSize:geo.size,
@@ -458,6 +459,7 @@ private struct StickerEditKeyCatcher: NSViewRepresentable {
 
 private struct StickerInteractiveCanvas: NSViewRepresentable {
     let items: [HomepageSticker]
+    let contextKey: String
     let root: URL
     let accent: NSColor
     let canvasSize: CGSize
@@ -492,6 +494,7 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
     private func apply(to view: StageView) {
         view.configure(
             items:items,
+            contextKey:contextKey,
             root:root,
             accent:accent,
             canvasSize:canvasSize,
@@ -594,6 +597,11 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
         private var trackingArea: NSTrackingArea?
         private var menuTargetID: String?
         private var lastSyncKey: String = ""
+        private var contextKey: String = ""
+        private var initializedContextKey: String?
+        private var knownStickerIDs: Set<String> = []
+        private var droppingID: String?
+        private var resignObserver: NSObjectProtocol?
 
         override var isFlipped: Bool { true }
         override var mouseDownCanMoveWindow: Bool { false }
@@ -607,10 +615,38 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
         required init?(coder: NSCoder) { nil }
 
         deinit {
+            if let obs = resignObserver {
+                NotificationCenter.default.removeObserver(obs)
+            }
             for node in nodes.values { node.loadingTask?.cancel() }
             if let id = scrollListenerID, let tracker = scrollTracker {
                 Task { @MainActor in tracker.removeListener(id) }
             }
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow:newWindow)
+            if let obs = resignObserver {
+                NotificationCenter.default.removeObserver(obs)
+                resignObserver = nil
+            }
+            if newWindow == nil {
+                cancelActiveDragLift()
+            } else if let win = newWindow {
+                resignObserver = NotificationCenter.default.addObserver(forName:NSWindow.didResignKeyNotification,object:win,queue:.main) { [weak self] _ in
+                    self?.cancelActiveDragLift()
+                }
+            }
+        }
+
+        private func cancelActiveDragLift() {
+            guard let active = interaction else { return }
+            interaction = nil
+            droppingID = nil
+            if case .move(let id, _, _, _, _, _) = active, let node = nodes[id] {
+                setDragLift(false,on:node,animated:false)
+            }
+            syncLayers()
         }
 
         func detachScrollTracker() {
@@ -677,6 +713,7 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
 
         func configure(
             items: [HomepageSticker],
+            contextKey: String,
             root: URL,
             accent: NSColor,
             canvasSize: CGSize,
@@ -694,7 +731,9 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
             onUpdate: @escaping (HomepageSticker) -> Void,
             onDelete: @escaping (String) -> Void
         ) {
+            let contextChanged = initializedContextKey != contextKey
             self.items = items
+            self.contextKey = contextKey
             self.rootURL = root
             self.accentColor = accent
             self.canvasSize = canvasSize
@@ -712,7 +751,15 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
             self.onStartEdit = onStartEdit
             self.onUpdate = onUpdate
             self.onDelete = onDelete
+            if contextChanged {
+                initializedContextKey = contextKey
+                let freshFirstPlacement = editing && items.count == 1 && items[0].id == activeID
+                knownStickerIDs = freshFirstPlacement ? [] : Set(items.map(\.id))
+            }
             if !editing {
+                if case .move(let id, _, _, _, _, _) = interaction, let node = nodes[id] {
+                    setDragLift(false,on:node,animated:false)
+                }
                 hoveredID = nil
                 interaction = nil
             } else if let active = interaction {
@@ -722,14 +769,21 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
                     interactingID = id
                 }
                 if !items.contains(where: { $0.id == interactingID }) {
+                    if case .move(let id, _, _, _, _, _) = active, let node = nodes[id] {
+                        setDragLift(false,on:node,animated:false)
+                    }
                     interaction = nil
                 }
             }
-            let key = "\(items.count)|\(isPageMode)|\(editing)|\(activeID ?? "")|\(Int(canvasSize.width))x\(Int(canvasSize.height))|\(Int(viewportHeight))|\(Int(leftMarginWidth))|\(Int(rightMarginWidth))|\(Int(rightReserve))|\(isDark)|\(items.map { "\($0.id):\($0.file):\($0.side.rawValue):\($0.relX):\($0.relY):\($0.size):\($0.rotation):\($0.multiply)" }.joined(separator:","))"
+            let key = currentSyncKey()
             if key != lastSyncKey {
                 lastSyncKey = key
                 syncLayers()
             }
+        }
+
+        private func currentSyncKey() -> String {
+            "\(contextKey)|\(items.count)|\(isPageMode)|\(editing)|\(activeID ?? "")|\(Int(canvasSize.width))x\(Int(canvasSize.height))|\(Int(viewportHeight))|\(Int(leftMarginWidth))|\(Int(rightMarginWidth))|\(Int(rightReserve))|\(isDark)|\(items.map { "\($0.id):\($0.file):\($0.side.rawValue):\($0.relX):\($0.relY):\($0.size):\($0.rotation):\($0.multiply)" }.joined(separator:","))"
         }
 
         private func storedRatio(for sticker: HomepageSticker) -> Double {
@@ -810,6 +864,44 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
             return (result.point,side,result.relX,result.relY)
         }
 
+        private func playStampSlam(on layer: CALayer) {
+            let anim = CAKeyframeAnimation(keyPath:"transform.scale")
+            anim.values = [1.28,0.94,1.02,1.0]
+            anim.keyTimes = [0,0.55,0.80,1.0]
+            anim.duration = 0.30
+            anim.timingFunctions = [
+                CAMediaTimingFunction(controlPoints:0.22,1.0,0.36,1.0),
+                CAMediaTimingFunction(name:.easeOut),
+                CAMediaTimingFunction(name:.easeInEaseOut)
+            ]
+            layer.add(anim,forKey:"acStampSlam")
+        }
+
+        private func setDragLift(_ lifted: Bool, on node: Node, animated: Bool) {
+            CATransaction.begin()
+            CATransaction.setDisableActions(!animated)
+            CATransaction.setAnimationDuration(lifted ? 0.18 : 0.20)
+            CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name:.easeOut))
+            if lifted {
+                node.imageHolder.transform = CATransform3DMakeScale(1.045,1.045,1)
+                node.imageHolder.shadowColor = NSColor.black.cgColor
+                node.imageHolder.shadowOpacity = 0.28
+                node.imageHolder.shadowRadius = 10
+                node.imageHolder.shadowOffset = CGSize(width:2,height:6)
+            } else {
+                node.imageHolder.transform = CATransform3DIdentity
+                if node.sticker.multiply {
+                    node.imageHolder.shadowOpacity = 0
+                } else {
+                    node.imageHolder.shadowColor = NSColor.black.cgColor
+                    node.imageHolder.shadowOpacity = isDark ? 0.32 : 0.09
+                    node.imageHolder.shadowRadius = 4
+                    node.imageHolder.shadowOffset = CGSize(width:0,height:1.5)
+                }
+            }
+            CATransaction.commit()
+        }
+
         private func syncLayers() {
             guard let hostLayer = layer else { return }
             let dark = isDark
@@ -820,6 +912,7 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
                 node.root.removeFromSuperlayer()
                 nodes.removeValue(forKey:id)
             }
+            var newlyCreatedNodes: [Node] = []
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             for sticker in items {
@@ -831,6 +924,9 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
                     node = Node(sticker:sticker)
                     nodes[sticker.id] = node
                     hostLayer.addSublayer(node.root)
+                    if editing && sticker.id == activeID && !knownStickerIDs.contains(sticker.id) {
+                        newlyCreatedNodes.append(node)
+                    }
                 }
                 let ratio = storedRatio(for:sticker)
                 let size = resolvedSize(for:sticker,ratio:ratio)
@@ -839,11 +935,17 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
                 node.basePos = pos
 
                 let isInteractingThis: Bool
+                let isMovingThis: Bool
                 switch interaction {
-                case .move(let id, _, _, _, _, _), .rotate(let id, _, _, _, _), .scale(let id, _, _, _, _):
+                case .move(let id, _, _, _, _, _):
                     isInteractingThis = (id == sticker.id)
+                    isMovingThis = (id == sticker.id)
+                case .rotate(let id, _, _, _, _), .scale(let id, _, _, _, _):
+                    isInteractingThis = (id == sticker.id)
+                    isMovingThis = false
                 case nil:
                     isInteractingThis = false
+                    isMovingThis = false
                 }
 
                 let isActive = editing && activeID == sticker.id
@@ -860,13 +962,18 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
                     node.imageLayer.frame = node.imageHolder.bounds
                 }
 
-                updateImageAppearance(node:node,dark:dark,scale:scale)
+                let skipShadowReset = isMovingThis || droppingID == sticker.id
+                updateImageAppearance(node:node,dark:dark,scale:scale,preserveShadow:skipShadowReset)
                 updateChrome(node:node,isActive:isActive,isHovered:isHovered,interacting:isInteractingThis,dark:dark,scale:scale)
             }
             CATransaction.commit()
+            knownStickerIDs.formUnion(validIDs)
+            for node in newlyCreatedNodes {
+                playStampSlam(on:node.imageHolder)
+            }
         }
 
-        private func updateImageAppearance(node: Node, dark: Bool, scale: CGFloat) {
+        private func updateImageAppearance(node: Node, dark: Bool, scale: CGFloat, preserveShadow: Bool = false) {
             guard let rootURL else { return }
             let sticker = node.sticker
             let needsReload = node.renderedFile != sticker.file || node.renderedMultiply != sticker.multiply || node.renderedDark != dark || node.imageLayer.contents == nil
@@ -897,20 +1004,22 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
             if sticker.multiply && dark {
                 node.imageHolder.opacity = 0.78
                 node.imageHolder.compositingFilter = "screenBlendMode"
-                node.imageHolder.shadowOpacity = 0
+                if !preserveShadow { node.imageHolder.shadowOpacity = 0 }
                 node.imageHolder.shouldRasterize = false
             } else if sticker.multiply {
                 node.imageHolder.opacity = 1
                 node.imageHolder.compositingFilter = "multiplyBlendMode"
-                node.imageHolder.shadowOpacity = 0
+                if !preserveShadow { node.imageHolder.shadowOpacity = 0 }
                 node.imageHolder.shouldRasterize = false
             } else {
                 node.imageHolder.opacity = dark ? 0.92 : 1
                 node.imageHolder.compositingFilter = nil
-                node.imageHolder.shadowColor = NSColor.black.cgColor
-                node.imageHolder.shadowOpacity = dark ? 0.32 : 0.09
-                node.imageHolder.shadowRadius = 4
-                node.imageHolder.shadowOffset = CGSize(width:0,height:1.5)
+                if !preserveShadow {
+                    node.imageHolder.shadowColor = NSColor.black.cgColor
+                    node.imageHolder.shadowOpacity = dark ? 0.32 : 0.09
+                    node.imageHolder.shadowRadius = 4
+                    node.imageHolder.shadowOffset = CGSize(width:0,height:1.5)
+                }
                 node.imageHolder.shouldRasterize = true
                 node.imageHolder.rasterizationScale = scale
             }
@@ -1091,6 +1200,7 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
                 }
                 interaction = .move(id:node.sticker.id,startMouse:pt,startCenter:node.root.position,baseSize:node.baseSize,currentPoint:node.root.position,moved:false)
                 syncLayers()
+                setDragLift(true,on:node,animated:true)
                 return
             }
 
@@ -1136,17 +1246,22 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
             guard let active = interaction else { return }
             interaction = nil
             var updated: HomepageSticker?
+            var droppedNode: Node?
             switch active {
             case .move(let id, _, _, _, let currentPoint, let moved):
-                if moved, let node = nodes[id] {
-                    let ratio = storedRatio(for:node.sticker)
-                    let clamped = clampedPosition(currentPoint,ratio:ratio)
-                    var next = node.sticker
-                    next.side = clamped.side
-                    next.relX = clamped.relX
-                    next.relY = clamped.relY
-                    next.size = ratio
-                    updated = next
+                if let node = nodes[id] {
+                    droppedNode = node
+                    droppingID = id
+                    if moved {
+                        let ratio = storedRatio(for:node.sticker)
+                        let clamped = clampedPosition(currentPoint,ratio:ratio)
+                        var next = node.sticker
+                        next.side = clamped.side
+                        next.relX = clamped.relX
+                        next.relY = clamped.relY
+                        next.size = ratio
+                        updated = next
+                    }
                 }
             case .rotate(let id, _, _, _, let currentDegrees):
                 if let node = nodes[id] {
@@ -1168,11 +1283,15 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
             if let next = updated {
                 if let idx = items.firstIndex(where: { $0.id == next.id }) { items[idx] = next }
                 nodes[next.id]?.sticker = next
-                lastSyncKey = ""
+                lastSyncKey = currentSyncKey()
                 syncLayers()
+                droppingID = nil
+                if let droppedNode { setDragLift(false,on:droppedNode,animated:true) }
                 onUpdate(next)
             } else {
                 syncLayers()
+                droppingID = nil
+                if let droppedNode { setDragLift(false,on:droppedNode,animated:true) }
             }
         }
 
@@ -1267,11 +1386,12 @@ struct StickerLibraryOverlay: View {
         let root = model.index?.root
         let accent = model.accentColor
         let pageTarget = targetPageEntry
-        ZStack {
-            Color.black.opacity(appeared ? (scheme == .dark ? 0.50 : 0.16) : 0)
-                .ignoresSafeArea()
-                .onTapGesture { close() }
-            VStack(spacing:0) {
+        GeometryReader { geo in
+            ZStack {
+                Color.black.opacity(appeared ? (scheme == .dark ? 0.50 : 0.16) : 0)
+                    .ignoresSafeArea()
+                    .onTapGesture { close() }
+                VStack(spacing:0) {
                 HStack(alignment:.center,spacing:10) {
                     HStack(alignment:.center,spacing:10) {
                         Text(model.localized("贴纸库"))
@@ -1305,21 +1425,21 @@ struct StickerLibraryOverlay: View {
                                 .padding(.vertical,5)
                                 .overlay(Rectangle().strokeBorder(Color.canvas.opacity(0.45),lineWidth:1))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ACStampPressStyle(depth:1.5))
                     }
                     Button { model.pickStickersForLibrary() } label: {
                         HStack(spacing:5) {
                             Text("+").font(ACFont.tech(11.5,weight:.bold))
                             Text(model.localized("导入图片")).font(ACFont.tech(11,weight:.bold))
                         }
-                        .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063))
+                        .foregroundStyle(ACPalette.pureCarbon)
                         .padding(.horizontal,12)
                         .padding(.vertical,5.5)
                         .background {
                             ACChamferedShape(chamfer:7).fill(Color.acPink)
                         }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ACStampPressStyle(depth:1.5))
                     Button { close() } label: {
                         Image(systemName:"xmark")
                             .font(.system(size:10.5,weight:.bold))
@@ -1327,7 +1447,7 @@ struct StickerLibraryOverlay: View {
                             .frame(width:26,height:26)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ACStampPressStyle(depth:1.5))
                     .help("Esc")
                 }
                 .padding(.horizontal,22)
@@ -1376,7 +1496,7 @@ struct StickerLibraryOverlay: View {
                     }
                 }
             }
-            .frame(width:680,height:490)
+            .frame(width:min(680,max(360,geo.size.width - 36)),height:min(490,max(320,geo.size.height - 48)))
             .background(PaperSurface())
             .clipShape(Rectangle())
             .overlay(
@@ -1386,11 +1506,13 @@ struct StickerLibraryOverlay: View {
                         style:dropTargeted ? StrokeStyle(lineWidth:2.5,dash:[6,5]) : StrokeStyle(lineWidth:2)
                     )
             )
+            .acStackedSheet(layers:2,step:4)
             .shadow(color:.black.opacity(scheme == .dark ? 0.55 : 0.20),radius:22,x:6,y:8)
             .scaleEffect(appeared ? 1 : 0.965)
             .opacity(appeared ? 1 : 0)
             .onDrop(of:[.fileURL],isTargeted:$dropTargeted) { providers in
                 handleDrop(providers)
+            }
             }
         }
         .onAppear { withAnimation(ACMotion.overlay) { appeared = true } }

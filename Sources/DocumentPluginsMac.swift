@@ -56,29 +56,32 @@ private struct MarkdownPrimaryPane: View {
                 let shift: CGFloat = 0
                 let layout = ContentView.outlineLayout(width, shift: shift, showOutline: model.showOutline)
                 let title = model.isDraft ? model.draftTitle : file.url.deletingPathExtension().lastPathComponent
+                let canAddJD = model.selected.map { !model.selectedIsReadOnly && RefDocItem.canCreateJD(for:$0,existing:refs) } ?? false
+                let hasRefPills = !showRefDrawer && (!refs.isEmpty || canAddJD)
+                let colWidth: CGFloat = model.widePage ? min(1260, max(0, width - 32)) : 876
+                let pageLeft = ContentView.pageLeft(width, shift: layout.shift, wide: model.widePage)
+                let side = ContentView.pageSide(width)
+                let contentOrigin = model.commentTextLeft ?? pageLeft
                 ZStack(alignment: .topLeading) {
                     VStack(spacing: 0) {
                         if model.isDraft {
                             DraftTitleView(
                                 model: model,
-                                side: ContentView.pageSide(width),
-                                left: ContentView.pageLeft(width, shift: layout.shift, wide: model.widePage)
+                                side: side,
+                                left: pageLeft
                             )
                             .id(model.editorDocumentID)
                         }
-                        let canAddJD = model.selected.map { !model.selectedIsReadOnly && RefDocItem.canCreateJD(for:$0,existing:refs) } ?? false
                         let pillWidth = refs.reduce(0) { $0 + $1.key.count * 8 + 40 } + (canAddJD ? 64 : 0)
                         LiveMarkdownEditor(
                             model: model,
                             centerShift: layout.shift,
                             leftEdge: layout.edge,
-                            topRightInset: (!showRefDrawer && (!refs.isEmpty || canAddJD)) ? CGFloat(pillWidth + 12) : 0
+                            topRightInset: hasRefPills ? CGFloat(pillWidth + 12) : 0
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     if !model.isDraft && !model.imageViewerOpen {
-                        let colWidth: CGFloat = model.widePage ? min(1260, max(0, width - 32)) : 876
-                        let contentOrigin = model.commentTextLeft ?? ContentView.pageLeft(width, shift: layout.shift, wide: model.widePage)
                         let commentReserve: CGFloat = model.commentTextLeft != nil ? 310 : 0
                         let modFolder = model.activeModule?.folder ?? file.relativePath.split(separator: "/").first.map(String.init) ?? ""
                         HomepageStickerCanvas(
@@ -93,8 +96,16 @@ private struct MarkdownPrimaryPane: View {
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                    let canAddJD = model.selected.map { !model.selectedIsReadOnly && RefDocItem.canCreateJD(for:$0,existing:refs) } ?? false
-                    if !showRefDrawer, (!refs.isEmpty || canAddJD), !model.imageViewerOpen {
+                    if !model.imageViewerOpen && !model.focusMode {
+                        MarkdownReadingMarginOverlay(
+                            model: model,
+                            chrome: model.chrome,
+                            pageLeft: pageLeft,
+                            side: side,
+                            hasRefPills: hasRefPills
+                        )
+                    }
+                    if hasRefPills, !model.imageViewerOpen {
                         HStack(spacing: 6) {
                             Spacer()
                             ForEach(refs) { item in
@@ -173,6 +184,44 @@ private struct MarkdownPrimaryPane: View {
                     DocumentKernel.shared.capabilities(for: $0).contains(.referenceDrawer) && !refEntries(for: $0).isEmpty
                 } ?? false
                 if !hasRefs { showRefDrawer = false }
+            }
+        }
+    }
+}
+
+private struct MarkdownReadingMarginOverlay: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var chrome: EditorChromeState
+    let pageLeft: CGFloat
+    let side: CGFloat
+    let hasRefPills: Bool
+
+    var body: some View {
+        let contentOrigin = chrome.commentTextLeft ?? pageLeft
+        let textLeft = chrome.commentTextLeft ?? (pageLeft + side)
+        let ribbonX: CGFloat = textLeft >= 56 ? max(18, textLeft - 45) : max(18, contentOrigin + 16)
+        ZStack(alignment: .topLeading) {
+            HStack {
+                if model.isDraft || ribbonX >= 34 {
+                    ACCropMark(size: 8, opacity: 0.26)
+                }
+                Spacer()
+                if !hasRefPills {
+                    ACCropMark(size: 8, opacity: 0.26)
+                }
+            }
+            .padding(.top, 14)
+            .padding(.leading, 18)
+            .padding(.trailing, chrome.commentTextLeft != nil ? 328 : 18)
+            .allowsHitTesting(false)
+
+            if !model.isDraft {
+                ACReadingRibbonView(scrollTracker: model.pageScrollTracker) {
+                    model.anchor = "#"
+                    model.activeHeading = -1
+                }
+                .frame(width: 20, height: 180, alignment: .topLeading)
+                .padding(.leading, ribbonX)
             }
         }
     }

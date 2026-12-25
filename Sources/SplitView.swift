@@ -27,7 +27,14 @@ struct SplitTabBar: View {
                 .frame(maxHeight:.infinity,alignment:.center)
                 .help(model.localized("左右互换")).accessibilityLabel(model.localized("左右互换"))
             }.padding(.leading,leading).padding(.trailing,12).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottomLeading)
-        }.background(Color.rail.opacity(0.68)).contentShape(Rectangle()).clipped()
+        }
+        .background {
+            ZStack(alignment:.bottom) {
+                Color.rail.opacity(0.68)
+                Rectangle().fill(Color.ink.opacity(0.88)).frame(height:1.5)
+            }
+        }
+        .contentShape(Rectangle()).clipped()
     }
 }
 

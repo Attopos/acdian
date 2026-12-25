@@ -74,43 +74,36 @@ enum ACMotion {
 
 struct PaperSurface: View {
     @Environment(\.colorScheme) private var colorScheme
-    private static func makeTile(r: Int, g: Int, b: Int, scale: Int) -> UIImage {
-        let size = 160
-        var bytes = [UInt8](repeating:0,count:size * size * 4)
-        var seed: UInt32 = 0x51A7F3C9
-        for i in 0..<(size * size) {
-            seed = seed &* 1664525 &+ 1013904223
-            let a1 = Int((seed >> 24) & 0xFF)
-            seed = seed &* 1664525 &+ 1013904223
-            let a2 = Int((seed >> 24) & 0xFF)
-            let alpha = ((a1 + a2) / 2) * scale / 255
-            let o = i * 4
-            bytes[o] = UInt8(r * alpha / 255)
-            bytes[o + 1] = UInt8(g * alpha / 255)
-            bytes[o + 2] = UInt8(b * alpha / 255)
-            bytes[o + 3] = UInt8(alpha)
-        }
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
-        guard let ctx = CGContext(data:&bytes,width:size,height:size,bitsPerComponent:8,bytesPerRow:size * 4,space:colorSpace,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue),
-              let cg = ctx.makeImage() else { return UIImage() }
-        return UIImage(cgImage:cg)
-    }
-    private static let lightTile = makeTile(r:94,g:82,b:66,scale:165)
-    private static let darkTile = makeTile(r:238,g:226,b:208,scale:130)
     var body: some View {
+        let dark = colorScheme == .dark
         ZStack {
             Color.canvas
-            if colorScheme == .dark {
+            if let tile = ACPrintAssets.paperTile(dark:dark) {
+                Image(uiImage:tile)
+                    .resizable(resizingMode:.tile)
+                    .opacity(dark ? 0.76 : 0.86)
+            }
+            if dark {
                 RadialGradient(
-                    colors:[Color(.sRGB,red:1.0,green:0.89,blue:0.74,opacity:0.042),.clear],
+                    colors:[Color(.sRGB,red:0.94,green:0.91,blue:0.86,opacity:0.032),.clear],
                     center:UnitPoint(x:0.5,y:0.08),
                     startRadius:20,
                     endRadius:680
                 )
+                RadialGradient(
+                    colors:[.clear,Color.black.opacity(0.24)],
+                    center:.center,
+                    startRadius:180,
+                    endRadius:720
+                )
+            } else {
+                RadialGradient(
+                    colors:[.clear,Color(.sRGB,red:0.32,green:0.27,blue:0.20,opacity:0.065)],
+                    center:.center,
+                    startRadius:180,
+                    endRadius:760
+                )
             }
-            Image(uiImage:colorScheme == .dark ? Self.darkTile : Self.lightTile)
-                .resizable(resizingMode:.tile)
-                .opacity(colorScheme == .dark ? 0.032 : 0.09)
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)

@@ -653,7 +653,7 @@ struct AISummaryOverlay: View {
                         .overlay(Rectangle().strokeBorder(Color.canvas.opacity(0.32),lineWidth:1))
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ACStampPressStyle(depth:1.5))
                 .help(model.localized("收起"))
             }
             .padding(.horizontal,18)
@@ -731,7 +731,7 @@ struct AISummaryOverlay: View {
                         .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.80),lineWidth:1.2))
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ACStampPressStyle(depth:1.5))
                 .onHover { closeHovered = $0 }
                 if !model.aiSummaryBody.isEmpty {
                     Button {
@@ -747,7 +747,7 @@ struct AISummaryOverlay: View {
                             Text(model.localized(copied ? "已复制" : "复制"))
                                 .font(ACFont.tech(11,weight:.bold))
                         }
-                        .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063))
+                        .foregroundStyle(ACPalette.pureCarbon)
                         .padding(.horizontal,14)
                         .padding(.vertical,6.5)
                         .background {
@@ -757,9 +757,14 @@ struct AISummaryOverlay: View {
                                     .clipShape(ACChamferedShape(chamfer:7))
                             }
                         }
+                        .background {
+                            ACChamferedShape(chamfer:7)
+                                .fill(Color.ink)
+                                .offset(x:2,y:2)
+                        }
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ACStampPressStyle(depth:1.5))
                 }
             }
             .padding(.horizontal,18)

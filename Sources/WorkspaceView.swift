@@ -266,11 +266,15 @@ struct WorkspaceView: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing:8) {
-            Image(systemName:"magnifyingglass").font(.system(size:26,weight:.light)).foregroundStyle(.secondary)
-            Text(model.localized("没有匹配的项目")).font(.system(size:13.5)).foregroundStyle(.secondary)
+        VStack(spacing:12) {
+            ACSpotIllustration(kind:.archiveCrane,height:96)
+            Text(model.localized("没有匹配的项目"))
+                .font(ACFont.tech(11.5,weight:.medium))
+                .tracking(0.6)
+                .foregroundStyle(Color.ink.opacity(0.56))
         }
-        .frame(maxWidth:.infinity).padding(.vertical,48)
+        .frame(maxWidth:.infinity)
+        .padding(.vertical,48)
     }
 
     private func buildDomainGroups(_ items: [EntryItem]) -> [SubtagGroup] {

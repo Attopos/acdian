@@ -61,60 +61,30 @@ enum ACMotion {
 }
 struct PaperSurface: View {
     @Environment(\.colorScheme) private var colorScheme
-    private static func makeTile(r: Int, g: Int, b: Int, scale: Int, fleckScale: Int) -> NSImage {
-        let size = 220
-        var bytes = [UInt8](repeating:0,count:size * size * 4)
-        var seed: UInt32 = 0x51A7F3C9
-        for y in 0..<size {
-            for x in 0..<size {
-                let i = y * size + x
-                seed = seed &* 1664525 &+ 1013904223
-                let a1 = Int((seed >> 24) & 0xFF)
-                seed = seed &* 1664525 &+ 1013904223
-                let a2 = Int((seed >> 24) & 0xFF)
-                seed = seed &* 1664525 &+ 1013904223
-                let fleckRoll = Int((seed >> 16) & 0xFFF)
-                var alpha = ((a1 + a2) / 2) * scale / 255
-                if fleckRoll < 18 {
-                    alpha = min(255, alpha + fleckScale)
-                } else if fleckRoll > 4075 && x + 1 < size {
-                    alpha = min(255, alpha + fleckScale / 2)
-                }
-                let o = i * 4
-                bytes[o] = UInt8(r * alpha / 255)
-                bytes[o + 1] = UInt8(g * alpha / 255)
-                bytes[o + 2] = UInt8(b * alpha / 255)
-                bytes[o + 3] = UInt8(alpha)
-            }
-        }
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
-        guard let ctx = CGContext(data:&bytes,width:size,height:size,bitsPerComponent:8,bytesPerRow:size * 4,space:colorSpace,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue),
-              let cg = ctx.makeImage() else { return NSImage(size:NSSize(width:size,height:size)) }
-        return NSImage(cgImage:cg,size:NSSize(width:size,height:size))
-    }
-    private static let lightTile = makeTile(r:54,g:46,b:36,scale:195,fleckScale:120)
-    private static let darkTile = makeTile(r:239,g:233,b:220,scale:145,fleckScale:95)
     var body: some View {
+        let dark = colorScheme == .dark
         ZStack {
             Color.canvas
-            if colorScheme == .dark {
+            if let tile = ACPrintAssets.paperTile(dark: dark) {
+                Image(nsImage: tile)
+                    .resizable(resizingMode: .tile)
+                    .opacity(dark ? 0.84 : 0.96)
+            }
+            if dark {
                 RadialGradient(
-                    colors:[Color(.sRGB,red:0.94,green:0.91,blue:0.86,opacity:0.032),.clear],
-                    center:UnitPoint(x:0.5,y:0.12),
-                    startRadius:30,
-                    endRadius:720
+                    colors: [Color(.sRGB, red: 0.94, green: 0.91, blue: 0.86, opacity: 0.035), .clear],
+                    center: UnitPoint(x: 0.5, y: 0.14),
+                    startRadius: 36,
+                    endRadius: 740
                 )
             } else {
                 RadialGradient(
-                    colors:[.clear,Color(.sRGB,red:0.32,green:0.27,blue:0.20,opacity:0.055)],
-                    center:.center,
-                    startRadius:260,
-                    endRadius:980
+                    colors: [.clear, Color(.sRGB, red: 0.30, green: 0.24, blue: 0.17, opacity: 0.06)],
+                    center: .center,
+                    startRadius: 240,
+                    endRadius: 960
                 )
             }
-            Image(nsImage:colorScheme == .dark ? Self.darkTile : Self.lightTile)
-                .resizable(resizingMode:.tile)
-                .opacity(colorScheme == .dark ? 0.048 : 0.135)
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
@@ -559,29 +529,30 @@ struct ContentView: View {
         case nil: return "none"
         }
     }
+    private static let sheetTurnTransition: AnyTransition = .asymmetric(
+        insertion: .opacity.combined(with: .offset(x: 14)).combined(with: .scale(scale: 0.992, anchor: .leading)),
+        removal: .opacity.combined(with: .offset(x: -10))
+    )
     var body: some View {
         VStack(spacing:0) {
             ZStack {
                 if model.selected != nil, !model.showingTrash, !model.showingMarket {
                     pageColumns
-                        .transition(.opacity)
+                        .transition(Self.sheetTurnTransition)
                 } else {
                     VStack(spacing:0) {
                         if !model.focusMode {
-                            VStack(spacing:0) {
-                                TabStrip().frame(height:TabStrip.height)
-                                Rectangle().fill(Color.ink.opacity(0.85)).frame(height:1.5)
-                            }
-                            .modifier(ChromeFadeModifier(chrome:model.chrome,slide:true))
+                            TabStrip().frame(height:TabStrip.height)
+                                .modifier(ChromeFadeModifier(chrome:model.chrome,slide:true))
                         }
-                        if model.showingTrash { TrashView(model:model).transition(.opacity) }
-                        else if model.showingMarket { ComponentMarketView().transition(.opacity) }
-                        else { HomeArea().transition(.opacity) }
+                        if model.showingTrash { TrashView(model:model).transition(Self.sheetTurnTransition) }
+                        else if model.showingMarket { ComponentMarketView().transition(Self.sheetTurnTransition) }
+                        else { HomeArea().transition(Self.sheetTurnTransition) }
                     }
-                    .transition(.opacity)
+                    .transition(Self.sheetTurnTransition)
                 }
             }
-            .animation(ACMotion.silk,value:stageKey)
+            .animation(ACPaperMotion.sheetTurn,value:stageKey)
         }.frame(maxWidth:.infinity,maxHeight:.infinity)
         .ignoresSafeArea(.container,edges:.top)
         .overlay(alignment:.leading) {
@@ -647,21 +618,15 @@ struct ContentView: View {
         VStack(spacing:0) {
             if main {
                 if !model.focusMode && !DocumentKernel.shared.capabilities(for: model.selected).contains(.hidesTabStrip) {
-                    VStack(spacing:0) {
-                        TabStrip(atWindowEdge:atWindowEdge).frame(height:TabStrip.height)
-                        Rectangle().fill(Color.ink.opacity(0.85)).frame(height:1.5)
-                    }
-                    .modifier(ChromeFadeModifier(chrome:model.chrome,slide:true))
+                    TabStrip(atWindowEdge:atWindowEdge).frame(height:TabStrip.height)
+                        .modifier(ChromeFadeModifier(chrome:model.chrome,slide:true))
                 }
                 documentBody
             }
             else if let split {
                 if !model.focusMode {
-                    VStack(spacing:0) {
-                        SplitTabBar(entry:split,atWindowEdge:atWindowEdge).frame(height:TabStrip.height)
-                        Rectangle().fill(Color.ink.opacity(0.85)).frame(height:1.5)
-                    }
-                    .modifier(ChromeFadeModifier(chrome:model.chrome,slide:true))
+                    SplitTabBar(entry:split,atWindowEdge:atWindowEdge).frame(height:TabStrip.height)
+                        .modifier(ChromeFadeModifier(chrome:model.chrome,slide:true))
                 }
                 SplitPane(entry:split)
             }
@@ -741,7 +706,12 @@ struct TabStrip: View {
             .padding(.leading,leading)
             .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
         }
-        .background(Color.rail.opacity(0.68))
+        .background {
+            ZStack(alignment:.bottom) {
+                Color.rail.opacity(0.68)
+                Rectangle().fill(Color.ink.opacity(0.88)).frame(height:1.5)
+            }
+        }
         .contentShape(Rectangle())
         .clipped()
     }
@@ -765,6 +735,19 @@ struct TabButton: View {
             }
             .onHover { inside in if inside { hovered = tab.id } else if hovered == tab.id { hovered = nil } }
             .help(tab.path ?? "")
+    }
+}
+private struct DieCutTabBorder: Shape {
+    var slant: CGFloat = 7
+    func path(in rect: CGRect) -> Path {
+        let s = min(slant, rect.width * 0.16)
+        let inset: CGFloat = 0.75
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX + inset, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.minX + s + inset, y: rect.minY + inset))
+        p.addLine(to: CGPoint(x: rect.maxX - s - inset, y: rect.minY + inset))
+        p.addLine(to: CGPoint(x: rect.maxX - inset, y: rect.maxY))
+        return p
     }
 }
 struct ChromeTab: View {
@@ -813,7 +796,7 @@ struct ChromeTab: View {
                         .font(.system(size:8.5,weight:.bold))
                         .frame(width:16,height:16)
                         .background(closeHovering ? accent : .clear)
-                        .foregroundStyle(closeHovering ? Color(red:0.067,green:0.063,blue:0.063) : (knockedOut ? Color.canvas.opacity(0.75) : Color.ink.opacity(0.55)))
+                        .foregroundStyle(closeHovering ? ACPalette.pureCarbon : (knockedOut ? Color.canvas.opacity(0.75) : Color.ink.opacity(0.55)))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -822,18 +805,24 @@ struct ChromeTab: View {
             }
         }
         .foregroundStyle(knockedOut ? Color.canvas : (active && !dimmed ? Color.ink : Color.ink.opacity(0.62)))
-        .padding(.horizontal,12)
+        .padding(.horizontal,active ? 14 : 12)
+        .padding(.top,active ? 2 : 0)
         .frame(width:width,height:Self.height)
         .background {
             if active {
+                let tabShape = ACDieCutTabShape(slant:7)
                 ZStack {
-                    Color.canvas
+                    tabShape.fill(Color.canvas)
                     VStack(spacing:0) {
                         Rectangle()
                             .fill(dimmed ? Color.ink.opacity(0.35) : accent)
-                            .frame(height:3)
-                        Spacer()
+                            .frame(height:3.5)
+                            .padding(.top,1)
+                        Spacer(minLength:0)
                     }
+                    .clipShape(tabShape)
+                    DieCutTabBorder(slant:7)
+                        .stroke(Color.ink.opacity(0.88),style:StrokeStyle(lineWidth:1.5,lineJoin:.miter))
                 }
             } else if knockedOut {
                 ZStack {
@@ -846,20 +835,13 @@ struct ChromeTab: View {
             }
         }
         .overlay(alignment:.leading) {
-            if active {
-                Rectangle().fill(Color.ink.opacity(0.85)).frame(width:1.5)
-            } else if separator {
+            if !active && separator {
                 Rectangle().fill(Color.ink.opacity(0.22)).frame(width:1,height:14)
             }
         }
-        .overlay(alignment:.trailing) {
-            if active {
-                Rectangle().fill(Color.ink.opacity(0.85)).frame(width:1.5)
-            }
-        }
         .contentShape(Rectangle())
-        .animation(ACMotion.gentle,value:active)
-        .animation(ACMotion.gentle,value:hovering)
+        .animation(ACPaperMotion.ticketTug,value:active)
+        .animation(ACPaperMotion.ticketTug,value:hovering)
     }
 }
 struct TaggedTitle: View {
@@ -898,17 +880,21 @@ struct DraftTitleView: View {
 
 struct HomeArea: View {
     @EnvironmentObject var model: AppModel
+    private static let sheetTurnTransition: AnyTransition = .asymmetric(
+        insertion: .opacity.combined(with: .offset(x: 14)).combined(with: .scale(scale: 0.992, anchor: .leading)),
+        removal: .opacity.combined(with: .offset(x: -10))
+    )
     var body: some View {
         let key = model.activeModule?.id ?? "launcher"
         ZStack {
             if let module = model.activeModule {
-                if module.kind == .attachments { AttachmentsView(module:module).id(key).transition(.opacity) }
-                else if module.kind == .books { BookLibraryPage().id(key).transition(.opacity) }
-                else if let home = module.home, home.hasSuffix("." + ComponentStore.fileExtension), let file = model.index?.files.first(where: { $0.relativePath == home }) { ComponentPage(file:file).id(file.id).transition(.opacity) }
-                else { ModuleHomeView(module:module).id(key).transition(.opacity) }
-            } else { LauncherView().id(key).transition(.opacity) }
+                if module.kind == .attachments { AttachmentsView(module:module).id(key).transition(Self.sheetTurnTransition) }
+                else if module.kind == .books { BookLibraryPage().id(key).transition(Self.sheetTurnTransition) }
+                else if let home = module.home, home.hasSuffix("." + ComponentStore.fileExtension), let file = model.index?.files.first(where: { $0.relativePath == home }) { ComponentPage(file:file).id(file.id).transition(Self.sheetTurnTransition) }
+                else { ModuleHomeView(module:module).id(key).transition(Self.sheetTurnTransition) }
+            } else { LauncherView().id(key).transition(Self.sheetTurnTransition) }
         }
-        .animation(ACMotion.silk,value:key)
+        .animation(ACPaperMotion.sheetTurn,value:key)
     }
 }
 enum FileRow {
@@ -955,7 +941,6 @@ struct MoveFolderMenu: View {
 struct TrashView: View {
     @ObservedObject var model: AppModel
     @State private var emptyHovered = false
-    private static let inkOnPink = Color(red:0.067,green:0.063,blue:0.063)
 
     var body: some View {
         VStack(alignment:.leading,spacing:0) {
@@ -993,7 +978,7 @@ struct TrashView: View {
                                     .font(ACFont.tech(11,weight:.bold))
                                     .tracking(0.6)
                             }
-                            .foregroundStyle(Self.inkOnPink)
+                            .foregroundStyle(ACPalette.pureCarbon)
                             .padding(.horizontal,14)
                             .padding(.vertical,9)
                             .background {
@@ -1011,9 +996,9 @@ struct TrashView: View {
                             .offset(x:emptyHovered ? -1 : 0,y:emptyHovered ? -1 : 0)
                             .contentShape(ACChamferedShape(chamfer:8))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ACStampPressStyle())
                         .onHover { emptyHovered = $0 }
-                        .animation(ACMotion.gentle,value:emptyHovered)
+                        .animation(ACPaperMotion.ticketTug,value:emptyHovered)
                         .accessibilityIdentifier("emptyTrash")
                     }
                 }
@@ -1022,22 +1007,8 @@ struct TrashView: View {
             .padding(.bottom,14)
 
             if model.trashEntries.isEmpty {
-                VStack(spacing:16) {
-                    ZStack {
-                        ACChamferedShape(chamfer:8)
-                            .fill(Color.acPink)
-                            .overlay(ACWornInkOverlay(seed:0x27A94E11,opacity:0.11))
-                            .frame(width:52,height:52)
-                            .offset(x:7,y:7)
-                        ZStack {
-                            Rectangle().fill(Color.canvas)
-                            Rectangle().strokeBorder(Color.ink,lineWidth:1.8)
-                            Image(systemName:"trash")
-                                .font(.system(size:20,weight:.medium))
-                                .foregroundStyle(Color.ink)
-                        }
-                        .frame(width:52,height:52)
-                    }
+                VStack(spacing:18) {
+                    ACSpotIllustration(kind:.archiveCrane,height:108)
                     HStack(spacing:8) {
                         ACKnockoutStamp(text:"00",size:10)
                         Text("EMPTY ARCHIVE · 15D RETENTION")
@@ -1962,6 +1933,18 @@ struct SettingsSegments<Option: Identifiable & Equatable>: View {
     }
 }
 
+private struct FrenchFoldFlapModifier: ViewModifier {
+    let angle: Double
+    let offsetX: CGFloat
+    let opacity: Double
+    func body(content: Content) -> some View {
+        content
+            .rotation3DEffect(.degrees(angle), axis: (x: 0, y: 1, z: 0), anchor: .trailing, perspective: 0.42)
+            .offset(x: offsetX)
+            .opacity(opacity)
+    }
+}
+
 struct OutlineSidebarOverlay: View {
     @ObservedObject var model: AppModel
     let title: String
@@ -2012,20 +1995,26 @@ struct OutlineSidebarOverlay: View {
                     .frame(width:ACLayout.drawerWidth + 12)
                     .frame(maxHeight:.infinity)
                     .background(PaperSurface())
-                    .shadow(color:.black.opacity(0.18),radius:20,x:-8,y:0)
+                    .shadow(color:.black.opacity(0.20),radius:22,x:-8,y:0)
                     .contentShape(Rectangle())
                     .onHover { inside in
                         hoverPanel = inside
                         syncHover()
                     }
                     .transition(.asymmetric(
-                        insertion:.opacity.combined(with:.offset(x:24)),
-                        removal:.opacity.combined(with:.offset(x:18))
+                        insertion:.modifier(
+                            active:FrenchFoldFlapModifier(angle:-18,offsetX:24,opacity:0),
+                            identity:FrenchFoldFlapModifier(angle:0,offsetX:0,opacity:1)
+                        ),
+                        removal:.modifier(
+                            active:FrenchFoldFlapModifier(angle:-18,offsetX:18,opacity:0),
+                            identity:FrenchFoldFlapModifier(angle:0,offsetX:0,opacity:1)
+                        )
                     ))
             }
         }
         .frame(maxHeight:.infinity,alignment:.trailing)
-        .animation(ACMotion.overlay,value:open)
+        .animation(ACPaperMotion.flapUnfold,value:open)
         .onChange(of:model.activeOverlay != nil || model.editingStickers) { _, blocked in
             if blocked && open {
                 closeImmediately()
@@ -2044,7 +2033,7 @@ struct OutlineSidebarOverlay: View {
         if hoverEdge || hoverPanel {
             guard model.activeOverlay == nil && !model.editingStickers else { return }
             cancelClose()
-            if !open { withAnimation(ACMotion.overlay) { open = true } }
+            if !open { withAnimation(ACPaperMotion.flapUnfold) { open = true } }
         } else {
             scheduleClose()
         }
@@ -2059,7 +2048,7 @@ struct OutlineSidebarOverlay: View {
         cancelClose()
         let task = DispatchWorkItem {
             guard !hoverEdge && !hoverPanel else { return }
-            withAnimation(ACMotion.overlay) {
+            withAnimation(ACPaperMotion.flapUnfold) {
                 open = false
                 hovered = nil
             }
@@ -2072,7 +2061,7 @@ struct OutlineSidebarOverlay: View {
         cancelClose()
         hoverEdge = false
         hoverPanel = false
-        withAnimation(ACMotion.gentle) {
+        withAnimation(ACPaperMotion.flapUnfold) {
             open = false
             hovered = nil
         }
@@ -2308,7 +2297,7 @@ struct PDFControlsBar: View {
             .help(model.localized("放大"))
         }
         .foregroundStyle(Color.canvas)
-        .buttonStyle(.plain)
+        .buttonStyle(ACStampPressStyle(depth: 1.5))
         .padding(.horizontal,12)
         .padding(.vertical,6)
         .background {

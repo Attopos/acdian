@@ -129,6 +129,8 @@ struct BlindBoxCardView: View {
     @State private var closeHovering = false
     @State private var shuffleHovering = false
     @State private var openHovering = false
+    @State private var dealAngle: Double = 0
+    @State private var dealOffset: CGFloat = 0
     #endif
 
     var body: some View {
@@ -150,189 +152,203 @@ struct BlindBoxCardView: View {
 
     #if os(macOS)
     private var macBody: some View {
-        VStack(alignment:.leading,spacing:0) {
-            VStack(spacing:0) {
-                HStack(alignment:.center,spacing:8) {
-                    ACCropMark(size:8,color:Color.canvas,opacity:0.55)
-                    Text("BLIND BOX")
-                        .font(ACFont.tech(11,weight:.bold))
-                        .tracking(1.5)
-                        .foregroundStyle(Color.canvas)
-                        .fixedSize()
-                    if let card {
-                        let badge = card.tags.first ?? (card.moduleName.isEmpty ? "NOTE" : card.moduleName)
-                        ACKnockoutStamp(text:badge.uppercased(),accent:true,size:9.5)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength:4)
-                    if let card {
-                        Text(card.ageLabel)
-                            .font(ACFont.tech(10,weight:.medium))
-                            .foregroundStyle(Color.canvas.opacity(0.68))
-                            .lineLimit(1)
+        ZStack {
+            Color.canvas
+            VStack(alignment:.leading,spacing:0) {
+                VStack(spacing:0) {
+                    HStack(alignment:.center,spacing:8) {
+                        ACCropMark(size:8,color:Color.canvas,opacity:0.55)
+                        Text("BLIND BOX")
+                            .font(ACFont.tech(11,weight:.bold))
+                            .tracking(1.5)
+                            .foregroundStyle(Color.canvas)
                             .fixedSize()
-                    }
-                    Button { onClose() } label: {
-                        Image(systemName:"xmark")
-                            .font(.system(size:10.5,weight:.bold))
-                            .foregroundStyle(closeHovering ? Color(red:0.067,green:0.063,blue:0.063) : Color.canvas.opacity(0.78))
-                            .frame(width:24,height:24)
-                            .background(closeHovering ? Color.acPink : .clear)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .onHover { closeHovering = $0 }
-                }
-                .padding(.horizontal,18)
-                .padding(.vertical,12)
-                .background {
-                    ZStack {
-                        Color.ink
-                        ACWornInkOverlay(seed:0x5A83C19E,opacity:0.14)
-                    }
-                }
-                Rectangle()
-                    .fill(Color.acPink)
-                    .frame(height:2.5)
-            }
-
-            if loading && card == nil {
-                VStack(spacing:10) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text("DRAWING SPECIMEN")
-                        .font(ACFont.tech(10,weight:.medium))
-                        .tracking(1.1)
-                        .foregroundStyle(Color.ink.opacity(0.46))
-                }
-                .frame(maxWidth:.infinity,maxHeight:.infinity)
-            } else if let card {
-                ScrollView(.vertical,showsIndicators:false) {
-                    VStack(alignment:.leading,spacing:12) {
-                        if card.tags.count > 1 {
-                            Text("// \(card.tags.dropFirst().joined(separator:" / "))")
-                                .font(ACFont.tech(10,weight:.semibold))
-                                .tracking(0.8)
-                                .foregroundStyle(Color.ink.opacity(0.50))
+                        if let card {
+                            let badge = card.tags.first ?? (card.moduleName.isEmpty ? "NOTE" : card.moduleName)
+                            ACKnockoutStamp(text:badge.uppercased(),accent:true,size:9.5)
                                 .lineLimit(1)
                         }
-                        Text(card.title)
-                            .font(.editorial(21,weight:.bold))
-                            .tracking(-0.4)
-                            .foregroundStyle(Color.ink)
-                            .fixedSize(horizontal:false,vertical:true)
-                        Rectangle()
-                            .fill(Color.ink.opacity(0.20))
-                            .frame(height:1)
-                        if !card.rawText.isEmpty {
-                            if let attr = try? AttributedString(markdown:card.rawText,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) {
-                                Text(attr)
-                                    .font(.editorial(14))
-                                    .foregroundStyle(Color.ink.opacity(0.86))
-                                    .lineSpacing(6)
-                                    .fixedSize(horizontal:false,vertical:true)
-                                    .frame(maxWidth:.infinity,alignment:.leading)
-                            } else {
-                                Text(card.rawText)
-                                    .font(.editorial(14))
-                                    .foregroundStyle(Color.ink.opacity(0.86))
-                                    .lineSpacing(6)
-                                    .fixedSize(horizontal:false,vertical:true)
-                                    .frame(maxWidth:.infinity,alignment:.leading)
-                            }
+                        Spacer(minLength:4)
+                        if let card {
+                            Text(card.ageLabel)
+                                .font(ACFont.tech(10,weight:.medium))
+                                .foregroundStyle(Color.canvas.opacity(0.68))
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
+                        Button { onClose() } label: {
+                            Image(systemName:"xmark")
+                                .font(.system(size:10.5,weight:.bold))
+                                .foregroundStyle(closeHovering ? ACPalette.pureCarbon : Color.canvas.opacity(0.78))
+                                .frame(width:24,height:24)
+                                .background(closeHovering ? Color.acPink : .clear)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .onHover { closeHovering = $0 }
+                    }
+                    .padding(.horizontal,16)
+                    .padding(.vertical,11)
+                    .background {
+                        ZStack {
+                            Color.ink
+                            ACWornInkOverlay(seed:0x5A83C19E,opacity:0.14)
                         }
                     }
-                    .padding(.horizontal,20)
-                    .padding(.vertical,16)
+                    Rectangle()
+                        .fill(Color.acPink)
+                        .frame(height:2.5)
                 }
-                .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-                .id(flipID)
-                .rotation3DEffect(.degrees(flipAngle),axis:(x:0,y:1,z:0),perspective:0.55)
-                .transition(.opacity.combined(with:.scale(scale:0.97)))
 
-                ACPerforation(axis:.horizontal,color:Color.ink,opacity:0.36)
-
-                HStack(spacing:10) {
-                    let canShuffle = card.totalCandidates > 1
-                    let shuffleActive = canShuffle && shuffleHovering
-                    Button {
-                        withAnimation(.easeIn(duration:0.12)) { flipAngle = 14 }
-                        drawOffset += 1
-                        draw(excluding:card.entry.relativePath)
-                    } label: {
-                        HStack(spacing:6) {
-                            ACHandIcon(kind:.swap,size:13.5,lineWidth:1.6,active:false,hovered:false,inverted:shuffleActive)
-                            Text(model.localized("换一张"))
-                                .font(ACFont.tech(11.5,weight:.bold))
-                                .tracking(0.5)
-                        }
-                        .foregroundStyle(shuffleActive ? Color.canvas : Color.ink)
-                        .padding(.horizontal,13)
-                        .padding(.vertical,8)
-                        .background(shuffleActive ? Color.ink : Color.canvas)
-                        .overlay(
+                if loading && card == nil {
+                    VStack(spacing:10) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("DRAWING SPECIMEN")
+                            .font(ACFont.tech(10,weight:.medium))
+                            .tracking(1.1)
+                            .foregroundStyle(Color.ink.opacity(0.46))
+                    }
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                } else if let card {
+                    ScrollView(.vertical,showsIndicators:false) {
+                        VStack(alignment:.leading,spacing:12) {
+                            if card.tags.count > 1 {
+                                Text("// \(card.tags.dropFirst().joined(separator:" / "))")
+                                    .font(ACFont.tech(10,weight:.semibold))
+                                    .tracking(0.8)
+                                    .foregroundStyle(Color.ink.opacity(0.50))
+                                    .lineLimit(1)
+                            }
+                            Text(card.title)
+                                .font(.editorial(20,weight:.bold))
+                                .tracking(-0.4)
+                                .foregroundStyle(Color.ink)
+                                .fixedSize(horizontal:false,vertical:true)
                             Rectangle()
-                                .strokeBorder(Color.ink,lineWidth:1.5)
-                        )
-                        .animation(ACMotion.gentle,value:shuffleActive)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!canShuffle)
-                    .opacity(canShuffle ? 1 : 0.38)
-                    .onHover { shuffleHovering = $0 }
-
-                    Spacer()
-
-                    Button {
-                        let target = card.entry
-                        onClose()
-                        onOpen(target)
-                    } label: {
-                        HStack(spacing:6) {
-                            Text(model.localized("打开这篇"))
-                                .font(ACFont.tech(11.5,weight:.bold))
-                                .tracking(0.6)
-                            Text("↗")
-                                .font(ACFont.tech(11.5,weight:.bold))
-                        }
-                        .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063))
-                        .padding(.horizontal,16)
-                        .padding(.vertical,8.5)
-                        .background {
-                            ZStack {
-                                ACChamferedShape(chamfer:8).fill(Color.acPink)
-                                ACWornInkOverlay(seed:0x71E4B029,opacity:0.12)
-                                    .clipShape(ACChamferedShape(chamfer:8))
+                                .fill(Color.ink.opacity(0.20))
+                                .frame(height:1)
+                            if !card.rawText.isEmpty {
+                                if let attr = try? AttributedString(markdown:card.rawText,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) {
+                                    Text(attr)
+                                        .font(.editorial(13.5))
+                                        .foregroundStyle(Color.ink.opacity(0.86))
+                                        .lineSpacing(6)
+                                        .fixedSize(horizontal:false,vertical:true)
+                                        .frame(maxWidth:.infinity,alignment:.leading)
+                                } else {
+                                    Text(card.rawText)
+                                        .font(.editorial(13.5))
+                                        .foregroundStyle(Color.ink.opacity(0.86))
+                                        .lineSpacing(6)
+                                        .fixedSize(horizontal:false,vertical:true)
+                                        .frame(maxWidth:.infinity,alignment:.leading)
+                                }
                             }
                         }
-                        .background {
-                            ACChamferedShape(chamfer:8)
-                                .fill(Color.ink)
-                                .offset(x:openHovering ? 3.5 : 2,y:openHovering ? 3.5 : 2)
-                        }
-                        .offset(x:openHovering ? -1.5 : 0,y:openHovering ? -1.5 : 0)
-                        .animation(ACMotion.gentle,value:openHovering)
-                        .contentShape(Rectangle())
+                        .padding(.horizontal,18)
+                        .padding(.vertical,15)
                     }
-                    .buttonStyle(.plain)
-                    .onHover { openHovering = $0 }
+                    .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                    .id(flipID)
+                    .transition(.opacity)
+
+                    ACPerforation(axis:.horizontal,color:Color.ink,opacity:0.36)
+
+                    HStack(spacing:10) {
+                        let canShuffle = card.totalCandidates > 1
+                        let shuffleActive = canShuffle && shuffleHovering
+                        Button {
+                            withAnimation(.easeIn(duration:0.12)) {
+                                dealAngle = 18
+                                dealOffset = 16
+                            }
+                            drawOffset += 1
+                            draw(excluding:card.entry.relativePath)
+                        } label: {
+                            HStack(spacing:6) {
+                                ACHandIcon(kind:.swap,size:13.5,lineWidth:1.6,active:false,hovered:false,inverted:shuffleActive)
+                                Text(model.localized("换一张"))
+                                    .font(ACFont.tech(11.5,weight:.bold))
+                                    .tracking(0.5)
+                            }
+                            .foregroundStyle(shuffleActive ? Color.canvas : Color.ink)
+                            .padding(.horizontal,13)
+                            .padding(.vertical,8)
+                            .background(shuffleActive ? Color.ink : Color.canvas)
+                            .overlay(
+                                Rectangle()
+                                    .strokeBorder(Color.ink,lineWidth:1.5)
+                            )
+                            .animation(ACMotion.gentle,value:shuffleActive)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(ACStampPressStyle(depth:1.8))
+                        .disabled(!canShuffle)
+                        .opacity(canShuffle ? 1 : 0.38)
+                        .onHover { shuffleHovering = $0 }
+
+                        Spacer()
+
+                        Button {
+                            let target = card.entry
+                            onClose()
+                            onOpen(target)
+                        } label: {
+                            HStack(spacing:6) {
+                                Text(model.localized("打开这篇"))
+                                    .font(ACFont.tech(11.5,weight:.bold))
+                                    .tracking(0.6)
+                                Text("↗")
+                                    .font(ACFont.tech(11.5,weight:.bold))
+                            }
+                            .foregroundStyle(ACPalette.pureCarbon)
+                            .padding(.horizontal,16)
+                            .padding(.vertical,8.5)
+                            .background {
+                                ZStack {
+                                    ACChamferedShape(chamfer:8).fill(Color.acPink)
+                                    ACWornInkOverlay(seed:0x71E4B029,opacity:0.12)
+                                        .clipShape(ACChamferedShape(chamfer:8))
+                                }
+                            }
+                            .background {
+                                ACChamferedShape(chamfer:8)
+                                    .fill(Color.ink)
+                                    .offset(x:openHovering ? 3.5 : 2,y:openHovering ? 3.5 : 2)
+                            }
+                            .offset(x:openHovering ? -1.5 : 0,y:openHovering ? -1.5 : 0)
+                            .animation(ACMotion.gentle,value:openHovering)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(ACStampPressStyle(depth:1.8))
+                        .onHover { openHovering = $0 }
+                    }
+                    .padding(.horizontal,16)
+                    .padding(.vertical,12)
+                } else {
+                    VStack(spacing:12) {
+                        ACSpotIllustration(kind:.blindBox,height:84)
+                            .rotationEffect(.degrees(emptyRock ? 3 : -3))
+                            .animation(.easeInOut(duration:1.6).repeatForever(autoreverses:true),value:emptyRock)
+                            .onAppear { emptyRock = true }
+                        ACKnockoutStamp(text:"EMPTY STACK",accent:false,size:9.5)
+                    }
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                    .padding(.vertical,32)
                 }
-                .padding(.horizontal,18)
-                .padding(.vertical,13)
-            } else {
-                VStack(spacing:12) {
-                    ACHandIcon(kind:.blindBox,size:32,lineWidth:1.6)
-                        .rotationEffect(.degrees(emptyRock ? 6 : -6))
-                        .animation(.easeInOut(duration:1.4).repeatForever(autoreverses:true),value:emptyRock)
-                        .onAppear { emptyRock = true }
-                    ACKnockoutStamp(text:"EMPTY STACK",accent:false,size:9.5)
-                }
-                .frame(maxWidth:.infinity,maxHeight:.infinity)
-                .padding(.vertical,38)
             }
+            .background(PaperSurface())
+            .clipShape(Rectangle())
+            .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
+            .rotation3DEffect(.degrees(dealAngle),axis:(x:0,y:1,z:0),perspective:0.45)
+            .offset(x:dealOffset)
+            .acStackedSheet(layers:2,step:3.5)
+            .padding(.top,10)
+            .padding(.leading,10)
+            .padding(.trailing,18)
+            .padding(.bottom,18)
         }
-        .background(PaperSurface())
     }
     #else
     private var iosBody: some View {
@@ -469,6 +485,12 @@ struct BlindBoxCardView: View {
             }
             let rawText = BlindBoxPicker.readBody(from:entry.url,root:root)
             guard !Task.isCancelled else { return }
+            #if os(macOS)
+            if previousPath != nil {
+                try? await Task.sleep(nanoseconds:110_000_000)
+                guard !Task.isCancelled else { return }
+            }
+            #endif
             let pathParts = entry.relativePath.split(separator:"/").map(String.init)
             let dirParts = pathParts.count > 1 ? Array(pathParts.dropLast()) : []
             let moduleName = dirParts.first ?? ""
@@ -478,13 +500,49 @@ struct BlindBoxCardView: View {
                 let title = AppModel.editableName(entry)
                 BlindBoxPicker.markSeen(entry.relativePath)
                 let next = BlindBoxCard(entry:entry,title:title,moduleName:moduleName,tags:dirParts,ageLabel:ageLabel,rawText:rawText,totalCandidates:totalCount)
-                flipAngle = -14
-                withAnimation(.spring(response:0.32,dampingFraction:0.74)) {
+                #if os(macOS)
+                if previousPath != nil {
+                    var tx = Transaction()
+                    tx.disablesAnimations = true
+                    withTransaction(tx) {
+                        card = next
+                        flipID = UUID()
+                        dealAngle = -18
+                        dealOffset = -16
+                        loading = false
+                    }
+                    DispatchQueue.main.async {
+                        guard drawToken == token else { return }
+                        withAnimation(ACPaperMotion.sheetTurn) {
+                            dealAngle = 0
+                            dealOffset = 0
+                        }
+                    }
+                } else {
+                    withAnimation(ACPaperMotion.sheetTurn) {
+                        card = next
+                        flipID = UUID()
+                        dealAngle = 0
+                        dealOffset = 0
+                        loading = false
+                    }
+                }
+                #else
+                var tx = Transaction()
+                tx.disablesAnimations = true
+                withTransaction(tx) {
                     card = next
                     flipID = UUID()
-                    flipAngle = 0
+                    flipAngle = -14
                     loading = false
                 }
+                DispatchQueue.main.async {
+                    guard drawToken == token else { return }
+                    withAnimation(.spring(response:0.32,dampingFraction:0.74)) {
+                        flipAngle = 0
+                    }
+                }
+                #endif
             }
         }
     }
