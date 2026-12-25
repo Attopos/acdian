@@ -160,10 +160,16 @@ struct WorkspaceView: View {
             }
             }
         } else {
-            VStack(spacing:12) {
-                Image(systemName:"square.grid.2x2").font(.system(size:40,weight:.ultraLight)).foregroundStyle(Color.acPink)
-                Text(model.localized("无法读取这个组件。")).foregroundStyle(.secondary)
-            }.frame(maxWidth:.infinity,maxHeight:.infinity).background(PaperSurface())
+            VStack(spacing:14) {
+                ACCollageCutout(kind:.loupe,height:84,animateEntry:true)
+                ACKnockoutStamp(text:"ERR // WORKSPACE",accent:true,size:10)
+                Text(model.localized("无法读取这个组件。"))
+                    .font(.editorial(14.5,weight:.medium))
+                    .foregroundStyle(Color.ink.opacity(0.72))
+            }
+            .padding(28)
+            .frame(maxWidth:.infinity,maxHeight:.infinity)
+            .background(PaperSurface())
         }
     }
 
@@ -228,32 +234,48 @@ struct WorkspaceView: View {
 
     private func findBar(matchCount: Int, hasQuery: Bool) -> some View {
         HStack(spacing:8) {
-            Image(systemName:"magnifyingglass").font(.system(size:12)).foregroundStyle(.secondary)
+            ACCropMark(size:8,opacity:0.55)
+            Image(systemName:"magnifyingglass")
+                .font(.system(size:11.5,weight:.bold))
+                .foregroundStyle(Color.ink.opacity(0.62))
             TextField(model.localized("在页面中查找"),text:$query)
                 .textFieldStyle(.plain)
-                .font(.system(size:12.5))
+                .font(ACFont.tech(12))
+                .foregroundStyle(Color.ink)
                 .focused($findFocused)
                 .frame(width:190)
                 .onExitCommand { closeFindBar() }
             if hasQuery {
                 Text("\(matchCount)")
-                    .font(.system(size:11,weight:.medium,design:.monospaced))
-                    .foregroundStyle(matchCount == 0 ? Color.acPink : .secondary)
+                    .font(ACFont.tech(10.5,weight:.bold))
+                    .monospacedDigit()
+                    .foregroundStyle(matchCount == 0 ? ACPalette.pureCarbon : Color.ink.opacity(0.76))
                     .padding(.horizontal,6)
                     .frame(height:18)
-                    .background(Color.wash,in:RoundedRectangle(cornerRadius:4,style:.continuous))
+                    .background(matchCount == 0 ? Color.acPink : Color.wash)
+                    .overlay(Rectangle().strokeBorder(matchCount == 0 ? Color.acPink : Color.ink.opacity(0.24),lineWidth:1))
             }
             Button { closeFindBar() } label: {
-                Image(systemName:"xmark").font(.system(size:10.5,weight:.semibold)).foregroundStyle(.secondary)
+                Image(systemName:"xmark")
+                    .font(.system(size:10,weight:.bold))
+                    .foregroundStyle(Color.ink)
+                    .frame(width:22,height:22)
+                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.28),lineWidth:1))
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ACStampPressStyle(depth:1.2))
             .keyboardShortcut(.escape,modifiers:[])
         }
         .padding(.horizontal,12)
-        .frame(height:34)
-        .background(PaperSurface().clipShape(RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous)))
-        .overlay(RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous).strokeBorder(Color.ink.opacity(0.16)))
-        .shadow(color:.black.opacity(0.08),radius:8,y:3)
+        .frame(height:36)
+        .background(PaperSurface().clipped())
+        .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
+        .overlay(alignment:.top) { Rectangle().fill(Color.acPink).frame(height:2) }
+        .background {
+            Rectangle()
+                .fill(Color.ink)
+                .offset(x:3,y:3)
+        }
     }
 
     private func closeFindBar() {

@@ -121,12 +121,48 @@ extension View {
 struct ReaderEmptyState: View {
     let icon: String
     let message: String
+    var collage: ACCollageKind? = nil
+    var code: String = "ARCHIVE // EMPTY"
     var body: some View {
         ZStack {
             PaperSurface()
-            VStack(spacing:12) {
-                Image(systemName:icon).font(.system(size:38,weight:.ultraLight)).foregroundStyle(Color.acPink.opacity(0.75))
-                Text(message).font(.editorial(14)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            VStack(spacing:14) {
+                if let collage {
+                    ACCollageCutout(kind:collage,height:92,animateEntry:true)
+                } else {
+                    ZStack {
+                        Color.canvas
+                        ACWornInkOverlay(seed:0x6D4A19C3,opacity:0.09)
+                        Image(systemName:icon)
+                            .font(.system(size:26,weight:.regular))
+                            .foregroundStyle(Color.ink.opacity(0.82))
+                    }
+                    .frame(width:68,height:68)
+                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.55),lineWidth:1.3))
+                    .overlay(alignment:.topTrailing) {
+                        Rectangle()
+                            .fill(Color.acPink)
+                            .frame(width:8,height:8)
+                            .padding(5)
+                    }
+                    .background {
+                        Rectangle()
+                            .fill(Color.ink.opacity(0.85))
+                            .offset(x:3,y:3)
+                    }
+                }
+                HStack(spacing:6) {
+                    ACCropMark(size:8,opacity:0.52)
+                    Text(code.uppercased())
+                        .font(ACFont.tech(10,weight:.bold))
+                        .tracking(1.3)
+                        .foregroundStyle(Color.ink.opacity(0.54))
+                    ACCropMark(size:8,opacity:0.52)
+                }
+                Text(message)
+                    .font(.editorial(14,weight:.medium))
+                    .foregroundStyle(Color.ink.opacity(0.72))
+                    .multilineTextAlignment(.center)
             }
             .padding(32)
         }

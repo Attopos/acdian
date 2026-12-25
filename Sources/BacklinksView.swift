@@ -30,7 +30,7 @@ struct BacklinksDrawer: View {
                             .overlay(Rectangle().strokeBorder(Color.canvas.opacity(0.32),lineWidth:1))
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ACStampPressStyle(depth:1.5))
                     .help(model.localized("收起"))
                 }
                 .padding(.horizontal,14)
@@ -41,7 +41,14 @@ struct BacklinksDrawer: View {
                         ACWornInkOverlay(seed:0x51A8C2D7,opacity:0.12)
                     }
                 }
-                Rectangle().fill(Color.acPink).frame(height:2.5)
+                ACBrushUnderlineView(height:6,animatedDraw:true,seed:0x51A8C2D7)
+                    .padding(.top,2)
+            }
+            .overlay(alignment:.topTrailing) {
+                ACCollageCutout(kind:.paperclip,height:26,shadow:true)
+                    .rotationEffect(.degrees(8))
+                    .offset(x:-50,y:-10)
+                    .allowsHitTesting(false)
             }
             .padding(.horizontal,14)
             .padding(.top,14)
@@ -155,34 +162,57 @@ private struct BacklinkCard: View {
     let item: AppModel.BacklinkItem
     let linkAction: (() -> Void)?
     @State private var hovering = false
+    @State private var justLinked = false
 
     var body: some View {
         let folder = (item.entry.relativePath as NSString).deletingLastPathComponent
         VStack(alignment:.leading,spacing:5) {
-            HStack(spacing:6) {
+            HStack(alignment:.center,spacing:6) {
                 Rectangle()
                     .fill(hovering ? Color.acPink : Color.ink.opacity(0.45))
                     .frame(width:5,height:5)
                 TaggedTitle(name:AppModel.editableName(item.entry),size:12.5,weight:.semibold)
                     .foregroundStyle(hovering ? Color.canvas : Color.ink)
+                    .layoutPriority(0)
                 Spacer(minLength:4)
                 if let linkAction {
-                    Button(action:linkAction) {
-                        Text(model.localized("链接"))
-                            .font(ACFont.tech(10,weight:.bold))
-                            .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063))
-                            .padding(.horizontal,7).padding(.vertical,2.5)
-                            .background(Color.acPink)
+                    Button {
+                        guard !justLinked else { return }
+                        withAnimation(ACPaperMotion.stampPress) { justLinked = true }
+                        DispatchQueue.main.asyncAfter(deadline:.now() + 0.34) {
+                            linkAction()
+                        }
+                        DispatchQueue.main.asyncAfter(deadline:.now() + 0.65) {
+                            justLinked = false
+                        }
+                    } label: {
+                        HStack(spacing:4) {
+                            if justLinked {
+                                ACBrushCheckView(size:12,animated:true)
+                            }
+                            Text(model.localized("链接"))
+                                .font(ACFont.tech(10,weight:.bold))
+                                .foregroundStyle(justLinked ? Color.acPink : ACPalette.pureCarbon)
+                        }
+                        .padding(.horizontal,7)
+                        .padding(.vertical,2.5)
+                        .background(justLinked ? Color.canvas : Color.acPink)
+                        .overlay(Rectangle().strokeBorder(justLinked ? Color.acPink : Color.clear,lineWidth:1.2))
+                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ACStampPressStyle(depth:1.5))
+                    .fixedSize()
+                    .layoutPriority(1)
                     .help(model.localized("转为双向链接"))
                 } else if hovering {
                     Text("↗")
                         .font(ACFont.tech(10,weight:.bold))
-                        .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063))
+                        .foregroundStyle(ACPalette.pureCarbon)
                         .padding(.horizontal,4.5)
                         .padding(.vertical,1)
                         .background(Color.acPink)
+                        .fixedSize()
+                        .layoutPriority(1)
                 }
             }
             if !folder.isEmpty {
@@ -197,7 +227,7 @@ private struct BacklinkCard: View {
                     item.snippet,
                     needle:item.matchText,
                     opacity:hovering ? 0.92 : 0.28,
-                    foreground:hovering ? Color(red:0.067,green:0.063,blue:0.063) : Color.ink
+                    foreground:hovering ? ACPalette.pureCarbon : Color.ink
                 )
                 .font(.system(size:11.5))
                 .foregroundStyle(hovering ? Color.canvas.opacity(0.84) : Color.ink.opacity(0.72))
@@ -222,8 +252,10 @@ private struct BacklinkCard: View {
             }
         }
         .contentShape(Rectangle())
+        .onTapGesture {
+            model.openHit(item.entry,text:item.jumpText,offset:item.rangeLocation)
+        }
         .onHover { hovering = $0 }
-        .onTapGesture { model.openHit(item.entry,text:item.jumpText,offset:item.rangeLocation) }
         .contextMenu {
             Button { model.openInSplit(item.entry) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
                 .disabled(item.entry.relativePath == model.currentPagePath || item.entry.relativePath == model.splitPath)

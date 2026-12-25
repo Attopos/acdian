@@ -48,7 +48,7 @@ import AppKit
                 Picker(model.localized("外观"),selection:$model.appearance) { ForEach(AppAppearance.allCases) { Text(model.localized($0.title)).tag($0) } }
                 Divider()
                 Button(model.localized("显示或隐藏目录")) { model.showOutline.toggle() }.keyboardShortcut("l",modifiers:[.command,.shift])
-                Button(model.localized("显示或隐藏反向链接")) { withAnimation(.easeOut(duration:0.18)) { model.showBacklinks.toggle() } }.keyboardShortcut("b",modifiers:[.command,.shift]).disabled(model.selected?.ext != "md")
+                Button(model.localized("显示或隐藏反向链接")) { withAnimation(ACPaperMotion.flapUnfold) { model.showBacklinks.toggle() } }.keyboardShortcut("b",modifiers:[.command,.shift]).disabled(model.selected?.ext != "md")
                 Button(model.localized(model.widePage ? "标准页宽" : "宽版页面")) { model.toggleWidePage() }.keyboardShortcut("w",modifiers:[.command,.option])
                 Divider()
                 Button(model.localized("增大字号")) { model.zoomIn() }.keyboardShortcut("=",modifiers:[.command])
@@ -62,7 +62,7 @@ import AppKit
                 Button(model.localized("后退")) { model.goBack() }.keyboardShortcut("[").disabled(model.backHistory.isEmpty)
                 Button(model.localized("前进")) { model.goForward() }.keyboardShortcut("]").disabled(model.forwardHistory.isEmpty)
             }
-            CommandGroup(replacing:.appInfo) { Button(model.localized("关于 ACdian")) { NSApp.orderFrontStandardAboutPanel(options:[.applicationName:"ACdian",.applicationVersion:(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.2.9"),.credits:NSAttributedString(string:model.localized("本地 Markdown 阅读器"))]) } }
+            CommandGroup(replacing:.appInfo) { Button(model.localized("关于 ACdian")) { NSApp.orderFrontStandardAboutPanel(options:[.applicationName:"ACdian",.applicationVersion:(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.10.0"),.credits:NSAttributedString(string:model.localized("本地 Markdown 阅读器"))]) } }
         }
         Settings {
             SettingsPanel(onClose:{ NSApp.keyWindow?.close() },showCloseButton:false)
@@ -117,7 +117,11 @@ import AppKit
     func configureWindow() {
         for window in NSApp.windows where window.canBecomeMain && window.identifier?.rawValue.localizedCaseInsensitiveContains("settings") != true {
             window.delegate = self; window.title = "ACdian"; window.titleVisibility = .hidden
-            window.backgroundColor = NSColor(name:nil) { $0.bestMatch(from:[.darkAqua,.aqua]) == .aqua ? NSColor(red:0.973,green:0.961,blue:0.933,alpha:1) : NSColor(red:0.065,green:0.065,blue:0.078,alpha:1) }
+            window.backgroundColor = NSColor(name:nil) {
+                $0.bestMatch(from:[.darkAqua,.aqua]) == .aqua
+                    ? NSColor(red:ACPalette.canvasLight.0,green:ACPalette.canvasLight.1,blue:ACPalette.canvasLight.2,alpha:1)
+                    : NSColor(red:ACPalette.canvasDark.0,green:ACPalette.canvasDark.1,blue:ACPalette.canvasDark.2,alpha:1)
+            }
             window.isMovableByWindowBackground = true; window.tabbingMode = .disallowed
             window.setFrameAutosaveName("ACdianMainWindow")
             window.toolbar = nil

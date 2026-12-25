@@ -107,7 +107,7 @@ private struct MarkdownPrimaryPane: View {
                             Spacer()
                             ForEach(refs) { item in
                                 Button {
-                                    withAnimation(.easeOut(duration: 0.18)) {
+                                    withAnimation(ACPaperMotion.flapUnfold) {
                                         refDrawerKey = item.key
                                         showRefDrawer = true
                                     }
@@ -119,15 +119,16 @@ private struct MarkdownPrimaryPane: View {
                                     .foregroundStyle(Color.canvas)
                                     .padding(.horizontal, 9).padding(.vertical, 5)
                                     .background(Color.ink)
+                                    .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(ACStampPressStyle(depth: 1.2))
                                 .help(item.title)
                             }
                             if canAddJD, let sel = model.selected, let root = model.index?.root {
                                 Button {
                                     if RefDocItem.createJD(for:sel,root:root) {
                                         model.refresh()
-                                        withAnimation(.easeOut(duration: 0.18)) {
+                                        withAnimation(ACPaperMotion.flapUnfold) {
                                             refDrawerKey = "JD"
                                             showRefDrawer = true
                                         }
@@ -141,8 +142,9 @@ private struct MarkdownPrimaryPane: View {
                                     .padding(.horizontal, 8).padding(.vertical, 4.5)
                                     .background(Color.canvas)
                                     .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.65), lineWidth: 1.2))
+                                    .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(ACStampPressStyle(depth: 1.2))
                             }
                         }
                         .padding(.top, 12)
@@ -159,22 +161,42 @@ private struct MarkdownPrimaryPane: View {
             .id("markdown")
 
             if caps.contains(.referenceDrawer), showRefDrawer, !refs.isEmpty {
-                Rectangle().fill(Color.faint).frame(width: 1)
                 JDReferenceDrawer(items: refs, selectedKey: $refDrawerKey, close: {
-                    withAnimation(.easeOut(duration: 0.18)) { showRefDrawer = false }
+                    withAnimation(ACPaperMotion.flapUnfold) { showRefDrawer = false }
                 }) { target in
                     model.open(target)
                 }
                 .frame(width: 350)
+                .transition(.asymmetric(
+                    insertion: .modifier(
+                        active: ACPaperGatefoldModifier(progress: 0, edge: .trailing),
+                        identity: ACPaperGatefoldModifier(progress: 1, edge: .trailing)
+                    ),
+                    removal: .modifier(
+                        active: ACPaperGatefoldModifier(progress: 0, edge: .trailing),
+                        identity: ACPaperGatefoldModifier(progress: 1, edge: .trailing)
+                    )
+                ))
             }
             if caps.contains(.backlinks), model.showBacklinks, let pagePath = model.currentPagePath {
-                Rectangle().fill(Color.faint).frame(width: 1)
                 BacklinksDrawer(path: pagePath) {
-                    withAnimation(.easeOut(duration: 0.18)) { model.showBacklinks = false }
+                    withAnimation(ACPaperMotion.flapUnfold) { model.showBacklinks = false }
                 }
                 .frame(width: 310)
+                .transition(.asymmetric(
+                    insertion: .modifier(
+                        active: ACPaperGatefoldModifier(progress: 0, edge: .trailing),
+                        identity: ACPaperGatefoldModifier(progress: 1, edge: .trailing)
+                    ),
+                    removal: .modifier(
+                        active: ACPaperGatefoldModifier(progress: 0, edge: .trailing),
+                        identity: ACPaperGatefoldModifier(progress: 1, edge: .trailing)
+                    )
+                ))
             }
         }
+        .animation(ACPaperMotion.flapUnfold, value: showRefDrawer)
+        .animation(ACPaperMotion.flapUnfold, value: model.showBacklinks)
         .onChange(of: model.selected?.id) { _, _ in
             if showRefDrawer {
                 let hasRefs = model.selected.map {

@@ -49,7 +49,7 @@ enum ACPalette {
 }
 
 enum ACSpotKind: String {
-    case emptyPage = "collage-megaphone"
+    case emptyPage = "collage-nib-pen"
     case emptyLibrary = "collage-reader"
     case blindBox = "collage-blindbox"
     case archiveCrane = "collage-monitors"
@@ -71,6 +71,13 @@ enum ACCollageKind: String {
     case bustAI = "collage-bust-ai"
     case key = "collage-key"
     case crumpled = "collage-crumpled"
+    case nibPen = "collage-nib-pen"
+    case loupe = "collage-loupe"
+    case pressGears = "collage-press-gears"
+    case stampPad = "collage-stamp-pad"
+    case cassette = "collage-cassette"
+    case bookplate = "collage-bookplate"
+    case cardBack = "collage-card-back"
 }
 
 enum ACTornStripStyle: String {
@@ -114,6 +121,11 @@ enum ACPrintAssets {
 
     static func brushUnderline(dark: Bool) -> NSImage? {
         let name = dark ? "brush-underline-dark" : "brush-underline-pink"
+        return loadImage(name, ext: "png")
+    }
+
+    static func brushCheck(dark: Bool) -> NSImage? {
+        let name = dark ? "brush-check-dark" : "brush-check-pink"
         return loadImage(name, ext: "png")
     }
 
@@ -165,6 +177,11 @@ enum ACPrintAssets {
 
     static func brushUnderline(dark: Bool) -> UIImage? {
         let name = dark ? "brush-underline-dark" : "brush-underline-pink"
+        return loadImage(name, ext: "png", scale: 2)
+    }
+
+    static func brushCheck(dark: Bool) -> UIImage? {
+        let name = dark ? "brush-check-dark" : "brush-check-pink"
         return loadImage(name, ext: "png", scale: 2)
     }
 
@@ -506,11 +523,21 @@ struct ACSpotIllustration: View {
 
 struct ACStampPressStyle: ButtonStyle {
     var depth: CGFloat = 2
+    #if os(iOS)
+    var haptic: UIImpactFeedbackGenerator.FeedbackStyle? = .light
+    #endif
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .offset(x: configuration.isPressed ? depth : 0, y: configuration.isPressed ? depth : 0)
             .scaleEffect(configuration.isPressed ? 0.985 : 1)
             .animation(ACPaperMotion.stampPress, value: configuration.isPressed)
+            #if os(iOS)
+            .onChange(of: configuration.isPressed) { _, pressed in
+                if pressed, let style = haptic {
+                    UIImpactFeedbackGenerator(style: style).impactOccurred()
+                }
+            }
+            #endif
     }
 }
 
@@ -1192,5 +1219,191 @@ struct ACHandEmptyPageView: View {
         .buttonStyle(ACStampPressStyle())
         .onHover { hovered = $0 }
         .animation(ACPaperMotion.ticketTug, value: hovered)
+    }
+}
+
+struct ACBrushCheckView: View {
+    var size: CGFloat = 16
+    var animated: Bool = true
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var shown = false
+
+    var body: some View {
+        let dark = colorScheme == .dark
+        Group {
+            #if os(macOS)
+            if let img = ACPrintAssets.brushCheck(dark: dark) {
+                Image(nsImage: img)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+            } else {
+                Image(systemName: "checkmark")
+                    .font(.system(size: size * 0.72, weight: .bold))
+                    .foregroundStyle(Color.acPink)
+            }
+            #else
+            if let img = ACPrintAssets.brushCheck(dark: dark) {
+                Image(uiImage: img)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+            } else {
+                Image(systemName: "checkmark")
+                    .font(.system(size: size * 0.72, weight: .bold))
+                    .foregroundStyle(Color.acPink)
+            }
+            #endif
+        }
+        .frame(width: size, height: size)
+        .scaleEffect(!animated || shown ? 1 : 0.45)
+        .opacity(!animated || shown ? 1 : 0)
+        .onAppear {
+            guard animated, !shown else { return }
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.62)) {
+                shown = true
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+struct ACPressSpinner: View {
+    var label: String? = nil
+    var size: CGFloat = 14
+    @State private var phase = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ZStack {
+                ACCropMark(size: size, color: Color.ink, opacity: 0.80)
+                    .rotationEffect(.degrees(phase ? 180 : 0))
+                Rectangle()
+                    .fill(Color.acPink)
+                    .frame(width: max(3, size * 0.28), height: max(3, size * 0.28))
+                    .scaleEffect(phase ? 1.15 : 0.65)
+            }
+            .frame(width: size, height: size)
+            if let label, !label.isEmpty {
+                Text(label.uppercased())
+                    .font(ACFont.tech(10, weight: .bold))
+                    .tracking(1.1)
+                    .foregroundStyle(Color.ink.opacity(0.62))
+            }
+        }
+        .onAppear {
+            withAnimation(.easeInOut(duration: 1.05).repeatForever(autoreverses: true)) {
+                phase = true
+            }
+        }
+    }
+}
+
+struct ACDispatchToastView: View {
+    let text: String
+    var badge: String = "FILED"
+    var isError: Bool = false
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var stamped = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ACCollageCutout(kind: .megaphone, height: 24, shadow: false)
+                .rotationEffect(.degrees(stamped ? -4 : -14))
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5) {
+                    ACCropMark(size: 6, color: Color.ink, opacity: 0.55)
+                    Text(badge.uppercased())
+                        .font(ACFont.tech(8.5, weight: .bold))
+                        .tracking(1.2)
+                        .foregroundStyle(isError ? Color.ink.opacity(0.75) : Color.acPink)
+                }
+                Text(text)
+                    .font(.editorial(12.5, weight: .semibold))
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 4)
+        }
+        .padding(.vertical, 8)
+        .padding(.trailing, 14)
+        .padding(.leading, 12)
+        .frame(minWidth: 180, maxWidth: 320, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(PaperSurface().clipped())
+        .overlay(Rectangle().strokeBorder(Color.ink, lineWidth: 1.5))
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill(isError ? Color.ink : Color.acPink)
+                .frame(width: 3.5)
+                .padding(.vertical, 1.5)
+                .padding(.leading, 1.5)
+        }
+        .background {
+            Rectangle()
+                .fill(Color.ink)
+                .offset(x: 3.5, y: 3.5)
+        }
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.45 : 0.16), radius: 10, x: 0, y: 4)
+        .onAppear {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.68)) {
+                stamped = true
+            }
+        }
+    }
+}
+
+struct ACPrintSheetHeader: View {
+    let code: String
+    let title: String
+    var collage: ACCollageKind? = nil
+    var onClose: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        ACCropMark(size: 7, color: Color.canvas, opacity: 0.62)
+                        Text(code.uppercased())
+                            .font(ACFont.tech(10, weight: .bold))
+                            .tracking(1.5)
+                            .foregroundStyle(Color.canvas.opacity(0.78))
+                    }
+                    Text(title)
+                        .font(.editorial(15.5, weight: .bold))
+                        .foregroundStyle(Color.canvas)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if let collage {
+                    ACCollageCutout(kind: collage, height: 30, shadow: false)
+                        .rotationEffect(.degrees(6))
+                }
+                if let onClose {
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundStyle(Color.canvas)
+                            .frame(width: 26, height: 26)
+                            .overlay(Rectangle().strokeBorder(Color.canvas.opacity(0.35), lineWidth: 1))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ACStampPressStyle(depth: 1.5))
+                    .accessibilityLabel("Close")
+                    .accessibilityIdentifier("sheetClose")
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background {
+                ZStack {
+                    Color.ink
+                    ACWornInkOverlay(seed: 0x4B82E19A, opacity: 0.13)
+                }
+            }
+            ACBrushUnderlineView(height: 6, animatedDraw: true, seed: 0x4B82E19A)
+                .padding(.top, 2)
+        }
     }
 }

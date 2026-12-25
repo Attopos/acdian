@@ -163,9 +163,9 @@ struct QuickJumpView: View {
         let all = results.titles + results.body
         GeometryReader { geo in
             let maxResultsHeight = max(160,min(460,geo.size.height - 220))
-            PaletteOverlay(onClose:close) {
+            PaletteOverlay(showPaperclip:true,onClose:close) {
             HStack(spacing:8) {
-                Text("QUICK JUMP // ⌘K")
+                Text("QUICK JUMP // ⌘O")
                     .font(ACFont.tech(10.5,weight:.bold))
                     .tracking(1.4)
                     .foregroundStyle(Color.canvas)
@@ -179,7 +179,8 @@ struct QuickJumpView: View {
                     ACWornInkOverlay(seed:0x5A1C88D3,opacity:0.13)
                 }
             }
-            Rectangle().fill(Color.acPink).frame(height:2.5)
+            ACBrushUnderlineView(height:6,animatedDraw:true,seed:0x5A1C88D3)
+                .padding(.top,2)
             field
             Rectangle().fill(Color.ink).frame(height:1.5)
             ScrollViewReader { proxy in
@@ -498,7 +499,7 @@ struct VaultSearchView: View {
             let hitsHeight: CGFloat = hits.isEmpty
                 ? (showAI ? 0 : 210)
                 : CGFloat(hits.count) * 66 + CGFloat(sectionOverhead) + 12
-            PaletteOverlay(onClose:{ model.showingSearch = false }) {
+            PaletteOverlay(showPaperclip:true,onClose:{ model.showingSearch = false }) {
                 HStack(spacing:8) {
                     Text("ARCHIVE SEARCH // ⌘⇧F")
                         .font(ACFont.tech(10.5,weight:.bold))
@@ -514,7 +515,8 @@ struct VaultSearchView: View {
                         ACWornInkOverlay(seed:0x7E32C4B1,opacity:0.13)
                     }
                 }
-                Rectangle().fill(Color.acPink).frame(height:2.5)
+                ACBrushUnderlineView(height:6,animatedDraw:true,seed:0x7E32C4B1)
+                    .padding(.top,2)
                 HStack(spacing:10) {
                     ACCropMark(size:9,opacity:0.55)
                     Image(systemName:"magnifyingglass")
@@ -532,7 +534,7 @@ struct VaultSearchView: View {
                     } label: {
                         HStack(spacing:5) {
                             if aiLoading {
-                                ProgressView().controlSize(.mini)
+                                ACPressSpinner(size:11)
                             } else {
                                 Image(systemName:"sparkles").font(.system(size:11,weight:.bold))
                             }
@@ -776,11 +778,15 @@ struct VaultSearchView: View {
                 prominent:true
             )
             if aiLoading {
-                HStack(spacing:8) {
-                    ProgressView().controlSize(.small)
-                    Text(model.localized("正在结合上下文检索…"))
-                        .font(ACFont.tech(11.5,weight:.medium))
-                        .foregroundStyle(Color.ink.opacity(0.65))
+                HStack(spacing:12) {
+                    ACCollageCutout(kind:.bustAI,height:34,shadow:false,animateEntry:true)
+                    VStack(alignment:.leading,spacing:3) {
+                        ACPressSpinner(label:"SEARCHING // AI",size:12)
+                        Text(model.localized("正在结合上下文检索…"))
+                            .font(ACFont.tech(10.5,weight:.regular))
+                            .foregroundStyle(Color.ink.opacity(0.52))
+                    }
+                    Spacer(minLength:0)
                 }
                 .padding(.horizontal,18).padding(.vertical,10)
             } else if let aiError {
@@ -1033,14 +1039,16 @@ private struct SearchSectionHeader: View {
     let prominent: Bool
     var body: some View {
         HStack(spacing:7) {
-            ACCropMark(size:7,opacity:0.48)
-            Image(systemName:icon)
-                .font(.system(size:10,weight:.bold))
-                .foregroundStyle(prominent ? Color.acPink : Color.ink.opacity(0.55))
-            Text(title)
+            ACCropMark(size:8,color:prominent ? Color.acPink : Color.ink,opacity:prominent ? 0.90 : 0.50)
+            if prominent {
+                Rectangle()
+                    .fill(Color.acPink)
+                    .frame(width:4,height:4)
+            }
+            Text(title.uppercased())
                 .font(ACFont.tech(10.5,weight:.bold))
-                .tracking(0.8)
-                .foregroundStyle(Color.ink.opacity(prominent ? 0.90 : 0.65))
+                .tracking(1.0)
+                .foregroundStyle(Color.ink.opacity(prominent ? 0.92 : 0.65))
             Spacer(minLength:0)
         }
         .padding(.horizontal,18).padding(.top,9).padding(.bottom,6)

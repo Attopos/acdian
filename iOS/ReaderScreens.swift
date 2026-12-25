@@ -39,13 +39,34 @@ struct ModuleTileIcon: View {
     var size: CGFloat = 76
     var active = false
     var body: some View {
-        let corner = size * 0.24
+        let strokeW: CGFloat = size > 40 ? 1.5 : 1.1
         ZStack {
-            RoundedRectangle(cornerRadius:corner,style:.continuous).fill(active ? ModuleStyle.dark : ModuleStyle.frost)
-            RoundedRectangle(cornerRadius:corner,style:.continuous).strokeBorder(active ? Color.white.opacity(0.12) : ModuleStyle.frostEdge,lineWidth:size > 40 ? 1.5 : 1)
-            Image(systemName:ModuleStyle.symbol(icon)).font(.system(size:size * 0.38,weight:.medium)).foregroundStyle(ModuleStyle.glyph(color,active:active))
+            Rectangle()
+                .fill(active ? Color.ink : Color.canvas)
+            ACWornInkOverlay(seed:0x4B71E39C,opacity:active ? 0.14 : 0.08)
+            Image(systemName:ModuleStyle.symbol(icon))
+                .font(.system(size:size * 0.40,weight:.semibold))
+                .foregroundStyle(active ? Color.acPink : Color.ink.opacity(0.86))
         }
-        .shadow(color:.black.opacity(active ? 0.24 : 0),radius:size > 40 ? 8 : 3,y:size > 40 ? 3 : 1)
-        .frame(width:(size * 1.3).rounded(),height:size)
+        .frame(width:size,height:size)
+        .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:strokeW))
+        .overlay(alignment:.top) {
+            if active {
+                Rectangle()
+                    .fill(Color.acPink)
+                    .frame(height:2.5)
+            }
+        }
+        .overlay(alignment:.topTrailing) {
+            if size >= 44 {
+                ACCropMark(size:7,color:active ? Color.canvas : Color.ink,opacity:0.46)
+                    .padding(4)
+            }
+        }
+        .background {
+            Rectangle()
+                .fill(active ? Color.acPink : Color.ink.opacity(0.28))
+                .offset(x:size > 40 ? 3 : 2,y:size > 40 ? 3 : 2)
+        }
     }
 }

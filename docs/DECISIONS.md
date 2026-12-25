@@ -433,3 +433,8 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - 放弃梯形 Chrome 模切页签与 Markdown 页多余阅读丝带（仅书库精装书保留夹书丝带），顶栏页签与左上 `书库` 共用纸条胶带 + Nano Banana 干刷玫红下划线基线，以极细竖线取代误导性的 `+` 裁切十字。
 - 新增 12 枚 Nano Banana 工作室与半调拼贴素材（总计 29 枚）：全站日期（编辑器 `.cm-date-stamp` 圆章、盲盒/废纸篓/EPUB 高亮 `ACDateStamp` 4x 九宫格方章）统一为做旧橡皮章压印语言；`ACTornPaperBackground` 补齐左右方向自适应的实时撕裂裁剪与纤维白边闪光，双侧边栏升级为 3D 折纸折痕投影与错峰双层纸页展开。
+
+## 2026-12-26 1.10.0 全端先锋出版物对齐（macOS + iOS/iPadOS + WebView + 分享扩展）
+
+- 增补 9 枚 Nano Banana 素材至 38 枚，全端清零遗留 `Capsule`、`.ultraThinMaterial`、原生 `ProgressView`、系统绿/橙/蓝紫噪点色与旧 `#F8F5EE` 闪白；macOS 与 iOS 盲盒升级为 3D 菱形卡背翻牌（iOS 附左滑发牌），EPUB 开书改为木刻藏书票扉页 + Metal 128×128 棉纸肌理，iOS 语音录入重铸为模拟微磁带收据纸条，分享扩展重铸为盖章归档回执。
+- 经双路独立对抗审查修复 28 项隐患（含 iOS `JDReferenceDrawer` 注入防闪退、macOS 全局 Toast 高度约束与自动保存防打扰、录音按钮防抖、EPUB 气泡避让拇指与主题色对齐、移动端日期圆章边距），发版 `1.10.0` 并上传 TestFlight Build 1。

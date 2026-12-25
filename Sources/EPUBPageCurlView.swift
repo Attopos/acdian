@@ -318,20 +318,89 @@ final class EPUBPageCurlView: MTKView, MTKViewDelegate {
 
     func makePaperTexture(color: SIMD3<Float>) -> MTLTexture? {
         guard let dev = device else { return nil }
-        let r = UInt8(max(0,min(255,Int((color.x * 255.0).rounded()))))
-        let g = UInt8(max(0,min(255,Int((color.y * 255.0).rounded()))))
-        let b = UInt8(max(0,min(255,Int((color.z * 255.0).rounded()))))
-        let pixels: [UInt8] = [
-            b,g,r,255, b,g,r,255,
-            b,g,r,255, b,g,r,255
-        ]
-        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:2,height:2,mipmapped:false)
+        let size = 128
+        let coarseSize = 32
+        var seed: UInt32 = 0x5A17C3E9
+        func nextUnit() -> Float {
+            seed ^= seed << 13
+            seed ^= seed >> 17
+            seed ^= seed << 5
+            return Float(seed & 0xFFFF) / 32767.5 - 1.0
+        }
+
+        var coarse = [Float](repeating:0,count:coarseSize * coarseSize)
+        for i in 0..<coarse.count {
+            coarse[i] = nextUnit()
+        }
+
+        var rowRaw = [Float](repeating:0,count:size)
+        for y in 0..<size {
+            rowRaw[y] = nextUnit()
+        }
+        var rowBias = [Float](repeating:0,count:size)
+        for y in 0..<size {
+            let prev = rowRaw[(y + size - 1) % size]
+            let curr = rowRaw[y]
+            let next = rowRaw[(y + 1) % size]
+            rowBias[y] = (prev + curr * 2.0 + next) * 0.25
+        }
+
+        let baseR = max(0,min(1,color.x))
+        let baseG = max(0,min(1,color.y))
+        let baseB = max(0,min(1,color.z))
+        let minCh = min(baseR,min(baseG,baseB))
+        let maxCh = max(baseR,max(baseG,baseB))
+        let headroom = min(minCh,1.0 - maxCh)
+        let amp: Float = min(0.024,max(0.006,headroom))
+
+        var pixels = [UInt8](repeating:255,count:size * size * 4)
+        let scale = Float(coarseSize) / Float(size)
+        for y in 0..<size {
+            let fy = Float(y) * scale
+            let iy = Int(fy)
+            let y0 = iy % coarseSize
+            let y1 = (y0 + 1) % coarseSize
+            let ty = fy - Float(iy)
+            let sy = ty * ty * (3.0 - 2.0 * ty)
+            let strand = rowBias[y]
+            let rowOffset = y * size * 4
+            for x in 0..<size {
+                let fx = Float(x) * scale
+                let ix = Int(fx)
+                let x0 = ix % coarseSize
+                let x1 = (x0 + 1) % coarseSize
+                let tx = fx - Float(ix)
+                let sx = tx * tx * (3.0 - 2.0 * tx)
+
+                let c00 = coarse[y0 * coarseSize + x0]
+                let c10 = coarse[y0 * coarseSize + x1]
+                let c01 = coarse[y1 * coarseSize + x0]
+                let c11 = coarse[y1 * coarseSize + x1]
+                let top = c00 + (c10 - c00) * sx
+                let bot = c01 + (c11 - c01) * sx
+                let smoothNoise = top + (bot - top) * sy
+                let fine = nextUnit()
+                let grain = smoothNoise * 0.45 + fine * 0.40 + strand * 0.15
+                let delta = grain * amp
+
+                let r = UInt8(max(0,min(255,Int(((baseR + delta) * 255.0).rounded()))))
+                let g = UInt8(max(0,min(255,Int(((baseG + delta) * 255.0).rounded()))))
+                let b = UInt8(max(0,min(255,Int(((baseB + delta) * 255.0).rounded()))))
+                let idx = rowOffset + x * 4
+                pixels[idx] = b
+                pixels[idx + 1] = g
+                pixels[idx + 2] = r
+                pixels[idx + 3] = 255
+            }
+        }
+
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm,width:size,height:size,mipmapped:false)
         desc.usage = .shaderRead
         textureLock.lock()
         let tex = dev.makeTexture(descriptor:desc)
         textureLock.unlock()
         guard let tex else { return nil }
-        tex.replace(region:MTLRegionMake2D(0,0,2,2),mipmapLevel:0,withBytes:pixels,bytesPerRow:8)
+        tex.replace(region:MTLRegionMake2D(0,0,size,size),mipmapLevel:0,withBytes:pixels,bytesPerRow:size * 4)
         return tex
     }
 

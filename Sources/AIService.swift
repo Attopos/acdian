@@ -577,45 +577,24 @@ struct AIProviderLogo: View {
         Group {
             switch provider {
             case .deepseek:
-                DeepSeekWhaleShape()
-                    .fill(Color(red: 77/255, green: 107/255, blue: 254/255))
+                ZStack {
+                    DeepSeekWhaleShape()
+                        .fill(Color.acPink.opacity(0.88))
+                        .offset(x: size * 0.07, y: size * 0.07)
+                    DeepSeekWhaleShape()
+                        .fill(Color.ink)
+                }
             case .gemini:
                 ZStack {
                     GeminiStarShape()
-                        .fill(Color(red: 49/255, green: 134/255, blue: 255/255))
+                        .fill(Color.acPink.opacity(0.90))
+                        .offset(x: size * 0.07, y: size * 0.07)
                     GeminiStarShape()
-                        .fill(
-                            LinearGradient(
-                                stops: [
-                                    .init(color: Color(red: 8/255, green: 185/255, blue: 98/255), location: 0),
-                                    .init(color: Color(red: 8/255, green: 185/255, blue: 98/255).opacity(0), location: 1)
-                                ],
-                                startPoint: UnitPoint(x: 7/24, y: 15.5/24),
-                                endPoint: UnitPoint(x: 11/24, y: 12/24)
-                            )
-                        )
-                    GeminiStarShape()
-                        .fill(
-                            LinearGradient(
-                                stops: [
-                                    .init(color: Color(red: 249/255, green: 69/255, blue: 67/255), location: 0),
-                                    .init(color: Color(red: 249/255, green: 69/255, blue: 67/255).opacity(0), location: 1)
-                                ],
-                                startPoint: UnitPoint(x: 8/24, y: 5.5/24),
-                                endPoint: UnitPoint(x: 11.5/24, y: 11/24)
-                            )
-                        )
-                    GeminiStarShape()
-                        .fill(
-                            LinearGradient(
-                                stops: [
-                                    .init(color: Color(red: 250/255, green: 188/255, blue: 18/255), location: 0),
-                                    .init(color: Color(red: 250/255, green: 188/255, blue: 18/255).opacity(0), location: 0.46)
-                                ],
-                                startPoint: UnitPoint(x: 3.5/24, y: 13.5/24),
-                                endPoint: UnitPoint(x: 17.5/24, y: 12/24)
-                            )
-                        )
+                        .fill(Color.ink)
+                    Rectangle()
+                        .fill(Color.acPink)
+                        .frame(width: max(2.5, size * 0.16), height: max(2.5, size * 0.16))
+                        .rotationEffect(.degrees(45))
                 }
             }
         }
@@ -665,23 +644,15 @@ struct AISummaryOverlay: View {
                 }
             }
 
-            Rectangle().fill(Color.acPink).frame(height:2.5)
+            ACBrushUnderlineView(height:6,animatedDraw:true,seed:0x6D41E2A9)
+                .padding(.top,2)
 
             BookScrollView(accent:Color.acPink,inset:12,trailing:4) {
                 VStack(alignment:.leading,spacing:12) {
                     if model.aiSummaryLoading {
                         VStack(spacing:14) {
                             ACCollageCutout(kind:.bustAI,height:106,animateEntry:true)
-                            HStack(spacing:8) {
-                                Image(systemName:"sparkles")
-                                    .font(.system(size:14,weight:.semibold))
-                                    .foregroundStyle(Color.acPink)
-                                    .symbolEffect(.pulse)
-                                Text("SYNTHESIZING // AI")
-                                    .font(ACFont.tech(11,weight:.bold))
-                                    .tracking(1.2)
-                                    .foregroundStyle(Color.ink.opacity(0.65))
-                            }
+                            ACPressSpinner(label:"SYNTHESIZING // AI")
                         }
                         .frame(maxWidth:.infinity)
                         .padding(.vertical,24)
@@ -696,14 +667,14 @@ struct AISummaryOverlay: View {
                             }
                     } else if let attributed = try? AttributedString(markdown:model.aiSummaryBody,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) {
                         Text(attributed)
-                            .font(.system(size:14))
+                            .font(.editorial(14.5))
                             .lineSpacing(6)
                             .foregroundStyle(Color.ink)
                             .textSelection(.enabled)
                             .frame(maxWidth:.infinity,alignment:.leading)
                     } else {
                         Text(model.aiSummaryBody)
-                            .font(.system(size:14))
+                            .font(.editorial(14.5))
                             .lineSpacing(6)
                             .foregroundStyle(Color.ink)
                             .textSelection(.enabled)
@@ -738,29 +709,34 @@ struct AISummaryOverlay: View {
                     Button {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(model.aiSummaryBody,forType:.string)
-                        copied = true
-                        DispatchQueue.main.asyncAfter(deadline:.now() + 1.5) { copied = false }
+                        withAnimation(ACPaperMotion.stampPress) { copied = true }
+                        DispatchQueue.main.asyncAfter(deadline:.now() + 1.5) {
+                            withAnimation(ACMotion.gentle) { copied = false }
+                        }
                     } label: {
                         HStack(spacing:6) {
-                            Image(systemName:copied ? "checkmark" : "doc.on.doc")
-                                .font(.system(size:11,weight:.bold))
-                                .contentTransition(.symbolEffect(.replace))
+                            if copied {
+                                ACBrushCheckView(size:14,animated:true)
+                            } else {
+                                Image(systemName:"doc.on.doc")
+                                    .font(.system(size:11,weight:.bold))
+                            }
                             Text(model.localized(copied ? "已复制" : "复制"))
                                 .font(ACFont.tech(11,weight:.bold))
                         }
-                        .foregroundStyle(ACPalette.pureCarbon)
+                        .foregroundStyle(copied ? Color.canvas : ACPalette.pureCarbon)
                         .padding(.horizontal,14)
                         .padding(.vertical,6.5)
                         .background {
                             ZStack {
-                                ACChamferedShape(chamfer:7).fill(Color.acPink)
+                                ACChamferedShape(chamfer:7).fill(copied ? Color.ink : Color.acPink)
                                 ACWornInkOverlay(seed:0x39B1D204,opacity:0.10)
                                     .clipShape(ACChamferedShape(chamfer:7))
                             }
                         }
                         .background {
                             ACChamferedShape(chamfer:7)
-                                .fill(Color.ink)
+                                .fill(copied ? Color.acPink : Color.ink)
                                 .offset(x:2,y:2)
                         }
                         .contentShape(Rectangle())

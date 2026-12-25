@@ -14,8 +14,8 @@ struct PDFScreen: UIViewRepresentable {
 
     private static func backgroundColor(for scheme: ColorScheme) -> UIColor {
         scheme == .light
-            ? UIColor(red:0.973,green:0.961,blue:0.933,alpha:1)
-            : UIColor(red:0.090,green:0.082,blue:0.075,alpha:1)
+            ? UIColor(red:ACPalette.canvasLight.0,green:ACPalette.canvasLight.1,blue:ACPalette.canvasLight.2,alpha:1)
+            : UIColor(red:ACPalette.canvasDark.0,green:ACPalette.canvasDark.1,blue:ACPalette.canvasDark.2,alpha:1)
     }
 
     func makeUIView(context: Context) -> PDFView {

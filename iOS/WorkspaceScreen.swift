@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct EditableWorkspace: View {
     @ObservedObject var model: AppModel
@@ -55,43 +56,62 @@ private struct IOSWorkspaceContent: View {
             let showFilterBar = domains.count > 1 || (domains.count == 1 && hasRoot)
             let activeDomain = selectedDomain.flatMap { domains.contains($0) ? $0 : nil }
             let items = activeDomain == nil ? allItems : allItems.filter { $0.domain == activeDomain }
+            let folder = file.relativePath.components(separatedBy: "/").first ?? model.activeModule?.folder ?? ""
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: isCompact ? 16 : 22) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        header(doc)
-                        if showFilterBar {
-                            filterBar(domains: domains, activeDomain: activeDomain)
+            GeometryReader { viewport in
+                let vw = viewport.size.width
+                let vh = viewport.size.height
+                let compact = isCompact || vw < 680
+                let colWidth: CGFloat = compact ? max(240, vw - 40) : min(max(340, vw - 88), 760)
+                let textLeft: CGFloat = compact ? 20 : max(36, ((vw - colWidth) / 2).rounded(.down))
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: compact ? 18 : 24) {
+                        VStack(alignment: .leading, spacing: 11) {
+                            header(doc, activeDomain: activeDomain, compact: compact)
+                            if showFilterBar {
+                                filterBar(domains: domains, activeDomain: activeDomain)
+                            }
                         }
-                    }
-                    if items.isEmpty {
-                        emptyState
-                    } else {
-                        LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                                if index > 0 {
-                                    Rectangle().fill(Color.faint).frame(height: 1).padding(.horizontal, isCompact ? 4 : 10)
-                                }
-                                IOSWorkspaceIndexRow(title: item.title, isCompact: isCompact, enabled: !(item.page ?? "").isEmpty) {
-                                    if let page = item.page, !page.isEmpty { openPath(page) }
+                        if items.isEmpty {
+                            emptyState
+                        } else {
+                            LazyVStack(alignment: .leading, spacing: 0) {
+                                ForEach(items) { item in
+                                    IOSWorkspaceIndexRow(title: item.title, isCompact: compact, enabled: !(item.page ?? "").isEmpty) {
+                                        if let page = item.page, !page.isEmpty { openPath(page) }
+                                    }
                                 }
                             }
                         }
                     }
+                    .frame(width: colWidth, alignment: .leading)
+                    .padding(.leading, textLeft)
+                    .padding(.top, (compact ? 18 : 34) + (showFindBar ? 54 : 0))
+                    .padding(.bottom, 96)
+                    .frame(width: vw, alignment: .topLeading)
+                    .frame(minHeight: vh, alignment: .topLeading)
+                    .overlay {
+                        if !compact, !folder.isEmpty, let root = model.index?.root {
+                            IOSHomepageStickerOverlay(
+                                stickers: model.stickerState.stickers.filter { $0.module == folder && $0.page == nil },
+                                root: root,
+                                contentLeft: textLeft,
+                                contentWidth: colWidth,
+                                leftReserve: 0,
+                                viewportWidth: vw,
+                                viewportHeight: vh
+                            )
+                        }
+                    }
                 }
-                .padding(.horizontal, isCompact ? 16 : 36)
-                .padding(.vertical, isCompact ? 16 : 28)
-                .padding(.top, showFindBar ? 48 : 0)
-                .frame(maxWidth: isCompact ? .infinity : 740, alignment: .leading)
-                .frame(maxWidth: .infinity)
-            }
-            .background(Color.canvas)
-            .overlay(alignment: isCompact ? .top : .topTrailing) {
-                if showFindBar {
-                    findBar(matchCount: items.count, hasQuery: !needle.isEmpty)
-                        .padding(.top, isCompact ? 8 : 14)
-                        .padding(.horizontal, isCompact ? 16 : 20)
-                        .transition(.move(edge: .top).combined(with: .opacity))
+                .overlay(alignment: compact ? .top : .topTrailing) {
+                    if showFindBar {
+                        findBar(matchCount: items.count, hasQuery: !needle.isEmpty, compact: compact)
+                            .padding(.top, compact ? 10 : 14)
+                            .padding(.horizontal, compact ? 20 : 20)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
                 }
             }
             .toolbar {
@@ -114,9 +134,8 @@ private struct IOSWorkspaceContent: View {
                 selectedDomain = nil
             }
         } else {
-            ReaderEmptyState(icon: "square.grid.2x2", message: localized("无法读取这个组件。"))
+            ReaderEmptyState(icon: "square.grid.2x2", message: localized("无法读取这个组件。"), collage: .monitors, code: "WORKSPACE // ERROR")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.canvas)
         }
     }
 
@@ -133,46 +152,82 @@ private struct IOSWorkspaceContent: View {
         findFocused = false
     }
 
-    private func header(_ doc: WorkspaceDocument) -> some View {
-        Text(doc.title)
-            .font(.system(size: isCompact ? 26 : 30, weight: .bold, design: .serif))
-            .tracking(-0.3)
-            .foregroundStyle(Color.ink)
-            .padding(.horizontal, isCompact ? 4 : 10)
+    private func header(_ doc: WorkspaceDocument, activeDomain: String?, compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 7) {
+                ACCropMark(size: 8, opacity: 0.55)
+                Text("WORKSPACE // \(doc.title.uppercased())")
+                    .font(ACFont.tech(10, weight: .semibold))
+                    .tracking(1.3)
+                    .foregroundStyle(Color.ink.opacity(0.56))
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+            }
+            Text(activeDomain ?? doc.title)
+                .font(.editorial(compact ? 32 : 38, weight: .bold))
+                .tracking(-0.8)
+                .foregroundStyle(Color.ink)
+            ACDoubleRule()
+        }
     }
 
     private func filterBar(domains: [String], activeDomain: String?) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 16) {
+            HStack(spacing: 10) {
                 filterTab(label: localized("全部"), active: activeDomain == nil) {
-                    withAnimation(.easeOut(duration: 0.15)) { selectedDomain = nil }
+                    withAnimation(ACMotion.silk) { selectedDomain = nil }
                 }
                 ForEach(domains, id: \.self) { domain in
                     filterTab(label: domain, active: activeDomain == domain) {
-                        withAnimation(.easeOut(duration: 0.15)) { selectedDomain = selectedDomain == domain ? nil : domain }
+                        withAnimation(ACMotion.silk) { selectedDomain = selectedDomain == domain ? nil : domain }
                     }
                 }
             }
-            .padding(.horizontal, isCompact ? 4 : 10)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 10)
         }
+        .scrollClipDisabled()
+    }
+
+    private func stableSeed(_ text: String) -> UInt32 {
+        var h: UInt32 = 2166136261
+        for byte in text.utf8 {
+            h ^= UInt32(byte)
+            h = h &* 16777619
+        }
+        return h
     }
 
     private func filterTab(label: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
+        Button {
+            UISelectionFeedbackGenerator().selectionChanged()
+            action()
+        } label: {
+            HStack(spacing: 5) {
+                if active {
+                    Text("■")
+                        .font(ACFont.tech(7))
+                        .foregroundStyle(ACPalette.pureCarbon)
+                }
                 Text(label)
-                    .font(.system(size: 13, weight: active ? .medium : .regular))
-                    .foregroundStyle(active ? Color.acPink : Color.secondary.opacity(0.75))
+                    .font(.editorial(12.5, weight: active ? .bold : .medium))
                     .lineLimit(1)
-                Rectangle()
-                    .fill(active ? Color.acPink : .clear)
-                    .frame(height: 1.5)
             }
-            .fixedSize(horizontal: true, vertical: false)
-            .padding(.top, 2)
+            .foregroundStyle(active ? ACPalette.pureCarbon : Color.ink.opacity(0.76))
+            .padding(.horizontal, active ? 12 : 10)
+            .padding(.vertical, 6.5)
+            .background {
+                if active {
+                    ACTornPaperBackground(fill: Color.acPink, stripStyle: .pink, seed: stableSeed(label), animatedTear: true)
+                        .rotationEffect(.degrees(-0.8))
+                } else {
+                    Color.canvas
+                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.30), lineWidth: 1.1))
+                }
+            }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ACStampPressStyle(depth: 1.5, haptic: nil))
     }
 
     private func uniqueDomains(_ items: [EntryItem]) -> [String] {
@@ -184,47 +239,58 @@ private struct IOSWorkspaceContent: View {
         return result
     }
 
-    private func findBar(matchCount: Int, hasQuery: Bool) -> some View {
+    private func findBar(matchCount: Int, hasQuery: Bool, compact: Bool) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").font(.system(size: 13)).foregroundStyle(.secondary)
+            ACCropMark(size: 7, opacity: 0.55)
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(Color.acPink)
             TextField(localized("在页面中查找"), text: $query)
                 .textFieldStyle(.plain)
-                .font(.system(size: 14))
+                .font(.editorial(14, weight: .medium))
+                .foregroundStyle(Color.ink)
                 .focused($findFocused)
-                .frame(maxWidth: isCompact ? .infinity : 200)
+                .frame(maxWidth: compact ? .infinity : 200)
                 .submitLabel(.search)
             if hasQuery {
-                Text("\(matchCount)")
-                    .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                    .foregroundStyle(matchCount == 0 ? Color.acPink : .secondary)
-                    .padding(.horizontal, 6)
-                    .frame(height: 20)
-                    .background(Color.wash, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                ACKnockoutStamp(text: "\(matchCount)", accent: matchCount == 0, size: 9.5)
             }
             Button { closeFindBar() } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Color.ink)
                     .frame(width: 28, height: 28)
+                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.28), lineWidth: 1))
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ACStampPressStyle(depth: 1.5, haptic: .light))
             .keyboardShortcut(.escape, modifiers: [])
         }
         .padding(.leading, 12)
         .padding(.trailing, 6)
         .frame(height: 40)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.faint))
-        .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
+        .background(Color.canvas)
+        .overlay(Rectangle().strokeBorder(Color.ink, lineWidth: 1.5))
+        .background {
+            Rectangle()
+                .fill(Color.ink)
+                .offset(x: 3, y: 3)
+        }
     }
 
     private var emptyState: some View {
-        Image(systemName: "magnifyingglass")
-            .font(.system(size: 28, weight: .ultraLight))
-            .foregroundStyle(.secondary.opacity(0.55))
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 48)
+        VStack(spacing: 12) {
+            ACSpotIllustration(kind: .archiveCrane, height: 92)
+            HStack(spacing: 6) {
+                ACCropMark(size: 8, opacity: 0.48)
+                Text("NO MATCHING FOLIOS")
+                    .font(ACFont.tech(10, weight: .bold))
+                    .tracking(1.1)
+                    .foregroundStyle(Color.ink.opacity(0.50))
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 44)
     }
 }
 
@@ -237,23 +303,22 @@ private struct IOSWorkspaceIndexRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                Image(systemName: "doc.text")
-                    .font(.system(size: 12, weight: .light))
-                    .foregroundStyle(Color.secondary.opacity(0.42))
-                    .frame(width: 15, alignment: .center)
+                ACHandIcon(kind: .pageDoc, size: 14)
                 Text(title)
-                    .font(.system(size: isCompact ? 15.5 : 14.5, weight: .regular, design: .serif))
-                    .foregroundStyle(Color.ink.opacity(0.88))
+                    .font(.editorial(isCompact ? 15.5 : 15, weight: .medium))
+                    .foregroundStyle(Color.ink.opacity(enabled ? 0.92 : 0.45))
                     .lineLimit(isCompact ? 2 : 1)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, isCompact ? 4 : 10)
-            .padding(.vertical, isCompact ? 12 : 10)
+            .padding(.vertical, isCompact ? 12 : 11)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Color.ink.opacity(0.14)).frame(height: 0.75)
+            }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ACStampPressStyle(depth: 1.5, haptic: .light))
         .disabled(!enabled)
     }
 }

@@ -555,21 +555,6 @@ private final class VoiceAudioWriter: @unchecked Sendable {
     }
 }
 
-private struct SpeechBubbleShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let r: CGFloat = 22
-        let tailH: CGFloat = 10
-        let bodyRect = CGRect(x:rect.minX,y:rect.minY,width:rect.width,height:rect.height - tailH)
-        var p = Path(roundedRect:bodyRect,cornerRadius:r,style:.continuous)
-        let tx = bodyRect.maxX - 34
-        p.move(to:CGPoint(x:tx - 10,y:bodyRect.maxY - 1))
-        p.addQuadCurve(to:CGPoint(x:tx + 4,y:rect.maxY),control:CGPoint(x:tx - 2,y:rect.maxY))
-        p.addQuadCurve(to:CGPoint(x:tx + 10,y:bodyRect.maxY - 1),control:CGPoint(x:tx + 8,y:bodyRect.maxY + 2))
-        p.closeSubpath()
-        return p
-    }
-}
-
 private struct ShakeEffect: GeometryEffect {
     var animatableData: CGFloat
     func effectValue(size: CGSize) -> ProjectionTransform {
@@ -583,8 +568,8 @@ struct VoiceCaptureOverlay: View {
     @Binding var compactColumn: NavigationSplitViewColumn
     @StateObject private var vc = VoiceCapture()
     @State private var keyboardVisible = false
-    @State private var spinAngle: Double = 0
-    @State private var wavePhase: Double = 0
+    @State private var recordStartDate: Date?
+    @State private var recBlink = false
 
     private var canAnalyzeNote: Bool {
         guard !vc.isRecording, let entry = model.selected else { return false }
@@ -601,33 +586,25 @@ struct VoiceCaptureOverlay: View {
     var body: some View {
         ZStack(alignment:.bottomTrailing) {
             if vc.isRecording {
-                Color.black.opacity(0.24)
+                Color.black.opacity(0.28)
                     .ignoresSafeArea()
                     .transition(.opacity)
                     .onTapGesture { stopAndSave() }
             }
             VStack(alignment:.trailing,spacing:14) {
                 if vc.isRecording {
-                    wechatBubble
-                        .transition(.scale(scale:0.8,anchor:.bottomTrailing).combined(with:.opacity))
+                    dictaphoneSlip
+                        .transition(.move(edge:.bottom).combined(with:.opacity))
                 }
                 if (!services.readerStatusBarHidden && !keyboardVisible && !hiddenByScreen) || vc.isRecording {
                     if canAnalyzeNote {
                         aiAssistButton
-                            .transition(.scale(scale:0.75).combined(with:.opacity))
+                            .transition(.scale(scale:0.85).combined(with:.opacity))
                     }
                     HStack(spacing:14) {
                         if vc.isRecording {
-                            Button { vc.cancel() } label: {
-                                Image(systemName:"xmark")
-                                    .font(.system(size:20,weight:.semibold))
-                                    .foregroundStyle(.white)
-                                    .frame(width:52,height:52)
-                                    .background(Color.red.opacity(0.92),in:Circle())
-                                    .shadow(color:.black.opacity(0.22),radius:10,y:4)
-                            }
-                            .buttonStyle(.plain)
-                            .transition(.scale(scale:0.6).combined(with:.opacity))
+                            cancelButton
+                                .transition(.scale(scale:0.75).combined(with:.opacity))
                         }
                         recordButton
                     }
@@ -638,9 +615,21 @@ struct VoiceCaptureOverlay: View {
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottomTrailing)
         .ignoresSafeArea(.keyboard,edges:.bottom)
-        .animation(.spring(response:0.24,dampingFraction:0.8),value:vc.isRecording)
+        .animation(.spring(response:0.26,dampingFraction:0.80),value:vc.isRecording)
         .animation(.spring(response:0.26,dampingFraction:0.78),value:vc.feedback)
-        .animation(.spring(response:0.26,dampingFraction:0.8),value:canAnalyzeNote)
+        .animation(.spring(response:0.26,dampingFraction:0.80),value:canAnalyzeNote)
+        .onChange(of:vc.isRecording) { _, active in
+            if active {
+                recordStartDate = Date()
+                recBlink = false
+                withAnimation(.easeInOut(duration:0.55).repeatForever(autoreverses:true)) {
+                    recBlink = true
+                }
+            } else {
+                recordStartDate = nil
+                recBlink = false
+            }
+        }
         .onAppear {
             vc.onAutoFinish = { [weak vc, weak model] text, audioURL in
                 guard let vc, let model else {
@@ -654,93 +643,192 @@ struct VoiceCaptureOverlay: View {
         .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillHideNotification)) { _ in keyboardVisible = false }
     }
 
-    private var wechatBubble: some View {
-        VStack(alignment:.leading,spacing:12) {
-            if !vc.transcript.isEmpty {
-                Text(vc.transcript)
-                    .font(.editorial(16))
-                    .foregroundStyle(Color.white)
-                    .lineLimit(6)
-                    .frame(maxWidth:.infinity,alignment:.leading)
+    private func formattedElapsed(at date: Date) -> String {
+        let elapsed = max(0,Int(date.timeIntervalSince(recordStartDate ?? date)))
+        return String(format:"%02d:%02d",elapsed / 60,elapsed % 60)
+    }
+
+    private var dictaphoneSlip: some View {
+        VStack(alignment:.leading,spacing:0) {
+            HStack(spacing:10) {
+                ACCollageCutout(kind:.cassette,height:34,shadow:false)
+                    .rotationEffect(.degrees(-2))
+                VStack(alignment:.leading,spacing:3) {
+                    HStack(spacing:6) {
+                        Rectangle()
+                            .fill(Color.acPink)
+                            .frame(width:6,height:6)
+                            .opacity(recBlink ? 1 : 0.25)
+                        TimelineView(.periodic(from:.now,by:0.25)) { context in
+                            Text("REC // \(formattedElapsed(at:context.date))")
+                                .font(ACFont.tech(11,weight:.bold))
+                                .monospacedDigit()
+                                .tracking(1.1)
+                                .foregroundStyle(Color.ink)
+                        }
+                    }
+                    Text("FIELD DICTAPHONE")
+                        .font(ACFont.tech(8.5,weight:.semibold))
+                        .tracking(1.3)
+                        .foregroundStyle(Color.ink.opacity(0.50))
+                }
+                Spacer(minLength:4)
+                ACCropMark(size:8,opacity:0.55)
             }
-            HStack(spacing:5) {
-                ForEach(0..<13,id:\.self) { i in
-                    let center = 1 - abs(CGFloat(i) - 6) / 6 * 0.65
-                    let ripple = CGFloat(0.65 + 0.35 * sin(wavePhase + Double(i) * 0.55))
-                    let h = max(7,min(34,8 + (0.22 + vc.audioLevel * 0.95) * 28 * center * ripple))
-                    Capsule()
-                        .fill(Color.white.opacity(0.95))
-                        .frame(width:4,height:h)
-                        .animation(.easeOut(duration:0.08),value:vc.audioLevel)
+            .padding(.horizontal,14)
+            .padding(.top,14)
+            .padding(.bottom,10)
+
+            ACDoubleRule()
+                .padding(.horizontal,14)
+
+            Group {
+                if !vc.transcript.isEmpty {
+                    Text(vc.transcript)
+                        .font(.editorial(15.5,weight:.medium))
+                        .foregroundStyle(Color.ink)
+                        .lineLimit(6)
+                        .frame(maxWidth:.infinity,alignment:.leading)
+                } else {
+                    Text("TAPE RUNNING // LISTENING…")
+                        .font(ACFont.tech(10.5,weight:.medium))
+                        .tracking(0.9)
+                        .foregroundStyle(Color.ink.opacity(0.46))
+                        .frame(maxWidth:.infinity,alignment:.leading)
                 }
             }
-            .frame(maxWidth:.infinity)
-            .frame(height:34)
+            .padding(.horizontal,14)
+            .padding(.top,12)
+            .padding(.bottom,12)
+
+            TimelineView(.animation(minimumInterval:1.0 / 30.0,paused:!vc.isRecording)) { context in
+                let phase = vc.isRecording ? context.date.timeIntervalSinceReferenceDate * 5.5 : 0
+                HStack(alignment:.bottom,spacing:4) {
+                    ForEach(0..<15,id:\.self) { i in
+                        let dist = abs(CGFloat(i) - 7) / 7
+                        let center = 1 - dist * 0.58
+                        let ripple = CGFloat(0.62 + 0.38 * sin(phase + Double(i) * 0.62))
+                        let h = max(5,min(32,6 + (0.20 + vc.audioLevel * 1.05) * 28 * center * ripple))
+                        let isHot = dist < 0.42
+                        Rectangle()
+                            .fill(isHot ? Color.acPink : Color.ink.opacity(0.76))
+                            .frame(width:3.5,height:h)
+                            .animation(.easeOut(duration:0.08),value:vc.audioLevel)
+                    }
+                }
+                .frame(maxWidth:.infinity)
+                .frame(height:34,alignment:.bottom)
+                .padding(.horizontal,14)
+                .padding(.bottom,12)
+            }
+
+            ACPerforation(axis:.horizontal,color:Color.ink,opacity:0.34)
+                .padding(.horizontal,10)
+
+            HStack {
+                Text("PRESS TAPE")
+                    .font(ACFont.tech(8.5,weight:.bold))
+                    .tracking(1.2)
+                    .foregroundStyle(Color.ink.opacity(0.48))
+                Spacer()
+                Text("TAP BACKDROP TO SAVE")
+                    .font(ACFont.tech(8,weight:.semibold))
+                    .tracking(0.9)
+                    .foregroundStyle(Color.acPink)
+            }
+            .padding(.horizontal,14)
+            .padding(.vertical,8)
         }
-        .padding(.horizontal,20)
-        .padding(.top,18)
-        .padding(.bottom,28)
-        .frame(width:vc.transcript.isEmpty ? 200 : 292)
-        .background(Color.acPink,in:SpeechBubbleShape())
-        .shadow(color:Color.acPink.opacity(0.36),radius:18,y:8)
-        .onAppear {
-            wavePhase = 0
-            withAnimation(.linear(duration:1.4).repeatForever(autoreverses:false)) { wavePhase = .pi * 2 }
+        .frame(width:vc.transcript.isEmpty ? 248 : 302)
+        .background {
+            ZStack {
+                PaperSurface()
+                ACWornInkOverlay(seed:0x7B19D42A,opacity:0.07)
+            }
         }
+        .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
+        .background {
+            Rectangle()
+                .fill(Color.ink)
+                .offset(x:4,y:4)
+        }
+        .overlay(alignment:.top) {
+            ACCollageCutout(kind:.tape,height:16,shadow:false)
+                .rotationEffect(.degrees(-4))
+                .offset(y:-9)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private var cancelButton: some View {
+        Button { vc.cancel() } label: {
+            ZStack {
+                ACChamferedShape(chamfer:8)
+                    .fill(Color.ink)
+                ACWornInkOverlay(seed:0x21C4A97E,opacity:0.12)
+                    .clipShape(ACChamferedShape(chamfer:8))
+                ACWildCrossMark(color:Color.acPink.opacity(0.50),seed:0x21C4A97E,lineWidth:1.3)
+                    .padding(8)
+                Image(systemName:"xmark")
+                    .font(.system(size:18,weight:.bold))
+                    .foregroundStyle(Color.canvas)
+            }
+            .frame(width:52,height:52)
+            .overlay(ACChamferedShape(chamfer:8).stroke(Color.acPink,lineWidth:1.5))
+            .background {
+                ACChamferedShape(chamfer:8)
+                    .fill(Color.ink)
+                    .offset(x:3,y:3)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ACStampPressStyle(depth:2,haptic:.medium))
     }
 
     private var aiAssistButton: some View {
         let busy = vc.feedback == .busy
         return Button {
             guard !busy else { return }
-            UIImpactFeedbackGenerator(style:.medium).impactOccurred()
             vc.analyzeCurrentNote(model:model)
         } label: {
             ZStack {
+                PaperSurface()
                 if busy {
-                    Circle()
-                        .trim(from:0.08,to:0.72)
-                        .stroke(Color.acPink.opacity(0.9),style:StrokeStyle(lineWidth:3,lineCap:.round))
-                        .frame(width:62,height:62)
-                        .rotationEffect(.degrees(spinAngle))
-                        .onAppear {
-                            spinAngle = 0
-                            withAnimation(.linear(duration:0.85).repeatForever(autoreverses:false)) { spinAngle = 360 }
-                        }
+                    ACPressSpinner(size:18)
+                } else {
+                    VStack(spacing:2) {
+                        ACKnockoutStamp(text:"AI",accent:true,size:12)
+                        Text("NOTE")
+                            .font(ACFont.tech(7.5,weight:.bold))
+                            .tracking(0.9)
+                            .foregroundStyle(Color.ink.opacity(0.68))
+                    }
                 }
-                Image(systemName:"sparkles")
-                    .font(.system(size:22,weight:.semibold))
-                    .foregroundStyle(Color.acPink)
-                    .frame(width:52,height:52)
-                    .background(.ultraThinMaterial,in:Circle())
-                    .overlay(Circle().strokeBorder(Color.acPink.opacity(0.35),lineWidth:1.2))
-                    .shadow(color:.black.opacity(0.16),radius:10,y:4)
             }
+            .frame(width:52,height:52)
+            .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
+            .overlay(alignment:.topTrailing) {
+                ACCropMark(size:6,opacity:0.55).padding(3)
+            }
+            .background {
+                Rectangle()
+                    .fill(Color.ink)
+                    .offset(x:3,y:3)
+            }
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ACStampPressStyle(depth:2,haptic:.medium))
         .disabled(busy)
         .accessibilityIdentifier("aiAssistButton")
     }
 
     private var recordButton: some View {
         let active = vc.isRecording
-        let diameter: CGFloat = active ? 82 : 74
-        let bg: Color = {
-            if active { return .acPink }
-            switch vc.feedback {
-            case .denied, .failed: return .orange
-            case .idle, .busy, .done: return .acPink
-            }
-        }()
-        let symbol: String = {
-            if active { return "stop.fill" }
-            switch vc.feedback {
-            case .done: return "checkmark"
-            case .denied: return "mic.slash.fill"
-            case .failed: return "exclamationmark"
-            case .idle, .busy: return "mic.fill"
-            }
-        }()
+        let isError = !active && (vc.feedback == .denied || vc.feedback == .failed)
+        let isDone = !active && vc.feedback == .done
+        let isBusy = !active && vc.feedback == .busy && !canAnalyzeNote
+        let side: CGFloat = active ? 74 : 68
+        let shape = ACChamferedShape(chamfer:10)
 
         return Button {
             if active {
@@ -749,39 +837,112 @@ struct VoiceCaptureOverlay: View {
                 model.open(doneEntry,skipConfirmation:true)
                 compactColumn = .detail
             } else {
-                UIImpactFeedbackGenerator(style:.medium).impactOccurred()
                 vc.start()
             }
         } label: {
+            let isIdle = !active && !isError && !isDone && !isBusy
+            let shadowColor: Color = isIdle ? Color.acPink.opacity(0.90) : (isError ? Color.ink.opacity(0.32) : Color.ink)
             ZStack {
                 if active {
-                    Circle()
-                        .stroke(Color.acPink.opacity(0.35),lineWidth:3)
-                        .frame(width:diameter + 14 + vc.audioLevel * 18,height:diameter + 14 + vc.audioLevel * 18)
-                        .animation(.easeOut(duration:0.08),value:vc.audioLevel)
+                    shape.fill(Color.acPink)
+                    ACWornInkOverlay(seed:0x8F1E3A7C,opacity:0.14).clipShape(shape)
+                } else if isDone || isBusy {
+                    PaperSurface().clipShape(shape)
+                } else {
+                    shape.fill(Color.ink)
+                    ACWornInkOverlay(seed:0x8F1E3A7C,opacity:0.14).clipShape(shape)
                 }
-                if vc.feedback == .busy && !active && !canAnalyzeNote {
-                    Circle()
-                        .trim(from:0.08,to:0.72)
-                        .stroke(Color.acPink.opacity(0.88),style:StrokeStyle(lineWidth:3.5,lineCap:.round))
-                        .frame(width:diameter + 12,height:diameter + 12)
-                        .rotationEffect(.degrees(spinAngle))
-                        .onAppear {
-                            spinAngle = 0
-                            withAnimation(.linear(duration:0.85).repeatForever(autoreverses:false)) { spinAngle = 360 }
-                        }
+
+                if isError {
+                    ACWildCrossMark(color:Color.acPink.opacity(0.62),seed:0x9A42E1B3,lineWidth:1.4)
+                        .padding(10)
                 }
-                Image(systemName:symbol)
-                    .font(.system(size:active ? 28 : 29,weight:.semibold))
-                    .foregroundStyle(.white)
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width:diameter,height:diameter)
-                    .background(bg,in:Circle())
-                    .overlay(Circle().strokeBorder(Color.white.opacity(active ? 0.35 : 0.2),lineWidth:1.5))
-                    .shadow(color:bg.opacity(active ? 0.45 : 0.32),radius:active ? 20 : 12,y:6)
+
+                if active {
+                    VStack(spacing:5) {
+                        Rectangle()
+                            .fill(ACPalette.pureCarbon)
+                            .frame(width:16,height:16)
+                        Text("STOP")
+                            .font(ACFont.tech(8.5,weight:.bold))
+                            .tracking(1.1)
+                            .foregroundStyle(ACPalette.pureCarbon)
+                    }
+                } else if isBusy {
+                    ACPressSpinner(size:20)
+                } else if isDone {
+                    VStack(spacing:3) {
+                        ACBrushCheckView(size:24)
+                        Text("OPEN")
+                            .font(ACFont.tech(8,weight:.bold))
+                            .tracking(1.0)
+                            .foregroundStyle(Color.ink)
+                    }
+                } else if isError {
+                    Image(systemName:vc.feedback == .denied ? "mic.slash.fill" : "exclamationmark")
+                        .font(.system(size:24,weight:.bold))
+                        .foregroundStyle(Color.canvas)
+                } else {
+                    VStack(spacing:4) {
+                        Image(systemName:"mic.fill")
+                            .font(.system(size:22,weight:.semibold))
+                            .foregroundStyle(Color.canvas)
+                        Text("REC")
+                            .font(ACFont.tech(8,weight:.bold))
+                            .tracking(1.2)
+                            .foregroundStyle(Color.canvas.opacity(0.76))
+                    }
+                }
             }
+            .frame(width:side,height:side)
+            .overlay(alignment:.topTrailing) {
+                if isIdle {
+                    Rectangle()
+                        .fill(Color.acPink)
+                        .frame(width:7,height:7)
+                        .padding(7)
+                }
+            }
+            .overlay {
+                if isIdle {
+                    ACChamferedShape(chamfer:8)
+                        .stroke(Color.canvas.opacity(0.25),lineWidth:0.9)
+                        .padding(2.5)
+                        .allowsHitTesting(false)
+                }
+            }
+            .overlay(shape.stroke(isError || isDone ? Color.acPink : Color.ink,lineWidth:1.6))
+            .background {
+                shape
+                    .fill(shadowColor)
+                    .offset(x:active ? 3 : 4,y:active ? 3 : 4)
+            }
+            .overlay {
+                if active {
+                    let spread = 8 + vc.audioLevel * 12
+                    ZStack {
+                        VStack {
+                            HStack {
+                                ACCropMark(size:9,color:Color.acPink,opacity:0.95)
+                                Spacer()
+                                ACCropMark(size:9,color:Color.acPink,opacity:0.95)
+                            }
+                            Spacer()
+                            HStack {
+                                ACCropMark(size:9,color:Color.acPink,opacity:0.95)
+                                Spacer()
+                                ACCropMark(size:9,color:Color.acPink,opacity:0.95)
+                            }
+                        }
+                    }
+                    .frame(width:side + spread * 2,height:side + spread * 2)
+                    .animation(.easeOut(duration:0.08),value:vc.audioLevel)
+                    .allowsHitTesting(false)
+                }
+            }
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ACStampPressStyle(depth:2.5,haptic:.heavy))
         .modifier(ShakeEffect(animatableData:CGFloat(vc.shakeTrigger)))
         .animation(.easeInOut(duration:0.32),value:vc.shakeTrigger)
         .accessibilityIdentifier("voiceCaptureButton")

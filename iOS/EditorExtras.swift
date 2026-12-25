@@ -1,5 +1,15 @@
 import SwiftUI
 import QuickLookThumbnailing
+import UIKit
+
+private func extrasStableSeed(_ text: String) -> UInt32 {
+    var h: UInt32 = 2166136261
+    for byte in text.utf8 {
+        h ^= UInt32(byte)
+        h = h &* 16777619
+    }
+    return h
+}
 
 struct ModuleSheet: View {
     @ObservedObject var model: AppModel
@@ -9,33 +19,126 @@ struct ModuleSheet: View {
     @State private var icon = "sparkles"
     @State private var color = "pink"
     private static let validIcons: [String] = ModuleStore.icons.filter { UIImage(systemName:$0) != nil }
+
     var body: some View {
+        let canSave = !name.trimmingCharacters(in:.whitespaces).isEmpty
         NavigationStack {
-            Form {
-                Section { HStack { Spacer(); ModuleTileIcon(icon:icon,color:color,size:56); Spacer() } }.listRowBackground(Color.clear)
-                Section { TextField(model.localized("模块名称"),text:$name).accessibilityIdentifier("moduleName") }
-                Section(model.localized("图标")) {
-                    LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:6),spacing:10) {
-                        ForEach(Self.validIcons,id:\.self) { symbol in
-                            Image(systemName:symbol).font(.title3).frame(width:40,height:36)
-                                .foregroundStyle(icon == symbol ? Color.acPink : Color.ink.opacity(0.75))
-                                .background(icon == symbol ? Color.acPink.opacity(0.14) : Color.wash,in:RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous))
-                                .onTapGesture { icon = symbol }
+            ZStack {
+                PaperSurface()
+                VStack(spacing:0) {
+                    ACPrintSheetHeader(
+                        code:module == nil ? "NEW // VOLUME" : "EDIT // VOLUME",
+                        title:module == nil ? model.localized("新建模块") : model.localized("编辑模块"),
+                        collage:.scissors
+                    ) {
+                        dismiss()
+                    }
+
+                    ScrollView {
+                        VStack(alignment:.leading,spacing:20) {
+                            HStack {
+                                Spacer()
+                                ModuleTileIcon(icon:icon,color:color,size:64,active:true)
+                                Spacer()
+                            }
+                            .padding(.top,8)
+
+                            VStack(alignment:.leading,spacing:8) {
+                                HStack(spacing:6) {
+                                    ACCropMark(size:7,opacity:0.52)
+                                    Text("VOLUME TITLE")
+                                        .font(ACFont.tech(9.5,weight:.bold))
+                                        .tracking(1.2)
+                                        .foregroundStyle(Color.ink.opacity(0.56))
+                                }
+                                TextField(model.localized("模块名称"),text:$name)
+                                    .font(.editorial(16,weight:.semibold))
+                                    .foregroundStyle(Color.ink)
+                                    .padding(.horizontal,12)
+                                    .padding(.vertical,11)
+                                    .background(Color.canvas)
+                                    .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.3))
+                                    .accessibilityIdentifier("moduleName")
+                            }
+
+                            VStack(alignment:.leading,spacing:10) {
+                                HStack(spacing:6) {
+                                    ACCropMark(size:7,opacity:0.52)
+                                    Text(model.localized("图标").uppercased())
+                                        .font(ACFont.tech(9.5,weight:.bold))
+                                        .tracking(1.2)
+                                        .foregroundStyle(Color.ink.opacity(0.56))
+                                }
+                                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:6),spacing:8) {
+                                    ForEach(Self.validIcons,id:\.self) { symbol in
+                                        let active = icon == symbol
+                                        Button {
+                                            UISelectionFeedbackGenerator().selectionChanged()
+                                            icon = symbol
+                                        } label: {
+                                            Image(systemName:symbol)
+                                                .font(.system(size:16,weight:active ? .bold : .medium))
+                                                .frame(maxWidth:.infinity)
+                                                .frame(height:40)
+                                                .foregroundStyle(active ? Color.acPink : Color.ink.opacity(0.76))
+                                                .background(active ? Color.ink : Color.canvas)
+                                                .overlay(Rectangle().strokeBorder(active ? Color.ink : Color.ink.opacity(0.28),lineWidth:1.2))
+                                                .background {
+                                                    if active {
+                                                        Rectangle()
+                                                            .fill(Color.acPink)
+                                                            .offset(x:2,y:2)
+                                                    }
+                                                }
+                                                .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(ACStampPressStyle(depth:1.5,haptic:nil))
+                                    }
+                                }
+                            }
+
+                            Button {
+                                if let module {
+                                    model.updateModule(module.id,name:name,icon:icon,color:color)
+                                    dismiss()
+                                } else if model.createModule(name:name,icon:icon,color:color) {
+                                    dismiss()
+                                }
+                            } label: {
+                                Text(module == nil ? model.localized("创建") : model.localized("保存"))
+                                    .font(ACFont.tech(12,weight:.bold))
+                                    .tracking(1.2)
+                                    .foregroundStyle(ACPalette.pureCarbon)
+                                    .frame(maxWidth:.infinity)
+                                    .padding(.vertical,13)
+                                    .background {
+                                        ZStack {
+                                            ACChamferedShape(chamfer:8).fill(Color.acPink)
+                                            ACWornInkOverlay(seed:0x7B21A4C5,opacity:0.12)
+                                                .clipShape(ACChamferedShape(chamfer:8))
+                                        }
+                                    }
+                                    .overlay(ACChamferedShape(chamfer:8).stroke(Color.ink,lineWidth:1.2))
+                                    .background {
+                                        ACChamferedShape(chamfer:8)
+                                            .fill(Color.ink)
+                                            .offset(x:2.5,y:2.5)
+                                    }
+                            }
+                            .buttonStyle(ACStampPressStyle(depth:2,haptic:.medium))
+                            .disabled(!canSave)
+                            .opacity(canSave ? 1 : 0.45)
+                            .padding(.top,4)
+                            .accessibilityIdentifier("moduleDone")
                         }
+                        .padding(16)
+                        .padding(.bottom,20)
                     }
                 }
             }
-            .navigationTitle(module == nil ? model.localized("新建模块") : model.localized("编辑模块")).navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement:.cancellationAction) { Button(model.localized("取消")) { dismiss() } }
-                ToolbarItem(placement:.confirmationAction) {
-                    Button(module == nil ? model.localized("创建") : model.localized("保存")) {
-                        if let module { model.updateModule(module.id,name:name,icon:icon,color:color); dismiss() }
-                        else if model.createModule(name:name,icon:icon,color:color) { dismiss() }
-                    }.disabled(name.trimmingCharacters(in:.whitespaces).isEmpty).accessibilityIdentifier("moduleDone")
-                }
-            }
-        }.onAppear { if let module { name = module.name; icon = module.icon; color = module.color } }
+            .toolbar(.hidden,for:.navigationBar)
+        }
+        .onAppear { if let module { name = module.name; icon = module.icon; color = module.color } }
     }
 }
 
@@ -54,100 +157,183 @@ struct EditableCardIndex: View {
     nonisolated private static let all = "\u{2217}all", starred = "\u{2217}saved"
     private struct Card: Identifiable { let page: VaultEntry; let name: String; let foldedName: String; let key: String; let group: String; var id: String { page.relativePath } }
     var body: some View {
-        if let instance {
-            let prefix = instance.source + "/"
-            let current = group.flatMap { cardGroups.contains($0) ? $0 : nil } ?? Self.starred
-            let needle = debouncedNeedle
-            let shown: [Card] = !needle.isEmpty ? cards.filter { $0.foldedName.contains(needle) || (foldedNotes[$0.id] ?? "").contains(needle) }
-                : current == Self.all ? cards : current == Self.starred ? instance.saved.compactMap { byKey[$0] } : cards.filter { $0.group == current }
-            let perRow = min(max(instance.columns,2),6)
-            VStack(spacing:10) {
-                HStack {
-                    Picker("",selection:Binding(get:{ current },set:{ group = $0 })) {
-                        ForEach(cardGroups,id:\.self) { Text($0 == Self.all ? model.localized("全部") : $0 == Self.starred ? "★" : $0).tag($0) }
-                    }.pickerStyle(.menu).accessibilityIdentifier("cardGroup")
-                    TextField(model.localized("搜索"),text:$query).textFieldStyle(.roundedBorder).frame(maxWidth:260)
-                    Spacer()
-                    Stepper(model.language.number(perRow),value:Binding(get:{ perRow },set:{ change { $0.columns = $1 }(min(max($0,2),6)) }),in:2...6).fixedSize().accessibilityIdentifier("cardColumns")
-                }.padding(.horizontal,16).padding(.top,10)
-                ScrollView {
-                    LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:10,alignment:.top),count:perRow),spacing:10) {
-                        ForEach(shown) { card in
-                            let saved = instance.saved.contains(card.key)
-                            ZStack(alignment:.topTrailing) {
-                                Button { model.open(card.page) } label: {
-                                    VStack(alignment:.leading,spacing:6) {
-                                        Text(card.name).font(.system(size:19,weight:.bold)).foregroundStyle(Color.acPink).lineLimit(2).minimumScaleFactor(0.7).padding(.trailing,22)
-                                        Text(notes[card.id] ?? "").font(.footnote).foregroundStyle(.secondary).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-                                    }.padding(12).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).aspectRatio(1,contentMode:.fit)
-                                    .background(Color.wash,in:RoundedRectangle(cornerRadius:12,style:.continuous)).contentShape(Rectangle())
-                                }.buttonStyle(.plain)
-                                Button { change { instance,_ in instance.saved = ComponentInstance.toggled(card.key,in:instance.saved) }(0) } label: {
-                                    Image(systemName:saved ? "star.fill" : "star").foregroundStyle(saved ? Color.acPink : Color.secondary).frame(width:34,height:34)
-                                }.buttonStyle(.plain).accessibilityIdentifier("star-" + card.name)
+        ZStack {
+            PaperSurface()
+            if let instance {
+                let prefix = instance.source + "/"
+                let current = group.flatMap { cardGroups.contains($0) ? $0 : nil } ?? Self.starred
+                let needle = debouncedNeedle
+                let shown: [Card] = !needle.isEmpty ? cards.filter { $0.foldedName.contains(needle) || (foldedNotes[$0.id] ?? "").contains(needle) }
+                    : current == Self.all ? cards : current == Self.starred ? instance.saved.compactMap { byKey[$0] } : cards.filter { $0.group == current }
+                let perRow = min(max(instance.columns,2),6)
+                VStack(spacing:12) {
+                    HStack(spacing:10) {
+                        Picker("",selection:Binding(get:{ current },set:{ group = $0 })) {
+                            ForEach(cardGroups,id:\.self) { Text($0 == Self.all ? model.localized("全部") : $0 == Self.starred ? "★" : $0).tag($0) }
+                        }
+                        .pickerStyle(.menu)
+                        .padding(.horizontal,8)
+                        .frame(height:36)
+                        .background(Color.canvas)
+                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.36),lineWidth:1.2))
+                        .accessibilityIdentifier("cardGroup")
+
+                        HStack(spacing:6) {
+                            ACCropMark(size:7,opacity:0.48)
+                            TextField(model.localized("搜索"),text:$query)
+                                .font(.editorial(14))
+                                .foregroundStyle(Color.ink)
+                                .textFieldStyle(.plain)
+                        }
+                        .padding(.horizontal,10)
+                        .frame(maxWidth:260)
+                        .frame(height:36)
+                        .background(Color.canvas)
+                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.36),lineWidth:1.2))
+
+                        Spacer(minLength:4)
+
+                        Stepper(model.language.number(perRow),value:Binding(get:{ perRow },set:{ change { $0.columns = $1 }(min(max($0,2),6)) }),in:2...6)
+                            .font(ACFont.tech(11,weight:.bold))
+                            .fixedSize()
+                            .accessibilityIdentifier("cardColumns")
+                    }
+                    .padding(.horizontal,16)
+                    .padding(.top,12)
+
+                    ACDoubleRule()
+                        .padding(.horizontal,16)
+
+                    ScrollView {
+                        LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:12,alignment:.top),count:perRow),spacing:12) {
+                            ForEach(shown) { card in
+                                let saved = instance.saved.contains(card.key)
+                                ZStack(alignment:.topTrailing) {
+                                    Button { model.open(card.page) } label: {
+                                        VStack(alignment:.leading,spacing:6) {
+                                            Text(card.name)
+                                                .font(.editorial(17.5,weight:.bold))
+                                                .foregroundStyle(saved ? Color.acPink : Color.ink)
+                                                .lineLimit(2)
+                                                .minimumScaleFactor(0.72)
+                                                .padding(.trailing,24)
+                                            Text(notes[card.id] ?? "")
+                                                .font(.editorial(12))
+                                                .foregroundStyle(Color.ink.opacity(0.62))
+                                                .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                                        }
+                                        .padding(12)
+                                        .padding(.top,saved ? 2 : 0)
+                                        .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                                        .aspectRatio(1,contentMode:.fit)
+                                        .background(Color.canvas)
+                                        .overlay(Rectangle().strokeBorder(saved ? Color.ink : Color.ink.opacity(0.32),lineWidth:saved ? 1.4 : 1.1))
+                                        .overlay(alignment:.top) {
+                                            if saved {
+                                                Rectangle()
+                                                    .fill(Color.acPink)
+                                                    .frame(height:3)
+                                            }
+                                        }
+                                        .overlay(alignment:.bottomTrailing) {
+                                            ACDogEarCorner(size:11,curled:saved,accentFlip:true)
+                                        }
+                                        .background {
+                                            Rectangle()
+                                                .fill(Color.ink.opacity(saved ? 0.85 : 0.18))
+                                                .offset(x:2.5,y:2.5)
+                                        }
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+
+                                    Button {
+                                        change { instance,_ in instance.saved = ComponentInstance.toggled(card.key,in:instance.saved) }(0)
+                                    } label: {
+                                        Image(systemName:saved ? "star.fill" : "star")
+                                            .font(.system(size:13,weight:.bold))
+                                            .foregroundStyle(saved ? Color.acPink : Color.ink.opacity(0.45))
+                                            .frame(width:34,height:34)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
+                                    .accessibilityIdentifier("star-" + card.name)
+                                }
                             }
                         }
-                    }.padding(.horizontal,16).padding(.bottom,24)
-                    if shown.isEmpty {
-                        Image(systemName:current == Self.starred && needle.isEmpty ? "star" : "magnifyingglass")
-                            .font(.system(size:28,weight:.ultraLight))
-                            .foregroundStyle(Color.acPink.opacity(0.55))
-                            .padding(.top,56)
-                    }
-                }
-            }
-            .background(Color.canvas)
-            .navigationTitle((file.name as NSString).deletingPathExtension)
-            .task(id:"\(instance.source)-\(model.indexGeneration)") {
-                let files = model.index?.files ?? []
-                let built = await Task.detached(priority:.userInitiated) {
-                    let list: [Card] = files.filter { $0.relativePath.hasPrefix(prefix) && $0.ext == "md" }.map { page in
-                        let name = String(page.name.dropLast(3))
-                        let first = name.prefix(1).uppercased()
-                        let grp = (first.count == 1 && first.unicodeScalars.first.map { $0.value >= 65 && $0.value <= 90 } == true) ? first : "#"
-                        return Card(page:page,name:name,foldedName:AppModel.searchFold(name),key:String(page.relativePath.dropFirst(prefix.count).dropLast(3)),group:grp)
-                    }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-                    let map = Dictionary(list.map { ($0.key,$0) },uniquingKeysWith: { first,_ in first })
-                    let groups = [Self.all,Self.starred] + Array(Set(list.map(\.group))).sorted()
-                    return (list, map, groups)
-                }.value
-                guard !Task.isCancelled else { return }
-                cards = built.0
-                byKey = built.1
-                cardGroups = built.2
-            }
-            .task(id:query) {
-                let trimmed = query.trimmingCharacters(in:.whitespaces)
-                if trimmed.isEmpty {
-                    debouncedNeedle = ""
-                    return
-                }
-                try? await Task.sleep(for:.milliseconds(100))
-                guard !Task.isCancelled else { return }
-                debouncedNeedle = AppModel.searchFold(trimmed)
-            }
-            .task(id:"\(instance.source)-\(model.searchedPageCount)") {
-                let pages = model.searchedPages.filter { $0.path.hasPrefix(prefix) }
-                let computed = await Task.detached {
-                    var rawNotes: [String:String] = [:]
-                    var folded: [String:String] = [:]
-                    rawNotes.reserveCapacity(pages.count)
-                    folded.reserveCapacity(pages.count)
-                    for p in pages {
-                        if rawNotes[p.path] == nil {
-                            let note = ComponentStore.cardNote(p.text)
-                            rawNotes[p.path] = note
-                            folded[p.path] = AppModel.searchFold(note)
+                        .padding(.horizontal,16)
+                        .padding(.vertical,4)
+                        .padding(.bottom,24)
+
+                        if shown.isEmpty {
+                            VStack(spacing:12) {
+                                ACSpotIllustration(kind:.emptyPage,height:96)
+                                HStack(spacing:6) {
+                                    ACCropMark(size:8,opacity:0.48)
+                                    Text(current == Self.starred && needle.isEmpty ? "NO STARRED CARDS" : "NO MATCHING CARDS")
+                                        .font(ACFont.tech(10,weight:.bold))
+                                        .tracking(1.1)
+                                        .foregroundStyle(Color.ink.opacity(0.52))
+                                }
+                            }
+                            .frame(maxWidth:.infinity)
+                            .padding(.top,48)
                         }
                     }
-                    return (rawNotes, folded)
-                }.value
-                guard !Task.isCancelled else { return }
-                notes = computed.0
-                foldedNotes = computed.1
+                }
+                .navigationTitle((file.name as NSString).deletingPathExtension)
+                .task(id:"\(instance.source)-\(model.indexGeneration)") {
+                    let files = model.index?.files ?? []
+                    let built = await Task.detached(priority:.userInitiated) {
+                        let list: [Card] = files.filter { $0.relativePath.hasPrefix(prefix) && $0.ext == "md" }.map { page in
+                            let name = String(page.name.dropLast(3))
+                            let first = name.prefix(1).uppercased()
+                            let grp = (first.count == 1 && first.unicodeScalars.first.map { $0.value >= 65 && $0.value <= 90 } == true) ? first : "#"
+                            return Card(page:page,name:name,foldedName:AppModel.searchFold(name),key:String(page.relativePath.dropFirst(prefix.count).dropLast(3)),group:grp)
+                        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+                        let map = Dictionary(list.map { ($0.key,$0) },uniquingKeysWith: { first,_ in first })
+                        let groups = [Self.all,Self.starred] + Array(Set(list.map(\.group))).sorted()
+                        return (list, map, groups)
+                    }.value
+                    guard !Task.isCancelled else { return }
+                    cards = built.0
+                    byKey = built.1
+                    cardGroups = built.2
+                }
+                .task(id:query) {
+                    let trimmed = query.trimmingCharacters(in:.whitespaces)
+                    if trimmed.isEmpty {
+                        debouncedNeedle = ""
+                        return
+                    }
+                    try? await Task.sleep(for:.milliseconds(100))
+                    guard !Task.isCancelled else { return }
+                    debouncedNeedle = AppModel.searchFold(trimmed)
+                }
+                .task(id:"\(instance.source)-\(model.searchedPageCount)") {
+                    let pages = model.searchedPages.filter { $0.path.hasPrefix(prefix) }
+                    let computed = await Task.detached {
+                        var rawNotes: [String:String] = [:]
+                        var folded: [String:String] = [:]
+                        rawNotes.reserveCapacity(pages.count)
+                        folded.reserveCapacity(pages.count)
+                        for p in pages {
+                            if rawNotes[p.path] == nil {
+                                let note = ComponentStore.cardNote(p.text)
+                                rawNotes[p.path] = note
+                                folded[p.path] = AppModel.searchFold(note)
+                            }
+                        }
+                        return (rawNotes, folded)
+                    }.value
+                    guard !Task.isCancelled else { return }
+                    notes = computed.0
+                    foldedNotes = computed.1
+                }
+            } else {
+                ACPressSpinner(label:"LOADING // INDEX",size:16)
+                    .task(id:file.id) { instance = try? JSONDecoder().decode(ComponentInstance.self,from:await ReaderFiles.data(file.url)) }
             }
-        } else {
-            ProgressView().task(id:file.id) { instance = try? JSONDecoder().decode(ComponentInstance.self,from:await ReaderFiles.data(file.url)) }
         }
     }
     private func change(_ edit: @escaping (inout ComponentInstance, Int) -> Void) -> (Int) -> Void {
@@ -213,79 +399,128 @@ struct AttachmentsGrid: View {
         return ZStack {
             PaperSurface()
             VStack(alignment:.leading,spacing:14) {
-                HStack(alignment:.firstTextBaseline,spacing:10) {
+                VStack(alignment:.leading,spacing:10) {
+                    HStack(spacing:8) {
+                        ACCropMark(size:8,opacity:0.55)
+                        Text("ARCHIVE // ATTACHMENTS")
+                            .font(ACFont.tech(10,weight:.bold))
+                            .tracking(1.3)
+                            .foregroundStyle(Color.ink.opacity(0.56))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                        ACKnockoutStamp(text:sizeText,accent:false,size:9.5)
+                            .fixedSize()
+                        Spacer(minLength:4)
+                        if sizeClass != .compact, !unusedFiles.isEmpty {
+                            cleanUnusedButton(count:unusedFiles.count)
+                        }
+                    }
+                    if sizeClass == .compact, !unusedFiles.isEmpty {
+                        HStack {
+                            Spacer(minLength:0)
+                            cleanUnusedButton(count:unusedFiles.count)
+                        }
+                    }
                     if sizeClass != .compact {
                         Text(module.name)
-                            .font(.editorial(28,weight:.bold))
+                            .font(.editorial(32,weight:.bold))
+                            .tracking(-0.8)
                             .foregroundStyle(Color.ink)
                     }
-                    Text(sizeText)
-                        .font(.editorial(13))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    if !unusedFiles.isEmpty {
-                        Button { confirmingClean = true } label: {
-                            HStack(spacing:4) {
-                                Image(systemName:"trash").font(.caption)
-                                Text("\(model.localized("清除未使用")) (\(unusedFiles.count))").font(.caption.weight(.medium))
-                            }
-                            .foregroundStyle(Color.acPink)
-                            .padding(.horizontal,10).padding(.vertical,5)
-                            .background(Color.acPink.opacity(0.12),in:Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
+                    ACDoubleRule()
                 }
                 .padding(.horizontal,20)
-                .padding(.top,sizeClass == .compact ? 12 : 16)
+                .padding(.top,sizeClass == .compact ? 12 : 18)
 
                 ScrollView(.horizontal,showsIndicators:false) {
-                    HStack(spacing:8) {
+                    HStack(spacing:10) {
                         ForEach(filterOptions,id:\.0) { item in
                             let selected = activeFilter == item.0
                             Button {
+                                UISelectionFeedbackGenerator().selectionChanged()
                                 withAnimation(.easeInOut(duration:0.15)) { filter = item.0 }
                             } label: {
-                                Text(item.1)
-                                    .font(.system(size:13,weight:selected ? .medium : .regular))
-                                    .foregroundStyle(selected ? Color.acPink : Color.secondary)
-                                    .padding(.horizontal,12)
-                                    .padding(.vertical,6)
-                                    .background(selected ? Color.acPink.opacity(0.14) : Color.wash,in:Capsule())
+                                HStack(spacing:5) {
+                                    if selected {
+                                        Text("■")
+                                            .font(ACFont.tech(7))
+                                            .foregroundStyle(ACPalette.pureCarbon)
+                                    }
+                                    Text(item.1)
+                                        .font(.editorial(12.5,weight:selected ? .bold : .medium))
+                                }
+                                .foregroundStyle(selected ? ACPalette.pureCarbon : Color.ink.opacity(0.76))
+                                .padding(.horizontal,selected ? 12 : 10)
+                                .padding(.vertical,6.5)
+                                .background {
+                                    if selected {
+                                        ACTornPaperBackground(fill:Color.acPink,stripStyle:.pink,seed:extrasStableSeed(item.1),animatedTear:true)
+                                            .rotationEffect(.degrees(-0.7))
+                                    } else {
+                                        Color.canvas
+                                            .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1.1))
+                                    }
+                                }
+                                .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(ACStampPressStyle(depth:1.5,haptic:nil))
                         }
                     }
                     .padding(.horizontal,20)
+                    .padding(.vertical,10)
                 }
+                .scrollClipDisabled()
 
-                ScrollView {
-                    LazyVGrid(columns:[GridItem(.adaptive(minimum:145,maximum:200),spacing:14)],spacing:14) {
-                        ForEach(shown) { file in
-                            Button { model.open(file) } label: {
-                                VStack(alignment:.leading,spacing:6) {
-                                    Thumbnail(file:file)
-                                        .frame(height:118)
-                                        .frame(maxWidth:.infinity)
-                                        .clipped()
-                                        .background(Color.wash)
-                                        .clipShape(RoundedRectangle(cornerRadius:10,style:.continuous))
-                                    Text(file.name)
-                                        .font(.caption)
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
-                                        .foregroundStyle(Color.ink.opacity(0.86))
+                if shown.isEmpty {
+                    VStack(spacing:12) {
+                        Spacer()
+                        ACCollageCutout(kind:.filmstrip,height:96,animateEntry:true)
+                        HStack(spacing:6) {
+                            ACCropMark(size:8,opacity:0.48)
+                            Text("NO ATTACHMENTS")
+                                .font(ACFont.tech(10,weight:.bold))
+                                .tracking(1.2)
+                                .foregroundStyle(Color.ink.opacity(0.52))
+                        }
+                        Spacer()
+                    }
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                } else {
+                    ScrollView {
+                        LazyVGrid(columns:[GridItem(.adaptive(minimum:145,maximum:200),spacing:14)],spacing:16) {
+                            ForEach(shown) { file in
+                                Button { model.open(file) } label: {
+                                    VStack(alignment:.leading,spacing:6) {
+                                        Thumbnail(file:file)
+                                            .frame(height:118)
+                                            .frame(maxWidth:.infinity)
+                                            .clipped()
+                                            .background(Color.canvas)
+                                            .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.2))
+                                            .background {
+                                                Rectangle()
+                                                    .fill(Color.ink.opacity(0.24))
+                                                    .offset(x:2.5,y:2.5)
+                                            }
+                                        Text(file.name)
+                                            .font(ACFont.tech(10))
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                            .foregroundStyle(Color.ink.opacity(0.84))
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                                .contextMenu {
+                                    Button { renamingEntry = file } label: { Label(model.localized("重命名"),systemImage:"pencil") }
+                                    Button(role:.destructive) { model.delete(file) } label: { Label(model.localized("移到垃圾桶"),systemImage:"trash") }
                                 }
                             }
-                            .buttonStyle(.plain)
-                            .contextMenu {
-                                Button { renamingEntry = file } label: { Label(model.localized("重命名"),systemImage:"pencil") }
-                                Button(role:.destructive) { model.delete(file) } label: { Label(model.localized("移到垃圾桶"),systemImage:"trash") }
-                            }
                         }
+                        .padding(.horizontal,20)
+                        .padding(.top,4)
+                        .padding(.bottom,28)
                     }
-                    .padding(.horizontal,20)
-                    .padding(.bottom,28)
                 }
             }
         }
@@ -322,6 +557,35 @@ struct AttachmentsGrid: View {
             counted = true
         }
     }
+
+    private func cleanUnusedButton(count: Int) -> some View {
+        Button { confirmingClean = true } label: {
+            HStack(spacing:5) {
+                Image(systemName:"trash").font(.system(size:10,weight:.bold))
+                Text("\(model.localized("清除未使用")) (\(count))")
+                    .font(ACFont.tech(10,weight:.bold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(ACPalette.pureCarbon)
+            .padding(.horizontal,10)
+            .padding(.vertical,6)
+            .background {
+                ZStack {
+                    ACChamferedShape(chamfer:7).fill(Color.acPink)
+                    ACWornInkOverlay(seed:0x62E3A19F,opacity:0.12)
+                        .clipShape(ACChamferedShape(chamfer:7))
+                }
+            }
+            .overlay(ACChamferedShape(chamfer:7).stroke(Color.ink,lineWidth:1.1))
+            .background {
+                ACChamferedShape(chamfer:7)
+                    .fill(Color.ink)
+                    .offset(x:2.5,y:2.5)
+            }
+        }
+        .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.medium))
+        .fixedSize()
+    }
 }
 
 private struct Thumbnail: View {
@@ -339,7 +603,7 @@ private struct Thumbnail: View {
     var body: some View {
         Group {
             if let image { Image(uiImage:image).resizable().scaledToFill() }
-            else { Image(systemName:MediaKinds.videos.contains(file.ext) ? "film" : "photo").font(.title).foregroundStyle(.secondary) }
+            else { Image(systemName:MediaKinds.videos.contains(file.ext) ? "film" : "photo").font(.title).foregroundStyle(Color.ink.opacity(0.45)) }
         }.task(id:file.id) {
             let key = cacheKey
             if let hit = Self.cache.object(forKey:key) {
@@ -372,19 +636,73 @@ struct OutlineList: View {
     let done: () -> Void
     init(model: AppModel, done: @escaping () -> Void) { self.model = model; self.chrome = model.chrome; self.done = done }
     var body: some View {
-        List {
-            ForEach(Array(model.headings.enumerated()),id:\.offset) { index,heading in
-                Button { model.anchor = "#heading-index:\(index)"; model.activeHeading = index; done() } label: {
-                    Text(heading.title).padding(.leading,CGFloat(max(0,heading.level - 1)) * 14).foregroundStyle(index == chrome.activeHeading ? Color.acPink : Color.ink)
+        ZStack {
+            PaperSurface()
+            VStack(spacing:0) {
+                ACPrintSheetHeader(code:"CONTENTS",title:model.localized("文章目录"),collage:.tape,onClose:done)
+
+                if model.headings.isEmpty {
+                    VStack(spacing:12) {
+                        Spacer()
+                        ACCollageCutout(kind:.key,height:84,animateEntry:true)
+                        HStack(spacing:6) {
+                            ACCropMark(size:8,opacity:0.48)
+                            Text("NO HEADINGS")
+                                .font(ACFont.tech(10,weight:.bold))
+                                .tracking(1.2)
+                                .foregroundStyle(Color.ink.opacity(0.52))
+                        }
+                        Spacer()
+                    }
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                } else {
+                    ScrollView {
+                        VStack(alignment:.leading,spacing:5) {
+                            ForEach(Array(model.headings.enumerated()),id:\.offset) { index, heading in
+                                let active = index == chrome.activeHeading
+                                Button {
+                                    model.anchor = "#heading-index:\(index)"
+                                    model.activeHeading = index
+                                    done()
+                                } label: {
+                                    HStack(spacing:8) {
+                                        if active {
+                                            Text("■")
+                                                .font(ACFont.tech(7.5))
+                                                .foregroundStyle(ACPalette.pureCarbon)
+                                        } else {
+                                            Rectangle()
+                                                .fill(Color.ink.opacity(0.32))
+                                                .frame(width:heading.level <= 2 ? 8 : 5,height:1.2)
+                                        }
+                                        Text(heading.title)
+                                            .font(.editorial(14,weight:active ? .bold : .regular))
+                                            .foregroundStyle(active ? ACPalette.pureCarbon : Color.ink.opacity(0.86))
+                                            .lineLimit(2)
+                                            .multilineTextAlignment(.leading)
+                                        Spacer(minLength:4)
+                                    }
+                                    .padding(.leading,CGFloat(max(0,heading.level - 1)) * 14 + (active ? 10 : 6))
+                                    .padding(.trailing,10)
+                                    .padding(.vertical,active ? 8.5 : 7.5)
+                                    .background {
+                                        if active {
+                                            ACTornPaperBackground(fill:Color.acPink,stripStyle:.pink,seed:extrasStableSeed(heading.title),animatedTear:true)
+                                                .rotationEffect(.degrees(-0.5))
+                                        }
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
+                            }
+                        }
+                        .padding(.horizontal,14)
+                        .padding(.vertical,12)
+                    }
                 }
             }
-        }.frame(minWidth:280,minHeight:320).overlay {
-            if model.headings.isEmpty {
-                Image(systemName:"list.bullet.indent")
-                    .font(.system(size:30,weight:.ultraLight))
-                    .foregroundStyle(.secondary.opacity(0.6))
-            }
         }
+        .frame(minWidth:296,minHeight:360)
     }
 }
 
@@ -396,112 +714,187 @@ struct SettingsSheet: View {
     @State private var geminiKey = ""
 
     var body: some View {
+        let isCloud = (model.index?.root.path ?? "").contains("/Mobile Documents/")
         NavigationStack {
-            Form {
-                Section {
-                    HStack {
-                        settingsLabel(model.localized("外观"),systemImage:"circle.lefthalf.filled")
-                        Spacer()
-                        HStack(spacing:2) {
-                            ForEach(AppAppearance.allCases) { option in
-                                let selected = model.appearance == option
-                                Button {
-                                    withAnimation(.easeInOut(duration:0.18)) { model.appearance = option }
-                                } label: {
-                                    Image(systemName:option.icon)
-                                        .font(.system(size:13,weight:selected ? .semibold : .regular))
-                                        .foregroundStyle(selected ? Color.acPink : .secondary)
-                                        .frame(width:34,height:28)
-                                        .background(selected ? Color.acPink.opacity(0.14) : .clear,in:RoundedRectangle(cornerRadius:7,style:.continuous))
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.borderless)
-                                .accessibilityLabel(model.localized(option.title))
-                            }
-                        }
-                        .padding(2)
-                        .background(Color.wash,in:RoundedRectangle(cornerRadius:9,style:.continuous))
+            ZStack {
+                PaperSurface()
+                VStack(spacing:0) {
+                    ACPrintSheetHeader(code:"SETTINGS // COLOPHON",title:model.localized("设置"),collage:.pressGears) {
+                        dismiss()
                     }
 
-                    Picker(selection:$model.language) {
-                        ForEach(AppLanguage.allCases) { Text($0.name).tag($0) }
-                    } label: {
-                        settingsLabel(model.localized("语言"),systemImage:"globe")
-                    }
-                    .pickerStyle(.menu)
-
-                    HStack {
-                        settingsLabel(model.localized("图标"),systemImage:"app.badge")
-                        Spacer()
-                        HStack(spacing:8) {
-                            ForEach(AppIconStyle.allCases) { style in
-                                let selected = icon == style
-                                Button {
-                                    icon = style
-                                    UIApplication.shared.setAlternateIconName(style == .black ? "AppIconBlack" : nil)
-                                } label: {
-                                    ZStack {
-                                        RoundedRectangle(cornerRadius:5.5,style:.continuous)
-                                            .fill(style == .black ? Color(red:0.10,green:0.10,blue:0.12) : Color.acPink)
-                                            .frame(width:22,height:22)
-                                        Text("A")
-                                            .font(.system(size:12,weight:.semibold,design:.serif))
-                                            .foregroundStyle(style == .black ? Color.acPink : Color.white)
+                    ScrollView {
+                        VStack(alignment:.leading,spacing:20) {
+                            settingsSection(code:"DISPLAY // EDITION") {
+                                VStack(spacing:0) {
+                                    HStack {
+                                        settingsLabel(model.localized("外观"),systemImage:"circle.lefthalf.filled")
+                                        Spacer()
+                                        HStack(spacing:4) {
+                                            ForEach(AppAppearance.allCases) { option in
+                                                let selected = model.appearance == option
+                                                Button {
+                                                    withAnimation(.easeInOut(duration:0.18)) { model.appearance = option }
+                                                } label: {
+                                                    Image(systemName:option.icon)
+                                                        .font(.system(size:13,weight:selected ? .bold : .medium))
+                                                        .foregroundStyle(selected ? Color.acPink : Color.ink.opacity(0.68))
+                                                        .frame(width:34,height:30)
+                                                        .background(selected ? Color.ink : Color.canvas)
+                                                        .overlay(Rectangle().strokeBorder(selected ? Color.ink : Color.ink.opacity(0.28),lineWidth:1.1))
+                                                        .contentShape(Rectangle())
+                                                }
+                                                .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
+                                                .accessibilityLabel(model.localized(option.title))
+                                            }
+                                        }
                                     }
-                                    .padding(2)
-                                    .overlay(RoundedRectangle(cornerRadius:7,style:.continuous).strokeBorder(selected ? Color.acPink : .clear,lineWidth:1.5))
+                                    .padding(.horizontal,14)
+                                    .padding(.vertical,11)
+
+                                    Rectangle().fill(Color.ink.opacity(0.14)).frame(height:0.8).padding(.horizontal,14)
+
+                                    HStack {
+                                        settingsLabel(model.localized("语言"),systemImage:"globe")
+                                        Spacer()
+                                        Picker("",selection:$model.language) {
+                                            ForEach(AppLanguage.allCases) { Text($0.name).tag($0) }
+                                        }
+                                        .pickerStyle(.menu)
+                                        .tint(Color.acPink)
+                                    }
+                                    .padding(.horizontal,14)
+                                    .padding(.vertical,8)
+
+                                    Rectangle().fill(Color.ink.opacity(0.14)).frame(height:0.8).padding(.horizontal,14)
+
+                                    HStack {
+                                        settingsLabel(model.localized("图标"),systemImage:"app.badge")
+                                        Spacer()
+                                        HStack(spacing:10) {
+                                            ForEach(AppIconStyle.allCases) { style in
+                                                let selected = icon == style
+                                                Button {
+                                                    icon = style
+                                                    UIApplication.shared.setAlternateIconName(style == .black ? "AppIconBlack" : nil)
+                                                } label: {
+                                                    ZStack {
+                                                        Rectangle()
+                                                            .fill(style == .black ? ACPalette.pureCarbon : Color.acPink)
+                                                            .frame(width:24,height:24)
+                                                        Text("A")
+                                                            .font(.editorial(13,weight:.bold))
+                                                            .foregroundStyle(style == .black ? Color.acPink : ACPalette.pureCarbon)
+                                                    }
+                                                    .padding(2.5)
+                                                    .background(Color.canvas)
+                                                    .overlay(Rectangle().strokeBorder(selected ? Color.acPink : Color.ink.opacity(0.32),lineWidth:selected ? 1.6 : 1))
+                                                    .background {
+                                                        if selected {
+                                                            Rectangle()
+                                                                .fill(Color.ink)
+                                                                .offset(x:2,y:2)
+                                                        }
+                                                    }
+                                                }
+                                                .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
+                                                .accessibilityLabel(model.localized(style.title))
+                                            }
+                                        }
+                                    }
+                                    .padding(.horizontal,14)
+                                    .padding(.vertical,11)
                                 }
-                                .buttonStyle(.borderless)
-                                .accessibilityLabel(model.localized(style.title))
+                            }
+
+                            settingsSection(code:"AI // ENGINES") {
+                                VStack(spacing:0) {
+                                    providerLink(.deepseek,key:$apiKey)
+                                    Rectangle().fill(Color.ink.opacity(0.14)).frame(height:0.8).padding(.horizontal,14)
+                                    providerLink(.gemini,key:$geminiKey)
+                                }
+                            }
+
+                            settingsSection(code:"PROMPTS // \(model.localized("提示词").uppercased())") {
+                                VStack(spacing:0) {
+                                    ForEach(Array(AIScenario.allCases.enumerated()),id:\.element.id) { idx, scenario in
+                                        if idx > 0 {
+                                            Rectangle().fill(Color.ink.opacity(0.14)).frame(height:0.8).padding(.horizontal,14)
+                                        }
+                                        NavigationLink {
+                                            IOSScenarioPromptEditorView(model:model,scenario:scenario)
+                                        } label: {
+                                            HStack(spacing:10) {
+                                                Rectangle()
+                                                    .fill(model.isCustomPrompt(for:scenario) ? Color.acPink : Color.ink.opacity(0.32))
+                                                    .frame(width:5,height:5)
+                                                Text(model.localized(scenario.title))
+                                                    .font(.editorial(14.5,weight:.medium))
+                                                    .foregroundStyle(Color.ink)
+                                                Spacer()
+                                                Image(systemName:"chevron.right")
+                                                    .font(.system(size:11,weight:.bold))
+                                                    .foregroundStyle(Color.acPink)
+                                            }
+                                            .padding(.horizontal,14)
+                                            .padding(.vertical,12)
+                                            .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+
+                            settingsSection(code:"STORAGE // VAULT") {
+                                HStack(spacing:10) {
+                                    settingsLabel("iCloud",systemImage:isCloud ? "icloud" : "icloud.slash")
+                                    Spacer()
+                                    ACKnockoutStamp(
+                                        text:isCloud ? model.localized("iCloud 云盘").uppercased() : model.localized("本机").uppercased(),
+                                        accent:isCloud,
+                                        size:9.5
+                                    )
+                                }
+                                .padding(.horizontal,14)
+                                .padding(.vertical,12)
                             }
                         }
-                    }
-                }
-
-                Section("AI") {
-                    providerLink(.deepseek,key:$apiKey)
-                    providerLink(.gemini,key:$geminiKey)
-                }
-
-                Section(model.localized("提示词")) {
-                    ForEach(AIScenario.allCases) { scenario in
-                        NavigationLink(model.localized(scenario.title)) {
-                            IOSScenarioPromptEditorView(model:model,scenario:scenario)
-                        }
-                    }
-                }
-
-                Section {
-                    let isCloud = (model.index?.root.path ?? "").contains("/Mobile Documents/")
-                    LabeledContent {
-                        Text(isCloud ? model.localized("iCloud 云盘") : model.localized("本机"))
-                    } label: {
-                        settingsLabel("iCloud",systemImage:isCloud ? "icloud" : "icloud.slash")
+                        .padding(16)
+                        .padding(.bottom,24)
                     }
                 }
             }
-            .listStyle(.insetGrouped)
-            .navigationTitle(model.localized("设置"))
-            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden,for:.navigationBar)
             .onAppear {
                 apiKey = AIKeychain.load(vaultRoot:model.index?.root)
                 geminiKey = AIKeychain.load(named:"gemini-key",vaultRoot:model.index?.root)
             }
-            .toolbar {
-                ToolbarItem(placement:.confirmationAction) {
-                    Button(model.localized("好")) { dismiss() }
-                }
+        }
+    }
+
+    private func settingsSection<Content: View>(code: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment:.leading,spacing:8) {
+            HStack(spacing:6) {
+                ACCropMark(size:7,opacity:0.52)
+                Text(code)
+                    .font(ACFont.tech(9.5,weight:.bold))
+                    .tracking(1.2)
+                    .foregroundStyle(Color.ink.opacity(0.56))
             }
+            content()
+                .background(Color.canvas)
+                .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1.2))
         }
     }
 
     private func settingsLabel(_ title: String, systemImage: String) -> some View {
         HStack(spacing:10) {
             Image(systemName:systemImage)
-                .font(.system(size:15,weight:.medium))
+                .font(.system(size:14,weight:.semibold))
                 .foregroundStyle(Color.acPink)
-                .frame(width:22,alignment:.center)
+                .frame(width:20,alignment:.center)
             Text(title)
+                .font(.editorial(14.5,weight:.semibold))
                 .foregroundStyle(Color.ink)
         }
     }
@@ -513,9 +906,21 @@ struct SettingsSheet: View {
             HStack(spacing:10) {
                 AIProviderLogo(provider:provider,size:20)
                 Text(provider.name)
+                    .font(.editorial(14.5,weight:.semibold))
                     .foregroundStyle(Color.ink)
+                Spacer()
+                if !key.wrappedValue.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                    ACKnockoutStamp(text:"KEY SET",accent:false,size:8.5)
+                }
+                Image(systemName:"chevron.right")
+                    .font(.system(size:11,weight:.bold))
+                    .foregroundStyle(Color.acPink)
             }
+            .padding(.horizontal,14)
+            .padding(.vertical,12)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 }
 
@@ -550,84 +955,183 @@ private struct IOSAIProviderDetailView: View {
     var body: some View {
         let current = modelBinding.wrappedValue.trimmingCharacters(in:.whitespacesAndNewlines)
         let options = provider.presets.contains(current) || current.isEmpty ? provider.presets : [current] + provider.presets
+        let activeModel = current.isEmpty ? (provider.presets.first ?? "") : current
 
-        Form {
-            Section {
-                HStack(spacing:8) {
-                    SecureField(keyPlaceholder,text:$apiKey)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                        .onChange(of:apiKey) { _, value in
-                            testResult = nil
-                            testOK = false
-                            if provider == .deepseek { model.saveAIKey(value) }
-                            else { model.saveGeminiKey(value) }
+        ZStack {
+            PaperSurface()
+            ScrollView {
+                VStack(alignment:.leading,spacing:20) {
+                    HStack(spacing:12) {
+                        AIProviderLogo(provider:provider,size:28)
+                        VStack(alignment:.leading,spacing:2) {
+                            Text("AI // ENGINE")
+                                .font(ACFont.tech(9.5,weight:.bold))
+                                .tracking(1.3)
+                                .foregroundStyle(Color.ink.opacity(0.54))
+                            Text(provider.name)
+                                .font(.editorial(24,weight:.bold))
+                                .foregroundStyle(Color.ink)
                         }
-                    if !apiKey.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
-                        Button(action:runTest) {
-                            Group {
-                                if testing {
-                                    ProgressView().controlSize(.small)
-                                } else if testResult != nil {
-                                    Image(systemName:testOK ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                                        .foregroundStyle(testOK ? Color.green : Color.acPink)
-                                } else {
-                                    Image(systemName:"bolt.fill")
-                                        .font(.footnote)
-                                        .foregroundStyle(.secondary)
+                        Spacer()
+                        ACCollageCutout(kind:.bustAI,height:54,shadow:false)
+                    }
+                    ACDoubleRule()
+
+                    VStack(alignment:.leading,spacing:8) {
+                        HStack(spacing:6) {
+                            ACCropMark(size:7,opacity:0.52)
+                            Text("API KEY // CREDENTIALS")
+                                .font(ACFont.tech(9.5,weight:.bold))
+                                .tracking(1.2)
+                                .foregroundStyle(Color.ink.opacity(0.56))
+                            Spacer()
+                            if testResult != nil && testOK {
+                                HStack(spacing:5) {
+                                    ACKnockoutStamp(text:"OK // READY",accent:true,size:9)
+                                    ACBrushCheckView(size:16)
                                 }
                             }
-                            .frame(width:28,height:28)
-                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
-                        .disabled(testing)
-                    }
-                }
-            } header: {
-                Text("API Key")
-            } footer: {
-                if let result = testResult, !testOK {
-                    Text(result)
-                        .foregroundStyle(Color.acPink)
-                }
-            }
-
-            Section {
-                Picker(model.localized("模型"),selection:Binding(
-                    get:{ current.isEmpty ? (provider.presets.first ?? "") : current },
-                    set:{ modelBinding.wrappedValue = $0 }
-                )) {
-                    ForEach(options,id:\.self) { item in
-                        Text(item).tag(item)
-                    }
-                }
-                .pickerStyle(.menu)
-            }
-
-            Section {
-                NavigationLink(model.localized("高级")) {
-                    Form {
-                        Section(model.localized("接口地址")) {
-                            TextField(defaultBaseURL,text:baseURLBinding)
+                        HStack(spacing:8) {
+                            SecureField(keyPlaceholder,text:$apiKey)
+                                .font(ACFont.tech(13))
+                                .foregroundStyle(Color.ink)
                                 .autocorrectionDisabled()
                                 .textInputAutocapitalization(.never)
+                                .onChange(of:apiKey) { _, value in
+                                    testResult = nil
+                                    testOK = false
+                                    if provider == .deepseek { model.saveAIKey(value) }
+                                    else { model.saveGeminiKey(value) }
+                                }
+                            if !apiKey.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                                Button(action:runTest) {
+                                    Group {
+                                        if testing {
+                                            ACPressSpinner(size:14)
+                                        } else {
+                                            Text("PING")
+                                                .font(ACFont.tech(10,weight:.bold))
+                                                .tracking(0.8)
+                                                .foregroundStyle(ACPalette.pureCarbon)
+                                                .padding(.horizontal,9)
+                                                .padding(.vertical,5)
+                                                .background(Color.acPink)
+                                                .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1))
+                                        }
+                                    }
+                                    .frame(minWidth:44,minHeight:28)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                                .disabled(testing)
+                            }
                         }
-                        Section("Model ID") {
-                            TextField(defaultModel,text:modelBinding)
-                                .autocorrectionDisabled()
-                                .textInputAutocapitalization(.never)
+                        .padding(.horizontal,12)
+                        .padding(.vertical,11)
+                        .background(Color.canvas)
+                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.36),lineWidth:1.2))
+
+                        if let result = testResult, !testOK {
+                            HStack(spacing:8) {
+                                Rectangle().fill(Color.acPink).frame(width:3)
+                                Text(result)
+                                    .font(ACFont.tech(10.5))
+                                    .foregroundStyle(Color.acPink)
+                            }
+                            .padding(8)
+                            .background(Color.canvas)
+                            .overlay(Rectangle().strokeBorder(Color.acPink.opacity(0.55),lineWidth:1))
                         }
                     }
-                    .listStyle(.insetGrouped)
-                    .navigationTitle(model.localized("高级"))
-                    .navigationBarTitleDisplayMode(.inline)
+
+                    VStack(alignment:.leading,spacing:8) {
+                        HStack(spacing:6) {
+                            ACCropMark(size:7,opacity:0.52)
+                            Text("MODEL // \(model.localized("模型").uppercased())")
+                                .font(ACFont.tech(9.5,weight:.bold))
+                                .tracking(1.2)
+                                .foregroundStyle(Color.ink.opacity(0.56))
+                        }
+                        VStack(spacing:0) {
+                            ForEach(Array(options.enumerated()),id:\.element) { idx, item in
+                                let on = activeModel == item
+                                if idx > 0 {
+                                    Rectangle().fill(Color.ink.opacity(0.14)).frame(height:0.8).padding(.horizontal,12)
+                                }
+                                Button {
+                                    modelBinding.wrappedValue = item
+                                } label: {
+                                    HStack {
+                                        Text(item)
+                                            .font(ACFont.tech(12.5,weight:on ? .bold : .regular))
+                                            .foregroundStyle(on ? Color.acPink : Color.ink)
+                                        Spacer()
+                                        if on {
+                                            ACBrushCheckView(size:16)
+                                        }
+                                    }
+                                    .padding(.horizontal,12)
+                                    .padding(.vertical,11)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
+                            }
+                        }
+                        .background(Color.canvas)
+                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1.2))
+                    }
+
+                    VStack(alignment:.leading,spacing:10) {
+                        HStack(spacing:6) {
+                            ACCropMark(size:7,opacity:0.52)
+                            Text("ADVANCED // \(model.localized("高级").uppercased())")
+                                .font(ACFont.tech(9.5,weight:.bold))
+                                .tracking(1.2)
+                                .foregroundStyle(Color.ink.opacity(0.56))
+                        }
+                        VStack(alignment:.leading,spacing:12) {
+                            VStack(alignment:.leading,spacing:5) {
+                                Text(model.localized("接口地址"))
+                                    .font(ACFont.tech(10,weight:.bold))
+                                    .foregroundStyle(Color.ink.opacity(0.62))
+                                TextField(defaultBaseURL,text:baseURLBinding)
+                                    .font(ACFont.tech(12.5))
+                                    .foregroundStyle(Color.ink)
+                                    .autocorrectionDisabled()
+                                    .textInputAutocapitalization(.never)
+                                    .padding(.horizontal,10)
+                                    .padding(.vertical,9)
+                                    .background(Color.canvas)
+                                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.30),lineWidth:1.1))
+                            }
+                            VStack(alignment:.leading,spacing:5) {
+                                Text("Model ID")
+                                    .font(ACFont.tech(10,weight:.bold))
+                                    .foregroundStyle(Color.ink.opacity(0.62))
+                                TextField(defaultModel,text:modelBinding)
+                                    .font(ACFont.tech(12.5))
+                                    .foregroundStyle(Color.ink)
+                                    .autocorrectionDisabled()
+                                    .textInputAutocapitalization(.never)
+                                    .padding(.horizontal,10)
+                                    .padding(.vertical,9)
+                                    .background(Color.canvas)
+                                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.30),lineWidth:1.1))
+                            }
+                        }
+                        .padding(12)
+                        .background(Color.canvas)
+                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1.2))
+                    }
                 }
+                .padding(16)
+                .padding(.bottom,24)
             }
         }
-        .listStyle(.insetGrouped)
         .navigationTitle(provider.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible,for:.navigationBar)
     }
 
     private func runTest() {
@@ -671,23 +1175,45 @@ private struct IOSScenarioPromptEditorView: View {
     let scenario: AIScenario
 
     var body: some View {
-        TextEditor(text:model.promptBinding(for:scenario))
-            .font(.system(.body,design:.monospaced))
-            .padding(.horizontal,12)
-            .padding(.vertical,8)
-            .frame(maxWidth:.infinity,maxHeight:.infinity)
-            .background(Color.canvas)
-            .navigationTitle(model.localized(scenario.title))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if model.isCustomPrompt(for:scenario) {
-                    ToolbarItem(placement:.topBarTrailing) {
-                        Button(model.localized("恢复默认")) {
-                            model.resetPrompt(for:scenario)
-                        }
-                        .foregroundStyle(Color.acPink)
+        ZStack {
+            PaperSurface()
+            VStack(alignment:.leading,spacing:12) {
+                HStack(spacing:6) {
+                    ACCropMark(size:7,opacity:0.52)
+                    Text("PROMPT // \(scenario.rawValue.uppercased())")
+                        .font(ACFont.tech(9.5,weight:.bold))
+                        .tracking(1.2)
+                        .foregroundStyle(Color.ink.opacity(0.56))
+                    Spacer()
+                }
+                .padding(.horizontal,16)
+                .padding(.top,12)
+
+                TextEditor(text:model.promptBinding(for:scenario))
+                    .font(ACFont.tech(13))
+                    .foregroundStyle(Color.ink)
+                    .scrollContentBackground(.hidden)
+                    .padding(10)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                    .background(Color.canvas)
+                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.36),lineWidth:1.2))
+                    .padding(.horizontal,16)
+                    .padding(.bottom,16)
+            }
+        }
+        .navigationTitle(model.localized(scenario.title))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible,for:.navigationBar)
+        .toolbar {
+            if model.isCustomPrompt(for:scenario) {
+                ToolbarItem(placement:.topBarTrailing) {
+                    Button(model.localized("恢复默认")) {
+                        model.resetPrompt(for:scenario)
                     }
+                    .font(ACFont.tech(11,weight:.bold))
+                    .foregroundStyle(Color.acPink)
                 }
             }
+        }
     }
 }

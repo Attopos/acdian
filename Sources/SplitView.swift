@@ -17,12 +17,14 @@ struct SplitTabBar: View {
                     .onHover { hovering = $0 }
                     .help(entry.relativePath)
                 Spacer(minLength:0)
-                Button { model.swapSplitSides() } label: {
+                Button {
+                    withAnimation(ACPaperMotion.sheetTurn) { model.swapSplitSides() }
+                } label: {
                     ACHandIcon(kind:.swap,size:15.5,hovered:swapHovering)
                         .frame(width:28,height:28)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ACStampPressStyle(depth:1.2))
                 .onHover { swapHovering = $0 }
                 .frame(maxHeight:.infinity,alignment:.center)
                 .help(model.localized("左右互换")).accessibilityLabel(model.localized("左右互换"))
@@ -43,7 +45,7 @@ struct SplitPane: View {
     let entry: VaultEntry
     var body: some View { content.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color.clear) }
     @ViewBuilder private var content: some View {
-        if model.splitLoading { ProgressView().controlSize(.small) }
+        if model.splitLoading { ACPressSpinner(label:"LOADING") }
         else { DocumentKernel.shared.splitView(for: entry, model: model) }
     }
 }
@@ -62,49 +64,93 @@ struct SplitDivider: View {
         else if !want && cursorPushed { NSCursor.pop(); cursorPushed = false }
     }
     var body: some View {
-        Rectangle().fill(Color.faint).frame(width:1).frame(maxHeight:.infinity)
-            .frame(width:9).contentShape(Rectangle())
-            .onHover { inside in
-                hovering = inside
-                updateCursor()
+        let active = hovering || start != nil
+        ZStack {
+            HStack(spacing:0) {
+                LinearGradient(
+                    colors:[.clear,Color.black.opacity(active ? 0.14 : 0.08)],
+                    startPoint:.leading,
+                    endPoint:.trailing
+                )
+                .frame(width:12)
+                LinearGradient(
+                    colors:[Color.black.opacity(active ? 0.14 : 0.08),.clear],
+                    startPoint:.leading,
+                    endPoint:.trailing
+                )
+                .frame(width:12)
             }
-            .onDisappear {
+            .frame(width:24)
+            .allowsHitTesting(false)
+
+            Rectangle()
+                .fill(active ? Color.acPink : Color.ink.opacity(0.28))
+                .frame(width:active ? 1.5 : 1)
+                .frame(maxHeight:.infinity)
+
+            ACPerforation(axis:.vertical,color:active ? Color.acPink : Color.ink,opacity:active ? 0.88 : 0.36)
+                .frame(height:active ? 44 : 26)
+                .background {
+                    if active {
+                        Rectangle()
+                            .fill(Color.canvas)
+                            .overlay(Rectangle().strokeBorder(Color.acPink,lineWidth:1))
+                            .frame(width:7,height:48)
+                    }
+                }
+                .allowsHitTesting(false)
+        }
+        .frame(width:9)
+        .frame(maxHeight:.infinity)
+        .contentShape(Rectangle())
+        .animation(ACPaperMotion.ticketTug,value:active)
+        .onHover { inside in
+            hovering = inside
+            updateCursor()
+        }
+        .onDisappear {
+            dragFraction = nil
+            start = nil
+            hovering = false
+            if cursorPushed { NSCursor.pop(); cursorPushed = false }
+        }
+        .gesture(DragGesture(minimumDistance:1,coordinateSpace:.global)
+            .onChanged { drag in
+                let origin = start ?? leftWidth
+                if start == nil { start = origin; updateCursor() }
+                if width > 0 { dragFraction = min(max((origin + drag.translation.width) / width,0.2),0.8) }
+            }
+            .onEnded { _ in
+                if let final = dragFraction { model.splitFraction = final }
                 dragFraction = nil
                 start = nil
-                hovering = false
-                if cursorPushed { NSCursor.pop(); cursorPushed = false }
-            }
-            .gesture(DragGesture(minimumDistance:1,coordinateSpace:.global)
-                .onChanged { drag in
-                    let origin = start ?? leftWidth
-                    if start == nil { start = origin; updateCursor() }
-                    if width > 0 { dragFraction = min(max((origin + drag.translation.width) / width,0.2),0.8) }
-                }
-                .onEnded { _ in
-                    if let final = dragFraction { model.splitFraction = final }
-                    dragFraction = nil
-                    start = nil
-                    updateCursor()
-                })
-            .simultaneousGesture(TapGesture(count:2).onEnded {
+                updateCursor()
+            })
+        .simultaneousGesture(TapGesture(count:2).onEnded {
+            withAnimation(ACPaperMotion.sheetTurn) {
                 dragFraction = nil
                 model.splitFraction = 0.5
-            })
+            }
+        })
     }
 }
 
 struct PaneClickWatcher: NSViewRepresentable {
     @EnvironmentObject var model: AppModel
+    @ObservedObject private var blindBoxState = BlindBoxOverlayState.shared
     let onClick: () -> Void
+    init(onClick: @escaping () -> Void) {
+        self.onClick = onClick
+    }
     func makeNSView(context: Context) -> WatcherView {
         let view = WatcherView()
         view.onClick = onClick
-        view.isEnabled = model.activeOverlay == nil
+        view.isEnabled = model.activeOverlay == nil && !blindBoxState.isOpen
         return view
     }
     func updateNSView(_ view: WatcherView, context: Context) {
         view.onClick = onClick
-        view.isEnabled = model.activeOverlay == nil
+        view.isEnabled = model.activeOverlay == nil && !blindBoxState.isOpen
     }
     static func dismantleNSView(_ view: WatcherView, coordinator: ()) { view.stop() }
     final class WatcherView: NSView {
@@ -116,7 +162,7 @@ struct PaneClickWatcher: NSViewRepresentable {
             super.viewDidMoveToWindow(); stop()
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown]) { [weak self] event in
-                guard let self, self.isEnabled, !self.isHiddenOrHasHiddenAncestor,
+                guard let self, self.isEnabled, !BlindBoxOverlayState.shared.isOpen, !self.isHiddenOrHasHiddenAncestor,
                       let window = self.window, event.window === window, window.attachedSheet == nil,
                       let contentView = window.contentView,
                       let hit = contentView.hitTest(event.locationInWindow),
@@ -142,31 +188,68 @@ struct SplitPDFView: View {
             SplitPDFCanvas(url:url,controller:controller)
             if showFind {
                 HStack(spacing:6) {
-                    Image(systemName:"magnifyingglass").font(.system(size:11)).foregroundStyle(.secondary)
+                    ACCropMark(size:7,opacity:0.55)
+                    Image(systemName:"magnifyingglass")
+                        .font(.system(size:11,weight:.bold))
+                        .foregroundStyle(Color.ink.opacity(0.62))
                     TextField(model.localized("在页面中查找"),text:$findQuery)
                         .textFieldStyle(.plain)
-                        .font(.system(size:12))
+                        .font(ACFont.tech(12))
+                        .foregroundStyle(Color.ink)
                         .frame(width:150)
                         .focused($findFocused)
                         .onSubmit { controller.nextMatch() }
                         .onExitCommand { closeFind() }
                     if !findQuery.isEmpty {
                         Text(controller.matches.isEmpty ? "0/0" : "\(controller.matchIndex + 1)/\(controller.matches.count)")
-                            .font(.system(size:11).monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .font(ACFont.tech(10.5,weight:.bold))
+                            .monospacedDigit()
+                            .foregroundStyle(controller.matches.isEmpty ? Color.acPink : Color.ink.opacity(0.72))
                     }
-                    Button { controller.previousMatch() } label: { Image(systemName:"chevron.up").font(.system(size:10.5,weight:.semibold)).frame(width:20,height:20).contentShape(Rectangle()) }
-                        .buttonStyle(.plain).disabled(controller.matches.isEmpty)
-                    Button { controller.nextMatch() } label: { Image(systemName:"chevron.down").font(.system(size:10.5,weight:.semibold)).frame(width:20,height:20).contentShape(Rectangle()) }
-                        .buttonStyle(.plain).disabled(controller.matches.isEmpty)
-                    Button { closeFind() } label: { Image(systemName:"xmark").font(.system(size:10,weight:.semibold)).frame(width:20,height:20).contentShape(Rectangle()) }
-                        .buttonStyle(.plain).foregroundStyle(.secondary)
+                    Button { controller.previousMatch() } label: {
+                        Image(systemName:"chevron.up")
+                            .font(.system(size:10,weight:.bold))
+                            .foregroundStyle(Color.ink)
+                            .frame(width:22,height:22)
+                            .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.28),lineWidth:1))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ACStampPressStyle(depth:1.2))
+                    .disabled(controller.matches.isEmpty)
+                    .opacity(controller.matches.isEmpty ? 0.35 : 1)
+                    Button { controller.nextMatch() } label: {
+                        Image(systemName:"chevron.down")
+                            .font(.system(size:10,weight:.bold))
+                            .foregroundStyle(Color.ink)
+                            .frame(width:22,height:22)
+                            .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.28),lineWidth:1))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ACStampPressStyle(depth:1.2))
+                    .disabled(controller.matches.isEmpty)
+                    .opacity(controller.matches.isEmpty ? 0.35 : 1)
+                    Button { closeFind() } label: {
+                        Image(systemName:"xmark")
+                            .font(.system(size:10,weight:.bold))
+                            .foregroundStyle(Color.ink)
+                            .frame(width:22,height:22)
+                            .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.28),lineWidth:1))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ACStampPressStyle(depth:1.2))
                 }
-                .padding(.horizontal,10).padding(.vertical,6)
-                .background(Color.rail,in:RoundedRectangle(cornerRadius:8,style:.continuous))
-                .overlay(RoundedRectangle(cornerRadius:8,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
-                .shadow(color:.black.opacity(0.22),radius:8,y:3)
-                .padding(.top,10).padding(.trailing,12)
+                .padding(.horizontal,10)
+                .padding(.vertical,7)
+                .background(PaperSurface().clipped())
+                .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
+                .overlay(alignment:.top) { Rectangle().fill(Color.acPink).frame(height:2) }
+                .background {
+                    Rectangle()
+                        .fill(Color.ink)
+                        .offset(x:3,y:3)
+                }
+                .padding(.top,10)
+                .padding(.trailing,12)
             }
         }
         .onChange(of:findQuery) { _, value in controller.find(value) }
@@ -230,15 +313,22 @@ struct SplitPDFView: View {
 private struct SplitPDFCanvas: NSViewRepresentable {
     let url: URL
     let controller: SplitPDFController
+    @Environment(\.colorScheme) private var colorScheme
+    private static func pdfBackgroundColor(for scheme: ColorScheme) -> NSColor {
+        scheme == .dark
+            ? NSColor(srgbRed:ACPalette.canvasDark.0,green:ACPalette.canvasDark.1,blue:ACPalette.canvasDark.2,alpha:1)
+            : NSColor(srgbRed:ACPalette.canvasLight.0,green:ACPalette.canvasLight.1,blue:ACPalette.canvasLight.2,alpha:1)
+    }
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> PDFView {
         let view = MenuFreePDFView(); view.autoScales = true; view.displayMode = .singlePageContinuous
-        view.displayDirection = .vertical; view.backgroundColor = NSColor(calibratedWhite:0.09,alpha:1)
+        view.displayDirection = .vertical; view.backgroundColor = Self.pdfBackgroundColor(for:context.environment.colorScheme)
         context.coordinator.view = view
         controller.view = view
         return view
     }
     func updateNSView(_ view: PDFView, context: Context) {
+        view.backgroundColor = Self.pdfBackgroundColor(for:colorScheme)
         controller.view = view
         let c = context.coordinator
         guard c.url != url else { return }

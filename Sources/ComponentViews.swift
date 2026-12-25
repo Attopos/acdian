@@ -197,13 +197,17 @@ struct CardIndexView: View {
                         .padding(.trailing,4)
                         .padding(.bottom,24*zoom)
                         if shown.isEmpty {
-                            HStack(spacing:8) {
-                                ACCropMark(size:8,opacity:0.45)
-                                Text(model.localized(needle.isEmpty && current == Self.starred ? "还没有收藏。点卡片右上角的星标收藏。" : "没有找到匹配的文件"))
-                                    .font(ACFont.tech(11.5*zoom,weight:.medium))
-                                    .foregroundStyle(Color.ink.opacity(0.48))
+                            VStack(spacing:14) {
+                                ACCollageCutout(kind:.nibPen,height:96,animateEntry:true)
+                                HStack(spacing:8) {
+                                    ACCropMark(size:8,opacity:0.45)
+                                    Text(model.localized(needle.isEmpty && current == Self.starred ? "还没有收藏。点卡片右上角的星标收藏。" : "没有找到匹配的文件"))
+                                        .font(ACFont.tech(11.5*zoom,weight:.medium))
+                                        .foregroundStyle(Color.ink.opacity(0.56))
+                                }
                             }
-                            .padding(.top,40*zoom)
+                            .frame(maxWidth:.infinity)
+                            .padding(.top,44*zoom)
                         }
                     }
                     .onChange(of:current) { _, _ in proxy.scrollTo("cardIndexTop",anchor:.top) }
@@ -271,15 +275,18 @@ struct IndexCard: View {
             Button(action:toggleSaved) {
                 Image(systemName:saved ? "star.fill" : "star")
                     .font(.system(size:(compact ? 10 : 11.5)*zoom,weight:.bold))
-                    .foregroundStyle(saved ? Color(red:0.067,green:0.063,blue:0.063) : (hovering ? Color.canvas.opacity(0.75) : Color.ink.opacity(0.35)))
+                    .foregroundStyle(saved ? ACPalette.pureCarbon : (hovering ? Color.canvas.opacity(0.75) : Color.ink.opacity(0.35)))
                     .frame(width:(compact ? 20 : 24)*zoom,height:(compact ? 20 : 24)*zoom)
                     .background(saved ? Color.acPink : Color.clear)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ACStampPressStyle(depth:1))
             .padding((compact ? 4 : 6)*zoom)
             .help(model.localized(saved ? "取消收藏" : "收藏"))
             .accessibilityLabel(model.localized(saved ? "取消收藏" : "收藏"))
+        }
+        .overlay(alignment:.bottomTrailing) {
+            ACDogEarCorner(size:11,curled:hovering,accentFlip:true)
         }
         .background {
             if hovering {
@@ -326,7 +333,7 @@ struct IndexCard: View {
             }
             .overlay(Rectangle().strokeBorder(Color.ink.opacity(hovering ? 1 : 0.82),lineWidth:1.2))
             .contentShape(Rectangle())
-        }.buttonStyle(.plain).help(name)
+        }.buttonStyle(ACStampPressStyle(depth:1.5)).help(name)
     }
 }
 
@@ -442,7 +449,7 @@ private struct ComponentMarketCard: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ACStampPressStyle(depth:1.5))
         }
         .padding(16)
         .frame(maxWidth:.infinity,minHeight:176,alignment:.topLeading)
@@ -492,7 +499,7 @@ private struct PlacedComponentRow: View {
                     .overlay(Rectangle().strokeBorder(hovering ? Color.acPink : Color.ink.opacity(0.65),lineWidth:1.2))
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ACStampPressStyle(depth:1.2))
             Button { model.delete(item.file) } label: {
                 Image(systemName:"trash")
                     .font(.system(size:11.5,weight:.medium))
@@ -501,7 +508,7 @@ private struct PlacedComponentRow: View {
                     .overlay(Rectangle().strokeBorder(hovering ? Color.canvas.opacity(0.28) : Color.ink.opacity(0.25),lineWidth:1))
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ACStampPressStyle(depth:1.2))
             .help(model.localized("移到垃圾桶"))
         }
         .padding(.horizontal,14)
@@ -536,28 +543,12 @@ struct AddComponentSheet: View {
         let folders = allFolders()
         let disabled = name.trimmingCharacters(in:.whitespaces).isEmpty || source.isEmpty
         VStack(alignment:.leading,spacing:0) {
-            HStack(spacing:12) {
-                VStack(alignment:.leading,spacing:2) {
-                    Text("COMPONENTS // NEW")
-                        .font(ACFont.tech(10,weight:.bold))
-                        .tracking(1.4)
-                        .foregroundStyle(Color.canvas.opacity(0.72))
-                    Text(model.localized("添加 %@",model.localized(kind.title)))
-                        .font(.editorial(17,weight:.bold))
-                        .foregroundStyle(Color.canvas)
-                }
-                Spacer()
-                ACKnockoutStamp(text:kind.rawValue.uppercased(),accent:true,size:9.5)
-            }
-            .padding(.horizontal,20)
-            .padding(.vertical,14)
-            .background {
-                ZStack {
-                    Color.ink
-                    ACWornInkOverlay(seed:0x32A7B8D1,opacity:0.12)
-                }
-            }
-            Rectangle().fill(Color.acPink).frame(height:2.5)
+            ACPrintSheetHeader(
+                code:"COMPONENTS // NEW",
+                title:model.localized("添加 %@",model.localized(kind.title)),
+                collage:.pressGears,
+                onClose:{ dismiss() }
+            )
             VStack(alignment:.leading,spacing:14) {
                 TextField(model.localized("名称"),text:$name)
                     .textFieldStyle(.plain)
@@ -588,14 +579,14 @@ struct AddComponentSheet: View {
                             .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.75),lineWidth:1.2))
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ACStampPressStyle(depth:1.5))
                     .keyboardShortcut(.cancelAction)
                     Button {
                         if model.createComponent(kind,name:name,in:place,source:source,hideSource:hideSource) { dismiss() }
                     } label: {
                         Text(model.localized("添加"))
                             .font(ACFont.tech(11,weight:.bold))
-                            .foregroundStyle(disabled ? Color.ink.opacity(0.38) : Color(red:0.067,green:0.063,blue:0.063))
+                            .foregroundStyle(disabled ? Color.ink.opacity(0.38) : ACPalette.pureCarbon)
                             .padding(.horizontal,16)
                             .padding(.vertical,7)
                             .background {
@@ -612,7 +603,7 @@ struct AddComponentSheet: View {
                             }
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ACStampPressStyle(depth:1.5))
                     .keyboardShortcut(.defaultAction)
                     .disabled(disabled)
                 }

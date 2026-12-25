@@ -7,8 +7,8 @@ enum EPUBHighlightColor: String, CaseIterable, Codable, Identifiable {
     var badge: String { "🩷" }
     func uiBackground(dark: Bool) -> Color {
         dark
-            ? Color(red:0.85,green:0.42,blue:0.55).opacity(0.32)
-            : Color(red:0.88,green:0.45,blue:0.57).opacity(0.32)
+            ? Color(red:1.0,green:0.20,blue:0.52).opacity(0.24)
+            : Color(red:0.88,green:0.12,blue:0.43).opacity(0.20)
     }
 }
 
@@ -506,7 +506,7 @@ struct EPUBHighlightRow: View {
         VStack(alignment:.leading,spacing:8) {
             HStack(alignment:.top,spacing:10) {
                 Text(excerpt)
-                    .font(.system(size:12.5))
+                    .font(.editorial(13))
                     .foregroundStyle(isDark ? Color(white:0.90) : Color(red:0.20,green:0.17,blue:0.14))
                     .lineSpacing(4.5)
                     .lineLimit(2)

@@ -408,9 +408,9 @@ private struct StickerCanvasStage: View {
     }
 
     private func marginGuide(width: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous)
-            .strokeBorder(accent.opacity(0.28),style:StrokeStyle(lineWidth:1,dash:[4,4]))
-            .background(accent.opacity(0.02),in:RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous))
+        Rectangle()
+            .strokeBorder(accent.opacity(0.32),style:StrokeStyle(lineWidth:1,dash:[4,4]))
+            .background(accent.opacity(0.025))
             .frame(width:max(0,width))
             .frame(maxHeight:.infinity)
     }
@@ -554,12 +554,12 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
                 for kind in HandleKind.allCases {
                     let h = CALayer()
                     h.bounds = CGRect(x:0,y:0,width:20,height:20)
-                    h.cornerRadius = 4
-                    h.borderWidth = 1
+                    h.cornerRadius = 0
+                    h.borderWidth = 1.2
                     h.shadowColor = NSColor.black.cgColor
-                    h.shadowOpacity = 0.12
-                    h.shadowRadius = 2
-                    h.shadowOffset = CGSize(width:0,height:1)
+                    h.shadowOpacity = 0.24
+                    h.shadowRadius = 0
+                    h.shadowOffset = CGSize(width:1.5,height:1.5)
                     h.isHidden = true
                     let glyph = CALayer()
                     glyph.frame = CGRect(x:4.5,y:4.5,width:11,height:11)
@@ -1031,11 +1031,11 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
             if isActive {
                 node.borderLayer.isHidden = false
                 node.borderLayer.strokeColor = accentColor.withAlphaComponent(0.75).cgColor
-                node.borderLayer.path = CGPath(roundedRect:CGRect(x:0,y:0,width:w,height:h),cornerWidth:4,cornerHeight:4,transform:nil)
+                node.borderLayer.path = CGPath(rect:CGRect(x:0,y:0,width:w,height:h),transform:nil)
             } else if isHovered {
                 node.borderLayer.isHidden = false
                 node.borderLayer.strokeColor = accentColor.withAlphaComponent(0.38).cgColor
-                node.borderLayer.path = CGPath(roundedRect:CGRect(x:2,y:2,width:w - 4,height:h - 4),cornerWidth:4,cornerHeight:4,transform:nil)
+                node.borderLayer.path = CGPath(rect:CGRect(x:2,y:2,width:w - 4,height:h - 4),transform:nil)
             } else {
                 node.borderLayer.isHidden = true
             }
@@ -1352,7 +1352,7 @@ struct StickerLibraryButton: View {
                 .background(model.showingStickerLibrary ? Color.ink : .clear)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ACStampPressStyle(depth:1.2))
         .onHover { hovering = $0 }
         .help(model.localized("贴纸库"))
         .accessibilityLabel(model.localized("贴纸库"))
@@ -1394,6 +1394,8 @@ struct StickerLibraryOverlay: View {
                 VStack(spacing:0) {
                 HStack(alignment:.center,spacing:10) {
                     HStack(alignment:.center,spacing:10) {
+                        ACCollageCutout(kind:.stampPad,height:34,shadow:false)
+                            .rotationEffect(.degrees(-5))
                         Text(model.localized("贴纸库"))
                             .font(.editorial(19,weight:.bold))
                             .foregroundStyle(Color.canvas)
@@ -1448,7 +1450,7 @@ struct StickerLibraryOverlay: View {
                     .help("Esc")
                 }
                 .padding(.horizontal,22)
-                .padding(.vertical,15)
+                .padding(.vertical,13)
                 .background {
                     ZStack {
                         Color.ink
@@ -1456,7 +1458,8 @@ struct StickerLibraryOverlay: View {
                     }
                 }
 
-                Rectangle().fill(Color.acPink).frame(height:2.5)
+                ACBrushUnderlineView(height:6,animatedDraw:true,seed:0x51A8C302)
+                    .padding(.top,2)
 
                 if let root {
                     if files.isEmpty {
@@ -1589,6 +1592,7 @@ private struct StickerTrayItem: View {
     let onDelete: () -> Void
     @State private var loadedImage: NSImage?
     @State private var hovering = false
+    @State private var stamping = false
 
     private var baseAngle: Double {
         var h: UInt64 = 1469598103934665603
@@ -1596,8 +1600,19 @@ private struct StickerTrayItem: View {
         return Double(Int(h % 9) - 4) * 1.15
     }
 
+    private func triggerPlace() {
+        guard !stamping else { return }
+        withAnimation(ACPaperMotion.stampPress) {
+            stamping = true
+        }
+        DispatchQueue.main.asyncAfter(deadline:.now() + 0.18) {
+            onPlace()
+            stamping = false
+        }
+    }
+
     var body: some View {
-        Button(action:onPlace) {
+        Button(action:triggerPlace) {
             ZStack {
                 if let image = loadedImage ?? StickerImages.cached(for:relativePath,root:root) {
                     Image(nsImage:image)
@@ -1608,28 +1623,42 @@ private struct StickerTrayItem: View {
                         .brightness(colorScheme == .dark ? -0.05 : 0)
                         .drawingGroup(opaque:false)
                         .shadow(
-                            color:.black.opacity(hovering ? (colorScheme == .dark ? 0.52 : 0.22) : (colorScheme == .dark ? 0.36 : 0.13)),
-                            radius:hovering ? 12 : 5,
-                            y:hovering ? 6 : 2.5
+                            color:.black.opacity(stamping ? 0.08 : (hovering ? (colorScheme == .dark ? 0.52 : 0.22) : (colorScheme == .dark ? 0.36 : 0.13))),
+                            radius:stamping ? 1 : (hovering ? 12 : 5),
+                            y:stamping ? 0.5 : (hovering ? 6 : 2.5)
                         )
-                        .rotationEffect(.degrees(hovering ? 0 : baseAngle))
-                        .scaleEffect(hovering ? 1.09 : 1)
-                        .offset(y:hovering ? -3 : 0)
+                        .rotationEffect(.degrees(hovering || stamping ? 0 : baseAngle))
+                        .scaleEffect(stamping ? 0.88 : (hovering ? 1.09 : 1))
+                        .offset(y:stamping ? 3 : (hovering ? -3 : 0))
+                        .animation(ACPaperMotion.stampPress,value:stamping)
                         .animation(ACMotion.overlay,value:hovering)
                 } else {
-                    RoundedRectangle(cornerRadius:10,style:.continuous)
-                        .fill(Color.wash)
-                        .frame(width:84,height:84)
+                    ZStack {
+                        Rectangle().fill(Color.canvas)
+                        Rectangle().strokeBorder(Color.ink.opacity(0.28),lineWidth:1)
+                        ACPressSpinner(size:14)
+                    }
+                    .frame(width:84,height:84)
+                }
+                if stamping {
+                    ZStack {
+                        Rectangle().fill(Color.ink)
+                        ACBrushCheckView(size:20,animated:true)
+                    }
+                    .frame(width:32,height:32)
+                    .overlay(Rectangle().strokeBorder(Color.acPink,lineWidth:1.5))
+                    .shadow(color:.black.opacity(0.26),radius:0,x:2.5,y:2.5)
+                    .transition(.scale(scale:1.25).combined(with:.opacity))
                 }
             }
             .frame(width:118,height:118)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ACStampPressStyle(depth:1.5))
         .onHover { hovering = $0 }
         .help(model.localized("点击贴到当前首页"))
         .contextMenu {
-            Button(action:onPlace) { Label(model.localized("贴到当前首页"),systemImage:"plus.square.on.square") }
+            Button(action:triggerPlace) { Label(model.localized("贴到当前首页"),systemImage:"plus.square.on.square") }
             Button(action:onReveal) { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
             Divider()
             Button(role:.destructive,action:onDelete) { Label(model.localized("从贴纸库移除"),systemImage:"trash") }

@@ -29,7 +29,7 @@ html.light {
   --mark-text: #111010;
   --selected-bg: color-mix(in srgb, var(--pink) 20%, transparent);
   --editor-selection: color-mix(in srgb, var(--pink) 20%, transparent);
-  --ai-accent: #5a6b94;
+  --ai-accent: #111010;
   --divider-selected: color-mix(in srgb, var(--pink) 34%, transparent);
   --scrollbar: rgba(17, 16, 16, 0.24);
   --rule: rgba(17, 16, 16, 0.30);
@@ -45,64 +45,65 @@ html.light {
   --tooltip-bg: #f5f0e5;
   --divider-line: rgba(17, 16, 16, 0.22);
   --menu-bg: #f5f0e5;
-  --menu-border: rgba(17, 16, 16, 0.34);
+  --menu-border: rgba(17, 16, 16, 0.80);
   --menu-text: #111010;
-  --menu-shadow: #00000028;
+  --menu-shadow: rgba(17, 16, 16, 0.82);
   --popover-bg: #f5f0e5;
-  --popover-border: rgba(17, 16, 16, 0.34);
-  --popover-shadow: #00000030;
+  --popover-border: rgba(17, 16, 16, 0.80);
+  --popover-shadow: rgba(17, 16, 16, 0.82);
   --hover-bg: rgba(17, 16, 16, 0.065);
   --hover-strong: rgba(17, 16, 16, 0.11);
   --pressed-bg: color-mix(in srgb, var(--pink) 18%, transparent);
   --pressed-text: #111010;
   --toolbar-icon: #111010;
   --comment-card: #f5f0e5;
-  --comment-border: rgba(17, 16, 16, 0.24);
-  --comment-shadow: #0000000f;
-  --comment-active-shadow: #00000024;
-  --comment-accent: #846b96;
-  --comment-line: #846b9688;
-  --comment-badge-text: #6e5680;
-  --comment-badge-border: #846b962e;
-  --comment-mark-bg: #846b9614;
-  --comment-mark-line: #846b9666;
-  --comment-mark-active: #846b9629;
-  --comment-mark-active-line: #755c87;
+  --comment-border: rgba(17, 16, 16, 0.42);
+  --comment-shadow: rgba(17, 16, 16, 0.18);
+  --comment-active-shadow: rgba(17, 16, 16, 0.82);
+  --comment-accent: var(--pink);
+  --comment-line: color-mix(in srgb, var(--pink) 72%, transparent);
+  --comment-badge-text: #111010;
+  --comment-badge-border: rgba(17, 16, 16, 0.52);
+  --comment-mark-bg: color-mix(in srgb, var(--pink) 11%, transparent);
+  --comment-mark-line: color-mix(in srgb, var(--pink) 56%, transparent);
+  --comment-mark-active: color-mix(in srgb, var(--pink) 24%, transparent);
+  --comment-mark-active-line: var(--pink);
 }
 html.light ::selection { background: color-mix(in srgb, var(--pink) 20%, transparent); color: inherit; }
 html.light .cm-editor ::selection { background: var(--editor-selection); }
 html.light .cm-editor .cm-content ::selection { background: transparent; }
 html.light .empty-note h1 { color: var(--text-strong); }
+html.light .markdown-body input[type="checkbox"]:checked::after { background-image: url('print/brush-check-pink.png'); mix-blend-mode: multiply; }
 
-html.light .cm-callout-picker-colors { border-bottom-color:#00000014; }
-html.light .cm-callout-picker-colors .cm-callout-picker-on { box-shadow:0 0 0 2px #fff,0 0 0 4px #17161b; }
-html.light .cm-callout-picker-grid button:hover { background:#0000000f; }
+html.light .cm-callout-picker-colors { border-bottom-color: var(--line-soft); }
+html.light .cm-callout-picker-colors .cm-callout-picker-on { box-shadow: 0 0 0 2px #f5f0e5, 0 0 0 4px #111010; }
+html.light .cm-callout-picker-grid button:hover { background: var(--hover-bg); }
 html.light .cm-format-option[aria-checked="true"] { background: var(--pressed-bg); }
-html.light .cm-format-link input { background: #f6f5f8; }
-html.light .cm-editor .cm-interactive-label { color:#b8236c; }
-html.light .cm-editor .cm-code-tools button:hover { background:#0000001a; color:#17161b; }
-html.light .cm-editor .cm-footnote-note { color:#6f6877; }
-html.light .cm-editor .cm-image-missing { color:#6f6877; }
-html.light .cm-image-menu button { color:#17161b; }
-html.light .cm-image-menu button:hover { background:#0000000f; }
-html.light .cm-image-menu .cm-image-menu-danger { color:#c9302c; }
-html.light .cm-format-swatch { border-color:#00000024; color:#17161b; }
-html.light .cm-format-swatch:hover { border-color:#17161b; }
+html.light .cm-format-link input { background: var(--background); }
+html.light .cm-editor .cm-interactive-label { color: var(--pink); }
+html.light .cm-editor .cm-code-tools button:hover { background: var(--hover-strong); color: var(--text-strong); }
+html.light .cm-editor .cm-footnote-note { color: var(--muted); }
+html.light .cm-editor .cm-image-missing { color: var(--muted); }
+html.light .cm-image-menu button { color: var(--text-strong); }
+html.light .cm-image-menu button:hover { background: var(--hover-bg); }
+html.light .cm-image-menu .cm-image-menu-danger { color: var(--pink); }
+html.light .cm-format-swatch { border-color: var(--line-strong); color: var(--text-strong); }
+html.light .cm-format-swatch:hover { border-color: var(--pink); }
 
-html.light .cm-editor .cm-tok-keyword { color:#c4206f; }
-html.light .cm-editor .cm-tok-string { color:#1f7a3f; }
-html.light .cm-editor .cm-tok-comment { color:#8a8491; }
-html.light .cm-editor .cm-tok-number { color:#b86a12; }
-html.light .cm-editor .cm-tok-function { color:#1f6fbf; }
-html.light .cm-editor .cm-tok-type { color:#6f42c1; }
-html.light .cm-editor .cm-tok-property { color:#0f7c8a; }
-html.light .cm-editor .cm-tok-tag { color:#1f7a3f; }
+html.light .cm-editor .cm-tok-keyword { color: var(--pink); }
+html.light .cm-editor .cm-tok-string { color: #1f7a3f; }
+html.light .cm-editor .cm-tok-comment { color: var(--faint); }
+html.light .cm-editor .cm-tok-number { color: #b86a12; }
+html.light .cm-editor .cm-tok-function { color: #1f6fbf; }
+html.light .cm-editor .cm-tok-type { color: #6f42c1; }
+html.light .cm-editor .cm-tok-property { color: #0f7c8a; }
+html.light .cm-editor .cm-tok-tag { color: #1f7a3f; }
 
-html.light .pdf-name { color: #2a2830; }
-html.light .pdf-frame { background: #eeedf1; }
-html.light .math-placeholder, html.light .katex { color: #2a2830; }
-html.light .properties, html.light .properties dt, html.light .properties dd { color: #5f5966; }
+html.light .pdf-name { color: var(--text-strong); }
+html.light .pdf-frame { background: var(--surface); }
+html.light .math-placeholder, html.light .katex { color: var(--text-strong); }
+html.light .properties, html.light .properties dt, html.light .properties dd { color: var(--muted); }
 
-html.light .cm-comment-meta { color: #77727e; }
-html.light .cm-comment-input { background: #f6f5f8; }
-html.light .cm-comment-badge.active { background: var(--comment-accent); border-color: var(--comment-accent); color: #f8f5ee; }
+html.light .cm-comment-meta { color: var(--muted); }
+html.light .cm-comment-input { background: var(--background); }
+html.light .cm-comment-badge.active { background: var(--pink); border-color: var(--pink); color: #efe9dc; }

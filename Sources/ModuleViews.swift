@@ -46,15 +46,31 @@ struct ModuleTileIcon: View {
     var hovering = false
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous)
-                .fill(Color.acPink.opacity(active ? 0.24 : (hovering ? 0.14 : 0)))
-                .frame(width:size * 0.62,height:size * 0.62)
-                .offset(x:active || hovering ? 3 : 0,y:active || hovering ? 3 : 0)
+            if active {
+                ZStack {
+                    Rectangle().fill(Color.ink)
+                    ACWornInkOverlay(seed:0x4E72C109,opacity:0.13)
+                }
+                .overlay(alignment:.bottom) {
+                    Rectangle().fill(Color.acPink).frame(height:2.5)
+                }
+            } else {
+                Rectangle()
+                    .fill(hovering ? Color.wash : Color.canvas)
+                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(hovering ? 0.78 : 0.30),lineWidth:hovering ? 1.4 : 1))
+            }
             Image(systemName:ModuleStyle.symbol(icon))
-                .font(.system(size:size * 0.42,weight:.light))
-                .foregroundStyle(active ? Color.acPink : (hovering ? Color.ink : Color.ink.opacity(0.74)))
+                .font(.system(size:size * 0.42,weight:active ? .semibold : .regular))
+                .foregroundStyle(active ? Color.acPink : (hovering ? Color.ink : Color.ink.opacity(0.76)))
         }
         .frame(width:size,height:size)
+        .background {
+            if active || hovering {
+                Rectangle()
+                    .fill(Color.acPink)
+                    .offset(x:2.5,y:2.5)
+            }
+        }
         .animation(ACMotion.gentle,value:active)
         .animation(ACMotion.gentle,value:hovering)
     }
@@ -278,44 +294,164 @@ struct ModuleEditor: View {
     @State private var name = ""
     @State private var icon = "sparkles"
     @State private var color = "pink"
+    @State private var hoveredIcon: String?
+    @State private var cancelHovered = false
+    @State private var deleteHovered = false
+    @State private var submitHovered = false
     private var isNew: Bool { if case .new = target { return true }; return false }
+    private var canCommit: Bool { !name.trimmingCharacters(in:.whitespaces).isEmpty }
+
     var body: some View {
-        VStack(alignment:.leading,spacing:16) {
-            HStack(spacing:12) {
-                ModuleTileIcon(icon:icon,color:color,size:40,active:true)
-                Text(isNew ? model.localized("新建模块") : model.localized("编辑模块")).font(.editorial(18,weight:.semibold))
-            }
-            TextField(model.localized("模块名称"),text:$name).textFieldStyle(.roundedBorder).onSubmit(commit)
-            Text(model.localized("图标")).font(ACFont.tech(10.5)).foregroundStyle(Color.ink.opacity(0.48))
-            BookScrollView(accent:.acPink,inset:8,trailing:2) {
-                LazyVGrid(columns:Array(repeating:GridItem(.fixed(34),spacing:6),count:10),spacing:6) {
-                    ForEach(ModuleStyle.availableIcons,id:\.self) { symbol in
-                        Button { icon = symbol } label: {
-                            Image(systemName:symbol).font(.system(size:14,weight:.light)).frame(width:34,height:30)
-                                .foregroundStyle(icon == symbol ? Color.acPink : Color.ink.opacity(0.72))
-                                .background(icon == symbol ? Color.acPink.opacity(0.14) : Color.wash,in:RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous))
-                                .overlay(RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous).strokeBorder(icon == symbol ? Color.acPink : .clear,lineWidth:1))
-                        }.buttonStyle(.plain)
+        VStack(alignment:.leading,spacing:0) {
+            ACPrintSheetHeader(
+                code:"MODULE // FOLIO",
+                title:isNew ? model.localized("新建模块") : model.localized("编辑模块"),
+                collage:.pressGears,
+                onClose:{ dismiss() }
+            )
+
+            VStack(alignment:.leading,spacing:16) {
+                HStack(spacing:12) {
+                    ModuleTileIcon(icon:icon,color:color,size:40,active:true)
+                    TextField(model.localized("模块名称"),text:$name)
+                        .textFieldStyle(.plain)
+                        .font(.editorial(16,weight:.semibold))
+                        .foregroundStyle(Color.ink)
+                        .padding(.horizontal,12)
+                        .padding(.vertical,9)
+                        .background(Color.canvas)
+                        .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
+                        .onSubmit(commit)
+                }
+
+                VStack(alignment:.leading,spacing:8) {
+                    HStack(spacing:6) {
+                        ACCropMark(size:7,opacity:0.55)
+                        Text(model.localized("图标").uppercased())
+                            .font(ACFont.tech(10,weight:.bold))
+                            .tracking(1.2)
+                            .foregroundStyle(Color.ink.opacity(0.62))
                     }
-                }.padding(1).padding(.trailing,14)
-            }.frame(height:180)
-            HStack {
+                    BookScrollView(accent:.acPink,inset:8,trailing:2) {
+                        LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:10),spacing:6) {
+                            ForEach(ModuleStyle.availableIcons,id:\.self) { symbol in
+                                let selected = icon == symbol
+                                let hovered = hoveredIcon == symbol && !selected
+                                Button { icon = symbol } label: {
+                                    ZStack {
+                                        if selected {
+                                            ZStack {
+                                                Rectangle().fill(Color.ink)
+                                                ACWornInkOverlay(seed:0x6B2C841F,opacity:0.13)
+                                            }
+                                            .overlay(alignment:.bottom) {
+                                                Rectangle().fill(Color.acPink).frame(height:2.5)
+                                            }
+                                        } else {
+                                            Rectangle()
+                                                .fill(hovered ? Color.wash : Color.canvas)
+                                                .overlay(Rectangle().strokeBorder(Color.ink.opacity(hovered ? 0.72 : 0.22),lineWidth:1))
+                                        }
+                                        Image(systemName:symbol)
+                                            .font(.system(size:14,weight:selected ? .semibold : .regular))
+                                            .foregroundStyle(selected ? Color.acPink : (hovered ? Color.ink : Color.ink.opacity(0.72)))
+                                    }
+                                    .frame(maxWidth:.infinity)
+                                    .frame(height:32)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(ACStampPressStyle(depth:1.2))
+                                .onHover { hoveredIcon = $0 ? symbol : (hoveredIcon == symbol ? nil : hoveredIcon) }
+                            }
+                        }
+                        .padding(.vertical,8)
+                        .padding(.leading,8)
+                        .padding(.trailing,14)
+                    }
+                    .frame(height:186)
+                    .background(Color.rail.opacity(0.32))
+                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.28),lineWidth:1.2))
+                }
+            }
+            .padding(20)
+
+            HStack(spacing:10) {
                 if case .edit(let module) = target, module.kind == .pages {
-                    Button(model.localized("删除模块…"),role:.destructive) {
+                    Button(role:.destructive) {
                         dismiss()
                         DispatchQueue.main.async { model.confirmDeleteModule(module.id) }
+                    } label: {
+                        Text(model.localized("删除模块…"))
+                            .font(ACFont.tech(10.5,weight:.bold))
+                            .tracking(0.5)
+                            .foregroundStyle(deleteHovered ? ACPalette.pureCarbon : Color.acPink)
+                            .padding(.horizontal,11)
+                            .padding(.vertical,7)
+                            .background(deleteHovered ? Color.acPink : Color.clear)
+                            .overlay(Rectangle().strokeBorder(Color.acPink,lineWidth:1.2))
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(ACStampPressStyle(depth:1.5))
+                    .onHover { deleteHovered = $0 }
                 }
                 Spacer()
-                Button(model.localized("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(isNew ? model.localized("创建") : model.localized("保存"),action:commit).keyboardShortcut(.defaultAction)
-                    .disabled(name.trimmingCharacters(in:.whitespaces).isEmpty)
+                Button { dismiss() } label: {
+                    Text(model.localized("取消"))
+                        .font(ACFont.tech(11,weight:.bold))
+                        .tracking(0.5)
+                        .foregroundStyle(cancelHovered ? Color.canvas : Color.ink)
+                        .padding(.horizontal,13)
+                        .padding(.vertical,7)
+                        .background(cancelHovered ? Color.ink : Color.canvas)
+                        .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.3))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(ACStampPressStyle(depth:1.5))
+                .onHover { cancelHovered = $0 }
+                .keyboardShortcut(.cancelAction)
+
+                Button(action:commit) {
+                    Text(isNew ? model.localized("创建") : model.localized("保存"))
+                        .font(ACFont.tech(11,weight:.bold))
+                        .tracking(0.6)
+                        .foregroundStyle(ACPalette.pureCarbon)
+                        .padding(.horizontal,16)
+                        .padding(.vertical,7.5)
+                        .background {
+                            ZStack {
+                                ACChamferedShape(chamfer:7).fill(Color.acPink)
+                                ACWornInkOverlay(seed:0x43A8F192,opacity:0.11)
+                                    .clipShape(ACChamferedShape(chamfer:7))
+                            }
+                        }
+                        .background {
+                            ACChamferedShape(chamfer:7)
+                                .fill(Color.ink)
+                                .offset(x:submitHovered && canCommit ? 3 : 2,y:submitHovered && canCommit ? 3 : 2)
+                        }
+                        .offset(x:submitHovered && canCommit ? -1 : 0,y:submitHovered && canCommit ? -1 : 0)
+                        .animation(ACMotion.gentle,value:submitHovered)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(ACStampPressStyle(depth:1.8))
+                .onHover { submitHovered = $0 }
+                .keyboardShortcut(.defaultAction)
+                .disabled(!canCommit)
+                .opacity(canCommit ? 1 : 0.42)
+            }
+            .padding(.horizontal,20)
+            .padding(.vertical,13)
+            .overlay(alignment:.top) {
+                Rectangle().fill(Color.ink.opacity(0.22)).frame(height:1)
             }
         }
-        .padding(22).frame(width:440).tint(.acPink)
+        .frame(width:460)
+        .background(PaperSurface())
+        .tint(.acPink)
         .onAppear { if case .edit(let module) = target { name = module.name; icon = module.icon; color = module.color } }
     }
     private func commit() {
+        guard canCommit else { return }
         switch target {
         case .new: if model.createModule(name:name,icon:icon,color:color) { dismiss() }
         case .edit(let module): model.updateModule(module.id,name:name,icon:icon,color:color); dismiss()
@@ -624,15 +760,15 @@ struct StickySubtagRailOverlay: View {
                 scroll.scrollTo(fraction:0)
             }
             .frame(width:railWidth,alignment:.leading)
-            .padding(.horizontal,10)
+            .padding(.horizontal,14)
             .padding(.top,topPad)
             .padding(.bottom,44)
             .suppressSystemScrollers()
         }
         .scrollIndicators(.hidden)
-        .frame(width:railWidth + 20)
+        .frame(width:railWidth + 28)
         .frame(maxHeight:viewportHeight,alignment:.topLeading)
-        .padding(.leading,max(8,leading - 10))
+        .padding(.leading,max(8,leading - 14))
         .onAppear {
             syncFromScroll(fraction:scroll.fraction,offsetY:scroll.offsetY)
             if listenerID == nil {
@@ -917,6 +1053,7 @@ struct EditorialSectionHeader: View {
         VStack(alignment:.leading,spacing:8) {
             Button(action:action) {
                 HStack(alignment:.center,spacing:8) {
+                    ACCropMark(size:8,color:hovered ? accent : Color.ink,opacity:hovered ? 0.90 : 0.50)
                     Text(title)
                         .font(.editorial(15,weight:.bold))
                         .foregroundStyle(hovered ? accent : Color.ink)
@@ -981,7 +1118,7 @@ struct EditorialIndexRow: View {
             .frame(maxWidth:.infinity,alignment:.leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ACStampPressStyle(depth:1.5))
         .disabled(!enabled)
         .onHover { hovered = $0 }
     }
@@ -1512,7 +1649,20 @@ struct ModuleDrawerOverlay: View {
                                     .padding(.trailing,32)
                                     .padding(.vertical,12)
                                 }
-                                .padding(.bottom,14)
+                                HStack {
+                                    ACCropMark(size:8,opacity:0.50)
+                                    Spacer()
+                                    Text("MODULES // FOLIO")
+                                        .font(ACFont.tech(9.5,weight:.medium))
+                                        .tracking(0.8)
+                                        .foregroundStyle(Color.ink.opacity(0.42))
+                                }
+                                .padding(.leading,22)
+                                .padding(.trailing,48)
+                                .padding(.vertical,10)
+                                .overlay(alignment:.top) {
+                                    Rectangle().fill(Color.ink.opacity(0.22)).frame(height:1).padding(.leading,22).padding(.trailing,48)
+                                }
                             }
                             .overlay(alignment:.leading) {
                                 FolioSpineStitch()

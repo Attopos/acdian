@@ -193,12 +193,62 @@ private struct ShareCheckmarkShape: Shape {
     }
 }
 
-private struct ShareSparkParticle: Identifiable {
-    let id: Int
-    let angle: Double
-    let distance: CGFloat
-    let size: CGFloat
-    let tintIndex: Int
+private struct ShareCropMark: View {
+    let color: Color
+    var size: CGFloat = 8
+    var opacity: Double = 0.55
+
+    var body: some View {
+        Canvas { ctx, s in
+            let cx = s.width / 2
+            let cy = s.height / 2
+            var p = Path()
+            p.move(to: CGPoint(x: cx, y: 0))
+            p.addLine(to: CGPoint(x: cx, y: s.height))
+            p.move(to: CGPoint(x: 0, y: cy))
+            p.addLine(to: CGPoint(x: s.width, y: cy))
+            ctx.stroke(p, with: .color(color.opacity(opacity)), lineWidth: 1)
+        }
+        .frame(width: size, height: size)
+        .allowsHitTesting(false)
+    }
+}
+
+private struct SharePerforation: View {
+    let color: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            Path { p in
+                p.move(to: CGPoint(x: 0, y: geo.size.height / 2))
+                p.addLine(to: CGPoint(x: geo.size.width, y: geo.size.height / 2))
+            }
+            .stroke(color.opacity(0.36), style: StrokeStyle(lineWidth: 1, dash: [3.5, 3.5]))
+        }
+        .frame(height: 2)
+    }
+}
+
+private struct ShareDistressSpecks: View {
+    let speckColor: Color
+    var seed: UInt32 = 0x5E7A21C9
+
+    var body: some View {
+        Canvas { ctx, size in
+            var s = seed
+            for _ in 0..<48 {
+                s = s &* 1664525 &+ 1013904223
+                let rx = CGFloat(s & 0xFFFF) / 65535.0 * size.width
+                s = s &* 1664525 &+ 1013904223
+                let ry = CGFloat(s & 0xFFFF) / 65535.0 * size.height
+                s = s &* 1664525 &+ 1013904223
+                let rw = 0.8 + CGFloat(s & 0xFF) / 255.0 * 1.6
+                let rh = 0.8 + CGFloat((s >> 8) & 0xFF) / 255.0 * 1.1
+                ctx.fill(Path(CGRect(x: rx, y: ry, width: rw, height: rh)), with: .color(speckColor.opacity(0.22)))
+            }
+        }
+        .allowsHitTesting(false)
+    }
 }
 
 private struct ShareOverlayView: View {
@@ -206,52 +256,36 @@ private struct ShareOverlayView: View {
     let onDismissError: () -> Void
     @Environment(\.colorScheme) private var scheme
 
-    @State private var spinAngle: Double = 0
-    @State private var ringTrim: CGFloat = 0
+    @State private var pulsePhase = false
+    @State private var stampScale: CGFloat = 1.34
+    @State private var stampOpacity: Double = 0
     @State private var checkTrim: CGFloat = 0
-    @State private var rippleScale: CGFloat = 0.85
-    @State private var rippleOpacity: Double = 0
-    @State private var sparkBurst = false
-    @State private var badgePop: CGFloat = 1
 
-    private let accent = Color(red: 228.0 / 255.0, green: 93.0 / 255.0, blue: 154.0 / 255.0)
-    private let accentLight = Color(red: 255.0 / 255.0, green: 142.0 / 255.0, blue: 192.0 / 255.0)
-    private let accentSoft = Color(red: 255.0 / 255.0, green: 204.0 / 255.0, blue: 228.0 / 255.0)
-
-    private let sparks: [ShareSparkParticle] = [
-        ShareSparkParticle(id: 0, angle: -90, distance: 34, size: 4.2, tintIndex: 0),
-        ShareSparkParticle(id: 1, angle: -28, distance: 36, size: 3.4, tintIndex: 1),
-        ShareSparkParticle(id: 2, angle: 30, distance: 33, size: 4.0, tintIndex: 2),
-        ShareSparkParticle(id: 3, angle: 92, distance: 35, size: 3.2, tintIndex: 0),
-        ShareSparkParticle(id: 4, angle: 150, distance: 36, size: 4.2, tintIndex: 1),
-        ShareSparkParticle(id: 5, angle: 212, distance: 34, size: 3.4, tintIndex: 2)
-    ]
-
-    private var surfaceColor: Color {
+    private var paperColor: Color {
         scheme == .dark
-            ? Color(red: 20.0 / 255.0, green: 19.0 / 255.0, blue: 22.0 / 255.0)
-            : Color(red: 250.0 / 255.0, green: 248.0 / 255.0, blue: 245.0 / 255.0)
+            ? Color(red: 0.055, green: 0.055, blue: 0.059)
+            : Color(red: 0.937, green: 0.914, blue: 0.863)
     }
 
-    private var borderColor: Color {
-        switch model.phase {
-        case .succeeded: return accent.opacity(scheme == .dark ? 0.52 : 0.42)
-        case .processing: return accent.opacity(scheme == .dark ? 0.24 : 0.20)
-        case .failed: return Color.primary.opacity(0.14)
-        }
+    private var inkColor: Color {
+        scheme == .dark
+            ? Color(red: 0.937, green: 0.914, blue: 0.863)
+            : Color(red: 0.067, green: 0.063, blue: 0.063)
     }
 
-    private func sparkColor(_ index: Int) -> Color {
-        switch index {
-        case 0: return accent
-        case 1: return accentLight
-        default: return accentSoft
-        }
+    private var pureCarbon: Color {
+        Color(red: 0.067, green: 0.063, blue: 0.063)
+    }
+
+    private var magenta: Color {
+        scheme == .dark
+            ? Color(red: 1.000, green: 0.200, blue: 0.522)
+            : Color(red: 0.878, green: 0.118, blue: 0.427)
     }
 
     var body: some View {
         ZStack {
-            Color.black.opacity(model.appeared && !model.dismissing ? 0.28 : 0)
+            Color.black.opacity(model.appeared && !model.dismissing ? (scheme == .dark ? 0.46 : 0.30) : 0)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture {
@@ -260,161 +294,214 @@ private struct ShareOverlayView: View {
                     }
                 }
 
-            ZStack {
-                if model.phase == .succeeded {
-                    Circle()
-                        .stroke(accent.opacity(rippleOpacity), lineWidth: 1.5)
-                        .frame(width: 64, height: 64)
-                        .scaleEffect(rippleScale)
-
-                    ForEach(sparks) { spark in
-                        let rad = spark.angle * .pi / 180
-                        Circle()
-                            .fill(sparkColor(spark.tintIndex))
-                            .frame(width: spark.size, height: spark.size)
-                            .offset(
-                                x: sparkBurst ? cos(rad) * spark.distance : 0,
-                                y: sparkBurst ? sin(rad) * spark.distance : 0
-                            )
-                            .scaleEffect(sparkBurst ? 0.35 : 0.9)
-                            .opacity(sparkBurst ? 0 : 0.95)
-                    }
-                }
-
-                cardContent
-                    .padding(.horizontal, model.phase == .failed ? 18 : 0)
-                    .frame(minWidth: 92, minHeight: 92)
-                    .background(surfaceColor, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 26, style: .continuous)
-                            .strokeBorder(borderColor, lineWidth: 1)
-                    )
-                    .shadow(
-                        color: model.phase == .succeeded
-                            ? accent.opacity(scheme == .dark ? 0.34 : 0.22)
-                            : Color.black.opacity(scheme == .dark ? 0.42 : 0.16),
-                        radius: model.phase == .succeeded ? 26 : 20,
-                        x: 0,
-                        y: 10
-                    )
-            }
-            .scaleEffect(model.dismissing ? 0.92 : (model.appeared ? badgePop : 0.84))
-            .offset(y: model.dismissing ? -12 : 0)
-            .opacity(model.dismissing ? 0 : (model.appeared ? 1 : 0))
+            receiptCard
+                .scaleEffect(model.dismissing ? 0.94 : (model.appeared ? 1.0 : 0.90))
+                .offset(y: model.dismissing ? -14 : 0)
+                .opacity(model.dismissing ? 0 : (model.appeared ? 1 : 0))
         }
         .onAppear {
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+            withAnimation(.spring(response: 0.30, dampingFraction: 0.82)) {
                 model.appeared = true
             }
-            withAnimation(.linear(duration: 1.05).repeatForever(autoreverses: false)) {
-                spinAngle = 360
+            withAnimation(.easeInOut(duration: 0.95).repeatForever(autoreverses: true)) {
+                pulsePhase = true
             }
         }
         .onChange(of: model.phase) { _, next in
             if next == .succeeded {
-                triggerSuccessAnimation()
+                triggerStampSlam()
             }
         }
     }
 
-    private func triggerSuccessAnimation() {
-        ringTrim = 0
-        checkTrim = 0
-        rippleScale = 0.85
-        rippleOpacity = 0.65
-        sparkBurst = false
-        badgePop = 0.92
+    private var receiptCard: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                ShareCropMark(color: paperColor, size: 7, opacity: 0.65)
+                Text("ACDIAN // DISPATCH")
+                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                    .tracking(1.4)
+                    .foregroundStyle(paperColor)
+                Spacer(minLength: 4)
+                Rectangle()
+                    .fill(magenta)
+                    .frame(width: 6, height: 6)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(inkColor)
 
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.62)) {
-            badgePop = 1.0
+            Rectangle()
+                .fill(magenta)
+                .frame(height: 2.5)
+
+            cardBody
+                .padding(.horizontal, 18)
+                .padding(.vertical, 20)
+                .frame(minHeight: 112)
+
+            SharePerforation(color: inkColor)
+                .padding(.horizontal, 10)
+
+            HStack {
+                Text(footerCode)
+                    .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                    .tracking(1.2)
+                    .foregroundStyle(inkColor.opacity(0.56))
+                Spacer()
+                Text("ARCHIVE // VAULT")
+                    .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                    .tracking(1.0)
+                    .foregroundStyle(inkColor.opacity(0.56))
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
         }
-        withAnimation(.easeOut(duration: 0.36)) {
-            ringTrim = 1
+        .frame(width: 246)
+        .background(paperColor)
+        .overlay(Rectangle().strokeBorder(inkColor, lineWidth: 1.5))
+        .overlay(alignment: .topLeading) {
+            ShareCropMark(color: inkColor, size: 9, opacity: 0.55).offset(x: -11, y: -11)
         }
-        withAnimation(.easeOut(duration: 0.34).delay(0.10)) {
+        .overlay(alignment: .topTrailing) {
+            ShareCropMark(color: inkColor, size: 9, opacity: 0.55).offset(x: 11, y: -11)
+        }
+        .overlay(alignment: .bottomLeading) {
+            ShareCropMark(color: inkColor, size: 9, opacity: 0.55).offset(x: -11, y: 11)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            ShareCropMark(color: inkColor, size: 9, opacity: 0.55).offset(x: 11, y: 11)
+        }
+        .background {
+            Rectangle()
+                .fill(inkColor)
+                .offset(x: 4, y: 4)
+        }
+    }
+
+    private var footerCode: String {
+        switch model.phase {
+        case .processing: return "STATUS // FILING"
+        case .succeeded: return "STATUS // ARCHIVED"
+        case .failed: return "STATUS // REJECTED"
+        }
+    }
+
+    private func triggerStampSlam() {
+        stampScale = 1.34
+        stampOpacity = 0
+        checkTrim = 0
+        withAnimation(.spring(response: 0.22, dampingFraction: 0.62)) {
+            stampScale = 0.95
+            stampOpacity = 1
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.62)) {
+                stampScale = 1.0
+            }
+        }
+        withAnimation(.easeOut(duration: 0.24).delay(0.08)) {
             checkTrim = 1
-        }
-        withAnimation(.easeOut(duration: 0.62)) {
-            rippleScale = 1.85
-            rippleOpacity = 0
-        }
-        withAnimation(.timingCurve(0.16, 1, 0.3, 1, duration: 0.65)) {
-            sparkBurst = true
         }
     }
 
     @ViewBuilder
-    private var cardContent: some View {
+    private var cardBody: some View {
         switch model.phase {
         case .processing:
-            ZStack {
-                Circle()
-                    .stroke(accent.opacity(0.16), lineWidth: 2.5)
-                    .frame(width: 44, height: 44)
-                Circle()
-                    .trim(from: 0, to: 0.62)
-                    .stroke(
-                        AngularGradient(
-                            colors: [accent.opacity(0.1), accent, accentLight],
-                            center: .center
-                        ),
-                        style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
-                    )
-                    .frame(width: 44, height: 44)
-                    .rotationEffect(.degrees(spinAngle))
-                Circle()
-                    .fill(accent.opacity(0.85))
-                    .frame(width: 6, height: 6)
+            VStack(spacing: 12) {
+                ZStack {
+                    ShareCropMark(color: inkColor, size: 28, opacity: 0.85)
+                        .rotationEffect(.degrees(pulsePhase ? 180 : 0))
+                    Rectangle()
+                        .strokeBorder(inkColor.opacity(0.35), lineWidth: 1)
+                        .frame(width: 22, height: 22)
+                        .scaleEffect(pulsePhase ? 1.12 : 0.88)
+                    Rectangle()
+                        .fill(magenta)
+                        .frame(width: 7, height: 7)
+                        .scaleEffect(pulsePhase ? 1.2 : 0.72)
+                }
+                .frame(width: 34, height: 34)
+
+                Text("FILING // ACDIAN")
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .tracking(1.5)
+                    .foregroundStyle(inkColor)
             }
-            .transition(.opacity.combined(with: .scale(scale: 0.85)))
+            .frame(maxWidth: .infinity)
+            .transition(.opacity)
         case .succeeded:
             ZStack {
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [accent.opacity(0.24), accent.opacity(0.06)],
-                            center: .center,
-                            startRadius: 2,
-                            endRadius: 26
-                        )
-                    )
-                    .frame(width: 50, height: 50)
-                Circle()
-                    .trim(from: 0, to: ringTrim)
-                    .stroke(
-                        LinearGradient(colors: [accent, accentLight], startPoint: .topLeading, endPoint: .bottomTrailing),
-                        style: StrokeStyle(lineWidth: 2.4, lineCap: .round)
-                    )
-                    .frame(width: 48, height: 48)
-                    .rotationEffect(.degrees(-90))
-                ShareCheckmarkShape()
-                    .trim(from: 0, to: checkTrim)
-                    .stroke(
-                        LinearGradient(colors: [accent, accentLight], startPoint: .leading, endPoint: .trailing),
-                        style: StrokeStyle(lineWidth: 3.0, lineCap: .round, lineJoin: .round)
-                    )
-                    .frame(width: 24, height: 24)
+                VStack(spacing: 4) {
+                    HStack(spacing: 6) {
+                        ShareCheckmarkShape()
+                            .trim(from: 0, to: checkTrim)
+                            .stroke(magenta, style: StrokeStyle(lineWidth: 2.6, lineCap: .square, lineJoin: .miter))
+                            .frame(width: 16, height: 14)
+                        Text("FILED // ACDIAN")
+                            .font(.system(size: 12.5, weight: .black, design: .monospaced))
+                            .tracking(1.3)
+                            .foregroundStyle(magenta)
+                    }
+                    Rectangle()
+                        .fill(magenta.opacity(0.75))
+                        .frame(height: 1)
+                        .padding(.horizontal, 4)
+                    Text("VAULT ARCHIVE OK")
+                        .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                        .tracking(1.6)
+                        .foregroundStyle(magenta.opacity(0.88))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .overlay(Rectangle().strokeBorder(magenta, lineWidth: 2.2))
+                .padding(3)
+                .overlay(Rectangle().strokeBorder(magenta.opacity(0.72), lineWidth: 1))
+                .overlay(ShareDistressSpecks(speckColor: paperColor, seed: 0x8C31F2A7))
+                .rotationEffect(.degrees(-8))
+                .scaleEffect(stampScale)
+                .opacity(stampOpacity)
             }
+            .frame(maxWidth: .infinity)
             .transition(.opacity)
         case .failed:
-            HStack(spacing: 12) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(Color.secondary)
-                if let msg = model.errorMessage, !msg.isEmpty {
-                    Text(msg)
-                        .font(.system(size: 13.5, weight: .medium))
-                        .foregroundStyle(Color.primary)
-                        .lineLimit(2)
+            VStack(spacing: 12) {
+                HStack(spacing: 10) {
+                    Rectangle()
+                        .fill(magenta)
+                        .frame(width: 3, height: 32)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("ARCHIVE // ERROR")
+                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                            .tracking(1.2)
+                            .foregroundStyle(magenta)
+                        if let msg = model.errorMessage, !msg.isEmpty {
+                            Text(msg)
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(inkColor)
+                                .lineLimit(2)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    Button(action: onDismissError) {
+                        Text("✕")
+                            .font(.system(size: 13, weight: .bold, design: .monospaced))
+                            .foregroundStyle(pureCarbon)
+                            .frame(width: 30, height: 30)
+                            .background(magenta)
+                            .overlay(Rectangle().strokeBorder(inkColor, lineWidth: 1.2))
+                            .background {
+                                Rectangle()
+                                    .fill(inkColor)
+                                    .offset(x: 2, y: 2)
+                            }
+                    }
+                    .buttonStyle(.plain)
                 }
-                Button(action: onDismissError) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 22, weight: .medium))
-                        .foregroundStyle(accent)
-                }
-                .buttonStyle(.plain)
             }
-            .transition(.opacity.combined(with: .scale(scale: 0.85)))
+            .frame(maxWidth: .infinity)
+            .transition(.opacity)
         }
     }
 }

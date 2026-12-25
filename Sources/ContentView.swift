@@ -278,9 +278,11 @@ private struct BookScrollbarTrackView: NSViewRepresentable {
             let rot45 = CATransform3DMakeRotation(.pi / 4,0,0,1)
             topDiamond.transform = rot45
             bottomDiamond.transform = rot45
+            haloLayer.transform = rot45
             beadLayer.transform = rot45
-            haloLayer.cornerRadius = 7
-            haloLayer.bounds = CGRect(x:0,y:0,width:14,height:14)
+            haloLayer.cornerRadius = 0
+            haloLayer.borderWidth = 1
+            haloLayer.bounds = CGRect(x:0,y:0,width:12,height:12)
             root.addSublayer(lineLayer)
             root.addSublayer(topDiamond)
             root.addSublayer(bottomDiamond)
@@ -362,7 +364,8 @@ private struct BookScrollbarTrackView: NSViewRepresentable {
             bottomDiamond.position = CGPoint(x:cx,y:pad + trackH - 1.5)
             bottomDiamond.backgroundColor = ink.withAlphaComponent(lit ? 0.24 : 0.13).cgColor
             haloLayer.position = CGPoint(x:cx,y:beadY)
-            haloLayer.backgroundColor = accentColor.withAlphaComponent(lit ? 0.16 : 0).cgColor
+            haloLayer.backgroundColor = accentColor.withAlphaComponent(lit ? 0.18 : 0).cgColor
+            haloLayer.borderColor = ink.withAlphaComponent(lit ? 0.45 : 0).cgColor
             beadLayer.bounds = CGRect(x:0,y:0,width:beadSize,height:beadSize)
             beadLayer.position = CGPoint(x:cx,y:beadY)
             beadLayer.backgroundColor = accentColor.withAlphaComponent(lit ? 0.95 : 0.65).cgColor
@@ -509,10 +512,20 @@ struct BrandMark: View {
         .frame(width:size,height:size)
     }
 }
+private struct DispatchToast: Equatable {
+    let id = UUID()
+    let text: String
+    let badge: String
+    let isError: Bool
+}
+
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
+    @ObservedObject private var blindBoxState = BlindBoxOverlayState.shared
     @Environment(\.openSettings) private var openSettings
     @State private var dragSplitFraction: CGFloat? = nil
+    @State private var dispatchToast: DispatchToast? = nil
+    @State private var toastDismissTask: DispatchWorkItem? = nil
     private var stageKey: String {
         if model.selected != nil, !model.showingTrash, !model.showingMarket { return "page" }
         if model.showingTrash { return "trash" }
@@ -561,6 +574,9 @@ struct ContentView: View {
             }
         }
         .overlay {
+            BlindBoxOverlayHost()
+        }
+        .overlay {
             ZStack {
                 switch model.activeOverlay {
                 case .jump: QuickJumpView().transition(.opacity)
@@ -573,10 +589,44 @@ struct ContentView: View {
             }
             .animation(ACMotion.overlay,value:overlayKey)
         }
+        .overlay(alignment:.bottomTrailing) {
+            Group {
+                if let toast = dispatchToast {
+                    ACDispatchToastView(text:toast.text,badge:toast.badge,isError:toast.isError)
+                        .id(toast.id)
+                        .padding(.trailing,24)
+                        .padding(.bottom,22)
+                        .transition(.asymmetric(
+                            insertion:.opacity.combined(with:.move(edge:.bottom)).combined(with:.scale(scale:0.96,anchor:.bottomTrailing)),
+                            removal:.opacity.combined(with:.offset(y:10))
+                        ))
+                }
+            }
+            .animation(ACPaperMotion.stampPress,value:dispatchToast)
+            .allowsHitTesting(false)
+        }
+        .onChange(of:model.status) { _, next in
+            presentDispatchToastIfNeeded(for:next)
+        }
         .onChange(of:model.selected?.id) { _, newID in
             if newID != nil, model.editingStickers { model.editingStickers = false }
         }
+        .onChange(of:model.focusMode) { _, focused in
+            if focused && blindBoxState.isOpen { blindBoxState.close() }
+        }
+        .onChange(of:model.editingStickers) { _, editing in
+            if editing && blindBoxState.isOpen { blindBoxState.close() }
+        }
+        .onChange(of:blindBoxState.isOpen) { _, open in
+            if open {
+                if model.activeOverlay != nil { model.activeOverlay = nil }
+                if model.editingStickers { model.editingStickers = false }
+            }
+        }
         .onChange(of:model.activeOverlay) { oldValue, newValue in
+            if newValue != nil && blindBoxState.isOpen {
+                blindBoxState.close()
+            }
             if newValue == .settings {
                 model.activeOverlay = nil
                 openSettings()
@@ -592,10 +642,56 @@ struct ContentView: View {
                 }
             }
         }
+        .onDisappear {
+            toastDismissTask?.cancel()
+            toastDismissTask = nil
+        }
         .background(PaperSurface()).tint(model.accentColor)
         .environment(\.locale,model.language.locale)
         .frame(minWidth:680,minHeight:540)
         .alert("ACdian",isPresented:Binding(get:{model.error != nil},set:{if !$0 { model.error = nil }})) { Button(model.localized("好"),role:.cancel) { model.error = nil } } message: { Text(model.error ?? "") }
+    }
+    private func matchesStatusTemplate(_ value: String, template: String) -> Bool {
+        let sentinel = "__AC_SENTINEL__"
+        let rendered = model.language.localized(template,arguments:[sentinel])
+        let parts = rendered.components(separatedBy:sentinel)
+        guard parts.count == 2 else { return false }
+        let prefix = parts[0]
+        let suffix = parts[1]
+        return value.hasPrefix(prefix) && value.hasSuffix(suffix) && value.count >= prefix.count + suffix.count
+    }
+    private func resolveDispatchToast(for status: String) -> (badge: String, isError: Bool)? {
+        let trimmed = status.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed == model.localized("无法自动保存") { return ("ERROR", true) }
+        if trimmed == model.localized("文件已移到垃圾桶") { return ("TRASHED", false) }
+        if trimmed == model.localized("文件已恢复") { return ("RESTORED", false) }
+        if trimmed == model.localized("垃圾桶已清空") { return ("CLEARED", false) }
+        if trimmed == model.localized("部分项目仍在 iCloud 同步，稍后会自动删除") { return ("SYNCING", false) }
+        if trimmed == model.localized("未被引用的附件已移到垃圾桶") { return ("CLEANED", false) }
+        if trimmed == model.localized("已复制 1 个项目") { return ("IMPORTED", false) }
+        if trimmed == model.localized("页面已刷新") { return ("SYNCED", false) }
+        if matchesStatusTemplate(trimmed,template:"已复制 %@ 个项目") { return ("IMPORTED", false) }
+        if matchesStatusTemplate(trimmed,template:"正在从 iCloud 下载 %@…") { return ("ICLOUD", false) }
+        return nil
+    }
+    private func presentDispatchToastIfNeeded(for status: String) {
+        guard let meta = resolveDispatchToast(for:status) else { return }
+        toastDismissTask?.cancel()
+        let next = DispatchToast(text:status,badge:meta.badge,isError:meta.isError)
+        withAnimation(ACPaperMotion.stampPress) {
+            dispatchToast = next
+        }
+        let targetID = next.id
+        let delay: TimeInterval = meta.isError ? 3.2 : 2.4
+        let task = DispatchWorkItem {
+            guard dispatchToast?.id == targetID else { return }
+            withAnimation(ACMotion.gentle) {
+                dispatchToast = nil
+            }
+        }
+        toastDismissTask = task
+        DispatchQueue.main.asyncAfter(deadline:.now() + delay,execute:task)
     }
     private var pageColumns: some View {
         GeometryReader { geometry in
@@ -1041,20 +1137,85 @@ struct TrashView: View {
     }
 }
 
+private struct TrashFolderShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width
+        let h = rect.height
+        let x: (CGFloat) -> CGFloat = { rect.minX + $0 * w / 24 }
+        let y: (CGFloat) -> CGFloat = { rect.minY + $0 * h / 24 }
+        var p = Path()
+        p.move(to:CGPoint(x:x(3.8),y:y(6.2)))
+        p.addLine(to:CGPoint(x:x(10.2),y:y(6.2)))
+        p.addLine(to:CGPoint(x:x(12.2),y:y(8.8)))
+        p.addLine(to:CGPoint(x:x(20.2),y:y(8.8)))
+        p.addLine(to:CGPoint(x:x(20.2),y:y(18.6)))
+        p.addLine(to:CGPoint(x:x(3.8),y:y(18.6)))
+        p.closeSubpath()
+        p.move(to:CGPoint(x:x(3.8),y:y(10.6)))
+        p.addLine(to:CGPoint(x:x(20.2),y:y(10.6)))
+        return p
+    }
+}
+
+private struct TrashFolderGlyph: View {
+    var active: Bool = false
+    var size: CGFloat = 17
+
+    var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(Color.acPink)
+                .frame(width:size * 0.62,height:size * 0.50)
+                .opacity(active ? 0.90 : 0.30)
+                .offset(x:active ? 3 : 1.5,y:active ? 3 : 1.5)
+            TrashFolderShape()
+                .stroke(
+                    active ? Color.ink : Color.ink.opacity(0.84),
+                    style:StrokeStyle(lineWidth:1.6,lineCap:.round,lineJoin:.round)
+                )
+        }
+        .frame(width:size,height:size)
+        .animation(ACPaperMotion.ticketTug,value:active)
+    }
+}
+
 private struct TrashIndexRow: View {
     let entry: PageTrash.Entry
     @ObservedObject var model: AppModel
     @State private var hovered = false
     @State private var restoreHovered = false
+    @State private var restoring = false
+    @State private var exiting = false
+
+    private func triggerRestore() {
+        guard !restoring else { return }
+        withAnimation(ACPaperMotion.stampPress) {
+            restoring = true
+        }
+        DispatchQueue.main.asyncAfter(deadline:.now() + 0.10) {
+            withAnimation(.easeIn(duration:0.16)) {
+                exiting = true
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline:.now() + 0.26) {
+            let ok = model.restoreFromTrash(entry)
+            if !ok {
+                withAnimation(ACMotion.gentle) {
+                    exiting = false
+                    restoring = false
+                }
+            }
+        }
+    }
 
     var body: some View {
         HStack(spacing:14) {
-            ZStack {
-                Rectangle().fill(Color.canvas)
-                Rectangle().strokeBorder(entry.isDirectory ? Color.acPink : Color.ink.opacity(0.35),lineWidth:1.2)
-                Image(systemName:entry.isDirectory ? "folder" : "doc.text")
-                    .font(.system(size:11.5,weight:.semibold))
-                    .foregroundStyle(entry.isDirectory ? Color.acPink : Color.ink.opacity(0.80))
+            Group {
+                if entry.isDirectory {
+                    TrashFolderGlyph(active:hovered || restoring,size:18)
+                } else {
+                    ACHandIcon(kind:.pageDoc,size:17,lineWidth:1.55,active:hovered || restoring,hovered:hovered)
+                }
             }
             .frame(width:26,height:26)
 
@@ -1072,39 +1233,45 @@ private struct TrashIndexRow: View {
 
             Spacer(minLength:12)
 
-            ACDateStamp(text:model.language.modifiedDate(entry.deletedAt),accent:false,compact:true)
+            if restoring {
+                ACDateStamp(text:"RESTORED",accent:true,compact:true,animatePress:true)
+            } else {
+                ACDateStamp(text:model.language.modifiedDate(entry.deletedAt),accent:false,compact:true)
 
-            Button { model.restoreFromTrash(entry) } label: {
-                Text(model.localized("恢复"))
-                    .font(ACFont.tech(11,weight:.bold))
-                    .tracking(0.6)
-                    .foregroundStyle(restoreHovered ? Color.canvas : Color.ink)
-                    .padding(.horizontal,11)
-                    .padding(.vertical,5.5)
-                    .background(restoreHovered ? Color.ink : Color.clear)
-                    .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.2))
-                    .contentShape(Rectangle())
+                Button { triggerRestore() } label: {
+                    Text(model.localized("恢复"))
+                        .font(ACFont.tech(11,weight:.bold))
+                        .tracking(0.6)
+                        .foregroundStyle(restoreHovered ? Color.canvas : Color.ink)
+                        .padding(.horizontal,11)
+                        .padding(.vertical,5.5)
+                        .background(restoreHovered ? Color.ink : Color.clear)
+                        .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.2))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(ACStampPressStyle(depth:1.5))
+                .onHover { restoreHovered = $0 }
+                .animation(ACMotion.gentle,value:restoreHovered)
+                .accessibilityIdentifier("restore-\(entry.id.uuidString)")
             }
-            .buttonStyle(.plain)
-            .onHover { restoreHovered = $0 }
-            .animation(ACMotion.gentle,value:restoreHovered)
-            .accessibilityIdentifier("restore-\(entry.id.uuidString)")
         }
         .padding(.horizontal,12)
         .padding(.vertical,13)
-        .background(hovered ? Color.wash : Color.clear)
+        .background(hovered || restoring ? Color.wash : Color.clear)
         .overlay(alignment:.leading) {
-            if hovered {
+            if hovered || restoring {
                 Rectangle().fill(Color.acPink).frame(width:3)
             }
         }
         .overlay(alignment:.bottom) {
             Rectangle().fill(Color.faint).frame(height:0.75)
         }
+        .offset(x:exiting ? 44 : 0)
+        .opacity(exiting ? 0 : 1)
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
         .contextMenu {
-            Button(model.localized("恢复")) { model.restoreFromTrash(entry) }
+            Button(model.localized("恢复")) { triggerRestore() }
             Divider()
             Button(model.localized("清空垃圾桶…"),role:.destructive) { model.confirmEmptyTrash() }
         }
@@ -1121,7 +1288,7 @@ struct SettingsButton: View {
                 .frame(width:28,height:28)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ACStampPressStyle(depth:1.2))
         .onHover { hovering = $0 }
         .help(model.localized("设置") + " ⌘,").accessibilityLabel(model.localized("设置")).accessibilityIdentifier("settingsButton")
     }
@@ -1202,10 +1369,17 @@ struct SettingsPanel: View {
                 .padding(.top,14)
                 .padding(.bottom,12)
 
-                VStack(alignment:.leading,spacing:0) {
+                VStack(alignment:.leading,spacing:4) {
                     ForEach(Section.allCases) { item in
                         let active = section == item
                         let isHover = hoveredSection == item && !active
+                        let seed: UInt32 = {
+                            switch item {
+                            case .general: return 0x62A1B307
+                            case .ai: return 0x79C3D12B
+                            case .shortcuts: return 0x45E9A21F
+                            }
+                        }()
                         Button { withAnimation(ACMotion.gentle) { section = item } } label: {
                             HStack(spacing:8) {
                                 Image(systemName:item.icon)
@@ -1221,16 +1395,14 @@ struct SettingsPanel: View {
                                         .font(ACFont.tech(7))
                                 }
                             }
-                            .foregroundStyle(active ? Self.inkOnPink : Color.ink.opacity(isHover ? 0.95 : 0.72))
+                            .foregroundStyle(active ? ACPalette.pureCarbon : Color.ink.opacity(isHover ? 0.95 : 0.72))
                             .padding(.horizontal,11)
-                            .padding(.vertical,10)
+                            .padding(.vertical,9)
                             .frame(maxWidth:.infinity,alignment:.leading)
                             .background {
                                 if active {
-                                    ZStack {
-                                        Color.acPink
-                                        ACWornInkOverlay(seed:0x62A1B307,opacity:0.10)
-                                    }
+                                    ACTornPaperBackground(fill:Color.acPink,stripStyle:.pink,seed:seed,animatedTear:true)
+                                        .rotationEffect(.degrees(-0.8))
                                 } else if isHover {
                                     Color.wash
                                 }
@@ -1242,26 +1414,31 @@ struct SettingsPanel: View {
                             }
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ACStampPressStyle(depth:1.2))
                         .onHover { hoveredSection = $0 ? item : (hoveredSection == item ? nil : hoveredSection) }
+                        .zIndex(active ? 2 : 1)
                     }
                 }
                 .padding(.horizontal,12)
 
-                Spacer()
+                Spacer(minLength:8)
 
-                HStack(spacing:6) {
-                    ACCropMark(size:8,opacity:0.48)
-                    Spacer()
-                    Text("AC // SPEC")
-                        .font(ACFont.tech(9,weight:.medium))
-                        .tracking(0.9)
-                        .foregroundStyle(Color.ink.opacity(0.42))
-                }
-                .padding(.horizontal,14)
-                .padding(.vertical,11)
-                .overlay(alignment:.top) {
-                    Rectangle().fill(Color.ink.opacity(0.22)).frame(height:1).padding(.horizontal,12)
+                VStack(spacing:6) {
+                    ACCollageCutout(kind:.pressGears,height:64,animateEntry:true)
+                        .rotationEffect(.degrees(-4))
+                    HStack(spacing:6) {
+                        ACCropMark(size:8,opacity:0.48)
+                        Spacer()
+                        Text("AC // EDITION 1.10")
+                            .font(ACFont.tech(8.5,weight:.semibold))
+                            .tracking(0.8)
+                            .foregroundStyle(Color.ink.opacity(0.48))
+                    }
+                    .padding(.horizontal,14)
+                    .padding(.vertical,10)
+                    .overlay(alignment:.top) {
+                        Rectangle().fill(Color.ink.opacity(0.22)).frame(height:1).padding(.horizontal,12)
+                    }
                 }
             }
             .frame(width:142)
@@ -1455,7 +1632,7 @@ struct SettingsPanel: View {
                                 .foregroundStyle(Color.ink.opacity(0.75))
                         }
                         if model.movingToICloud {
-                            ProgressView().controlSize(.small)
+                            ACPressSpinner(size:13)
                         } else if model.canMoveToICloud {
                             Button { confirmingMove = true } label: {
                                 Text(model.localized("移到 iCloud…"))
@@ -1645,11 +1822,15 @@ struct SettingsPanel: View {
                     Button(action:onTest) {
                         Group {
                             if testing {
-                                ProgressView().controlSize(.small)
+                                ACPressSpinner(size:13)
                             } else if testNote != nil {
-                                Image(systemName:testOK ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                                    .font(.system(size:13))
-                                    .foregroundStyle(testOK ? Color.green : Color.acPink)
+                                if testOK {
+                                    ACBrushCheckView(size:14,animated:true)
+                                } else {
+                                    Image(systemName:"exclamationmark.triangle.fill")
+                                        .font(.system(size:11.5,weight:.bold))
+                                        .foregroundStyle(Color.acPink)
+                                }
                             } else {
                                 Image(systemName:"bolt.fill")
                                     .font(.system(size:11.5,weight:.bold))
@@ -1661,12 +1842,19 @@ struct SettingsPanel: View {
                         .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.35),lineWidth:1))
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ACStampPressStyle(depth:1.2))
                     .disabled(testing)
                     .help(model.localized("测试连接"))
                 }
             }
-            if let note = testNote, !testOK {
+            if testNote != nil && testOK {
+                HStack(spacing:6) {
+                    ACKnockoutStamp(text:"OK // LINKED",accent:true,size:9)
+                    ACBrushCheckView(size:14,animated:true)
+                }
+                .padding(.leading,62)
+                .padding(.top,2)
+            } else if let note = testNote, !testOK {
                 Text(note)
                     .font(ACFont.tech(10.5))
                     .foregroundStyle(Color.acPink)
@@ -1767,57 +1955,63 @@ struct SettingsPanel: View {
     }
 
     @ViewBuilder private func promptsSheet(for scenario: AIScenario) -> some View {
-        VStack(alignment:.leading,spacing:12) {
-            HStack(spacing:8) {
-                ACKnockoutStamp(text:"PROMPT",accent:true,size:10)
-                Text(model.localized(scenario.title))
-                    .font(.editorial(15,weight:.bold))
-                    .foregroundStyle(Color.ink)
-                Spacer()
-                if model.isCustomPrompt(for:scenario) {
-                    Button { model.resetPrompt(for:scenario) } label: {
-                        Text(model.localized("恢复默认"))
-                            .font(ACFont.tech(10.5,weight:.bold))
-                            .foregroundStyle(Color.acPink)
-                            .padding(.horizontal,8)
-                            .padding(.vertical,4)
-                            .overlay(Rectangle().strokeBorder(Color.acPink,lineWidth:1))
+        VStack(alignment:.leading,spacing:0) {
+            ACPrintSheetHeader(
+                code:"AI // PROMPT",
+                title:model.localized(scenario.title),
+                collage:.pressGears,
+                onClose:{ promptSheetScenario = nil }
+            )
+            VStack(alignment:.leading,spacing:12) {
+                TextEditor(text:model.promptBinding(for:scenario))
+                    .font(ACFont.tech(12))
+                    .padding(8)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                    .background(Color.canvas)
+                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.35),lineWidth:1.2))
+                HStack(spacing:10) {
+                    ACCropMark(size:8,opacity:0.45)
+                    if model.isCustomPrompt(for:scenario) {
+                        Button { model.resetPrompt(for:scenario) } label: {
+                            Text(model.localized("恢复默认"))
+                                .font(ACFont.tech(10.5,weight:.bold))
+                                .foregroundStyle(Color.acPink)
+                                .padding(.horizontal,9)
+                                .padding(.vertical,5)
+                                .overlay(Rectangle().strokeBorder(Color.acPink,lineWidth:1.2))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(ACStampPressStyle(depth:1.5))
+                    }
+                    Spacer()
+                    Button { promptSheetScenario = nil } label: {
+                        Text(model.localized("完成"))
+                            .font(ACFont.tech(11,weight:.bold))
+                            .tracking(0.6)
+                            .foregroundStyle(ACPalette.pureCarbon)
+                            .padding(.horizontal,15)
+                            .padding(.vertical,7)
+                            .background {
+                                ZStack {
+                                    ACChamferedShape(chamfer:7).fill(Color.acPink)
+                                    ACWornInkOverlay(seed:0x14B8E073,opacity:0.12)
+                                        .clipShape(ACChamferedShape(chamfer:7))
+                                }
+                            }
+                            .background {
+                                ACChamferedShape(chamfer:7)
+                                    .fill(Color.ink)
+                                    .offset(x:2,y:2)
+                            }
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ACStampPressStyle(depth:1.5))
+                    .keyboardShortcut(.defaultAction)
                 }
             }
-            ACDoubleRule()
-            TextEditor(text:model.promptBinding(for:scenario))
-                .font(ACFont.tech(12))
-                .padding(8)
-                .frame(maxWidth:.infinity,maxHeight:.infinity)
-                .background(Color.canvas)
-                .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.35),lineWidth:1.2))
-            HStack {
-                ACCropMark(size:8,opacity:0.45)
-                Spacer()
-                Button { promptSheetScenario = nil } label: {
-                    Text(model.localized("完成"))
-                        .font(ACFont.tech(11,weight:.bold))
-                        .tracking(0.6)
-                        .foregroundStyle(Color.canvas)
-                        .padding(.horizontal,14)
-                        .padding(.vertical,7)
-                        .background {
-                            ZStack {
-                                Color.ink
-                                ACWornInkOverlay(seed:0x14B8E073,opacity:0.12)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut(.defaultAction)
-            }
+            .padding(18)
         }
-        .padding(18)
-        .frame(width:460,height:320)
+        .frame(width:460,height:350)
         .background(PaperSurface())
         .tint(.acPink)
     }
@@ -2325,11 +2519,11 @@ struct PDFControlsBar: View {
                 ACWornInkOverlay(seed:0x55B8E109,opacity:0.13)
             }
         }
-        .overlay(alignment:.top) {
-            Rectangle().fill(Color.acPink).frame(height:2)
-        }
         .overlay {
             Rectangle().strokeBorder(Color.ink,lineWidth:1)
+        }
+        .overlay(alignment:.top) {
+            Rectangle().fill(Color.acPink).frame(height:2)
         }
         .shadow(color:Color.black.opacity(0.32),radius:0,x:4,y:4)
         .padding(16)

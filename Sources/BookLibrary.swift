@@ -1735,14 +1735,15 @@ struct BookLibraryPage: View {
 
                     if let root {
                         if filteredBooks.isEmpty && !books.isEmpty {
-                            VStack(spacing:12) {
-                                ACCropMark(size:9,opacity:0.45)
+                            VStack(spacing:14) {
+                                ACCollageCutout(kind:.loupe,height:86,animateEntry:true)
+                                ACKnockoutStamp(text:"NO MATCH",accent:false,size:9.5)
                                 Text(model.localized("没有匹配的书籍"))
                                     .font(.editorial(14,weight:.medium))
                                     .foregroundStyle(Color.ink.opacity(0.68))
                             }
                             .frame(maxWidth:.infinity)
-                            .padding(.vertical,64)
+                            .padding(.vertical,56)
                             .background(Color.canvas)
                             .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
                             .padding(.vertical,32)
@@ -1784,13 +1785,37 @@ struct BookLibraryPage: View {
         .background(PaperSurface())
         .overlay {
             if dropTargeted {
-                Rectangle()
-                    .strokeBorder(Color.acPink,style:StrokeStyle(lineWidth:2,dash:[8,6]))
-                    .background(Color.acPink.opacity(0.05))
-                    .padding(16)
-                    .allowsHitTesting(false)
+                ZStack {
+                    Color.canvas.opacity(0.76)
+                    Rectangle()
+                        .strokeBorder(Color.acPink,style:StrokeStyle(lineWidth:2,dash:[8,6]))
+                        .padding(16)
+                    VStack(spacing:14) {
+                        ACCollageCutout(kind:.bookplate,height:84,animateEntry:true)
+                        ACKnockoutStamp(text:"DROP EPUB / PDF // ADD TO STACK",accent:true,size:10.5)
+                        Text(model.localized("放一本书"))
+                            .font(.editorial(13,weight:.medium))
+                            .foregroundStyle(Color.ink.opacity(0.68))
+                    }
+                    .padding(.horizontal,36)
+                    .padding(.vertical,28)
+                    .background(PaperSurface().clipped())
+                    .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.8))
+                    .overlay(alignment:.topLeading) { ACCropMark(size:9,opacity:0.65).padding(8) }
+                    .overlay(alignment:.topTrailing) { ACCropMark(size:9,opacity:0.65).padding(8) }
+                    .overlay(alignment:.bottomLeading) { ACCropMark(size:9,opacity:0.65).padding(8) }
+                    .overlay(alignment:.bottomTrailing) { ACCropMark(size:9,opacity:0.65).padding(8) }
+                    .background {
+                        Rectangle()
+                            .fill(Color.ink)
+                            .offset(x:5,y:5)
+                    }
+                }
+                .transition(.opacity)
+                .allowsHitTesting(false)
             }
         }
+        .animation(ACPaperMotion.flapUnfold,value:dropTargeted)
         .onDrop(of:[.fileURL],isTargeted:$dropTargeted) { providers in
             handleDrop(providers)
         }

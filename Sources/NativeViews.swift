@@ -424,16 +424,23 @@ struct PDFPane: NSViewRepresentable {
     let url: URL
     @ObservedObject var model: AppModel
     @ObservedObject var chrome: EditorChromeState
+    @Environment(\.colorScheme) private var colorScheme
     init(url: URL, model: AppModel) { self.url = url; self.model = model; self.chrome = model.chrome }
+    private static func pdfBackgroundColor(for scheme: ColorScheme) -> NSColor {
+        scheme == .dark
+            ? NSColor(srgbRed:ACPalette.canvasDark.0,green:ACPalette.canvasDark.1,blue:ACPalette.canvasDark.2,alpha:1)
+            : NSColor(srgbRed:ACPalette.canvasLight.0,green:ACPalette.canvasLight.1,blue:ACPalette.canvasLight.2,alpha:1)
+    }
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> PDFView {
         let view = MenuFreePDFView(); view.autoScales = true; view.displayMode = .singlePageContinuous
-        view.displayDirection = .vertical; view.backgroundColor = NSColor(calibratedWhite:0.09,alpha:1)
+        view.displayDirection = .vertical; view.backgroundColor = Self.pdfBackgroundColor(for:context.environment.colorScheme)
         context.coordinator.view = view; context.coordinator.model = model; context.coordinator.lastZoom = model.pdfZoomAction
         NotificationCenter.default.addObserver(context.coordinator,selector:#selector(Coordinator.pageChanged),name: .PDFViewPageChanged,object:view)
         return view
     }
     func updateNSView(_ view: PDFView,context: Context) {
+        view.backgroundColor = Self.pdfBackgroundColor(for:colorScheme)
         let c = context.coordinator
         c.model = model
         if c.url != url {
@@ -562,29 +569,162 @@ struct ImagePane: View {
     let url: URL
     @State private var zoom: CGFloat = 1
     @State private var image: NSImage?
+    @State private var pixelSize: (Int, Int)?
     @State private var loadDone = false
+
+    private static func resolvePixelSize(_ img: NSImage) -> (Int, Int) {
+        if let cg = img.cgImage(forProposedRect:nil,context:nil,hints:nil) {
+            return (cg.width, cg.height)
+        }
+        return (Int(img.size.width.rounded()), Int(img.size.height.rounded()))
+    }
+
     var body: some View {
-        VStack(spacing:0) {
-            HStack { Spacer(); Button { zoom = max(0.2,zoom-0.25) } label: { Image(systemName:"minus.magnifyingglass") }; Text("\(Int(zoom*100))%").font(.caption.monospacedDigit()).frame(width:48); Button { zoom = min(4,zoom+0.25) } label:{ Image(systemName:"plus.magnifyingglass") }; Button(model.localized("适应窗口")) { zoom = 1 }; Spacer() }.buttonStyle(.borderless).padding(12)
+        ZStack {
+            PaperSurface()
             if let image {
                 GeometryReader { geometry in
+                    let maxW = max(200,geometry.size.width - 96)
+                    let maxH = max(180,geometry.size.height - 112)
+                    let fitSize: CGSize = {
+                        let imgW = image.size.width
+                        let imgH = image.size.height
+                        guard imgW > 0, imgH > 0 else { return CGSize(width:maxW,height:maxH) }
+                        let scale = min(maxW / imgW, maxH / imgH)
+                        return CGSize(width:imgW * scale,height:imgH * scale)
+                    }()
                     ScrollView([.horizontal,.vertical]) {
-                        Image(nsImage:image).resizable().scaledToFit().frame(width:max(200,geometry.size.width-80)*zoom,height:max(180,geometry.size.height-60)*zoom).padding(30).frame(minWidth:geometry.size.width,minHeight:geometry.size.height)
+                        Image(nsImage:image)
+                            .resizable()
+                            .scaledToFit()
+                            .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.28),lineWidth:1))
+                            .shadow(color:.black.opacity(0.18),radius:8,y:4)
+                            .frame(
+                                width:fitSize.width * zoom,
+                                height:fitSize.height * zoom
+                            )
+                            .padding(.top,32)
+                            .padding(.bottom,78)
+                            .padding(.horizontal,40)
+                            .frame(minWidth:geometry.size.width,minHeight:geometry.size.height)
                     }
                 }
+                .animation(ACPaperMotion.sheetTurn,value:zoom)
             } else if loadDone {
-                ContentUnavailableView(model.localized("无法预览图片"),systemImage:"photo",description:Text(model.localized("文件格式可能不受当前 macOS 支持。")))
+                VStack(spacing:14) {
+                    ACCollageCutout(kind:.loupe,height:96,animateEntry:true)
+                    ACKnockoutStamp(text:"PREVIEW UNAVAILABLE",accent:true,size:10)
+                    Text(model.localized("无法预览图片"))
+                        .font(.editorial(15,weight:.bold))
+                        .foregroundStyle(Color.ink)
+                    Text(model.localized("文件格式可能不受当前 macOS 支持。"))
+                        .font(ACFont.tech(11))
+                        .foregroundStyle(Color.ink.opacity(0.58))
+                }
+                .padding(28)
+                .frame(maxWidth:.infinity,maxHeight:.infinity)
             } else {
-                Spacer()
+                ACPressSpinner(label:"LOADING")
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
             }
         }
-        .background(Color.canvas)
+        .overlay(alignment:.topLeading) { ACCropMark(size:10,opacity:0.36).padding(18) }
+        .overlay(alignment:.topTrailing) { ACCropMark(size:10,opacity:0.36).padding(18) }
+        .overlay(alignment:.bottomLeading) { ACCropMark(size:10,opacity:0.36).padding(18) }
+        .overlay(alignment:.bottomTrailing) { ACCropMark(size:10,opacity:0.36).padding(18) }
+        .overlay(alignment:.bottom) {
+            if image != nil {
+                imageControlsBar
+                    .padding(.bottom,18)
+            }
+        }
         .task(id:url) {
             loadDone = false
+            image = nil
+            pixelSize = nil
+            zoom = 1
             let target = url
             let loaded = await Task.detached(priority:.userInitiated) { NSImage(contentsOf:target) }.value
             image = loaded
+            pixelSize = loaded.map(Self.resolvePixelSize)
             loadDone = true
         }
+    }
+
+    private var imageControlsBar: some View {
+        HStack(spacing:10) {
+            ACCropMark(size:8,color:Color.canvas,opacity:0.45)
+
+            Button {
+                withAnimation(ACPaperMotion.sheetTurn) { zoom = max(0.2,zoom - 0.25) }
+            } label: {
+                Image(systemName:"minus.magnifyingglass")
+                    .font(.system(size:11.5,weight:.semibold))
+                    .frame(width:22,height:22)
+                    .contentShape(Rectangle())
+            }
+            .disabled(zoom <= 0.21)
+            .opacity(zoom <= 0.21 ? 0.35 : 1)
+            .help(model.localized("缩小"))
+
+            Text("\(Int((zoom * 100).rounded()))%")
+                .font(ACFont.tech(11.5,weight:.bold))
+                .tracking(0.6)
+                .monospacedDigit()
+                .frame(minWidth:44)
+
+            Button {
+                withAnimation(ACPaperMotion.sheetTurn) { zoom = min(4,zoom + 0.25) }
+            } label: {
+                Image(systemName:"plus.magnifyingglass")
+                    .font(.system(size:11.5,weight:.semibold))
+                    .frame(width:22,height:22)
+                    .contentShape(Rectangle())
+            }
+            .disabled(zoom >= 3.99)
+            .opacity(zoom >= 3.99 ? 0.35 : 1)
+            .help(model.localized("放大"))
+
+            Rectangle()
+                .fill(Color.canvas.opacity(0.28))
+                .frame(width:1,height:14)
+
+            Button {
+                withAnimation(ACPaperMotion.sheetTurn) { zoom = 1 }
+            } label: {
+                Text("FIT")
+                    .font(ACFont.tech(10.5,weight:.bold))
+                    .tracking(0.9)
+                    .padding(.horizontal,6)
+                    .frame(height:22)
+                    .overlay(Rectangle().strokeBorder(Color.canvas.opacity(0.32),lineWidth:1))
+                    .contentShape(Rectangle())
+            }
+            .help(model.localized("适应窗口"))
+
+            if let dims = pixelSize, dims.0 > 0, dims.1 > 0 {
+                Rectangle()
+                    .fill(Color.canvas.opacity(0.28))
+                    .frame(width:1,height:14)
+                ACKnockoutStamp(text:"\(dims.0)×\(dims.1)",accent:true,size:9.5)
+            }
+        }
+        .foregroundStyle(Color.canvas)
+        .buttonStyle(ACStampPressStyle(depth:1.5))
+        .padding(.horizontal,12)
+        .padding(.vertical,6)
+        .background {
+            ZStack {
+                Rectangle().fill(Color.ink)
+                ACWornInkOverlay(seed:0x55B8E109,opacity:0.13)
+            }
+        }
+        .overlay {
+            Rectangle().strokeBorder(Color.ink,lineWidth:1)
+        }
+        .overlay(alignment:.top) {
+            Rectangle().fill(Color.acPink).frame(height:2)
+        }
+        .shadow(color:Color.black.opacity(0.32),radius:0,x:4,y:4)
     }
 }

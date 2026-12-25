@@ -1,6 +1,15 @@
 import SwiftUI
 import UIKit
 
+private func iosStableSeed(_ text: String) -> UInt32 {
+    var h: UInt32 = 2166136261
+    for byte in text.utf8 {
+        h ^= UInt32(byte)
+        h = h &* 16777619
+    }
+    return h
+}
+
 struct IOSLauncherView: View {
     private static let resumeCacheKey = "acdian.ios.lastResumeTarget.v1"
 
@@ -76,33 +85,52 @@ struct IOSLauncherView: View {
                     if searching != nil && !isSearching {
                         GeometryReader { geo in
                             let y = max(0,geo.frame(in:.named("launcherScroll")).minY)
-                            let p = min(1,max(0,(y - 6) / 46))
+                            let p = min(1,max(0,(y - 6) / 48))
+                            let ready = p > 0.9
                             HStack(spacing:8) {
-                                ACCropMark(size:8,opacity:p > 0.9 ? 0.85 : 0.45)
+                                ACCropMark(size:8,color:ready ? ACPalette.pureCarbon : Color.ink,opacity:ready ? 0.85 : 0.48)
                                 Image(systemName:"magnifyingglass")
-                                    .font(.system(size:13,weight:.semibold))
-                                    .foregroundStyle(p > 0.9 ? Color.acPink : Color.ink.opacity(0.62))
+                                    .font(.system(size:13,weight:.bold))
+                                    .foregroundStyle(ready ? ACPalette.pureCarbon : Color.acPink)
                                 Text(model.localized("搜索"))
-                                    .font(ACFont.tech(12.5,weight:.medium))
-                                    .foregroundStyle(Color.ink.opacity(0.54))
+                                    .font(ACFont.tech(12,weight:.bold))
+                                    .tracking(0.8)
+                                    .foregroundStyle(ready ? ACPalette.pureCarbon : Color.ink.opacity(0.76))
                                 Spacer(minLength:0)
+                                Text(ready ? "RELEASE" : "PULL")
+                                    .font(ACFont.tech(9,weight:.bold))
+                                    .tracking(1.1)
+                                    .foregroundStyle(ready ? ACPalette.pureCarbon.opacity(0.78) : Color.ink.opacity(0.42))
                             }
-                            .padding(.horizontal,12)
-                            .padding(.vertical,9)
-                            .background(Color.canvas)
-                            .overlay(
-                                Rectangle()
-                                    .strokeBorder(p > 0.9 ? Color.acPink : Color.ink.opacity(0.32),lineWidth:1.2)
-                            )
+                            .padding(.horizontal,13)
+                            .padding(.vertical,10)
+                            .background {
+                                if ready {
+                                    ACTornPaperBackground(fill:Color.acPink,stripStyle:.pink,seed:0x5A3F19C2,animatedTear:false)
+                                } else {
+                                    ZStack {
+                                        Color.canvas
+                                        ACWornInkOverlay(seed:0x5A3F19C2,opacity:0.08)
+                                    }
+                                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.42),lineWidth:1.2))
+                                }
+                            }
+                            .overlay(alignment:.bottom) {
+                                ACBrushUnderlineView(height:5.5,animatedDraw:false,seed:0x5A3F19C2)
+                                    .scaleEffect(x:max(0.06,p),y:1,anchor:.leading)
+                                    .opacity(ready ? 0 : 0.95)
+                                    .padding(.horizontal,6)
+                                    .padding(.bottom,1)
+                            }
+                            .clipShape(ACPaperTearClipShape(progress:max(0.06,p),seed:0x5A3F19C2))
                             .padding(.horizontal,isCompact ? 20 : 32)
-                            .scaleEffect(0.94 + 0.06 * p,anchor:.center)
-                            .opacity(Double(p))
-                            .offset(y:min(0,y - 54))
+                            .opacity(Double(min(1,p * 1.4)))
+                            .offset(y:-48)
                             .allowsHitTesting(false)
                             .onChange(of:y > 54) { _, crossed in
                                 if crossed && !pullTriggered {
                                     pullTriggered = true
-                                    UIImpactFeedbackGenerator(style:.light).impactOccurred()
+                                    UIImpactFeedbackGenerator(style:.medium).impactOccurred()
                                     openSearch()
                                 } else if !crossed && y < 10 {
                                     pullTriggered = false
@@ -272,17 +300,32 @@ struct IOSLauncherView: View {
                 }
                 .padding(.horizontal,14)
                 Spacer(minLength:0)
+                if isActive {
+                    ACCollageCutout(kind:.starburst,height:22,shadow:false)
+                        .padding(.trailing,12)
+                } else {
+                    ACCollageCutout(kind:.arrowScrap,height:15,shadow:false)
+                        .opacity(0.75)
+                        .padding(.trailing,12)
+                }
             }
             .frame(height:78)
             .frame(maxWidth:.infinity,alignment:.leading)
             .background(Color.canvas)
             .overlay(Rectangle().strokeBorder(isActive ? Color.ink : Color.ink.opacity(0.32),lineWidth:isActive ? 1.5 : 1.2))
+            .overlay(alignment:.bottom) {
+                if isActive {
+                    ACBrushUnderlineView(height:5.5,animatedDraw:true,seed:iosStableSeed(module.folder))
+                        .padding(.horizontal,10)
+                        .padding(.bottom,1.5)
+                }
+            }
             .overlay(alignment:.bottomTrailing) {
-                ACDogEarCorner(size:10,curled:false)
+                ACDogEarCorner(size:10,curled:isActive,accentFlip:true)
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(ACStampPressStyle(depth:1.5))
+        .buttonStyle(ACStampPressStyle(depth:2,haptic:.rigid))
         .opacity(module.hidden ? 0.45 : 1)
         .contextMenu { moduleContextMenu(module) }
         .accessibilityIdentifier("module-" + module.folder)
@@ -456,6 +499,8 @@ struct IOSLauncherView: View {
                         .font(.system(size:14,weight:.semibold))
                         .foregroundStyle(isActive ? Color.acPink : Color.ink.opacity(0.78))
                     Spacer(minLength:4)
+                    ACCollageCutout(kind:isActive ? .starburst : .arrowScrap,height:isActive ? 22 : 15,shadow:false)
+                        .opacity(isActive ? 1 : 0.72)
                 }
                 VStack(alignment:.leading,spacing:2) {
                     Text(module.name)
@@ -473,18 +518,25 @@ struct IOSLauncherView: View {
             }
             .padding(.horizontal,12)
             .padding(.vertical,11)
-            .frame(maxWidth:.infinity,minHeight:86,maxHeight:86,alignment:.topLeading)
+            .frame(maxWidth:.infinity,minHeight:88,maxHeight:88,alignment:.topLeading)
             .background(Color.canvas)
-            .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1.2))
+            .overlay(Rectangle().strokeBorder(isActive ? Color.ink : Color.ink.opacity(0.32),lineWidth:isActive ? 1.5 : 1.2))
             .overlay(alignment:.top) {
-                Rectangle().fill(Color.ink).frame(height:2)
+                Rectangle().fill(isActive ? Color.acPink : Color.ink).frame(height:2)
+            }
+            .overlay(alignment:.bottom) {
+                if isActive {
+                    ACBrushUnderlineView(height:5,animatedDraw:true,seed:iosStableSeed(module.folder))
+                        .padding(.horizontal,8)
+                        .padding(.bottom,1)
+                }
             }
             .overlay(alignment:.bottomTrailing) {
-                ACDogEarCorner(size:10,curled:false)
+                ACDogEarCorner(size:10,curled:isActive,accentFlip:true)
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(ACStampPressStyle(depth:1.5))
+        .buttonStyle(ACStampPressStyle(depth:2,haptic:.rigid))
         .opacity(module.hidden ? 0.45 : 1)
         .contextMenu { moduleContextMenu(module) }
         .accessibilityIdentifier("module-" + module.folder)
@@ -891,51 +943,78 @@ struct IOSModuleHomeView: View {
                                 .tracking(-0.8)
                             ACDoubleRule()
                             if activeTop == nil, let resume = model.lastReadPage(in:module) {
+                                let ticketW = min(colWidth,320)
+                                let ticketH: CGFloat = 46
+                                let splitX = (ticketW * 0.80).rounded()
+                                let ticketShape = ACScallopedTicketShape(cornerNotch:4,splitNotch:4,splitRatio:splitX / ticketW)
                                 Button {
                                     model.open(resume)
                                 } label: {
-                                    HStack(spacing:0) {
-                                        HStack(spacing:6) {
-                                            Image(systemName:"book.closed.fill")
-                                                .font(.system(size:10,weight:.bold))
-                                            Text(AppModel.editableName(resume))
-                                                .font(.editorial(13,weight:.bold))
-                                                .lineLimit(1)
+                                    ZStack(alignment:.leading) {
+                                        HStack(spacing:0) {
+                                            Color.canvas
+                                                .frame(width:splitX,height:ticketH)
+                                            ZStack {
+                                                Color.acPink
+                                                ACWornInkOverlay(seed:0x29A7C15E,opacity:0.13)
+                                            }
+                                            .frame(width:ticketW - splitX,height:ticketH)
                                         }
-                                        .foregroundStyle(ACPalette.pureCarbon)
-                                        .padding(.leading,12)
-                                        .padding(.trailing,9)
-                                        ACPerforation(axis:.vertical,color:ACPalette.pureCarbon,opacity:0.42)
-                                            .padding(.vertical,6)
-                                        Image(systemName:"arrow.up.right")
-                                            .font(.system(size:9.5,weight:.bold))
-                                            .foregroundStyle(ACPalette.pureCarbon)
-                                            .padding(.horizontal,9)
-                                    }
-                                    .frame(height:34)
-                                    .background {
-                                        ZStack {
-                                            ACChamferedShape(chamfer:7).fill(Color.acPink)
-                                            ACWornInkOverlay(seed:0x29A7C15E,opacity:0.11)
-                                                .clipShape(ACChamferedShape(chamfer:7))
+                                        .clipShape(ticketShape)
+                                        .overlay(ticketShape.stroke(Color.ink,lineWidth:1.2))
+                                        .background {
+                                            ticketShape
+                                                .fill(Color.ink)
+                                                .offset(x:2.5,y:2.5)
                                         }
+
+                                        HStack(spacing:0) {
+                                            HStack(spacing:8) {
+                                                ACHandIcon(kind:.pageDoc,size:15,active:true)
+                                                VStack(alignment:.leading,spacing:1) {
+                                                    Text(model.localized("继续阅读").uppercased())
+                                                        .font(ACFont.tech(8.5,weight:.bold))
+                                                        .tracking(0.8)
+                                                        .foregroundStyle(Color.ink.opacity(0.55))
+                                                    Text(AppModel.editableName(resume))
+                                                        .font(.editorial(13,weight:.bold))
+                                                        .foregroundStyle(Color.ink)
+                                                        .lineLimit(1)
+                                                        .truncationMode(.tail)
+                                                }
+                                            }
+                                            .padding(.leading,13)
+                                            .padding(.trailing,8)
+                                            .frame(width:splitX,height:ticketH,alignment:.leading)
+
+                                            Text("↗")
+                                                .font(ACFont.tech(13,weight:.bold))
+                                                .foregroundStyle(ACPalette.pureCarbon)
+                                                .frame(width:ticketW - splitX,height:ticketH)
+                                        }
+
+                                        ACPerforation(axis:.vertical,color:Color.ink,opacity:0.42)
+                                            .frame(height:ticketH - 12)
+                                            .offset(x:splitX - 1)
                                     }
-                                    .background {
-                                        ACChamferedShape(chamfer:7)
-                                            .fill(Color.ink)
-                                            .offset(x:2.5,y:2.5)
+                                    .frame(width:ticketW,height:ticketH,alignment:.leading)
+                                    .overlay(alignment:.topLeading) {
+                                        ACCollageCutout(kind:.tape,height:12,shadow:false)
+                                            .rotationEffect(.degrees(-6))
+                                            .offset(x:10,y:-6)
+                                            .allowsHitTesting(false)
                                     }
                                     .contentShape(Rectangle())
                                 }
-                                .buttonStyle(ACStampPressStyle(depth:1.5))
-                                .padding(.top,4)
-                                .padding(.bottom,2)
+                                .buttonStyle(ACStampPressStyle(depth:2,haptic:.rigid))
+                                .padding(.top,8)
+                                .padding(.bottom,4)
                             }
                         }
 
                         if hasFilter && !showRail {
                             ScrollView(.horizontal,showsIndicators:false) {
-                                HStack(spacing:8) {
+                                HStack(spacing:10) {
                                     filterPill(title:model.localized("全部"),count:sorted.count,active:activeTop == nil,accent:accent) {
                                         withAnimation(ACMotion.silk) { selectedTop = nil; selectedSub = nil }
                                     }
@@ -948,7 +1027,10 @@ struct IOSModuleHomeView: View {
                                         }
                                     }
                                 }
+                                .padding(.horizontal,10)
+                                .padding(.vertical,10)
                             }
+                            .scrollClipDisabled()
                         }
 
                         if visible.isEmpty {
@@ -1082,33 +1164,38 @@ struct IOSModuleHomeView: View {
     }
 
     private func filterPill(title: String, count: Int, active: Bool, accent: Color, action: @escaping () -> Void) -> some View {
-        Button(action:action) {
+        Button {
+            UISelectionFeedbackGenerator().selectionChanged()
+            action()
+        } label: {
             HStack(spacing:5) {
                 if active {
-                    Rectangle()
-                        .fill(Color.acPink)
-                        .frame(width:4,height:4)
+                    Text("■")
+                        .font(ACFont.tech(7))
+                        .foregroundStyle(ACPalette.pureCarbon)
                 }
                 Text(title)
                     .font(.editorial(12.5,weight:active ? .bold : .medium))
             }
-            .foregroundStyle(active ? Color.canvas : Color.ink.opacity(0.76))
-            .padding(.horizontal,10)
-            .padding(.vertical,6)
-            .background(active ? Color.ink : Color.canvas)
-            .overlay(Rectangle().strokeBorder(active ? Color.ink : Color.ink.opacity(0.30),lineWidth:1.1))
+            .foregroundStyle(active ? ACPalette.pureCarbon : Color.ink.opacity(0.76))
+            .padding(.horizontal,active ? 12 : 10)
+            .padding(.vertical,6.5)
+            .background {
+                if active {
+                    ACTornPaperBackground(fill:Color.acPink,stripStyle:.pink,seed:iosStableSeed(title),animatedTear:true)
+                        .rotationEffect(.degrees(-0.8))
+                } else {
+                    Color.canvas
+                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.30),lineWidth:1.1))
+                }
+            }
             .contentShape(Rectangle())
         }
-        .buttonStyle(ACStampPressStyle(depth:1.5))
+        .buttonStyle(ACStampPressStyle(depth:1.5,haptic:nil))
     }
 
     private func stableSeed(_ text: String) -> UInt32 {
-        var h: UInt32 = 2166136261
-        for byte in text.utf8 {
-            h ^= UInt32(byte)
-            h = h &* 16777619
-        }
-        return h
+        iosStableSeed(text)
     }
 
     private func railButton(title: String, count: Int, active: Bool, accent: Color, indent: Bool, action: @escaping () -> Void) -> some View {
@@ -1232,9 +1319,7 @@ struct IOSEditorialIndexRow: View {
     var body: some View {
         Button(action:onOpen) {
             HStack(spacing:10) {
-                Rectangle()
-                    .fill(Color.ink.opacity(0.34))
-                    .frame(width:3.5,height:3.5)
+                ACHandIcon(kind:.pageDoc,size:14)
                 Text(title)
                     .font(.editorial(15,weight:.medium))
                     .foregroundStyle(Color.ink.opacity(0.92))
@@ -1257,11 +1342,11 @@ struct IOSEditorialIndexRow: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
     }
 }
 
-private struct IOSHomepageStickerOverlay: View {
+struct IOSHomepageStickerOverlay: View {
     let stickers: [HomepageSticker]
     let root: URL
     let contentLeft: CGFloat
@@ -1286,7 +1371,7 @@ private struct IOSHomepageStickerOverlay: View {
                         let maxX: CGFloat = isLeft ? max(minX,leftMarginW - 10 - half) : max(minX,geo.size.width - 14 - half)
                         let cx = minX + CGFloat(min(1,max(0,item.relX))) * (maxX - minX)
                         let cy = min(max(half + 16,CGFloat(item.relY) * max(1,viewportHeight)),max(half + 16,geo.size.height - half - 16))
-                        IOSStickerImage(url:root.appendingPathComponent(item.file),size:size)
+                        IOSStickerImage(url:root.appendingPathComponent(item.file),size:size,multiply:item.multiply)
                             .rotationEffect(.degrees(item.rotation))
                             .position(x:cx,y:cy)
                     }
@@ -1300,16 +1385,35 @@ private struct IOSHomepageStickerOverlay: View {
 private struct IOSStickerImage: View {
     let url: URL
     let size: CGFloat
+    let multiply: Bool
+    @Environment(\.colorScheme) private var colorScheme
     @State private var image: UIImage?
 
     var body: some View {
         Group {
             if let image {
-                Image(uiImage:image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width:size,height:size)
-                    .shadow(color:.black.opacity(0.10),radius:4,y:2)
+                if multiply {
+                    if colorScheme == .dark {
+                        Image(uiImage:image)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width:size,height:size)
+                            .colorInvert()
+                            .blendMode(.screen)
+                    } else {
+                        Image(uiImage:image)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width:size,height:size)
+                            .blendMode(.multiply)
+                    }
+                } else {
+                    Image(uiImage:image)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width:size,height:size)
+                        .shadow(color:.black.opacity(0.10),radius:4,y:2)
+                }
             } else {
                 Color.clear.frame(width:size,height:size)
             }
@@ -1332,94 +1436,92 @@ struct IOSBacklinksDrawer: View {
     var body: some View {
         let result = model.backlinks(for:path)
         let accent = model.accentColor
-        VStack(spacing:0) {
-            HStack(spacing:8) {
-                Image(systemName:"arrow.turn.up.left")
-                    .font(.system(size:12,weight:.semibold))
-                    .foregroundStyle(accent)
-                Text(model.localized("反向链接"))
-                    .font(.system(size:13.5,weight:.semibold))
-                    .foregroundStyle(Color.ink)
-                Spacer()
-                Button(action:close) {
-                    Image(systemName:"xmark")
-                        .font(.system(size:12,weight:.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width:28,height:28)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal,16)
-            .padding(.vertical,10)
-            .background(Color.wash)
+        ZStack {
+            PaperSurface()
+            VStack(spacing:0) {
+                ACPrintSheetHeader(code:"BACKLINKS",title:model.localized("反向链接"),collage:.paperclip,onClose:close)
 
-            Rectangle().fill(Color.faint).frame(height:1)
-
-            if result.linked.isEmpty && result.unlinked.isEmpty {
-                VStack(spacing:12) {
-                    Spacer()
-                    ACCollageCutout(kind:.handsLink,height:74,animateEntry:true)
-                    Text(model.localized("暂无其他页面链接到本页"))
-                        .font(.editorial(13))
-                        .foregroundStyle(Color.ink.opacity(0.50))
-                    Spacer()
-                }
-                .frame(maxWidth:.infinity,maxHeight:.infinity)
-            } else {
-                ScrollView {
-                    LazyVStack(alignment:.leading,spacing:16) {
-                        if !result.linked.isEmpty {
-                            VStack(alignment:.leading,spacing:8) {
-                                HStack(spacing:6) {
-                                    Text(model.localized("已链接提及"))
-                                        .font(.system(size:11.5,weight:.semibold))
-                                        .foregroundStyle(.secondary)
-                                    Spacer()
-                                }
-                                ForEach(result.linked) { item in
-                                    backlinkCard(item:item,accent:accent,linkAction:nil)
+                if result.linked.isEmpty && result.unlinked.isEmpty {
+                    VStack(spacing:12) {
+                        Spacer()
+                        ACCollageCutout(kind:.handsLink,height:82,animateEntry:true)
+                        HStack(spacing:6) {
+                            ACCropMark(size:7,opacity:0.48)
+                            Text("NO BACKLINKS")
+                                .font(ACFont.tech(9.5,weight:.bold))
+                                .tracking(1.2)
+                                .foregroundStyle(Color.ink.opacity(0.50))
+                        }
+                        Text(model.localized("暂无其他页面链接到本页"))
+                            .font(.editorial(13.5))
+                            .foregroundStyle(Color.ink.opacity(0.56))
+                        Spacer()
+                    }
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                } else {
+                    ScrollView {
+                        LazyVStack(alignment:.leading,spacing:18) {
+                            if !result.linked.isEmpty {
+                                VStack(alignment:.leading,spacing:10) {
+                                    VStack(alignment:.leading,spacing:6) {
+                                        HStack(spacing:6) {
+                                            ACCropMark(size:7,opacity:0.55)
+                                            Text(model.localized("已链接提及").uppercased())
+                                                .font(ACFont.tech(10,weight:.bold))
+                                                .tracking(1.0)
+                                                .foregroundStyle(Color.ink.opacity(0.76))
+                                            Spacer()
+                                        }
+                                        Rectangle().fill(Color.ink.opacity(0.55)).frame(height:1)
+                                    }
+                                    ForEach(result.linked) { item in
+                                        backlinkCard(item:item,accent:accent,linkAction:nil)
+                                    }
                                 }
                             }
-                        }
 
-                        if !result.linked.isEmpty && !result.unlinked.isEmpty {
-                            Divider()
-                        }
+                            if !result.linked.isEmpty && !result.unlinked.isEmpty {
+                                ACPerforation(axis:.horizontal,color:Color.ink,opacity:0.28)
+                            }
 
-                        if !result.unlinked.isEmpty {
-                            VStack(alignment:.leading,spacing:8) {
-                                Button {
-                                    withAnimation(.easeOut(duration:0.15)) { showUnlinked.toggle() }
-                                } label: {
-                                    HStack(spacing:6) {
-                                        Image(systemName:showUnlinked ? "chevron.down" : "chevron.right")
-                                            .font(.system(size:9.5,weight:.semibold))
-                                            .foregroundStyle(.tertiary)
-                                        Text(model.localized("未链接提及"))
-                                            .font(.system(size:11.5,weight:.semibold))
-                                            .foregroundStyle(.secondary)
-                                        Spacer()
+                            if !result.unlinked.isEmpty {
+                                VStack(alignment:.leading,spacing:10) {
+                                    Button {
+                                        withAnimation(.easeOut(duration:0.15)) { showUnlinked.toggle() }
+                                    } label: {
+                                        VStack(alignment:.leading,spacing:6) {
+                                            HStack(spacing:6) {
+                                                ACCropMark(size:7,opacity:0.55)
+                                                Image(systemName:showUnlinked ? "chevron.down" : "chevron.right")
+                                                    .font(.system(size:9.5,weight:.bold))
+                                                    .foregroundStyle(Color.acPink)
+                                                Text(model.localized("未链接提及").uppercased())
+                                                    .font(ACFont.tech(10,weight:.bold))
+                                                    .tracking(1.0)
+                                                    .foregroundStyle(Color.ink.opacity(0.76))
+                                                Spacer()
+                                            }
+                                            Rectangle().fill(Color.ink.opacity(0.40)).frame(height:1)
+                                        }
+                                        .contentShape(Rectangle())
                                     }
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
+                                    .buttonStyle(.plain)
 
-                                if showUnlinked {
-                                    ForEach(result.unlinked) { item in
-                                        backlinkCard(item:item,accent:accent) {
-                                            model.linkUnlinkedMention(item,to:path)
+                                    if showUnlinked {
+                                        ForEach(result.unlinked) { item in
+                                            backlinkCard(item:item,accent:accent) {
+                                                model.linkUnlinkedMention(item,to:path)
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
+                        .padding(14)
                     }
-                    .padding(14)
                 }
             }
         }
-        .background(Color.canvas)
     }
 
     private func backlinkCard(item: AppModel.BacklinkItem, accent: Color, linkAction: (() -> Void)?) -> some View {
@@ -1428,12 +1530,12 @@ struct IOSBacklinksDrawer: View {
                 Button {
                     model.openHit(item.entry,text:item.matchText)
                 } label: {
-                    HStack(spacing:5) {
-                        Image(systemName:"doc.text")
-                            .font(.system(size:11))
-                            .foregroundStyle(accent)
+                    HStack(spacing:7) {
+                        Rectangle()
+                            .fill(Color.acPink)
+                            .frame(width:5,height:5)
                         Text(AppModel.editableName(item.entry))
-                            .font(.editorial(13.5,weight:.medium))
+                            .font(.editorial(13.5,weight:.semibold))
                             .foregroundStyle(Color.ink)
                             .lineLimit(1)
                     }
@@ -1446,12 +1548,24 @@ struct IOSBacklinksDrawer: View {
                     Button(action:linkAction) {
                         Text(model.localized("链接"))
                             .font(ACFont.tech(10,weight:.bold))
+                            .tracking(0.6)
                             .foregroundStyle(ACPalette.pureCarbon)
-                            .padding(.horizontal,8)
-                            .padding(.vertical,3.5)
-                            .background(Color.acPink)
+                            .padding(.horizontal,9)
+                            .padding(.vertical,4)
+                            .background {
+                                ZStack {
+                                    Color.acPink
+                                    ACWornInkOverlay(seed:0x42A1B97F,opacity:0.12)
+                                }
+                            }
+                            .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1))
+                            .background {
+                                Rectangle()
+                                    .fill(Color.ink)
+                                    .offset(x:2,y:2)
+                            }
                     }
-                    .buttonStyle(ACStampPressStyle(depth:1.5))
+                    .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
                 }
             }
             if !item.snippet.isEmpty {
@@ -1459,17 +1573,18 @@ struct IOSBacklinksDrawer: View {
                     model.openHit(item.entry,text:item.matchText)
                 } label: {
                     Text(item.snippet)
-                        .font(.system(size:12))
-                        .foregroundStyle(Color.ink.opacity(0.62))
+                        .font(.editorial(12))
+                        .foregroundStyle(Color.ink.opacity(0.66))
                         .lineLimit(3)
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth:.infinity,alignment:.leading)
+                        .padding(.leading,12)
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(10)
+        .padding(11)
         .background(Color.canvas)
-        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.24),lineWidth:1))
+        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.30),lineWidth:1.1))
     }
 }

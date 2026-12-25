@@ -12,6 +12,7 @@ struct EditorRoot: View {
         ZStack {
             if let model = holder.model {
                 EditorWorkspace(model:model,services:model.services as! IOSPlatformServices)
+                    .environmentObject(model)
                     .transition(.opacity.combined(with:.scale(scale:0.985)))
             } else {
                 ACdianLaunchMark()
@@ -64,27 +65,34 @@ private struct ACdianLaunchMark: View {
         let style = StrokeStyle(lineWidth:lineWidth,lineCap:.round,lineJoin:.round)
         ZStack {
             PaperSurface()
-            TimelineView(.animation) { context in
-                let cycle = 1.9
-                let phase = context.date.timeIntervalSince(startDate).truncatingRemainder(dividingBy:cycle) / cycle
-                let drawEnd: CGFloat = phase < 0.56 ? ease(phase / 0.56) : 1
-                let drawStart: CGFloat = phase > 0.72 ? ease((phase - 0.72) / 0.28) : 0
-                ZStack {
-                    ACdianLogoStrokeShape()
-                        .stroke(Color.acPink.opacity(0.11),style:style)
-                    ACdianLogoStrokeShape()
-                        .trim(from:drawStart,to:drawEnd)
-                        .stroke(
-                            LinearGradient(
-                                colors:[Color.acPink,Color(red:1.0,green:0.56,blue:0.75)],
-                                startPoint:.bottomLeading,
-                                endPoint:.topTrailing
-                            ),
-                            style:style
-                        )
-                        .shadow(color:Color.acPink.opacity(0.32),radius:8,y:2)
+            VStack(spacing:16) {
+                TimelineView(.animation) { context in
+                    let cycle = 1.9
+                    let phase = context.date.timeIntervalSince(startDate).truncatingRemainder(dividingBy:cycle) / cycle
+                    let drawEnd: CGFloat = phase < 0.56 ? ease(phase / 0.56) : 1
+                    let drawStart: CGFloat = phase > 0.72 ? ease((phase - 0.72) / 0.28) : 0
+                    ZStack {
+                        ACdianLogoStrokeShape()
+                            .stroke(Color.ink.opacity(0.11),style:style)
+                        ACdianLogoStrokeShape()
+                            .trim(from:drawStart,to:drawEnd)
+                            .stroke(Color.ink,style:style)
+                    }
+                    .frame(width:size,height:size)
                 }
-                .frame(width:size,height:size)
+                .padding(20)
+                .overlay(alignment:.topLeading) { ACCropMark(size:8,opacity:0.48) }
+                .overlay(alignment:.topTrailing) { ACCropMark(size:8,opacity:0.48) }
+                .overlay(alignment:.bottomLeading) { ACCropMark(size:8,opacity:0.48) }
+                .overlay(alignment:.bottomTrailing) { ACCropMark(size:8,opacity:0.48) }
+
+                ACBrushUnderlineView(height:7,animatedDraw:true,seed:0xAC1D2026)
+                    .frame(width:116)
+
+                Text("ISSUE // ACDIAN")
+                    .font(ACFont.tech(10,weight:.bold))
+                    .tracking(1.6)
+                    .foregroundStyle(Color.ink.opacity(0.58))
             }
         }
     }
@@ -472,33 +480,56 @@ private struct TemplatePickerSheet: View {
     var body: some View {
         NavigationStack {
             let templates = model.templateFiles
-            List(templates) { tpl in
-                Button {
-                    model.applyTemplate(tpl)
-                    close()
-                } label: {
-                    HStack(spacing:10) {
-                        Image(systemName:"doc.text")
-                            .foregroundStyle(Color.acPink)
-                        Text(AppModel.editableName(tpl))
-                            .foregroundStyle(Color.ink)
+            ZStack {
+                PaperSurface()
+                VStack(spacing:0) {
+                    ACPrintSheetHeader(code:"TEMPLATES",title:model.localized("套用模板"),collage:.paperclip,onClose:close)
+                    if templates.isEmpty {
+                        VStack(spacing:12) {
+                            Spacer()
+                            ACCollageCutout(kind:.nibPen,height:86,animateEntry:true)
+                            HStack(spacing:6) {
+                                ACCropMark(size:8,opacity:0.48)
+                                Text("NO TEMPLATES")
+                                    .font(ACFont.tech(10,weight:.bold))
+                                    .tracking(1.2)
+                                    .foregroundStyle(Color.ink.opacity(0.52))
+                            }
+                            Spacer()
+                        }
+                    } else {
+                        ScrollView {
+                            VStack(spacing:8) {
+                                ForEach(templates) { tpl in
+                                    Button {
+                                        model.applyTemplate(tpl)
+                                        close()
+                                    } label: {
+                                        HStack(spacing:10) {
+                                            ACHandIcon(kind:.pageDoc,size:15,active:true)
+                                            Text(AppModel.editableName(tpl))
+                                                .font(.editorial(15,weight:.semibold))
+                                                .foregroundStyle(Color.ink)
+                                            Spacer()
+                                            Text("↗")
+                                                .font(ACFont.tech(12,weight:.bold))
+                                                .foregroundStyle(Color.acPink)
+                                        }
+                                        .padding(.horizontal,14)
+                                        .padding(.vertical,12)
+                                        .background(Color.canvas)
+                                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1.2))
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                                }
+                            }
+                            .padding(16)
+                        }
                     }
                 }
             }
-            .overlay {
-                if templates.isEmpty {
-                    Image(systemName:"doc.badge.plus")
-                        .font(.system(size:28,weight:.ultraLight))
-                        .foregroundStyle(.secondary.opacity(0.6))
-                }
-            }
-            .navigationTitle(model.localized("套用模板"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement:.cancellationAction) {
-                    Button(model.localized("取消")) { close() }
-                }
-            }
+            .toolbar(.hidden,for:.navigationBar)
         }
     }
 }
@@ -542,8 +573,19 @@ struct SidebarList: View {
                     }
                 }
                 if !hasNames && !hasBody {
-                    ContentUnavailableView.search(text:model.query)
-                        .listRowBackground(Color.clear)
+                    VStack(spacing:10) {
+                        ACSpotIllustration(kind:.archiveCrane,height:92)
+                        HStack(spacing:6) {
+                            ACCropMark(size:8,opacity:0.48)
+                            Text("NO MATCHING FOLIOS")
+                                .font(ACFont.tech(10,weight:.bold))
+                                .tracking(1.1)
+                                .foregroundStyle(Color.ink.opacity(0.52))
+                        }
+                    }
+                    .frame(maxWidth:.infinity)
+                    .padding(.vertical,32)
+                    .listRowBackground(Color.clear)
                 }
             } else {
                 if model.activeModule == nil {
@@ -611,7 +653,45 @@ struct SidebarList: View {
         }
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
-        .background(Color.rail)
+        .background(PaperSurface())
+        .safeAreaInset(edge:.top,spacing:0) {
+            if sizeClass != .compact {
+                VStack(spacing:0) {
+                    HStack(spacing:8) {
+                        VStack(alignment:.leading,spacing:2) {
+                            HStack(spacing:5) {
+                                ACCropMark(size:6.5,color:Color.canvas,opacity:0.65)
+                                Text(model.activeModule.map { "MODULE // \($0.folder.uppercased())" } ?? "INDEX // ACDIAN")
+                                    .font(ACFont.tech(9,weight:.bold))
+                                    .tracking(1.3)
+                                    .foregroundStyle(Color.canvas.opacity(0.76))
+                                    .lineLimit(1)
+                            }
+                            Text(model.activeModule?.name ?? model.localized("模块"))
+                                .font(.editorial(15,weight:.bold))
+                                .foregroundStyle(Color.canvas)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength:4)
+                        ACCollageCutout(kind:.starburst,height:22,shadow:false)
+                    }
+                    .padding(.horizontal,14)
+                    .padding(.vertical,10)
+                    .background {
+                        ZStack {
+                            Color.ink
+                            ACWornInkOverlay(seed:0x6C2A8E15,opacity:0.13)
+                        }
+                    }
+                    ACBrushUnderlineView(height:5.5,animatedDraw:true,seed:0x6C2A8E15)
+                        .padding(.top,2)
+                }
+                .padding(.horizontal,12)
+                .padding(.top,4)
+                .padding(.bottom,6)
+                .background(PaperSurface())
+            }
+        }
         .refreshable { model.refresh() }
         .modifier(SidebarFooterModifier(enabled:sizeClass != .compact,model:model,sheet:$sheet,compactColumn:$compactColumn))
         .searchable(text:$model.query,isPresented:$searching,prompt:model.localized("搜索"))
@@ -639,7 +719,7 @@ struct SidebarList: View {
                 if model.activeModule != nil {
                     Button { model.enterModule(nil) } label: { Image(systemName:"square.grid.2x2") }.accessibilityIdentifier("modules")
                 } else {
-                    Button { sheet = .module(nil) } label: { Image(systemName:"plus") }.accessibilityIdentifier("newModule")
+                    Button { sheet = .module(nil) } label: { ACHandIcon(kind:.plus,size:17) }.accessibilityIdentifier("newModule")
                 }
             }
             if canCreatePage {
@@ -801,13 +881,97 @@ private struct SidebarFooterModifier: ViewModifier {
         if enabled {
             content.safeAreaInset(edge:.bottom,spacing:0) {
                 VStack(alignment:.leading,spacing:0) {
-                    Divider()
-                    Button { model.showTrash(); compactColumn = .detail } label: { Label(model.localized("垃圾桶"),systemImage:"trash").frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,11).contentShape(Rectangle()) }
-                        .accessibilityIdentifier("Trash")
-                    Button { sheet = .settings } label: { Label(model.localized("设置"),systemImage:"gearshape").frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,11).contentShape(Rectangle()) }
-                        .accessibilityIdentifier("Settings")
+                    ACDoubleRule()
+                        .padding(.horizontal,14)
+                        .padding(.bottom,8)
+
+                    HStack(spacing:8) {
+                        Button { sheet = .blindBox } label: {
+                            HStack(spacing:5) {
+                                ACHandIcon(kind:.blindBox,size:15)
+                                Text(model.localized("旧笔记盲盒"))
+                                    .font(ACFont.tech(10,weight:.bold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
+                            }
+                            .foregroundStyle(Color.ink)
+                            .frame(maxWidth:.infinity)
+                            .padding(.horizontal,6)
+                            .padding(.vertical,7)
+                            .background(Color.canvas)
+                            .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1.1))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                        .accessibilityIdentifier("blindBox")
+
+                        if model.booksModule != nil {
+                            Button {
+                                model.openBookLibrary()
+                                compactColumn = .detail
+                            } label: {
+                                HStack(spacing:6) {
+                                    ACHandIcon(kind:.library,size:15,active:model.isShowingBookLibrary)
+                                    Text(model.localized("书库"))
+                                        .font(ACFont.tech(10.5,weight:.bold))
+                                        .lineLimit(1)
+                                }
+                                .foregroundStyle(model.isShowingBookLibrary ? Color.acPink : Color.ink)
+                                .frame(maxWidth:.infinity)
+                                .padding(.vertical,7)
+                                .background(Color.canvas)
+                                .overlay(Rectangle().strokeBorder(model.isShowingBookLibrary ? Color.acPink : Color.ink.opacity(0.32),lineWidth:1.1))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                        }
+                    }
+                    .padding(.horizontal,14)
+                    .padding(.bottom,6)
+
+                    Rectangle()
+                        .fill(Color.ink.opacity(0.16))
+                        .frame(height:0.8)
+                        .padding(.horizontal,14)
+
+                    Button { model.showTrash(); compactColumn = .detail } label: {
+                        HStack(spacing:9) {
+                            Image(systemName:"trash")
+                                .font(.system(size:13,weight:.medium))
+                                .foregroundStyle(model.showingTrash ? Color.acPink : Color.ink.opacity(0.75))
+                                .frame(width:17,alignment:.center)
+                            Text(model.localized("垃圾桶"))
+                                .font(.editorial(13.5,weight:model.showingTrash ? .bold : .medium))
+                                .foregroundStyle(model.showingTrash ? Color.acPink : Color.ink)
+                            Spacer()
+                        }
+                        .frame(maxWidth:.infinity,alignment:.leading)
+                        .padding(.horizontal,16)
+                        .padding(.vertical,9)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
+                    .accessibilityIdentifier("Trash")
+
+                    Button { sheet = .settings } label: {
+                        HStack(spacing:9) {
+                            ACHandIcon(kind:.settings,size:16)
+                            Text(model.localized("设置"))
+                                .font(.editorial(13.5,weight:.medium))
+                                .foregroundStyle(Color.ink)
+                            Spacer()
+                        }
+                        .frame(maxWidth:.infinity,alignment:.leading)
+                        .padding(.horizontal,16)
+                        .padding(.vertical,9)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
+                    .accessibilityIdentifier("Settings")
                 }
-                .buttonStyle(.plain).foregroundStyle(Color.ink).padding(.horizontal,20).padding(.bottom,8).background(Color.rail)
+                .padding(.top,4)
+                .padding(.bottom,8)
+                .background(PaperSurface())
             }
         } else {
             content
@@ -815,13 +979,21 @@ private struct SidebarFooterModifier: ViewModifier {
     }
 }
 
-private func epubDestinationBackground(scheme: ColorScheme) -> Color {
-    switch EPUBPreferences.load().theme {
-    case .paper: return Color(red:0.937,green:0.890,blue:0.808)
-    case .auto: return scheme == .dark ? Color(red:0.090,green:0.086,blue:0.078) : Color(red:0.980,green:0.973,blue:0.953)
-    case .white: return .white
-    case .night: return Color(red:0.078,green:0.078,blue:0.075)
+private func epubHexColor(_ hex: String) -> Color {
+    var s = hex.trimmingCharacters(in:.whitespacesAndNewlines)
+    if s.hasPrefix("#") { s.removeFirst() }
+    guard s.count == 6, let val = UInt32(s,radix:16) else {
+        return Color(red:ACPalette.canvasLight.0,green:ACPalette.canvasLight.1,blue:ACPalette.canvasLight.2)
     }
+    return Color(
+        red:Double((val >> 16) & 0xFF) / 255.0,
+        green:Double((val >> 8) & 0xFF) / 255.0,
+        blue:Double(val & 0xFF) / 255.0
+    )
+}
+
+private func epubDestinationBackground(scheme: ColorScheme) -> Color {
+    epubHexColor(EPUBPreferences.load().theme.palette(systemDark:scheme == .dark).bg)
 }
 
 private enum CompactRoute: Hashable {
@@ -887,8 +1059,13 @@ private struct IOSCompactWorkspace: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement:.topBarLeading) {
-                        Button { sheet = .blindBox } label: { Image(systemName:"shippingbox") }
-                            .accessibilityIdentifier("blindBox")
+                        Button { sheet = .blindBox } label: {
+                            ACHandIcon(kind:.blindBox,size:19)
+                                .frame(width:30,height:30)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                        .accessibilityIdentifier("blindBox")
                     }
                     ToolbarItem(placement:.topBarTrailing) {
                         Menu {
@@ -897,7 +1074,10 @@ private struct IOSCompactWorkspace: View {
                             Button { sheet = .settings } label: { Label(model.localized("设置"),systemImage:"gearshape") }
                             Button { model.showTrash() } label: { Label(model.localized("垃圾桶"),systemImage:"trash") }
                         } label: {
-                            Image(systemName:"ellipsis.circle")
+                            ACHandIcon(kind:.settings,size:18)
+                                .frame(width:30,height:30)
+                                .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.45),lineWidth:1.2))
+                                .contentShape(Rectangle())
                         }
                         .accessibilityIdentifier("homeMenu")
                     }
@@ -1082,43 +1262,49 @@ private struct ImageMenuOverlay: View {
         Group {
             if let menu = host.imageMenu, let url = model.index?.resolve(menu.target,from:menu.page) {
                 ZStack(alignment:.bottom) {
-                    Color.black.opacity(0.18)
+                    Color.black.opacity(0.22)
                         .ignoresSafeArea()
                         .onTapGesture { host.imageMenu = nil; copiedImage = false }
-                    HStack(spacing:16) {
+                    HStack(spacing:0) {
                         Button {
                             model.copyImage(menu.target,from:menu.page)
-                            UIImpactFeedbackGenerator(style:.light).impactOccurred()
                             copiedImage = true
                             DispatchQueue.main.asyncAfter(deadline:.now() + 0.55) {
                                 copiedImage = false
                                 host.imageMenu = nil
                             }
                         } label: {
-                            Image(systemName:copiedImage ? "checkmark" : "doc.on.doc")
-                                .font(.system(size:19,weight:.semibold))
-                                .foregroundStyle(copiedImage ? Color.acPink : Color.ink)
-                                .contentTransition(.symbolEffect(.replace))
-                                .frame(width:46,height:46)
-                                .contentShape(Circle())
+                            Group {
+                                if copiedImage {
+                                    ACBrushCheckView(size:18)
+                                } else {
+                                    Image(systemName:"doc.on.doc")
+                                        .font(.system(size:16,weight:.bold))
+                                        .foregroundStyle(Color.ink)
+                                }
+                            }
+                            .frame(width:52,height:46)
+                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
 
-                        Rectangle().fill(Color.faint).frame(width:1,height:22)
+                        ACPerforation(axis:.vertical,color:Color.ink,opacity:0.35)
+                            .frame(height:24)
 
                         Button {
                             host.imageMenu = nil
                             onShare(url)
                         } label: {
                             Image(systemName:"square.and.arrow.up")
-                                .font(.system(size:19,weight:.semibold))
+                                .font(.system(size:16,weight:.bold))
                                 .foregroundStyle(Color.ink)
-                                .frame(width:46,height:46)
-                                .contentShape(Circle())
+                                .frame(width:52,height:46)
+                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
 
-                        Rectangle().fill(Color.faint).frame(width:1,height:22)
+                        ACPerforation(axis:.vertical,color:Color.ink,opacity:0.35)
+                            .frame(height:24)
 
                         Button {
                             host.imageMenu = nil
@@ -1128,21 +1314,23 @@ private struct ImageMenuOverlay: View {
                             }
                         } label: {
                             Image(systemName:"folder")
-                                .font(.system(size:19,weight:.semibold))
+                                .font(.system(size:16,weight:.bold))
                                 .foregroundStyle(Color.ink)
-                                .frame(width:46,height:46)
-                                .contentShape(Circle())
+                                .frame(width:52,height:46)
+                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
                     }
-                    .padding(.horizontal,14)
-                    .padding(.vertical,6)
-                    .background(.ultraThinMaterial,in:Capsule())
-                    .overlay(Capsule().strokeBorder(Color.faint,lineWidth:1))
-                    .shadow(color:.black.opacity(0.2),radius:16,y:6)
+                    .background(Color.canvas)
+                    .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
+                    .background {
+                        Rectangle()
+                            .fill(Color.ink)
+                            .offset(x:3.5,y:3.5)
+                    }
                     .padding(.bottom,44)
                 }
-                .transition(.opacity.combined(with:.scale(scale:0.92)))
+                .transition(.opacity.combined(with:.scale(scale:0.94)))
             }
         }
         .animation(.spring(response:0.24,dampingFraction:0.82),value:host.imageMenu != nil)
@@ -1306,6 +1494,7 @@ struct DetailBody: View {
                     showRefDrawer = false
                     model.open(target)
                 }
+                .environmentObject(model)
                 .presentationDetents([.medium,.large])
             case .backlinks(let pagePath):
                 IOSBacklinksDrawer(model:model,path:pagePath,close:{ model.showBacklinks = false })
@@ -1359,6 +1548,7 @@ struct DetailBody: View {
                         JDReferenceDrawer(items:refs,selectedKey:$refDrawerKey,close:{ withAnimation(.easeOut(duration:0.18)) { showRefDrawer = false } }) { target in
                             model.open(target)
                         }
+                        .environmentObject(model)
                         .frame(width:340)
                     }
                     if sizeClass != .compact, caps.contains(.backlinks), model.showBacklinks {
@@ -1394,21 +1584,82 @@ struct TabStrip: View {
     @ObservedObject var model: AppModel
     var body: some View {
         ScrollView(.horizontal,showsIndicators:false) {
-            HStack(spacing:4) {
-                ForEach(model.tabs) { tab in
+            HStack(spacing:0) {
+                ForEach(Array(model.tabs.enumerated()),id:\.element.id) { idx, tab in
                     let active = tab.id == model.activeTabID
-                    HStack(spacing:6) {
-                        Text(model.tabTitle(tab)).font(.footnote.weight(active ? .semibold : .regular)).lineLimit(1)
-                        Button { model.closeTab(tab.id) } label: { Image(systemName:"xmark").font(.caption2.weight(.semibold)) }.buttonStyle(.plain).foregroundStyle(.secondary)
+                    let title = model.tabTitle(tab)
+                    let seed = UInt32(title.utf8.reduce(2166136261) { ($0 ^ UInt32($1)) &* 16777619 })
+                    HStack(spacing:7) {
+                        if active {
+                            Rectangle()
+                                .fill(Color.acPink)
+                                .frame(width:5,height:5)
+                        } else {
+                            Text("/")
+                                .font(ACFont.tech(10,weight:.bold))
+                                .foregroundStyle(Color.ink.opacity(0.32))
+                        }
+                        Text(title)
+                            .font(.editorial(13,weight:active ? .bold : .medium))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Button { model.closeTab(tab.id) } label: {
+                            Image(systemName:"xmark")
+                                .font(.system(size:9,weight:.bold))
+                                .frame(width:18,height:18)
+                                .foregroundStyle(Color.ink.opacity(active ? 0.72 : 0.45))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
                     }
-                    .padding(.horizontal,12).padding(.vertical,7)
-                    .background(active ? Color.wash : .clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
-                    .foregroundStyle(active ? Color.ink : .secondary)
-                    .contentShape(Rectangle()).onTapGesture { model.selectTab(tab.id) }
-                    .accessibilityIdentifier("tab-" + model.tabTitle(tab))
+                    .foregroundStyle(active ? Color.ink : Color.ink.opacity(0.58))
+                    .padding(.horizontal,13)
+                    .padding(.bottom,3)
+                    .frame(height:36)
+                    .background {
+                        if active {
+                            ZStack(alignment:.top) {
+                                Color.canvas
+                                ACCollageCutout(kind:.tape,height:9,shadow:false)
+                                    .rotationEffect(.degrees(-2))
+                                    .offset(y:-4)
+                                    .allowsHitTesting(false)
+                            }
+                            .overlay(alignment:.leading) {
+                                Rectangle().fill(Color.ink.opacity(0.24)).frame(width:0.8)
+                            }
+                            .overlay(alignment:.trailing) {
+                                Rectangle().fill(Color.ink.opacity(0.24)).frame(width:0.8)
+                            }
+                        }
+                    }
+                    .overlay(alignment:.bottom) {
+                        if active {
+                            ACBrushUnderlineView(height:5.5,animatedDraw:true,seed:seed)
+                                .padding(.horizontal,8)
+                                .padding(.bottom,1)
+                        }
+                    }
+                    .overlay(alignment:.leading) {
+                        if !active && idx > 0 {
+                            Rectangle().fill(Color.ink.opacity(0.22)).frame(width:1,height:14)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        model.selectTab(tab.id)
+                    }
+                    .accessibilityIdentifier("tab-" + title)
                 }
-            }.padding(.horizontal,10).padding(.vertical,6)
-        }.background(Color.canvas)
+            }
+            .padding(.horizontal,8)
+            .padding(.top,6)
+        }
+        .background(Color.rail)
+        .overlay(alignment:.bottom) {
+            Rectangle().fill(Color.ink.opacity(0.24)).frame(height:1)
+        }
     }
 }
 
@@ -1420,19 +1671,23 @@ struct FormatBar: View {
                 HStack(spacing:2) {
                     ForEach(actions,id:\.0) { action,symbol in
                         Button { EditorHost.shared.format(action) } label: {
-                            Image(systemName:symbol).font(.system(size:14.5,weight:.medium)).frame(width:36,height:32)
+                            Image(systemName:symbol).font(.system(size:14.5,weight:.semibold)).frame(width:36,height:32)
+                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
                         .foregroundStyle(Color.ink.opacity(0.88))
                         .accessibilityIdentifier("format-\(action)")
                     }
                 }
             }
+            ACPerforation(axis:.vertical,color:Color.ink,opacity:0.32)
+                .frame(height:20)
             Button { EditorHost.shared.dismissKeyboard() } label: {
-                Image(systemName:"keyboard.chevron.compact.down").font(.system(size:15)).frame(width:34,height:32)
+                Image(systemName:"keyboard.chevron.compact.down").font(.system(size:15,weight:.medium)).frame(width:34,height:32)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
+            .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
+            .foregroundStyle(Color.ink.opacity(0.65))
             .accessibilityIdentifier("hideKeyboard")
         }
     }
@@ -1461,23 +1716,52 @@ struct AttachmentPreview: View {
             } else if materialized {
                 QuickLookFileView(url:file.url).ignoresSafeArea(edges:.bottom)
             } else if loadFailed {
-                VStack(spacing:12) {
-                    Image(systemName:"exclamationmark.triangle")
-                        .font(.system(size:28,weight:.ultraLight))
-                        .foregroundStyle(.secondary)
-                    Button {
-                        retryToken += 1
-                    } label: {
-                        Image(systemName:"arrow.clockwise")
-                            .font(.system(size:15,weight:.medium))
-                            .foregroundStyle(model.accentColor)
-                            .frame(width:36,height:36)
-                            .background(Color.wash,in:Circle())
+                ZStack {
+                    PaperSurface()
+                    VStack(spacing:16) {
+                        ACCollageCutout(kind:.crumpled,height:80,animateEntry:true)
+                        HStack(spacing:6) {
+                            ACCropMark(size:8,opacity:0.50)
+                            Text("LOAD // FAILED")
+                                .font(ACFont.tech(10,weight:.bold))
+                                .tracking(1.3)
+                                .foregroundStyle(Color.ink.opacity(0.56))
+                        }
+                        Button {
+                            retryToken += 1
+                        } label: {
+                            HStack(spacing:7) {
+                                Image(systemName:"arrow.clockwise")
+                                    .font(.system(size:12,weight:.bold))
+                                Text("RETRY")
+                                    .font(ACFont.tech(11,weight:.bold))
+                                    .tracking(1.2)
+                            }
+                            .foregroundStyle(ACPalette.pureCarbon)
+                            .padding(.horizontal,16)
+                            .padding(.vertical,9)
+                            .background {
+                                ZStack {
+                                    ACChamferedShape(chamfer:8).fill(Color.acPink)
+                                    ACWornInkOverlay(seed:0x51A8C3E2,opacity:0.12)
+                                        .clipShape(ACChamferedShape(chamfer:8))
+                                }
+                            }
+                            .overlay(ACChamferedShape(chamfer:8).stroke(Color.ink,lineWidth:1.2))
+                            .background {
+                                ACChamferedShape(chamfer:8)
+                                    .fill(Color.ink)
+                                    .offset(x:2.5,y:2.5)
+                            }
+                        }
+                        .buttonStyle(ACStampPressStyle(depth:2,haptic:.medium))
                     }
-                    .buttonStyle(.plain)
                 }
             } else {
-                ProgressView()
+                ZStack {
+                    PaperSurface()
+                    ACPressSpinner(label:"LOADING // FOLIO",size:16)
+                }
             }
         }
         .quickLookPreview($quickLookURL)
@@ -1506,38 +1790,121 @@ struct AttachmentPreview: View {
 struct TrashList: View {
     @ObservedObject var model: AppModel
     var body: some View {
-        List(model.trashEntries) { entry in
-            HStack {
-                VStack(alignment:.leading) { Text(entry.name).foregroundStyle(Color.ink); Text(entry.originalRelativePath).font(.caption2).foregroundStyle(.tertiary) }
-                Spacer()
-                Text(model.language.remainingTrashDays(max(1,Int(ceil(entry.expiresAt.timeIntervalSinceNow / 86400))))).font(.caption).foregroundStyle(.secondary)
-                Button { model.restoreFromTrash(entry) } label: {
-                    Image(systemName:"arrow.uturn.backward")
-                        .font(.system(size:14,weight:.medium))
-                        .foregroundStyle(Color.acPink)
-                        .frame(width:32,height:32)
-                        .contentShape(Rectangle())
+        ZStack {
+            PaperSurface()
+            VStack(spacing:0) {
+                ACPrintSheetHeader(code:"TRASH // ARCHIVE",title:model.localized("垃圾桶"),collage:.crumpled)
+
+                if !model.trashEntries.isEmpty {
+                    HStack {
+                        HStack(spacing:6) {
+                            ACCropMark(size:7,opacity:0.50)
+                            Text("DISCARDED FOLIOS")
+                                .font(ACFont.tech(9.5,weight:.bold))
+                                .tracking(1.2)
+                                .foregroundStyle(Color.ink.opacity(0.55))
+                        }
+                        Spacer()
+                        Button { model.confirmEmptyTrash() } label: {
+                            HStack(spacing:6) {
+                                Image(systemName:"trash")
+                                    .font(.system(size:10.5,weight:.bold))
+                                Text(model.localized("清空垃圾桶"))
+                                    .font(ACFont.tech(10.5,weight:.bold))
+                                    .tracking(0.6)
+                            }
+                            .foregroundStyle(ACPalette.pureCarbon)
+                            .padding(.horizontal,11)
+                            .padding(.vertical,6.5)
+                            .background {
+                                ZStack {
+                                    ACChamferedShape(chamfer:7).fill(Color.acPink)
+                                    ACWornInkOverlay(seed:0x9B31C2E4,opacity:0.12)
+                                        .clipShape(ACChamferedShape(chamfer:7))
+                                }
+                            }
+                            .overlay(ACChamferedShape(chamfer:7).stroke(Color.ink,lineWidth:1.1))
+                            .background {
+                                ACChamferedShape(chamfer:7)
+                                    .fill(Color.ink)
+                                    .offset(x:2.5,y:2.5)
+                            }
+                        }
+                        .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.medium))
+                        .accessibilityIdentifier("emptyTrash")
+                    }
+                    .padding(.horizontal,16)
+                    .padding(.top,12)
+                    .padding(.bottom,8)
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("restore-" + entry.name)
-            }
-            .swipeActions(edge:.leading,allowsFullSwipe:true) {
-                Button { model.restoreFromTrash(entry) } label: {
-                    Label(model.localized("恢复"),systemImage:"arrow.uturn.backward")
-                }
-                .tint(Color.acPink)
-            }
-        }.overlay {
-            if model.trashEntries.isEmpty {
-                Image(systemName:"trash")
-                    .font(.system(size:32,weight:.ultraLight))
-                    .foregroundStyle(.secondary.opacity(0.55))
-            }
-        }
-        .toolbar {
-            if !model.trashEntries.isEmpty {
-                ToolbarItem(placement:.primaryAction) {
-                    Button(role:.destructive) { model.confirmEmptyTrash() } label: { Text(model.localized("清空垃圾桶")) }.accessibilityIdentifier("emptyTrash")
+
+                if model.trashEntries.isEmpty {
+                    VStack(spacing:14) {
+                        Spacer()
+                        ZStack {
+                            ACWildCrossMark(color:Color.ink.opacity(0.24),seed:0x4E81B93D,lineWidth:1.5)
+                                .frame(width:124,height:124)
+                            ACCollageCutout(kind:.crumpled,height:112,animateEntry:true)
+                        }
+                        HStack(spacing:6) {
+                            ACCropMark(size:8,opacity:0.50)
+                            Text("ARCHIVE // CLEAR")
+                                .font(ACFont.tech(10,weight:.bold))
+                                .tracking(1.3)
+                                .foregroundStyle(Color.ink.opacity(0.52))
+                            ACCropMark(size:8,opacity:0.50)
+                        }
+                        Spacer()
+                    }
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                } else {
+                    List(model.trashEntries) { entry in
+                        let daysText = model.language.remainingTrashDays(max(1,Int(ceil(entry.expiresAt.timeIntervalSinceNow / 86400))))
+                        HStack(spacing:10) {
+                            VStack(alignment:.leading,spacing:3) {
+                                Text(entry.name)
+                                    .font(.editorial(15,weight:.semibold))
+                                    .foregroundStyle(Color.ink)
+                                    .lineLimit(1)
+                                Text(entry.originalRelativePath)
+                                    .font(ACFont.tech(10))
+                                    .foregroundStyle(Color.ink.opacity(0.50))
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength:6)
+                            ACDateStamp(text:daysText,accent:false,compact:true)
+                            Button { model.restoreFromTrash(entry) } label: {
+                                Image(systemName:"arrow.uturn.backward")
+                                    .font(.system(size:12.5,weight:.bold))
+                                    .foregroundStyle(Color.ink)
+                                    .frame(width:32,height:32)
+                                    .background(Color.canvas)
+                                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.45),lineWidth:1.2))
+                                    .background {
+                                        Rectangle()
+                                            .fill(Color.acPink)
+                                            .offset(x:2,y:2)
+                                    }
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                            .accessibilityIdentifier("restore-" + entry.name)
+                        }
+                        .padding(12)
+                        .background(Color.canvas)
+                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.28),lineWidth:1.1))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top:5,leading:16,bottom:5,trailing:16))
+                        .swipeActions(edge:.leading,allowsFullSwipe:true) {
+                            Button { model.restoreFromTrash(entry) } label: {
+                                Label(model.localized("恢复"),systemImage:"arrow.uturn.backward")
+                            }
+                            .tint(Color.acPink)
+                        }
+                    }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
                 }
             }
         }
@@ -1551,13 +1918,68 @@ struct RenameSheet: View {
     @State private var name = ""
     var body: some View {
         NavigationStack {
-            Form { TextField(model.localized("名称"),text:$name).autocorrectionDisabled().textInputAutocapitalization(.never).accessibilityIdentifier("renameField") }
-                .navigationTitle(model.localized("重命名")).navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement:.cancellationAction) { Button(model.localized("取消")) { dismiss() } }
-                    ToolbarItem(placement:.confirmationAction) { Button(model.localized("好")) { model.finishRenaming(entry.relativePath,to:name); dismiss() }.disabled(name.isEmpty).accessibilityIdentifier("renameDone") }
+            ZStack {
+                PaperSurface()
+                VStack(alignment:.leading,spacing:18) {
+                    ACPrintSheetHeader(code:"RENAME // FOLIO",title:model.localized("重命名"),collage:.nibPen) {
+                        dismiss()
+                    }
+                    VStack(alignment:.leading,spacing:10) {
+                        HStack(spacing:6) {
+                            ACCropMark(size:7,opacity:0.52)
+                            Text("FOLIO TITLE")
+                                .font(ACFont.tech(9.5,weight:.bold))
+                                .tracking(1.2)
+                                .foregroundStyle(Color.ink.opacity(0.56))
+                        }
+                        TextField(model.localized("名称"),text:$name)
+                            .font(.editorial(16,weight:.medium))
+                            .foregroundStyle(Color.ink)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                            .padding(.horizontal,12)
+                            .padding(.vertical,11)
+                            .background(Color.canvas)
+                            .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.3))
+                            .accessibilityIdentifier("renameField")
+
+                        Button {
+                            model.finishRenaming(entry.relativePath,to:name)
+                            dismiss()
+                        } label: {
+                            Text(model.localized("好"))
+                                .font(ACFont.tech(12,weight:.bold))
+                                .tracking(1.1)
+                                .foregroundStyle(ACPalette.pureCarbon)
+                                .frame(maxWidth:.infinity)
+                                .padding(.vertical,12)
+                                .background {
+                                    ZStack {
+                                        ACChamferedShape(chamfer:8).fill(Color.acPink)
+                                        ACWornInkOverlay(seed:0x3C92A41F,opacity:0.12)
+                                            .clipShape(ACChamferedShape(chamfer:8))
+                                    }
+                                }
+                                .overlay(ACChamferedShape(chamfer:8).stroke(Color.ink,lineWidth:1.2))
+                                .background {
+                                    ACChamferedShape(chamfer:8)
+                                        .fill(Color.ink)
+                                        .offset(x:2.5,y:2.5)
+                                }
+                        }
+                        .buttonStyle(ACStampPressStyle(depth:2,haptic:.medium))
+                        .disabled(name.isEmpty)
+                        .opacity(name.isEmpty ? 0.45 : 1)
+                        .padding(.top,6)
+                        .accessibilityIdentifier("renameDone")
+                    }
+                    .padding(.horizontal,16)
+                    Spacer()
                 }
-        }.onAppear { name = entry.ext == "md" ? String(entry.name.dropLast(3)) : entry.name; model.renamingPath = entry.relativePath }
+            }
+            .toolbar(.hidden,for:.navigationBar)
+        }
+        .onAppear { name = entry.ext == "md" ? String(entry.name.dropLast(3)) : entry.name; model.renamingPath = entry.relativePath }
     }
 }
 
@@ -1573,12 +1995,48 @@ struct MoveSheet: View {
     }
     var body: some View {
         NavigationStack {
-            List(folders,id:\.self) { folder in
-                Button { model.movePage(entry.relativePath,to:PageDropTarget(folder:folder)); dismiss() } label: { Label(folder.isEmpty ? model.localized("顶层") : folder,systemImage:"folder").foregroundStyle(Color.ink) }
-                    .accessibilityIdentifier("moveTo-" + folder)
+            ZStack {
+                PaperSurface()
+                VStack(spacing:0) {
+                    ACPrintSheetHeader(code:"MOVE // ARCHIVE",title:model.localized("移动到"),collage:.arrowScrap) {
+                        dismiss()
+                    }
+                    ScrollView {
+                        VStack(spacing:8) {
+                            ForEach(folders,id:\.self) { folder in
+                                Button {
+                                    model.movePage(entry.relativePath,to:PageDropTarget(folder:folder))
+                                    dismiss()
+                                } label: {
+                                    HStack(spacing:10) {
+                                        ACCropMark(size:7,opacity:0.48)
+                                        Image(systemName:"folder")
+                                            .font(.system(size:13,weight:.semibold))
+                                            .foregroundStyle(folder.isEmpty ? Color.acPink : Color.ink.opacity(0.75))
+                                        Text(folder.isEmpty ? model.localized("顶层") : folder)
+                                            .font(.editorial(14.5,weight:.medium))
+                                            .foregroundStyle(Color.ink)
+                                            .lineLimit(1)
+                                        Spacer()
+                                        Text("→")
+                                            .font(ACFont.tech(11,weight:.bold))
+                                            .foregroundStyle(Color.ink.opacity(0.45))
+                                    }
+                                    .padding(.horizontal,13)
+                                    .padding(.vertical,11)
+                                    .background(Color.canvas)
+                                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.30),lineWidth:1.1))
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                                .accessibilityIdentifier("moveTo-" + folder)
+                            }
+                        }
+                        .padding(16)
+                    }
+                }
             }
-            .navigationTitle(model.localized("移动到")).navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement:.cancellationAction) { Button(model.localized("取消")) { dismiss() } } }
+            .toolbar(.hidden,for:.navigationBar)
         }
     }
 }
@@ -1588,7 +2046,7 @@ struct DraftTitleField: View {
     @FocusState private var focused: Bool
     var body: some View {
         TextField("",text:$model.draftTitle,prompt:Text(model.localized("新建页面")).foregroundColor(Color.primary.opacity(0.25)))
-            .font(.system(size:model.fontSize * 2,weight:.bold)).foregroundStyle(Color.ink)
+            .font(.editorial(model.fontSize * 2,weight:.bold)).foregroundStyle(Color.ink)
             .focused($focused).submitLabel(.next)
             .accessibilityIdentifier("draftTitle")
             .onSubmit { focused = false; model.editorFocus?() }
@@ -1633,31 +2091,61 @@ struct SplitPanes: View {
         }
     }
     private func handle(width: CGFloat, divider: CGFloat) -> some View {
-        ZStack { Rectangle().fill(Color.faint).frame(width:1); Capsule().fill(Color.secondary.opacity(0.5)).frame(width:4,height:40) }
-            .frame(width:14).frame(maxHeight:.infinity).contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance:2,coordinateSpace:.global).onChanged { drag in
-                guard width > 0 else { return }
-                let origin = dragStart ?? divider; dragStart = origin
-                dragFraction = min(max((origin + drag.translation.width) / width,0.2),0.8)
-            }.onEnded { _ in
-                if let final = dragFraction { model.splitFraction = final }
-                dragStart = nil
-                dragFraction = nil
-            })
-            .onTapGesture(count:2) {
-                dragFraction = nil
-                model.splitFraction = 0.5
-            }
-            .accessibilityIdentifier("splitDivider")
+        ZStack {
+            ACPerforation(axis:.vertical,color:Color.ink,opacity:0.42)
+            ACCropMark(size:8,color:Color.acPink,opacity:0.85)
+                .padding(.vertical,6)
+                .background(Color.canvas)
+        }
+        .frame(width:14).frame(maxHeight:.infinity).contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance:2,coordinateSpace:.global).onChanged { drag in
+            guard width > 0 else { return }
+            let origin = dragStart ?? divider; dragStart = origin
+            dragFraction = min(max((origin + drag.translation.width) / width,0.2),0.8)
+        }.onEnded { _ in
+            if let final = dragFraction { model.splitFraction = final }
+            dragStart = nil
+            dragFraction = nil
+        })
+        .onTapGesture(count:2) {
+            dragFraction = nil
+            model.splitFraction = 0.5
+        }
+        .accessibilityIdentifier("splitDivider")
     }
     private var splitPane: some View {
         VStack(spacing:0) {
-            HStack(spacing:14) {
-                Text((split.name as NSString).deletingPathExtension).font(.footnote.weight(.medium)).lineLimit(1)
+            HStack(spacing:10) {
+                ACCropMark(size:7,opacity:0.48)
+                Text((split.name as NSString).deletingPathExtension)
+                    .font(.editorial(13,weight:.bold))
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
                 Spacer()
-                Button { model.swapSplitSides() } label: { Image(systemName:"arrow.left.arrow.right") }.accessibilityIdentifier("swapSplit")
-                Button { model.closeSplit() } label: { Image(systemName:"xmark") }.accessibilityIdentifier("closeSplit")
-            }.padding(.horizontal,12).padding(.vertical,6).background(Color.wash)
+                Button { model.swapSplitSides() } label: {
+                    ACHandIcon(kind:.swap,size:15)
+                        .frame(width:28,height:26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                .accessibilityIdentifier("swapSplit")
+                Button { model.closeSplit() } label: {
+                    Image(systemName:"xmark")
+                        .font(.system(size:11,weight:.bold))
+                        .foregroundStyle(Color.ink.opacity(0.75))
+                        .frame(width:26,height:26)
+                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.28),lineWidth:1))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                .accessibilityIdentifier("closeSplit")
+            }
+            .padding(.horizontal,12)
+            .padding(.vertical,6)
+            .background(Color.rail)
+            .overlay(alignment:.bottom) {
+                Rectangle().fill(Color.ink.opacity(0.24)).frame(height:1)
+            }
             DocumentKernel.shared.splitView(for: split, model: model)
         }
     }
