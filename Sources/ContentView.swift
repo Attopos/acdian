@@ -2009,15 +2009,9 @@ struct OutlineSidebarOverlay: View {
                 .allowsHitTesting(false)
                 .transition(.opacity)
                 OutlineSidebarPanel(model:model,chrome:model.chrome,title:title,hovered:$hovered)
-                    .frame(width:ACLayout.drawerWidth)
+                    .frame(width:ACLayout.drawerWidth + 12)
                     .frame(maxHeight:.infinity)
                     .background(PaperSurface())
-                    .overlay(alignment:.leading) {
-                        HStack(spacing:5) {
-                            Rectangle().fill(Color.ink).frame(width:2)
-                            ACPerforation(axis:.vertical,color:Color.ink,opacity:0.32)
-                        }
-                    }
                     .shadow(color:.black.opacity(0.18),radius:20,x:-8,y:0)
                     .contentShape(Rectangle())
                     .onHover { inside in
@@ -2122,7 +2116,7 @@ private struct OutlineSidebarPanel: View {
                 }
                 Rectangle().fill(Color.acPink).frame(height:2.5)
             }
-            .padding(.leading,14)
+            .padding(.leading,22)
             .padding(.trailing,14)
             .padding(.top,16)
             .padding(.bottom,10)
@@ -2153,15 +2147,19 @@ private struct OutlineSidebarPanel: View {
                                 Spacer(minLength:4)
                             }
                             .padding(.leading,10 + CGFloat(max(0,row.level - 2)) * 11)
-                            .padding(.trailing,10)
+                            .padding(.trailing,active ? 16 : 10)
                             .padding(.vertical,7.5)
                             .frame(maxWidth:.infinity,alignment:.leading)
                             .background {
                                 if active {
-                                    ZStack {
-                                        Color.acPink
-                                        ACWornInkOverlay(seed:0x8831A9E1,opacity:0.10)
-                                    }
+                                    ACTornPaperBackground(
+                                        fill:Color.acPink,
+                                        seed:UInt32(0x8831A9E1 &+ max(0,row.index + 2) * 3571),
+                                        tearRight:true,
+                                        tearLeft:false,
+                                        showDeckleFiber:true
+                                    )
+                                    .padding(.vertical,1.5)
                                 } else if isHover {
                                     Color.ink
                                 }
@@ -2177,25 +2175,66 @@ private struct OutlineSidebarPanel: View {
                         .onHover { hovered = $0 ? row.index : (hovered == row.index ? nil : hovered) }
                     }
                 }
-                .padding(.leading,14)
+                .padding(.leading,22)
                 .padding(.trailing,14)
                 .padding(.bottom,18)
             }
             HStack {
                 ACCropMark(size:8,opacity:0.50)
                 Spacer()
-                Text("FLAP // R · ⌘⇧L")
+                Text("VERNIER // R · ⌘⇧L")
                     .font(ACFont.tech(9.5,weight:.medium))
                     .tracking(0.8)
                     .foregroundStyle(Color.ink.opacity(0.42))
             }
-            .padding(.leading,16)
+            .padding(.leading,22)
             .padding(.trailing,14)
             .padding(.vertical,10)
             .overlay(alignment:.top) {
-                Rectangle().fill(Color.ink.opacity(0.22)).frame(height:1).padding(.leading,14).padding(.trailing,14)
+                Rectangle().fill(Color.ink.opacity(0.22)).frame(height:1).padding(.leading,22).padding(.trailing,14)
             }
         }
+        .overlay(alignment:.leading) {
+            OutlineVernierRuler(activeIndex:chrome.activeHeading,totalRows:rows.count)
+        }
+    }
+}
+
+private struct OutlineVernierRuler: View {
+    let activeIndex: Int
+    let totalRows: Int
+
+    var body: some View {
+        let clamped = max(0,min(max(0,totalRows - 1),activeIndex + 1))
+        let frac = totalRows > 1 ? CGFloat(clamped) / CGFloat(totalRows - 1) : 0
+        HStack(spacing:0) {
+            Rectangle().fill(Color.ink).frame(width:2)
+            Canvas { ctx, size in
+                let step: CGFloat = 6
+                var y: CGFloat = 14
+                var idx = 0
+                while y < size.height - 14 {
+                    let major = idx % 5 == 0
+                    let len: CGFloat = major ? 9 : 4.5
+                    var p = Path()
+                    p.move(to:CGPoint(x:0,y:y))
+                    p.addLine(to:CGPoint(x:len,y:y))
+                    ctx.stroke(p,with:.color(Color.ink.opacity(major ? 0.48 : 0.22)),lineWidth:major ? 1.1 : 0.75)
+                    y += step
+                    idx += 1
+                }
+                let py = 86 + (size.height - 140) * frac
+                var tri = Path()
+                tri.move(to:CGPoint(x:2,y:py))
+                tri.addLine(to:CGPoint(x:11,y:py - 4.5))
+                tri.addLine(to:CGPoint(x:11,y:py + 4.5))
+                tri.closeSubpath()
+                ctx.fill(tri,with:.color(Color.acPink))
+            }
+            .frame(width:14)
+            .animation(ACMotion.overlay,value:clamped)
+        }
+        .allowsHitTesting(false)
     }
 }
 

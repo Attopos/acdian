@@ -49,6 +49,108 @@ struct ACChamferedShape: Shape {
     }
 }
 
+struct ACTornPaperShape: Shape {
+    var seed: UInt32 = 0x71A3C91F
+    var tearRight: Bool = true
+    var tearLeft: Bool = false
+    var tearHorizontal: Bool = true
+    var jagDepth: CGFloat = 5.5
+
+    func path(in rect: CGRect) -> Path {
+        guard rect.width > 4, rect.height > 4 else { return Path(rect) }
+        var s = seed == 0 ? 0x71A3C91F : seed
+        func nextUnit() -> CGFloat {
+            s = s &* 1664525 &+ 1013904223
+            return CGFloat((s >> 16) & 0xFFFF) / 65535.0
+        }
+        var p = Path()
+        let leftBase = rect.minX + (tearLeft ? jagDepth * 0.65 : 0)
+        let rightBase = rect.maxX - (tearRight ? jagDepth * 0.65 : 0)
+
+        p.move(to: CGPoint(x: leftBase, y: rect.minY))
+
+        if tearHorizontal {
+            let topSteps = max(6, Int(rect.width / 14))
+            for i in 1..<topSteps {
+                let x = leftBase + (rightBase - leftBase) * CGFloat(i) / CGFloat(topSteps)
+                let dy = (nextUnit() - 0.5) * 1.6
+                p.addLine(to: CGPoint(x: x, y: rect.minY + max(0, dy)))
+            }
+        }
+        p.addLine(to: CGPoint(x: rightBase, y: rect.minY))
+
+        if tearRight {
+            let steps = max(7, Int(rect.height / 3.8))
+            var drift: CGFloat = 0
+            for i in 1..<steps {
+                let t = CGFloat(i) / CGFloat(steps)
+                let y = rect.minY + rect.height * t
+                drift = drift * 0.45 + (nextUnit() - 0.45) * jagDepth
+                let micro = (nextUnit() - 0.5) * 2.4
+                let x = min(rect.maxX, max(rect.maxX - jagDepth * 1.45, rightBase + drift + micro))
+                p.addLine(to: CGPoint(x: x, y: y))
+            }
+            p.addLine(to: CGPoint(x: rightBase - nextUnit() * 2.2, y: rect.maxY))
+        } else {
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        }
+
+        if tearHorizontal {
+            let botSteps = max(6, Int(rect.width / 14))
+            for i in (1..<botSteps).reversed() {
+                let x = leftBase + (rightBase - leftBase) * CGFloat(i) / CGFloat(botSteps)
+                let dy = (nextUnit() - 0.5) * 1.8
+                p.addLine(to: CGPoint(x: x, y: rect.maxY - max(0, dy)))
+            }
+        }
+        p.addLine(to: CGPoint(x: leftBase, y: rect.maxY))
+
+        if tearLeft {
+            let steps = max(7, Int(rect.height / 3.8))
+            var drift: CGFloat = 0
+            for i in (1..<steps).reversed() {
+                let t = CGFloat(i) / CGFloat(steps)
+                let y = rect.minY + rect.height * t
+                drift = drift * 0.45 + (nextUnit() - 0.55) * jagDepth
+                let micro = (nextUnit() - 0.5) * 2.4
+                let x = max(rect.minX, min(rect.minX + jagDepth * 1.45, leftBase + drift + micro))
+                p.addLine(to: CGPoint(x: x, y: y))
+            }
+        }
+
+        p.closeSubpath()
+        return p
+    }
+}
+
+struct ACTornPaperBackground: View {
+    var fill: Color = .acPink
+    var seed: UInt32 = 0x71A3C91F
+    var tearRight: Bool = true
+    var tearLeft: Bool = false
+    var showDeckleFiber: Bool = true
+
+    var body: some View {
+        let fiber = Color(red: 0.961, green: 0.941, blue: 0.898)
+        let topShape = ACTornPaperShape(seed: seed, tearRight: tearRight, tearLeft: tearLeft, jagDepth: 5.5)
+        let fiberShape = ACTornPaperShape(seed: seed ^ 0x5A17D309, tearRight: tearRight, tearLeft: tearLeft, jagDepth: 7.5)
+        ZStack {
+            if showDeckleFiber {
+                fiberShape
+                    .fill(fiber)
+                    .padding(.trailing, tearRight ? -2.5 : 0)
+                    .padding(.leading, tearLeft ? -2.5 : 0)
+                    .padding(.vertical, -0.8)
+            }
+            topShape
+                .fill(fill)
+            ACWornInkOverlay(seed: seed ^ 0x11F09A23, opacity: 0.13)
+                .clipShape(topShape)
+        }
+        .shadow(color: .black.opacity(0.22), radius: 3.5, x: 1.5, y: 2.5)
+    }
+}
+
 struct ACDoubleRule: View {
     var color: Color = .ink
     var body: some View {
