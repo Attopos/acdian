@@ -522,10 +522,7 @@ struct EPUBHighlightRow: View {
                 }
             }
 
-            Text(Self.formatDate(item.createdAt,localeID:localeIdentifier))
-                .font(.system(size:11))
-                .foregroundStyle(isDark ? Color(white:0.55) : Color(red:0.48,green:0.43,blue:0.37))
-                .lineLimit(1)
+            ACDateStamp(text:Self.formatDate(item.createdAt,localeID:localeIdentifier),accent:false,compact:true,onDarkSurface:isDark)
         }
         .padding(.vertical,13)
         .contentShape(Rectangle())

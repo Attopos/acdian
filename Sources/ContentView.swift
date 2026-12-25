@@ -690,8 +690,13 @@ struct TabStrip: View {
                 .help("ACdian")
                 .padding(.trailing,10)
                 BookLibraryNavButton()
-                    .padding(.trailing,10)
-                ACCropMark(size:8,opacity:0.45)
+                    .frame(maxHeight:.infinity,alignment:.bottom)
+                    .padding(.trailing,8)
+                Rectangle()
+                    .fill(Color.ink.opacity(0.22))
+                    .frame(width:1,height:16)
+                    .padding(.bottom,11)
+                    .frame(maxHeight:.infinity,alignment:.bottom)
                     .padding(.trailing,10)
                 HStack(alignment:.bottom,spacing:0) {
                     ForEach(Array(model.tabs.enumerated()),id:\.element.id) { i, tab in
@@ -716,7 +721,7 @@ struct TabStrip: View {
         .background {
             ZStack(alignment:.bottom) {
                 Color.rail.opacity(0.68)
-                Rectangle().fill(Color.ink.opacity(0.88)).frame(height:1.5)
+                Rectangle().fill(Color.ink.opacity(0.32)).frame(height:1)
             }
         }
         .contentShape(Rectangle())
@@ -744,19 +749,6 @@ struct TabButton: View {
             .help(tab.path ?? "")
     }
 }
-private struct DieCutTabBorder: Shape {
-    var slant: CGFloat = 7
-    func path(in rect: CGRect) -> Path {
-        let s = min(slant, rect.width * 0.16)
-        let inset: CGFloat = 0.75
-        var p = Path()
-        p.move(to: CGPoint(x: rect.minX + inset, y: rect.maxY))
-        p.addLine(to: CGPoint(x: rect.minX + s + inset, y: rect.minY + inset))
-        p.addLine(to: CGPoint(x: rect.maxX - s - inset, y: rect.minY + inset))
-        p.addLine(to: CGPoint(x: rect.maxX - inset, y: rect.maxY))
-        return p
-    }
-}
 struct ChromeTab: View {
     static let height: CGFloat = 34
     static let flare: CGFloat = 0
@@ -777,23 +769,22 @@ struct ChromeTab: View {
     @State private var closeHovering = false
     var body: some View {
         let showClose = active || hovering
-        let knockedOut = hovering && !active
         HStack(spacing:7) {
             if active && !dimmed {
                 Rectangle()
                     .fill(accent)
-                    .frame(width:6,height:6)
-            } else if knockedOut {
-                Rectangle()
-                    .fill(accent)
                     .frame(width:5,height:5)
+            } else if hovering {
+                Rectangle()
+                    .fill(accent.opacity(0.75))
+                    .frame(width:4.5,height:4.5)
             } else {
                 Text("/")
                     .font(ACFont.tech(10,weight:.bold))
-                    .foregroundStyle(Color.ink.opacity(0.32))
+                    .foregroundStyle(Color.ink.opacity(0.30))
             }
             Text(title)
-                .font(.editorial(13,weight:active && !dimmed ? .semibold : .regular))
+                .font(.editorial(13.5,weight:active && !dimmed ? .bold : .medium))
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth:.infinity,alignment:.leading)
@@ -803,7 +794,7 @@ struct ChromeTab: View {
                         .font(.system(size:8.5,weight:.bold))
                         .frame(width:16,height:16)
                         .background(closeHovering ? accent : .clear)
-                        .foregroundStyle(closeHovering ? ACPalette.pureCarbon : (knockedOut ? Color.canvas.opacity(0.75) : Color.ink.opacity(0.55)))
+                        .foregroundStyle(closeHovering ? ACPalette.pureCarbon : Color.ink.opacity(0.55))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -811,34 +802,39 @@ struct ChromeTab: View {
                 .accessibilityLabel(closeLabel)
             }
         }
-        .foregroundStyle(knockedOut ? Color.canvas : (active && !dimmed ? Color.ink : Color.ink.opacity(0.62)))
-        .padding(.horizontal,active ? 14 : 12)
-        .padding(.top,active ? 2 : 0)
+        .foregroundStyle(active && !dimmed ? Color.ink : (hovering ? Color.ink : Color.ink.opacity(0.58)))
+        .padding(.horizontal,12)
+        .padding(.bottom,4)
         .frame(width:width,height:Self.height)
         .background {
             if active {
-                let tabShape = ACDieCutTabShape(slant:7)
-                ZStack {
-                    tabShape.fill(Color.canvas)
-                    VStack(spacing:0) {
-                        Rectangle()
-                            .fill(dimmed ? Color.ink.opacity(0.35) : accent)
-                            .frame(height:3.5)
-                            .padding(.top,1)
-                        Spacer(minLength:0)
+                ZStack(alignment:.top) {
+                    Color.canvas
+                    if !dimmed {
+                        ACCollageCutout(kind:.tape,height:10,shadow:false)
+                            .rotationEffect(.degrees(-2))
+                            .offset(y:-4)
+                            .allowsHitTesting(false)
                     }
-                    .clipShape(tabShape)
-                    DieCutTabBorder(slant:7)
-                        .stroke(Color.ink.opacity(0.88),style:StrokeStyle(lineWidth:1.5,lineJoin:.miter))
                 }
-            } else if knockedOut {
-                ZStack {
-                    Color.ink
-                    ACWornInkOverlay(seed:0x19C2A731,opacity:0.12)
+                .overlay(alignment:.leading) {
+                    Rectangle().fill(Color.ink.opacity(0.24)).frame(width:0.8)
                 }
-                .padding(.horizontal,2)
-                .padding(.top,3)
-                .padding(.bottom,4)
+                .overlay(alignment:.trailing) {
+                    Rectangle().fill(Color.ink.opacity(0.24)).frame(width:0.8)
+                }
+            }
+        }
+        .overlay(alignment:.bottom) {
+            if active && !dimmed {
+                ACBrushUnderlineView(height:6.5,animatedDraw:true,seed:UInt32(title.utf8.reduce(2166136261) { ($0 ^ UInt32($1)) &* 16777619 }))
+                    .padding(.horizontal,8)
+                    .padding(.bottom,1)
+            } else if hovering && !active {
+                ACBrushUnderlineView(height:5.5,animatedDraw:false)
+                    .padding(.horizontal,10)
+                    .padding(.bottom,2)
+                    .opacity(0.55)
             }
         }
         .overlay(alignment:.leading) {
@@ -1014,7 +1010,7 @@ struct TrashView: View {
 
             if model.trashEntries.isEmpty {
                 VStack(spacing:18) {
-                    ACSpotIllustration(kind:.archiveCrane,height:108)
+                    ACCollageCutout(kind:.crumpled,height:118,animateEntry:true)
                     HStack(spacing:8) {
                         ACWildCrossMark(color:Color.ink.opacity(0.45),seed:0x22B1E704,lineWidth:1.3)
                             .frame(width:12,height:12)
@@ -1067,7 +1063,7 @@ private struct TrashIndexRow: View {
                     .font(.editorial(15.5,weight:.semibold))
                     .foregroundStyle(Color.ink)
                     .lineLimit(1)
-                Text("\(entry.originalRelativePath)  ·  \(model.language.modifiedDate(entry.deletedAt))  ·  \(model.language.remainingTrashDays(model.trashDaysRemaining(entry)))")
+                Text("\(entry.originalRelativePath)  ·  \(model.language.remainingTrashDays(model.trashDaysRemaining(entry)))")
                     .font(ACFont.tech(10.5,weight:.regular))
                     .foregroundStyle(Color.ink.opacity(0.55))
                     .lineLimit(1)
@@ -1075,6 +1071,8 @@ private struct TrashIndexRow: View {
             }
 
             Spacer(minLength:12)
+
+            ACDateStamp(text:model.language.modifiedDate(entry.deletedAt),accent:false,compact:true)
 
             Button { model.restoreFromTrash(entry) } label: {
                 Text(model.localized("恢复"))
@@ -1934,28 +1932,18 @@ struct SettingsSegments<Option: Identifiable & Equatable>: View {
     }
 }
 
-private struct FrenchFoldFlapModifier: ViewModifier {
-    let angle: Double
-    let offsetX: CGFloat
-    let opacity: Double
-    func body(content: Content) -> some View {
-        content
-            .rotation3DEffect(.degrees(angle), axis: (x: 0, y: 1, z: 0), anchor: .trailing, perspective: 0.42)
-            .offset(x: offsetX)
-            .opacity(opacity)
-    }
-}
-
 struct OutlineSidebarOverlay: View {
     @ObservedObject var model: AppModel
     @Environment(\.colorScheme) private var colorScheme
     let title: String
     let height: CGFloat
     @State private var open = false
+    @State private var backFlapOpen = false
     @State private var hoverEdge = false
     @State private var hoverPanel = false
     @State private var hovered: Int?
     @State private var closeTask: DispatchWorkItem?
+    @State private var flapOpenWork: DispatchWorkItem?
 
     var body: some View {
         ZStack(alignment:.trailing) {
@@ -1998,7 +1986,9 @@ struct OutlineSidebarOverlay: View {
                     ACTornVerticalEdgeView(flippedHorizontal:true,invertedY:true,castShadow:true)
                         .frame(width:56)
                         .opacity(0.60)
-                        .offset(x:-6)
+                        .offset(x:backFlapOpen ? -7 : 0)
+                        .rotationEffect(.degrees(backFlapOpen ? -0.6 : 0),anchor:.trailing)
+                        .animation(.spring(response:0.48,dampingFraction:0.76),value:backFlapOpen)
                         .ignoresSafeArea()
 
                     ZStack(alignment:.leading) {
@@ -2029,18 +2019,33 @@ struct OutlineSidebarOverlay: View {
                 }
                 .transition(.asymmetric(
                     insertion:.modifier(
-                        active:FrenchFoldFlapModifier(angle:-14,offsetX:28,opacity:0),
-                        identity:FrenchFoldFlapModifier(angle:0,offsetX:0,opacity:1)
+                        active:ACPaperGatefoldModifier(progress:0,edge:.trailing,tornMargin:44),
+                        identity:ACPaperGatefoldModifier(progress:1,edge:.trailing,tornMargin:44)
                     ),
                     removal:.modifier(
-                        active:FrenchFoldFlapModifier(angle:-12,offsetX:20,opacity:0),
-                        identity:FrenchFoldFlapModifier(angle:0,offsetX:0,opacity:1)
+                        active:ACPaperGatefoldModifier(progress:0,edge:.trailing,tornMargin:44),
+                        identity:ACPaperGatefoldModifier(progress:1,edge:.trailing,tornMargin:44)
                     )
                 ))
             }
         }
         .frame(maxHeight:.infinity,alignment:.trailing)
         .animation(ACPaperMotion.flapUnfold,value:open)
+        .onChange(of:open) { _, isOpen in
+            flapOpenWork?.cancel()
+            flapOpenWork = nil
+            if isOpen {
+                backFlapOpen = false
+                let work = DispatchWorkItem {
+                    guard open else { return }
+                    backFlapOpen = true
+                }
+                flapOpenWork = work
+                DispatchQueue.main.async(execute:work)
+            } else {
+                backFlapOpen = false
+            }
+        }
         .onChange(of:model.activeOverlay != nil || model.editingStickers) { _, blocked in
             if blocked && open {
                 closeImmediately()
@@ -2048,6 +2053,9 @@ struct OutlineSidebarOverlay: View {
         }
         .onDisappear {
             cancelClose()
+            flapOpenWork?.cancel()
+            flapOpenWork = nil
+            backFlapOpen = false
             open = false
             hoverEdge = false
             hoverPanel = false
@@ -2074,7 +2082,10 @@ struct OutlineSidebarOverlay: View {
         cancelClose()
         let task = DispatchWorkItem {
             guard !hoverEdge && !hoverPanel else { return }
+            flapOpenWork?.cancel()
+            flapOpenWork = nil
             withAnimation(ACPaperMotion.flapUnfold) {
+                backFlapOpen = false
                 open = false
                 hovered = nil
             }
@@ -2085,9 +2096,12 @@ struct OutlineSidebarOverlay: View {
 
     private func closeImmediately() {
         cancelClose()
+        flapOpenWork?.cancel()
+        flapOpenWork = nil
         hoverEdge = false
         hoverPanel = false
         withAnimation(ACPaperMotion.flapUnfold) {
+            backFlapOpen = false
             open = false
             hovered = nil
         }
@@ -2135,8 +2149,7 @@ private struct OutlineSidebarPanel: View {
                             ACWornInkOverlay(seed:0x42F911C7,opacity:0.12)
                         }
                     }
-                    ACWildScribbleUnderline(color:Color.acPink,seed:0x42F911C7,lineWidth:2.5)
-                        .frame(height:8)
+                    ACBrushUnderlineView(height:8,animatedDraw:true,seed:0x42F911C7)
                         .padding(.top,3)
                 }
                 ACCollageCutout(kind:.tape,height:16,shadow:false)
@@ -2183,14 +2196,18 @@ private struct OutlineSidebarPanel: View {
                                     ACTornPaperBackground(
                                         fill:Color.acPink,
                                         stripStyle:.pink,
-                                        seed:UInt32(0x8831A9E1 &+ max(0,row.index + 2) * 3571)
+                                        seed:UInt32(0x8831A9E1 &+ max(0,row.index + 2) * 3571),
+                                        tearRight:false,
+                                        tearLeft:true
                                     )
                                     .rotationEffect(.degrees(-0.8))
                                 } else if isHover {
                                     ACTornPaperBackground(
                                         fill:Color.ink,
                                         stripStyle:dark ? .light : .dark,
-                                        seed:UInt32(0x5519E3B7 &+ max(0,row.index + 2) * 2971)
+                                        seed:UInt32(0x5519E3B7 &+ max(0,row.index + 2) * 2971),
+                                        tearRight:false,
+                                        tearLeft:true
                                     )
                                 }
                             }

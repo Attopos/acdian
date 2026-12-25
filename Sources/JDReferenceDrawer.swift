@@ -219,6 +219,12 @@ struct JDReferenceDrawer: View {
                 }
                 Rectangle().fill(Color.acPink).frame(height:2.5)
             }
+            .overlay(alignment:.topTrailing) {
+                ACCollageCutout(kind:.paperclip,height:28,shadow:true)
+                    .rotationEffect(.degrees(8))
+                    .offset(x:-102,y:-11)
+                    .allowsHitTesting(false)
+            }
             .padding(.horizontal,14)
             .padding(.top,14)
             .padding(.bottom,items.count > 1 ? 8 : 10)

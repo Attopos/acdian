@@ -1679,16 +1679,21 @@ struct BookLibraryNavButton: View {
                     .fixedSize()
             }
             .fixedSize()
-            .padding(.horizontal,9)
-            .padding(.top,2)
-            .padding(.bottom,7)
+            .padding(.horizontal,10)
+            .padding(.bottom,4)
+            .frame(height:ChromeTab.height)
             .overlay(alignment:.bottom) {
-                ACWildScribbleUnderline(color:Color.acPink,seed:0x4E81B93D,lineWidth:2.2)
-                    .frame(height:6)
-                    .padding(.horizontal,6)
-                    .opacity(active ? 1 : (hovering ? 0.72 : 0))
+                if active {
+                    ACBrushUnderlineView(height:6.5,animatedDraw:true,seed:0x4E81B93D)
+                        .padding(.horizontal,6)
+                        .padding(.bottom,1)
+                } else if hovering {
+                    ACBrushUnderlineView(height:5.5,animatedDraw:false,seed:0x4E81B93D)
+                        .padding(.horizontal,6)
+                        .padding(.bottom,1)
+                        .opacity(0.62)
+                }
             }
-            .frame(height:34)
             .contentShape(Rectangle())
         }
         .buttonStyle(ACStampPressStyle(depth:1.2))

@@ -48,12 +48,13 @@ struct BacklinksDrawer: View {
             .padding(.bottom,10)
 
             if result.linked.isEmpty && result.unlinked.isEmpty {
-                VStack(spacing:10) {
-                    ACCropMark(size:11,opacity:0.48)
+                VStack(spacing:14) {
+                    ACCollageCutout(kind:.handsLink,height:74,animateEntry:true)
                     Text(model.localized("暂无其他页面链接到本页"))
                         .font(.editorial(12.5,weight:.regular))
-                        .foregroundStyle(Color.ink.opacity(0.48))
+                        .foregroundStyle(Color.ink.opacity(0.52))
                 }
+                .padding(.horizontal,16)
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
             } else {
                 BookScrollView(accent:Color.acPink,inset:12,trailing:3) {

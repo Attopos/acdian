@@ -31,7 +31,7 @@ struct SplitTabBar: View {
         .background {
             ZStack(alignment:.bottom) {
                 Color.rail.opacity(0.68)
-                Rectangle().fill(Color.ink.opacity(0.88)).frame(height:1.5)
+                Rectangle().fill(Color.ink.opacity(0.32)).frame(height:1)
             }
         }
         .contentShape(Rectangle()).clipped()

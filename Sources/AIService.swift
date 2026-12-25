@@ -632,7 +632,7 @@ struct AISummaryOverlay: View {
     var body: some View {
         let rawTitle = model.aiSummaryTitle?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
         let displayTitle = rawTitle.isEmpty ? model.localized("页面摘要") : rawTitle
-        PaletteOverlay(width:620,onClose:{ model.dismissAISummary() }) {
+        PaletteOverlay(width:620,showPaperclip:true,onClose:{ model.dismissAISummary() }) {
             HStack(alignment:.center,spacing:12) {
                 VStack(alignment:.leading,spacing:3) {
                     Text("AI // SUMMARY")
@@ -670,20 +670,21 @@ struct AISummaryOverlay: View {
             BookScrollView(accent:Color.acPink,inset:12,trailing:4) {
                 VStack(alignment:.leading,spacing:12) {
                     if model.aiSummaryLoading {
-                        HStack(spacing:10) {
-                            Spacer()
-                            ACCropMark(size:8,opacity:0.55)
-                            Image(systemName:"sparkles")
-                                .font(.system(size:17,weight:.semibold))
-                                .foregroundStyle(Color.acPink)
-                                .symbolEffect(.pulse)
-                            Text("SYNTHESIZING // AI")
-                                .font(ACFont.tech(11,weight:.bold))
-                                .tracking(1.2)
-                                .foregroundStyle(Color.ink.opacity(0.65))
-                            Spacer()
+                        VStack(spacing:14) {
+                            ACCollageCutout(kind:.bustAI,height:106,animateEntry:true)
+                            HStack(spacing:8) {
+                                Image(systemName:"sparkles")
+                                    .font(.system(size:14,weight:.semibold))
+                                    .foregroundStyle(Color.acPink)
+                                    .symbolEffect(.pulse)
+                                Text("SYNTHESIZING // AI")
+                                    .font(ACFont.tech(11,weight:.bold))
+                                    .tracking(1.2)
+                                    .foregroundStyle(Color.ink.opacity(0.65))
+                            }
                         }
-                        .padding(.vertical,28)
+                        .frame(maxWidth:.infinity)
+                        .padding(.vertical,24)
                     } else if let error = model.aiSummaryError {
                         Text(error)
                             .font(.system(size:13,weight:.medium))

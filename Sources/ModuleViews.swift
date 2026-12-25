@@ -1358,28 +1358,16 @@ struct VideoPane: NSViewRepresentable {
     static func dismantleNSView(_ view: AVPlayerView, coordinator: ()) { view.player?.pause(); view.player = nil }
 }
 
-private struct DrumRollModifier: ViewModifier {
-    let degrees: Double
-    let scale: CGFloat
-    let offsetX: CGFloat
-    let opacity: Double
-    func body(content: Content) -> some View {
-        content
-            .rotationEffect(.degrees(degrees),anchor:.leading)
-            .scaleEffect(scale,anchor:.leading)
-            .offset(x:offsetX)
-            .opacity(opacity)
-    }
-}
-
 struct ModuleDrawerOverlay: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.colorScheme) private var colorScheme
     @State private var open = false
+    @State private var backFlapOpen = false
     @State private var hoverEdge = false
     @State private var hoverPanel = false
     @State private var hoveredID: String?
     @State private var closeTask: DispatchWorkItem?
+    @State private var flapOpenWork: DispatchWorkItem?
     @State private var editingModule: ModuleEditorTarget?
 
     private func stableSeed(_ text: String) -> UInt32 {
@@ -1437,7 +1425,9 @@ struct ModuleDrawerOverlay: View {
                             ACTornVerticalEdgeView(flippedHorizontal:false,invertedY:true,castShadow:true)
                                 .frame(width:56)
                                 .opacity(0.60)
-                                .offset(x:6)
+                                .offset(x:backFlapOpen ? 7 : 0)
+                                .rotationEffect(.degrees(backFlapOpen ? 0.6 : 0),anchor:.leading)
+                                .animation(.spring(response:0.48,dampingFraction:0.76),value:backFlapOpen)
                                 .ignoresSafeArea()
 
                             ZStack(alignment:.trailing) {
@@ -1475,8 +1465,7 @@ struct ModuleDrawerOverlay: View {
                                                 ACWornInkOverlay(seed:0x37B4E219,opacity:0.13)
                                             }
                                         }
-                                        ACWildScribbleUnderline(color:Color.acPink,seed:0x37B4E219,lineWidth:2.6)
-                                            .frame(height:8)
+                                        ACBrushUnderlineView(height:8,animatedDraw:true,seed:0x37B4E219)
                                             .padding(.top,3)
                                     }
                                     ACCollageCutout(kind:.starburst,height:26,shadow:false)
@@ -1542,18 +1531,33 @@ struct ModuleDrawerOverlay: View {
                         }
                         .transition(.asymmetric(
                             insertion:.modifier(
-                                active:DrumRollModifier(degrees:-3.5,scale:0.96,offsetX:-34,opacity:0),
-                                identity:DrumRollModifier(degrees:0,scale:1,offsetX:0,opacity:1)
+                                active:ACPaperGatefoldModifier(progress:0,edge:.leading,tornMargin:44),
+                                identity:ACPaperGatefoldModifier(progress:1,edge:.leading,tornMargin:44)
                             ),
                             removal:.modifier(
-                                active:DrumRollModifier(degrees:-2.5,scale:0.97,offsetX:-24,opacity:0),
-                                identity:DrumRollModifier(degrees:0,scale:1,offsetX:0,opacity:1)
+                                active:ACPaperGatefoldModifier(progress:0,edge:.leading,tornMargin:44),
+                                identity:ACPaperGatefoldModifier(progress:1,edge:.leading,tornMargin:44)
                             )
                         ))
                     }
                 }
                 .frame(maxHeight:.infinity,alignment:.leading)
                 .animation(ACPaperMotion.flapUnfold,value:open)
+                .onChange(of:open) { _, isOpen in
+                    flapOpenWork?.cancel()
+                    flapOpenWork = nil
+                    if isOpen {
+                        backFlapOpen = false
+                        let work = DispatchWorkItem {
+                            guard open else { return }
+                            backFlapOpen = true
+                        }
+                        flapOpenWork = work
+                        DispatchQueue.main.async(execute:work)
+                    } else {
+                        backFlapOpen = false
+                    }
+                }
                 .onChange(of:model.activeOverlay != nil || model.editingStickers) { _, blocked in
                     if blocked && open {
                         closeImmediately()
@@ -1561,6 +1565,9 @@ struct ModuleDrawerOverlay: View {
                 }
                 .onDisappear {
                     cancelClose()
+                    flapOpenWork?.cancel()
+                    flapOpenWork = nil
+                    backFlapOpen = false
                     open = false
                     hoverEdge = false
                     hoverPanel = false
@@ -1592,7 +1599,10 @@ struct ModuleDrawerOverlay: View {
         cancelClose()
         let task = DispatchWorkItem {
             guard !hoverEdge && !hoverPanel else { return }
+            flapOpenWork?.cancel()
+            flapOpenWork = nil
             withAnimation(ACPaperMotion.flapUnfold) {
+                backFlapOpen = false
                 open = false
                 hoveredID = nil
             }
@@ -1603,9 +1613,12 @@ struct ModuleDrawerOverlay: View {
 
     private func closeImmediately() {
         cancelClose()
+        flapOpenWork?.cancel()
+        flapOpenWork = nil
         hoverEdge = false
         hoverPanel = false
         withAnimation(ACPaperMotion.flapUnfold) {
+            backFlapOpen = false
             open = false
             hoveredID = nil
         }

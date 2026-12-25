@@ -66,6 +66,11 @@ enum ACCollageKind: String {
     case tape = "collage-tape"
     case filmstrip = "collage-filmstrip"
     case handPoint = "collage-hand-point"
+    case paperclip = "collage-paperclip"
+    case handsLink = "collage-hands-link"
+    case bustAI = "collage-bust-ai"
+    case key = "collage-key"
+    case crumpled = "collage-crumpled"
 }
 
 enum ACTornStripStyle: String {
@@ -105,6 +110,16 @@ enum ACPrintAssets {
     static func tornVerticalEdge(dark: Bool) -> NSImage? {
         let name = dark ? "torn-edge-dark" : "torn-edge-light"
         return loadImage(name, ext: "png")
+    }
+
+    static func brushUnderline(dark: Bool) -> NSImage? {
+        let name = dark ? "brush-underline-dark" : "brush-underline-pink"
+        return loadImage(name, ext: "png")
+    }
+
+    static func stampRect(dark: Bool, accent: Bool) -> NSImage? {
+        let name = accent ? "stamp-rect-pink" : (dark ? "stamp-rect-dark" : "stamp-rect-light")
+        return loadImage(name, ext: "png", pointSize: NSSize(width: 105, height: 38.25))
     }
 
     private static func loadImage(_ name: String, ext: String, pointSize: NSSize? = nil) -> NSImage? {
@@ -148,6 +163,16 @@ enum ACPrintAssets {
         return loadImage(name, ext: "png", scale: 2)
     }
 
+    static func brushUnderline(dark: Bool) -> UIImage? {
+        let name = dark ? "brush-underline-dark" : "brush-underline-pink"
+        return loadImage(name, ext: "png", scale: 2)
+    }
+
+    static func stampRect(dark: Bool, accent: Bool) -> UIImage? {
+        let name = accent ? "stamp-rect-pink" : (dark ? "stamp-rect-dark" : "stamp-rect-light")
+        return loadImage(name, ext: "png", scale: 4)
+    }
+
     private static func loadImage(_ name: String, ext: String, scale: CGFloat? = nil) -> UIImage? {
         let key = "\(name).\(ext)"
         lock.lock()
@@ -175,27 +200,278 @@ struct ACCollageCutout: View {
     let kind: ACCollageKind
     var height: CGFloat = 104
     var shadow: Bool = true
+    var animateEntry: Bool = false
+    @State private var settled = false
 
     var body: some View {
-        #if os(macOS)
-        if let img = ACPrintAssets.collageImage(kind) {
-            Image(nsImage: img)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(height: height)
-                .shadow(color: shadow ? .black.opacity(0.28) : .clear, radius: shadow ? 5 : 0, x: 2, y: 4)
+        let s: CGFloat = (!animateEntry || settled) ? 1 : 0.92
+        let rot: Double = (!animateEntry || settled) ? 0 : -3.5
+        let op: Double = (!animateEntry || settled) ? 1 : 0
+        Group {
+            #if os(macOS)
+            if let img = ACPrintAssets.collageImage(kind) {
+                Image(nsImage: img)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(height: height)
+                    .shadow(color: shadow ? .black.opacity(0.28) : .clear, radius: shadow ? 5 : 0, x: 2, y: 4)
+            }
+            #else
+            if let img = ACPrintAssets.collageImage(kind) {
+                Image(uiImage: img)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(height: height)
+                    .shadow(color: shadow ? .black.opacity(0.24) : .clear, radius: shadow ? 4 : 0, x: 1.5, y: 3)
+            }
+            #endif
         }
-        #else
-        if let img = ACPrintAssets.collageImage(kind) {
-            Image(uiImage: img)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(height: height)
-                .shadow(color: shadow ? .black.opacity(0.24) : .clear, radius: shadow ? 4 : 0, x: 1.5, y: 3)
+        .scaleEffect(s)
+        .rotationEffect(.degrees(rot))
+        .opacity(op)
+        .onAppear {
+            guard animateEntry, !settled else { return }
+            withAnimation(ACPaperMotion.sheetTurn) { settled = true }
         }
-        #endif
+    }
+}
+
+struct ACBrushUnderlineView: View {
+    var height: CGFloat = 8
+    var animatedDraw: Bool = false
+    var seed: UInt32 = 0x4E81B93D
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var progress: CGFloat = 0
+
+    var body: some View {
+        let dark = colorScheme == .dark
+        let shown = animatedDraw ? progress : 1
+        Group {
+            #if os(macOS)
+            if let img = ACPrintAssets.brushUnderline(dark: dark) {
+                Image(nsImage: img)
+                    .resizable()
+                    .interpolation(.high)
+            } else {
+                ACWildScribbleUnderline(color: Color.acPink, seed: seed, lineWidth: 2.2)
+            }
+            #else
+            if let img = ACPrintAssets.brushUnderline(dark: dark) {
+                Image(uiImage: img)
+                    .resizable()
+                    .interpolation(.high)
+            } else {
+                ACWildScribbleUnderline(color: Color.acPink, seed: seed, lineWidth: 2.2)
+            }
+            #endif
+        }
+        .frame(height: height)
+        .mask(alignment: .leading) {
+            GeometryReader { geo in
+                Rectangle()
+                    .frame(width: max(0, geo.size.width * shown))
+            }
+        }
+        .onAppear {
+            guard animatedDraw else { return }
+            progress = 0
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                progress = 1
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+struct ACDateStamp: View {
+    let text: String
+    var accent: Bool = true
+    var compact: Bool = false
+    var animatePress: Bool = false
+    var onDarkSurface: Bool? = nil
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var pressed = false
+
+    private var tilt: Double {
+        var h: UInt32 = 2166136261
+        for byte in text.utf8 {
+            h ^= UInt32(byte)
+            h = h &* 16777619
+        }
+        let angles: [Double] = [-2.4, -1.6, 1.4, -2.0, 1.8, -1.2]
+        return angles[Int(h % UInt32(angles.count))]
+    }
+
+    var body: some View {
+        let dark = onDarkSurface ?? (colorScheme == .dark)
+        let magenta = dark ? ACPalette.magentaDark : ACPalette.magentaLight
+        let inkColor: Color = accent
+            ? Color(red: magenta.0, green: magenta.1, blue: magenta.2)
+            : (dark ? ACPalette.rawCotton.opacity(0.84) : ACPalette.pureCarbon.opacity(0.78))
+        let caps = EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6)
+        Text(text.uppercased())
+            .font(ACFont.tech(compact ? 8.5 : 9.5, weight: .bold))
+            .tracking(0.9)
+            .foregroundStyle(inkColor)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, compact ? 9 : 11)
+            .padding(.vertical, compact ? 5 : 6)
+            .background {
+                #if os(macOS)
+                if let img = ACPrintAssets.stampRect(dark: dark, accent: accent) {
+                    Image(nsImage: img)
+                        .resizable(capInsets: caps, resizingMode: .stretch)
+                        .interpolation(.high)
+                        .opacity(accent ? (dark ? 0.94 : 0.88) : 0.76)
+                } else {
+                    Rectangle().strokeBorder(inkColor.opacity(0.72), lineWidth: 1.1)
+                }
+                #else
+                if let img = ACPrintAssets.stampRect(dark: dark, accent: accent) {
+                    Image(uiImage: img)
+                        .resizable(capInsets: caps, resizingMode: .stretch)
+                        .interpolation(.high)
+                        .opacity(accent ? (dark ? 0.94 : 0.88) : 0.76)
+                } else {
+                    Rectangle().strokeBorder(inkColor.opacity(0.72), lineWidth: 1.1)
+                }
+                #endif
+            }
+            .rotationEffect(.degrees(tilt))
+            .scaleEffect(!animatePress || pressed ? 1 : 1.18)
+            .opacity(!animatePress || pressed ? 1 : 0)
+            .onAppear {
+                guard animatePress, !pressed else { return }
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.64)) {
+                    pressed = true
+                }
+            }
+    }
+}
+
+struct ACPaperTearClipShape: Shape {
+    var progress: CGFloat
+    var seed: UInt32
+    var fromTrailing: Bool = false
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let padded = rect.insetBy(dx: -24, dy: -24)
+        if progress >= 0.995 { return Path(padded) }
+        if progress <= 0.001 { return Path() }
+        var s = seed == 0 ? 0x6A29F1B3 : seed
+        func unit() -> CGFloat {
+            s = s &* 1664525 &+ 1013904223
+            return CGFloat((s >> 16) & 0xFFFF) / 65535.0
+        }
+        let span = padded.width
+        let slant: CGFloat = 10
+        let teeth = 7
+        var p = Path()
+        if fromTrailing {
+            let leadX = padded.maxX - span * progress
+            p.move(to: CGPoint(x: padded.maxX, y: padded.minY))
+            p.addLine(to: CGPoint(x: leadX - slant * 0.5, y: padded.minY))
+            for i in 1..<teeth {
+                let t = CGFloat(i) / CGFloat(teeth)
+                let y = padded.minY + padded.height * t
+                let jag = (unit() - 0.5) * 11.0
+                let x = leadX - (0.5 - t) * slant + jag
+                p.addLine(to: CGPoint(x: x, y: y))
+            }
+            p.addLine(to: CGPoint(x: leadX + slant * 0.5, y: padded.maxY))
+            p.addLine(to: CGPoint(x: padded.maxX, y: padded.maxY))
+        } else {
+            let leadX = padded.minX + span * progress
+            p.move(to: CGPoint(x: padded.minX, y: padded.minY))
+            p.addLine(to: CGPoint(x: leadX + slant * 0.5, y: padded.minY))
+            for i in 1..<teeth {
+                let t = CGFloat(i) / CGFloat(teeth)
+                let y = padded.minY + padded.height * t
+                let jag = (unit() - 0.5) * 11.0
+                let x = leadX + (0.5 - t) * slant + jag
+                p.addLine(to: CGPoint(x: x, y: y))
+            }
+            p.addLine(to: CGPoint(x: leadX - slant * 0.5, y: padded.maxY))
+            p.addLine(to: CGPoint(x: padded.minX, y: padded.maxY))
+        }
+        p.closeSubpath()
+        return p
+    }
+}
+
+struct ACPaperTearFlashModifier: ViewModifier, Animatable {
+    var progress: CGFloat
+    var fromTrailing: Bool
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let p = max(0, min(1, progress))
+        let intensity = (p > 0.03 && p < 0.95) ? sin(Double(p) * .pi) * 0.82 : 0
+        content.overlay {
+            if intensity > 0.01 {
+                GeometryReader { geo in
+                    let x = fromTrailing ? geo.size.width * (1 - p) : geo.size.width * p
+                    Rectangle()
+                        .fill(Color.white.opacity(intensity))
+                        .frame(width: 4.5, height: geo.size.height + 10)
+                        .rotationEffect(.degrees(fromTrailing ? -8 : 8))
+                        .offset(x: x - 2.25, y: -5)
+                }
+                .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+struct ACPaperGatefoldModifier: ViewModifier, Animatable {
+    var progress: CGFloat
+    let edge: HorizontalEdge
+    var tornMargin: CGFloat = 0
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let p = max(0, min(1, progress))
+        let angle = Double(1 - p) * (edge == .leading ? 68.0 : -68.0)
+        let anchor: UnitPoint = edge == .leading ? .leading : .trailing
+        let slideX = (1 - p) * (edge == .leading ? -22 : 22)
+        let creaseDarkness = Double(1 - p) * 0.42
+        content
+            .overlay {
+                if creaseDarkness > 0.005 {
+                    LinearGradient(
+                        stops: [
+                            .init(color: Color.black.opacity(creaseDarkness), location: 0),
+                            .init(color: Color.black.opacity(creaseDarkness * 0.35), location: 0.48),
+                            .init(color: .clear, location: 1)
+                        ],
+                        startPoint: edge == .leading ? .leading : .trailing,
+                        endPoint: edge == .leading ? .trailing : .leading
+                    )
+                    .padding(edge == .leading ? .trailing : .leading, tornMargin)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                }
+            }
+            .scaleEffect(x: 0.88 + 0.12 * p, y: 0.985 + 0.015 * p, anchor: anchor)
+            .rotation3DEffect(.degrees(angle), axis: (x: 0, y: 1, z: 0), anchor: anchor, perspective: 0.30)
+            .offset(x: slideX)
+            .opacity(min(1, Double(p) * 2.4))
     }
 }
 
@@ -296,20 +572,6 @@ struct ACBookmarkRibbonShape: Shape {
         p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
         p.addLine(to: CGPoint(x: rect.midX, y: rect.maxY - d))
         p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-        p.closeSubpath()
-        return p
-    }
-}
-
-struct ACDieCutTabShape: Shape {
-    var slant: CGFloat = 9
-    func path(in rect: CGRect) -> Path {
-        let s = min(slant, rect.width * 0.16)
-        var p = Path()
-        p.move(to: CGPoint(x: rect.minX, y: rect.maxY))
-        p.addLine(to: CGPoint(x: rect.minX + s, y: rect.minY))
-        p.addLine(to: CGPoint(x: rect.maxX - s, y: rect.minY))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
         p.closeSubpath()
         return p
     }
@@ -458,7 +720,9 @@ struct ACTornPaperBackground: View {
     var seed: UInt32 = 0x71A3C91F
     var tearRight: Bool = true
     var tearLeft: Bool = false
+    var animatedTear: Bool = true
     @Environment(\.colorScheme) private var colorScheme
+    @State private var tearProgress: CGFloat = 0
 
     private var resolvedStyle: ACTornStripStyle {
         if let stripStyle { return stripStyle }
@@ -470,6 +734,9 @@ struct ACTornPaperBackground: View {
         let flipX: CGFloat = (seed & 1) == 0 ? 1 : -1
         let flipY: CGFloat = (seed & 2) == 0 ? 1 : -1
         let caps = EdgeInsets(top: 0, leading: 22, bottom: 0, trailing: 22)
+        let p: CGFloat = animatedTear ? tearProgress : 1
+        let fromTrailing = tearLeft && !tearRight
+        let peelAnchor: UnitPoint = fromTrailing ? .trailing : .leading
         Group {
             #if os(macOS)
             if let img = ACPrintAssets.tornStrip(resolvedStyle) {
@@ -495,7 +762,18 @@ struct ACTornPaperBackground: View {
             }
             #endif
         }
+        .modifier(ACPaperTearFlashModifier(progress: p, fromTrailing: fromTrailing))
+        .clipShape(ACPaperTearClipShape(progress: p, seed: seed, fromTrailing: fromTrailing))
+        .rotation3DEffect(.degrees(Double(1 - p) * (fromTrailing ? 13.0 : -13.0)), axis: (x: 0, y: 1, z: 0), anchor: peelAnchor, perspective: 0.38)
+        .scaleEffect(1 + (1 - p) * 0.03, anchor: peelAnchor)
         .shadow(color: .black.opacity(colorScheme == .dark ? 0.52 : 0.24), radius: 5, x: 1.5, y: 3)
+        .onAppear {
+            guard animatedTear else { return }
+            tearProgress = 0
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                tearProgress = 1
+            }
+        }
     }
 
     private var fallbackShape: some View {
@@ -916,204 +1194,3 @@ struct ACHandEmptyPageView: View {
         .animation(ACPaperMotion.ticketTug, value: hovered)
     }
 }
-
-#if os(macOS)
-struct ACReadingRibbonView: NSViewRepresentable {
-    let scrollTracker: PageScrollTracker
-    let onTap: () -> Void
-
-    func makeNSView(context: Context) -> RibbonHostView {
-        let view = RibbonHostView()
-        view.configure(tracker: scrollTracker, onTap: onTap)
-        return view
-    }
-
-    func updateNSView(_ nsView: RibbonHostView, context: Context) {
-        nsView.configure(tracker: scrollTracker, onTap: onTap)
-    }
-
-    static func dismantleNSView(_ nsView: RibbonHostView, coordinator: ()) {
-        nsView.detach()
-    }
-
-    final class RibbonHostView: NSView {
-        private weak var tracker: PageScrollTracker?
-        private var listenerID: UUID?
-        private var onTap: () -> Void = {}
-        private var hovering = false
-        private var fraction: CGFloat = 0
-        private var currentHeight: CGFloat = 46
-        private var trackingHeight: CGFloat = 0
-        private var trackingArea: NSTrackingArea?
-        private let ribbonLayer = CAShapeLayer()
-        private let weaveLayer = CAShapeLayer()
-
-        override var isFlipped: Bool { true }
-
-        override init(frame frameRect: NSRect) {
-            super.init(frame: frameRect)
-            wantsLayer = true
-            layer?.masksToBounds = false
-            ribbonLayer.shadowColor = NSColor.black.cgColor
-            ribbonLayer.shadowOpacity = 0.24
-            ribbonLayer.shadowRadius = 4
-            ribbonLayer.shadowOffset = CGSize(width: 1.5, height: 2.5)
-            layer?.addSublayer(ribbonLayer)
-            weaveLayer.fillColor = nil
-            weaveLayer.lineWidth = 0.9
-            weaveLayer.lineDashPattern = [2.5, 2.5]
-            ribbonLayer.addSublayer(weaveLayer)
-        }
-
-        required init?(coder: NSCoder) { nil }
-
-        deinit {
-            if let id = listenerID, let t = tracker {
-                Task { @MainActor in t.removeListener(id) }
-            }
-        }
-
-        func detach() {
-            if hovering {
-                NSCursor.pop()
-                hovering = false
-            }
-            if let id = listenerID {
-                tracker?.removeListener(id)
-                listenerID = nil
-            }
-            tracker = nil
-        }
-
-        override func viewWillMove(toWindow newWindow: NSWindow?) {
-            super.viewWillMove(toWindow: newWindow)
-            if newWindow == nil && hovering {
-                NSCursor.pop()
-                hovering = false
-            }
-        }
-
-        func configure(tracker: PageScrollTracker, onTap: @escaping () -> Void) {
-            self.onTap = onTap
-            if self.tracker !== tracker {
-                detach()
-                self.tracker = tracker
-                listenerID = tracker.addListener { [weak self] top, contentH in
-                    self?.updateScroll(top: top, contentHeight: contentH)
-                }
-                updateScroll(top: tracker.top, contentHeight: tracker.contentHeight)
-            }
-            redraw(animated: false)
-        }
-
-        override func viewDidChangeEffectiveAppearance() {
-            super.viewDidChangeEffectiveAppearance()
-            redraw(animated: false)
-        }
-
-        override func hitTest(_ point: NSPoint) -> NSView? {
-            if NSApp.currentEvent?.type == .scrollWheel { return nil }
-            let local = convert(point, from: superview)
-            return CGRect(x: 0, y: 0, width: 19, height: currentHeight).contains(local) ? self : nil
-        }
-
-        override func updateTrackingAreas() {
-            super.updateTrackingAreas()
-            if let trackingArea { removeTrackingArea(trackingArea) }
-            trackingHeight = currentHeight
-            let rect = NSRect(x: 0, y: 0, width: 19, height: currentHeight)
-            let area = NSTrackingArea(rect: rect, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil)
-            addTrackingArea(area)
-            trackingArea = area
-        }
-
-        override func mouseEntered(with event: NSEvent) {
-            if !hovering {
-                hovering = true
-                NSCursor.pointingHand.push()
-            }
-            redraw(animated: true)
-        }
-
-        override func mouseExited(with event: NSEvent) {
-            if hovering {
-                NSCursor.pop()
-                hovering = false
-            }
-            redraw(animated: true)
-        }
-
-        override func mouseDown(with event: NSEvent) {
-            onTap()
-        }
-
-        private func updateScroll(top: CGFloat, contentHeight: CGFloat) {
-            let maxScroll = max(1, contentHeight - max(420, window?.contentView?.bounds.height ?? 720))
-            let nextFrac = min(1, max(0, top / maxScroll))
-            guard abs(nextFrac - fraction) > 0.004 else { return }
-            fraction = nextFrac
-            redraw(animated: false)
-        }
-
-        private func redraw(animated: Bool) {
-            let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let w: CGFloat = 15
-            let h: CGFloat = 46 + fraction * 108 + (hovering ? 10 : 0)
-            currentHeight = h
-            if abs(currentHeight - trackingHeight) > 1 {
-                updateTrackingAreas()
-            }
-            let notch: CGFloat = 9
-            let path = CGMutablePath()
-            path.move(to: CGPoint(x: 2, y: 0))
-            path.addLine(to: CGPoint(x: 2 + w, y: 0))
-            path.addLine(to: CGPoint(x: 2 + w, y: h))
-            path.addLine(to: CGPoint(x: 2 + w / 2, y: h - notch))
-            path.addLine(to: CGPoint(x: 2, y: h))
-            path.closeSubpath()
-
-            let stitch = CGMutablePath()
-            stitch.move(to: CGPoint(x: 2 + w / 2, y: 4))
-            stitch.addLine(to: CGPoint(x: 2 + w / 2, y: h - notch - 5))
-
-            let fillNS = dark
-                ? NSColor(red: ACPalette.magentaDark.0, green: ACPalette.magentaDark.1, blue: ACPalette.magentaDark.2, alpha: 1)
-                : NSColor(red: ACPalette.magentaLight.0, green: ACPalette.magentaLight.1, blue: ACPalette.magentaLight.2, alpha: 1)
-            let inkNS = NSColor(red: 0.067, green: 0.063, blue: 0.063, alpha: 1)
-
-            if animated {
-                let timing = CAMediaTimingFunction(name: .easeInEaseOut)
-                if let prevRibbon = ribbonLayer.presentation()?.path ?? ribbonLayer.path {
-                    let anim = CABasicAnimation(keyPath: "path")
-                    anim.fromValue = prevRibbon
-                    anim.toValue = path
-                    anim.duration = 0.20
-                    anim.timingFunction = timing
-                    ribbonLayer.add(anim, forKey: "ribbonPath")
-                }
-                if let prevWeave = weaveLayer.presentation()?.path ?? weaveLayer.path {
-                    let anim = CABasicAnimation(keyPath: "path")
-                    anim.fromValue = prevWeave
-                    anim.toValue = stitch
-                    anim.duration = 0.20
-                    anim.timingFunction = timing
-                    weaveLayer.add(anim, forKey: "weavePath")
-                }
-            } else {
-                ribbonLayer.removeAnimation(forKey: "ribbonPath")
-                weaveLayer.removeAnimation(forKey: "weavePath")
-            }
-
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            ribbonLayer.path = path
-            ribbonLayer.fillColor = fillNS.cgColor
-            ribbonLayer.strokeColor = inkNS.cgColor
-            ribbonLayer.lineWidth = 1.2
-            weaveLayer.path = stitch
-            weaveLayer.strokeColor = inkNS.withAlphaComponent(0.32).cgColor
-            CATransaction.commit()
-        }
-    }
-}
-#endif

@@ -114,6 +114,7 @@ enum BlindBoxPicker {
 
 struct BlindBoxCardView: View {
     @ObservedObject var model: AppModel
+    @Environment(\.colorScheme) private var colorScheme
     let onOpen: (VaultEntry) -> Void
     let onClose: () -> Void
 
@@ -170,11 +171,8 @@ struct BlindBoxCardView: View {
                         }
                         Spacer(minLength:4)
                         if let card {
-                            Text(card.ageLabel)
-                                .font(ACFont.tech(10,weight:.medium))
-                                .foregroundStyle(Color.canvas.opacity(0.68))
-                                .lineLimit(1)
-                                .fixedSize()
+                            ACDateStamp(text:card.ageLabel,accent:true,compact:true,animatePress:true,onDarkSurface:colorScheme != .dark)
+                                .id(flipID)
                         }
                         Button { onClose() } label: {
                             Image(systemName:"xmark")
@@ -347,6 +345,12 @@ struct BlindBoxCardView: View {
                     .offset(y:-10)
                     .allowsHitTesting(false)
             }
+            .overlay(alignment:.topTrailing) {
+                ACCollageCutout(kind:.paperclip,height:30,shadow:true)
+                    .rotationEffect(.degrees(82))
+                    .offset(x:9,y:54)
+                    .allowsHitTesting(false)
+            }
             .rotation3DEffect(.degrees(dealAngle),axis:(x:0,y:1,z:0),perspective:0.45)
             .offset(x:dealOffset)
             .acStackedSheet(layers:2,step:3.5)
@@ -364,9 +368,8 @@ struct BlindBoxCardView: View {
                     .font(.system(size:13,weight:.medium))
                     .foregroundStyle(accent)
                 if let card {
-                    Text(card.ageLabel)
-                        .font(.system(size:12,weight:.medium))
-                        .foregroundStyle(.secondary)
+                    ACDateStamp(text:card.ageLabel,accent:true,compact:true,animatePress:true)
+                        .id(flipID)
                     ForEach(card.tags,id:\.self) { tag in
                         Text(tag)
                             .font(.system(size:11,weight:.medium))

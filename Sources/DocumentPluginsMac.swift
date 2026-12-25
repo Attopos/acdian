@@ -98,10 +98,7 @@ private struct MarkdownPrimaryPane: View {
                     }
                     if !model.imageViewerOpen && !model.focusMode {
                         MarkdownReadingMarginOverlay(
-                            model: model,
                             chrome: model.chrome,
-                            pageLeft: pageLeft,
-                            side: side,
                             hasRefPills: hasRefPills
                         )
                     }
@@ -190,40 +187,21 @@ private struct MarkdownPrimaryPane: View {
 }
 
 private struct MarkdownReadingMarginOverlay: View {
-    @ObservedObject var model: AppModel
     @ObservedObject var chrome: EditorChromeState
-    let pageLeft: CGFloat
-    let side: CGFloat
     let hasRefPills: Bool
 
     var body: some View {
-        let contentOrigin = chrome.commentTextLeft ?? pageLeft
-        let textLeft = chrome.commentTextLeft ?? (pageLeft + side)
-        let ribbonX: CGFloat = textLeft >= 56 ? max(18, textLeft - 45) : max(18, contentOrigin + 16)
-        ZStack(alignment: .topLeading) {
-            HStack {
-                if model.isDraft || ribbonX >= 34 {
-                    ACCropMark(size: 8, opacity: 0.26)
-                }
-                Spacer()
-                if !hasRefPills {
-                    ACCropMark(size: 8, opacity: 0.26)
-                }
-            }
-            .padding(.top, 14)
-            .padding(.leading, 18)
-            .padding(.trailing, chrome.commentTextLeft != nil ? 328 : 18)
-            .allowsHitTesting(false)
-
-            if !model.isDraft {
-                ACReadingRibbonView(scrollTracker: model.pageScrollTracker) {
-                    model.anchor = "#"
-                    model.activeHeading = -1
-                }
-                .frame(width: 20, height: 180, alignment: .topLeading)
-                .padding(.leading, ribbonX)
+        HStack {
+            ACCropMark(size: 8, opacity: 0.22)
+            Spacer()
+            if !hasRefPills {
+                ACCropMark(size: 8, opacity: 0.22)
             }
         }
+        .padding(.top, 14)
+        .padding(.leading, 18)
+        .padding(.trailing, chrome.commentTextLeft != nil ? 328 : 18)
+        .allowsHitTesting(false)
     }
 }
 

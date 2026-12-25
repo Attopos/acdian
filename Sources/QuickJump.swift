@@ -110,6 +110,7 @@ struct PaletteOverlay<Content: View>: View {
     @Environment(\.colorScheme) private var scheme
     @State private var appeared = false
     var width: CGFloat = 680
+    var showPaperclip: Bool = false
     let onClose: () -> Void
     @ViewBuilder let content: () -> Content
 
@@ -124,6 +125,14 @@ struct PaletteOverlay<Content: View>: View {
                     .background { PaperSurface() }
                     .clipShape(Rectangle())
                     .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:2))
+                    .overlay(alignment:.topTrailing) {
+                        if showPaperclip {
+                            ACCollageCutout(kind:.paperclip,height:34,shadow:true)
+                                .rotationEffect(.degrees(9))
+                                .offset(x:-54,y:-14)
+                                .allowsHitTesting(false)
+                        }
+                    }
                     .acStackedSheet(layers:2,step:4)
                     .shadow(color:.black.opacity(scheme == .dark ? 0.56 : 0.24),radius:22,x:6,y:8)
                     .scaleEffect(appeared ? 1 : 0.975,anchor:.top)
@@ -200,13 +209,14 @@ struct QuickJumpView: View {
                             }
                         }
                         if all.isEmpty {
-                            HStack(spacing:8) {
-                                ACCropMark(size:8,opacity:0.42)
+                            VStack(spacing:12) {
+                                ACCollageCutout(kind:.key,height:86,animateEntry:true)
                                 Text(model.localized("没有找到匹配的文件"))
                                     .font(ACFont.tech(11.5,weight:.medium))
-                                    .foregroundStyle(Color.ink.opacity(0.48))
+                                    .foregroundStyle(Color.ink.opacity(0.52))
                             }
-                            .padding(18)
+                            .frame(maxWidth:.infinity)
+                            .padding(.vertical,22)
                         }
                     }
                 }
