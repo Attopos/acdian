@@ -1522,78 +1522,184 @@ struct SettingsSegments<Option: Identifiable & Equatable>: View {
     }
 }
 
-struct FloatingOutline: View {
+struct OutlineSidebarOverlay: View {
     @ObservedObject var model: AppModel
     let title: String
-    let onLeft: Bool
-    var leading: CGFloat = 12
     let height: CGFloat
     @State private var open = false
-    private var rows: Int { model.headings.count + 1 }
+    @State private var hoverEdge = false
+    @State private var hoverPanel = false
+    @State private var hovered: Int?
+    @State private var closeTask: DispatchWorkItem?
+
     var body: some View {
-        let railHeight = CGFloat(min(rows,48)) * 10.5 + 18
-        let panelHeight = min(max(120,height - 96),CGFloat(rows) * 32 + 14)
-        OutlineFloat(model:model,chrome:model.chrome,title:title,onLeft:onLeft,maxHeight:panelHeight,open:$open)
-            .frame(width:open ? 256 : 36,height:open ? panelHeight : railHeight)
-            .padding(onLeft ? .leading : .trailing,onLeft ? leading : 12).padding(.top,58)
-            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:onLeft ? .topLeading : .topTrailing)
-            .allowsHitTesting(true)
+        ZStack(alignment:.trailing) {
+            Color.clear
+                .frame(width:14,height:min(max(120,height - 80),720))
+                .contentShape(Rectangle())
+                .overlay(alignment:.trailing) {
+                    Capsule()
+                        .fill(model.accentColor.opacity(open ? 0 : 0.34))
+                        .frame(width:2.5,height:42)
+                        .padding(.trailing,3)
+                        .animation(ACMotion.gentle,value:open)
+                }
+                .onHover { inside in
+                    hoverEdge = inside
+                    syncHover()
+                }
+            if open {
+                LinearGradient(
+                    stops:[
+                        .init(color:Color.canvas.opacity(0.96),location:0),
+                        .init(color:Color.canvas.opacity(0.88),location:0.58),
+                        .init(color:Color.canvas.opacity(0.42),location:0.82),
+                        .init(color:Color.canvas.opacity(0),location:1)
+                    ],
+                    startPoint:.trailing,
+                    endPoint:.leading
+                )
+                .frame(width:340)
+                .frame(maxHeight:.infinity)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+                OutlineSidebarPanel(model:model,chrome:model.chrome,title:title,hovered:$hovered)
+                    .frame(width:268)
+                    .frame(maxHeight:.infinity)
+                    .background(PaperSurface())
+                    .overlay(alignment:.leading) {
+                        Rectangle().fill(Color.ink.opacity(0.11)).frame(width:0.8)
+                    }
+                    .shadow(color:.black.opacity(0.14),radius:24,x:-8,y:0)
+                    .contentShape(Rectangle())
+                    .onHover { inside in
+                        hoverPanel = inside
+                        syncHover()
+                    }
+                    .transition(.asymmetric(
+                        insertion:.opacity.combined(with:.offset(x:28)),
+                        removal:.opacity.combined(with:.offset(x:20))
+                    ))
+            }
+        }
+        .frame(maxHeight:.infinity,alignment:.trailing)
+        .animation(ACMotion.overlay,value:open)
+        .onChange(of:model.activeOverlay != nil || model.editingStickers) { _, blocked in
+            if blocked && open {
+                closeImmediately()
+            }
+        }
+        .onDisappear {
+            cancelClose()
+            open = false
+            hoverEdge = false
+            hoverPanel = false
+            hovered = nil
+        }
+    }
+
+    private func syncHover() {
+        if hoverEdge || hoverPanel {
+            guard model.activeOverlay == nil && !model.editingStickers else { return }
+            cancelClose()
+            if !open { withAnimation(ACMotion.overlay) { open = true } }
+        } else {
+            scheduleClose()
+        }
+    }
+
+    private func cancelClose() {
+        closeTask?.cancel()
+        closeTask = nil
+    }
+
+    private func scheduleClose() {
+        cancelClose()
+        let task = DispatchWorkItem {
+            guard !hoverEdge && !hoverPanel else { return }
+            withAnimation(ACMotion.overlay) {
+                open = false
+                hovered = nil
+            }
+        }
+        closeTask = task
+        DispatchQueue.main.asyncAfter(deadline:.now() + 0.24,execute:task)
+    }
+
+    private func closeImmediately() {
+        cancelClose()
+        hoverEdge = false
+        hoverPanel = false
+        withAnimation(ACMotion.gentle) {
+            open = false
+            hovered = nil
+        }
     }
 }
-struct OutlineFloat: View {
+
+private struct OutlineSidebarPanel: View {
     @ObservedObject var model: AppModel
     @ObservedObject var chrome: EditorChromeState
     let title: String
-    let onLeft: Bool
-    let maxHeight: CGFloat
-    @Binding var open: Bool
-    @State private var hovered: Int?
-    @State private var closing: Task<Void,Never>?
+    @Binding var hovered: Int?
     private struct Row { let index: Int; let title: String; let level: Int }
-    private var rows: [Row] { [Row(index:-1,title:title.isEmpty ? model.localized("新建页面") : title,level:1)] + model.headings.enumerated().map { Row(index:$0.offset,title:$0.element.title,level:$0.element.level + 1) } }
-    var body: some View {
-        Group { if open { panel } else { rail } }
-            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:onLeft ? .topLeading : .topTrailing)
-            .onHover(perform:hover)
+    private var rows: [Row] {
+        [Row(index:-1,title:title.isEmpty ? model.localized("新建页面") : title,level:1)]
+        + model.headings.enumerated().map { Row(index:$0.offset,title:$0.element.title,level:$0.element.level + 1) }
     }
-    private var rail: some View {
-        VStack(alignment:onLeft ? .leading : .trailing,spacing:8) {
-            ForEach(Array(rows.prefix(48).enumerated()),id:\.offset) { _,row in
-                Capsule().fill(row.index == chrome.activeHeading ? model.accentColor : Color.secondary.opacity(0.45))
-                    .frame(width:row.level <= 1 ? 20 : row.level == 2 ? 15 : row.level == 3 ? 11 : 8,height:2.5)
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:0) {
+            VStack(alignment:.leading,spacing:6) {
+                Text(model.localized("文章目录"))
+                    .font(.editorial(15,weight:.semibold))
+                    .foregroundStyle(Color.ink.opacity(0.76))
+                HStack(spacing:4) {
+                    Rectangle()
+                        .fill(model.accentColor.opacity(0.75))
+                        .frame(width:3.5,height:3.5)
+                        .rotationEffect(.degrees(45))
+                    Rectangle()
+                        .fill(model.accentColor.opacity(0.45))
+                        .frame(width:16,height:0.9)
+                }
+            }
+            .padding(.horizontal,18)
+            .padding(.top,22)
+            .padding(.bottom,14)
+            BookScrollView(accent:model.accentColor,inset:12,trailing:4) {
+                VStack(alignment:.leading,spacing:2) {
+                    ForEach(rows,id:\.index) { row in
+                        let active = row.index == chrome.activeHeading
+                        Button {
+                            model.anchor = row.index < 0 ? "#" : "#heading-index:\(row.index)"
+                            model.activeHeading = row.index
+                        } label: {
+                            HStack(spacing:10) {
+                                Capsule()
+                                    .fill(active ? model.accentColor : Color.secondary.opacity(0.45))
+                                    .frame(width:active ? 12 : 8,height:1.8)
+                                Text(row.title)
+                                    .font(.editorial(13.5,weight:active ? .semibold : .regular))
+                                    .foregroundStyle(active ? model.accentColor : Color.ink.opacity(0.78))
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
+                            .padding(.leading,10 + CGFloat(max(0,row.level - 2)) * 12)
+                            .padding(.trailing,12)
+                            .padding(.vertical,6.5)
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                            .background(RoundedRectangle(cornerRadius:7,style:.continuous).fill(hovered == row.index ? Color.wash : .clear))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .onHover { hovered = $0 ? row.index : (hovered == row.index ? nil : hovered) }
+                    }
+                }
+                .padding(.horizontal,8)
+                .padding(.bottom,20)
             }
         }
-        .padding(8).contentShape(Rectangle())
-        .accessibilityElement(children:.ignore).accessibilityLabel(model.localized("文章目录"))
-    }
-    private var panel: some View {
-        BookScrollView(accent:model.accentColor,inset:10,trailing:2) {
-            VStack(alignment:.leading,spacing:2) {
-                ForEach(rows,id:\.index) { row in
-                    let active = row.index == chrome.activeHeading
-                    Button { model.anchor = row.index < 0 ? "#" : "#heading-index:\(row.index)"; model.activeHeading = row.index } label: {
-                        HStack(spacing:10) {
-                            Capsule().fill(active ? model.accentColor : Color.secondary.opacity(0.45)).frame(width:active ? 12 : 8,height:1.8)
-                            Text(row.title).font(.editorial(13,weight:active ? .semibold : .regular)).foregroundStyle(active ? model.accentColor : Color.ink.opacity(0.78)).lineLimit(1).truncationMode(.tail)
-                        }
-                        .padding(.leading,8 + CGFloat(max(0,row.level - 2)) * 12).padding(.trailing,12).padding(.vertical,5.5)
-                        .frame(maxWidth:.infinity,alignment:.leading)
-                        .background(RoundedRectangle(cornerRadius:6,style:.continuous).fill(hovered == row.index ? Color.wash : .clear))
-                        .contentShape(Rectangle())
-                    }.buttonStyle(.plain).onHover { hovered = $0 ? row.index : (hovered == row.index ? nil : hovered) }
-                }
-            }.padding(6)
-        }
-        .frame(width:240).frame(maxHeight:maxHeight)
-        .background(PaperSurface().clipShape(RoundedRectangle(cornerRadius:12,style:.continuous)))
-        .overlay(RoundedRectangle(cornerRadius:12,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
-        .shadow(color:.black.opacity(0.18),radius:14,y:6)
-        .padding(.horizontal,8)
-    }
-    private func hover(_ inside: Bool) {
-        closing?.cancel()
-        if inside { if !open { withAnimation(.easeOut(duration:0.12)) { open = true } } }
-        else { closing = Task { @MainActor in try? await Task.sleep(nanoseconds:220_000_000); guard !Task.isCancelled else { return }; withAnimation(.easeIn(duration:0.12)) { open = false; hovered = nil } } }
     }
 }
 

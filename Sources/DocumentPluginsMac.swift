@@ -76,12 +76,10 @@ private struct MarkdownPrimaryPane: View {
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                    let textLeft = ContentView.pageLeft(width, shift: layout.shift, wide: model.widePage) + ContentView.pageSide(width)
                     if !model.isDraft && !model.imageViewerOpen {
                         let colWidth: CGFloat = model.widePage ? min(1260, max(0, width - 32)) : 876
                         let contentOrigin = model.commentTextLeft ?? ContentView.pageLeft(width, shift: layout.shift, wide: model.widePage)
                         let commentReserve: CGFloat = model.commentTextLeft != nil ? 310 : 0
-                        let outlineReserve: CGFloat = (model.showOutline && textLeft > 84) ? 24 : 0
                         let modFolder = model.activeModule?.folder ?? file.relativePath.split(separator: "/").first.map(String.init) ?? ""
                         HomepageStickerCanvas(
                             moduleFolder: modFolder,
@@ -89,15 +87,11 @@ private struct MarkdownPrimaryPane: View {
                             scrollTracker: model.pageScrollTracker,
                             contentLeft: contentOrigin,
                             contentWidth: colWidth,
-                            leftReserve: outlineReserve,
+                            leftReserve: 0,
                             rightReserve: commentReserve,
                             viewportHeight: geometry.size.height
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                    if model.showOutline && !model.imageViewerOpen && textLeft > 84 {
-                        let lead = textLeft >= 312 ? textLeft - 296 : max(48, textLeft - 252)
-                        FloatingOutline(model: model, title: title, onLeft: true, leading: lead, height: geometry.size.height)
                     }
                     let canAddJD = model.selected.map { !model.selectedIsReadOnly && RefDocItem.canCreateJD(for:$0,existing:refs) } ?? false
                     if !showRefDrawer, (!refs.isEmpty || canAddJD), !model.imageViewerOpen {
@@ -146,6 +140,11 @@ private struct MarkdownPrimaryPane: View {
                         }
                         .padding(.top, 12)
                         .modifier(CommentAwareTrailingPadding(chrome: model.chrome))
+                    }
+                }
+                .overlay(alignment: .trailing) {
+                    if model.showOutline && !model.focusMode && !model.imageViewerOpen && !model.headings.isEmpty {
+                        OutlineSidebarOverlay(model: model, title: title, height: geometry.size.height)
                     }
                 }
             }
