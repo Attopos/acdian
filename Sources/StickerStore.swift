@@ -1228,9 +1228,9 @@ struct StickerLibraryButton: View {
     @State private var hovering = false
     var body: some View {
         Button { model.showingStickerLibrary.toggle() } label: {
-            ACHandIcon(kind:.stickers,size:16.5,active:model.showingStickerLibrary,hovered:hovering)
+            ACHandIcon(kind:.stickers,size:17,active:model.showingStickerLibrary,hovered:hovering,inverted:model.showingStickerLibrary)
                 .frame(width:28,height:28)
-                .background(model.showingStickerLibrary ? Color.acPink.opacity(0.11) : (hovering ? Color.wash : .clear),in:RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous))
+                .background(model.showingStickerLibrary ? Color.ink : .clear)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1273,24 +1273,22 @@ struct StickerLibraryOverlay: View {
                 .onTapGesture { close() }
             VStack(spacing:0) {
                 HStack(alignment:.center,spacing:10) {
-                    HStack(alignment:.firstTextBaseline,spacing:8) {
+                    HStack(alignment:.center,spacing:10) {
                         Text(model.localized("贴纸库"))
-                            .font(.editorial(21,weight:.semibold))
-                            .foregroundStyle(Color.ink)
+                            .font(.editorial(19,weight:.bold))
+                            .foregroundStyle(Color.canvas)
                         if !files.isEmpty {
-                            Text(String(format:"%02d",files.count))
-                                .font(ACFont.tech(11))
-                                .foregroundStyle(Color.ink.opacity(0.42))
+                            ACKnockoutStamp(text:String(format:"%02d",files.count),accent:true,size:10.5)
                         }
                         if let pageTarget {
-                            Text("· \(AppModel.editableName(pageTarget))")
-                                .font(.editorial(12.5))
-                                .foregroundStyle(Color.ink.opacity(0.55))
+                            Text("// \(AppModel.editableName(pageTarget))")
+                                .font(ACFont.tech(11))
+                                .foregroundStyle(Color.canvas.opacity(0.65))
                                 .lineLimit(1)
                         } else if let mod = model.activeModule {
-                            Text("· \(mod.name)")
-                                .font(.editorial(12.5))
-                                .foregroundStyle(Color.ink.opacity(0.55))
+                            Text("// \(mod.name)")
+                                .font(ACFont.tech(11))
+                                .foregroundStyle(Color.canvas.opacity(0.65))
                                 .lineLimit(1)
                         }
                     }
@@ -1300,50 +1298,48 @@ struct StickerLibraryOverlay: View {
                             close()
                             model.editingStickers.toggle()
                         } label: {
-                            HStack(spacing:5) {
-                                Image(systemName:model.editingStickers ? "checkmark" : "slider.horizontal.3")
-                                    .font(.system(size:10.5,weight:.semibold))
-                                Text(model.localized(model.editingStickers ? "完成贴纸编辑" : "编辑贴纸"))
-                                    .font(.editorial(12,weight:.medium))
-                            }
-                            .foregroundStyle(Color.ink)
-                            .padding(.horizontal,10)
-                            .padding(.vertical,5)
-                            .background(Color.wash,in:RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous))
-                            .overlay(RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
+                            Text(model.localized(model.editingStickers ? "完成贴纸编辑" : "编辑贴纸"))
+                                .font(ACFont.tech(11,weight:.semibold))
+                                .foregroundStyle(Color.canvas)
+                                .padding(.horizontal,10)
+                                .padding(.vertical,5)
+                                .overlay(Rectangle().strokeBorder(Color.canvas.opacity(0.45),lineWidth:1))
                         }
                         .buttonStyle(.plain)
                     }
                     Button { model.pickStickersForLibrary() } label: {
                         HStack(spacing:5) {
-                            Image(systemName:"plus")
-                                .font(.system(size:10.5,weight:.semibold))
-                            Text(model.localized("导入图片"))
-                                .font(.editorial(12,weight:.medium))
+                            Text("+").font(ACFont.tech(11.5,weight:.bold))
+                            Text(model.localized("导入图片")).font(ACFont.tech(11,weight:.bold))
                         }
-                        .foregroundStyle(accent)
-                        .padding(.horizontal,10)
-                        .padding(.vertical,5)
-                        .background(accent.opacity(0.10),in:RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous))
-                        .overlay(RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous).strokeBorder(accent.opacity(0.28),lineWidth:1))
+                        .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063))
+                        .padding(.horizontal,12)
+                        .padding(.vertical,5.5)
+                        .background {
+                            ACChamferedShape(chamfer:7).fill(Color.acPink)
+                        }
                     }
                     .buttonStyle(.plain)
                     Button { close() } label: {
                         Image(systemName:"xmark")
-                            .font(.system(size:10.5,weight:.semibold))
-                            .foregroundStyle(Color.ink.opacity(0.55))
+                            .font(.system(size:10.5,weight:.bold))
+                            .foregroundStyle(Color.canvas.opacity(0.75))
                             .frame(width:26,height:26)
-                            .background(Color.wash,in:RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help("Esc")
                 }
-                .padding(.horizontal,24)
-                .padding(.top,18)
-                .padding(.bottom,14)
+                .padding(.horizontal,22)
+                .padding(.vertical,15)
+                .background {
+                    ZStack {
+                        Color.ink
+                        ACWornInkOverlay(seed:0x51A8C302,opacity:0.12)
+                    }
+                }
 
-                Rectangle().fill(Color.faint).frame(height:1)
+                Rectangle().fill(Color.acPink).frame(height:2.5)
 
                 if let root {
                     if files.isEmpty {
@@ -1382,15 +1378,15 @@ struct StickerLibraryOverlay: View {
             }
             .frame(width:680,height:490)
             .background(PaperSurface())
-            .clipShape(RoundedRectangle(cornerRadius:ACRadius.surface,style:.continuous))
+            .clipShape(Rectangle())
             .overlay(
-                RoundedRectangle(cornerRadius:ACRadius.surface,style:.continuous)
+                Rectangle()
                     .strokeBorder(
-                        dropTargeted ? accent.opacity(0.65) : Color.ink.opacity(0.14),
-                        style:dropTargeted ? StrokeStyle(lineWidth:1.5,dash:[6,5]) : StrokeStyle(lineWidth:1)
+                        dropTargeted ? accent : Color.ink,
+                        style:dropTargeted ? StrokeStyle(lineWidth:2.5,dash:[6,5]) : StrokeStyle(lineWidth:2)
                     )
             )
-            .shadow(color:.black.opacity(scheme == .dark ? 0.50 : 0.14),radius:26,y:10)
+            .shadow(color:.black.opacity(scheme == .dark ? 0.55 : 0.20),radius:22,x:6,y:8)
             .scaleEffect(appeared ? 1 : 0.965)
             .opacity(appeared ? 1 : 0)
             .onDrop(of:[.fileURL],isTargeted:$dropTargeted) { providers in

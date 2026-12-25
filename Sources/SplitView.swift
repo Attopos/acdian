@@ -11,23 +11,23 @@ struct SplitTabBar: View {
     var body: some View {
         GeometryReader { geometry in
             let leading: CGFloat = !atWindowEdge || model.fullScreen ? 8 : 82
-            HStack(alignment:.center,spacing:0) {
+            HStack(alignment:.bottom,spacing:0) {
                 ChromeTab(title:AppModel.editableName(entry),symbol:FileRow.symbol(ext:entry.ext.lowercased()),active:true,dimmed:!model.splitFocused,hovering:hovering,width:min(ChromeTab.maxWidth,max(ChromeTab.minWidth,geometry.size.width - leading - 44)),accent:Color.acPink,closeLabel:model.localized("关闭分屏")) { model.closeSplit() }
                     .onTapGesture { model.splitFocused = true }
                     .onHover { hovering = $0 }
                     .help(entry.relativePath)
                 Spacer(minLength:0)
                 Button { model.swapSplitSides() } label: {
-                    ACHandIcon(kind:.swap,size:15,hovered:swapHovering)
+                    ACHandIcon(kind:.swap,size:15.5,hovered:swapHovering)
                         .frame(width:28,height:28)
-                        .background(swapHovering ? Color.wash : .clear,in:RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .onHover { swapHovering = $0 }
+                .frame(maxHeight:.infinity,alignment:.center)
                 .help(model.localized("左右互换")).accessibilityLabel(model.localized("左右互换"))
-            }.padding(.leading,leading).padding(.trailing,12).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
-        }.background(Color.canvas).contentShape(Rectangle()).clipped()
+            }.padding(.leading,leading).padding(.trailing,12).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottomLeading)
+        }.background(Color.rail.opacity(0.68)).contentShape(Rectangle()).clipped()
     }
 }
 

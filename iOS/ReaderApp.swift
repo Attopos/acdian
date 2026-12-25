@@ -18,16 +18,16 @@ extension Color {
         light:UIColor(red:ACPalette.railLight.0,green:ACPalette.railLight.1,blue:ACPalette.railLight.2,alpha:1)
     )
     static let faint = adaptive(
-        dark:UIColor(red:0.941,green:0.929,blue:0.910,alpha:0.095),
-        light:UIColor(red:0.082,green:0.078,blue:0.078,alpha:0.095)
+        dark:UIColor(red:0.937,green:0.914,blue:0.863,alpha:0.14),
+        light:UIColor(red:0.067,green:0.063,blue:0.063,alpha:0.16)
     )
     static let ink = adaptive(
         dark:UIColor(red:ACPalette.inkDark.0,green:ACPalette.inkDark.1,blue:ACPalette.inkDark.2,alpha:1),
         light:UIColor(red:ACPalette.inkLight.0,green:ACPalette.inkLight.1,blue:ACPalette.inkLight.2,alpha:1)
     )
     static let wash = adaptive(
-        dark:UIColor(red:0.941,green:0.929,blue:0.910,alpha:0.048),
-        light:UIColor(red:0.082,green:0.078,blue:0.078,alpha:0.042)
+        dark:UIColor(red:0.937,green:0.914,blue:0.863,alpha:0.075),
+        light:UIColor(red:0.067,green:0.063,blue:0.063,alpha:0.065)
     )
 }
 

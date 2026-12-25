@@ -335,9 +335,9 @@ struct BlindBoxButton: View {
 
     var body: some View {
         Button { open.toggle() } label: {
-            ACHandIcon(kind:.blindBox,size:16.5,active:open,hovered:hovering)
+            ACHandIcon(kind:.blindBox,size:17,active:open,hovered:hovering,inverted:open)
                 .frame(width:28,height:28)
-                .background(open ? Color.acPink.opacity(0.11) : (hovering ? Color.wash : .clear),in:RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous))
+                .background(open ? Color.ink : .clear)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -66,25 +66,36 @@ struct LauncherView: View {
     @State private var showHidden = false
     @State private var dragging: String?
     @State private var addHovering = false
-    private let columns = [GridItem(.adaptive(minimum:210,maximum:260),spacing:14,alignment:.top)]
+    private let columns = [GridItem(.flexible(),spacing:16,alignment:.top),GridItem(.flexible(),spacing:16,alignment:.top)]
     var body: some View {
         let present = model.presentModules
         let hidden = present.filter(\.hidden)
         let shown = present.filter { !$0.hidden || showHidden }
         BookScrollView(accent:Color.acPink,inset:18,trailing:6) {
-            VStack(alignment:.leading,spacing:24) {
-                VStack(alignment:.leading,spacing:10) {
-                    HStack(alignment:.firstTextBaseline) {
+            VStack(alignment:.leading,spacing:28) {
+                VStack(alignment:.leading,spacing:14) {
+                    HStack(spacing:8) {
+                        ACCropMark(size:9,opacity:0.55)
+                        Text("ACDIAN // ARCHIVE CATALOGUE")
+                            .font(ACFont.tech(10.5,weight:.semibold))
+                            .tracking(1.4)
+                            .foregroundStyle(Color.ink.opacity(0.56))
+                        Spacer()
+                        ACKnockoutStamp(text:"VOL.26",accent:false,size:10)
+                        ACKnockoutStamp(text:String(format:"%02d ISSUES",shown.count),accent:true,size:10)
+                    }
+                    HStack(alignment:.lastTextBaseline,spacing:14) {
                         Text(model.localized("模块"))
-                            .font(.editorial(32,weight:.bold))
-                            .tracking(-0.3)
+                            .font(.editorial(48,weight:.bold))
+                            .tracking(-1.4)
                             .foregroundStyle(Color.ink)
                         Spacer()
-                        Text(String(format:"%02d",shown.count))
-                            .font(ACFont.tech(12))
-                            .foregroundStyle(Color.ink.opacity(0.40))
+                        Text("INDEX")
+                            .font(ACFont.tech(11,weight:.bold))
+                            .tracking(2.0)
+                            .foregroundStyle(Color.ink.opacity(0.36))
                     }
-                    Rectangle().fill(Color.ink.opacity(0.18)).frame(height:1)
+                    ACDoubleRule()
                 }
                 LazyVGrid(columns:columns,alignment:.leading,spacing:14) {
                     ForEach(Array(shown.enumerated()),id:\.element.id) { idx, module in
@@ -106,38 +117,45 @@ struct LauncherView: View {
                             }
                     }
                     Button { editing = .new } label: {
-                        VStack(alignment:.leading) {
-                            HStack {
-                                ACHandIcon(kind:.plus,size:18,hovered:addHovering)
-                                Spacer()
-                                Text("++")
-                                    .font(ACFont.tech(10.5))
-                                    .foregroundStyle(Color.ink.opacity(addHovering ? 0.65 : 0.30))
+                        HStack(spacing:0) {
+                            Text("++")
+                                .font(ACFont.tech(20,weight:.bold))
+                                .foregroundStyle(addHovering ? Color(red:0.067,green:0.063,blue:0.063) : Color.ink.opacity(0.38))
+                                .frame(width:62,alignment:.center)
+                                .frame(maxHeight:.infinity)
+                                .background(addHovering ? Color.acPink : .clear)
+                            ACPerforation(axis:.vertical,color:Color.ink,opacity:addHovering ? 0.55 : 0.25)
+                            VStack(alignment:.leading,spacing:3) {
+                                Text(model.localized("新建模块"))
+                                    .font(.editorial(17,weight:.semibold))
+                                    .foregroundStyle(addHovering ? Color.canvas : Color.ink.opacity(0.58))
+                                Text("NEW VOLUME")
+                                    .font(ACFont.tech(9.5,weight:.medium))
+                                    .tracking(1.1)
+                                    .foregroundStyle(addHovering ? Color.canvas.opacity(0.65) : Color.ink.opacity(0.34))
                             }
-                            Spacer()
-                            Text(model.localized("新建模块"))
-                                .font(.editorial(13.5,weight:.regular))
-                                .foregroundStyle(Color.ink.opacity(addHovering ? 0.85 : 0.48))
+                            .padding(.horizontal,16)
+                            Spacer(minLength:0)
                         }
-                        .padding(14)
-                        .frame(height:104)
+                        .frame(height:84)
                         .frame(maxWidth:.infinity,alignment:.leading)
-                        .background(addHovering ? Color.wash : .clear,in:RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous))
+                        .background(addHovering ? Color.ink : .clear)
                         .overlay(
-                            RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous)
-                                .strokeBorder(Color.ink.opacity(addHovering ? 0.32 : 0.16),style:StrokeStyle(lineWidth:1,dash:[4,4]))
+                            Rectangle()
+                                .strokeBorder(Color.ink.opacity(addHovering ? 1 : 0.30),style:addHovering ? StrokeStyle(lineWidth:1.5) : StrokeStyle(lineWidth:1.2,dash:[4,4]))
                         )
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .onHover { addHovering = $0 }
+                    .animation(ACMotion.gentle,value:addHovering)
                     .accessibilityIdentifier("newModule")
                 }
                 if !hidden.isEmpty {
                     Button { withAnimation(.easeInOut(duration:0.15)) { showHidden.toggle() } } label: {
                         Label(showHidden ? model.localized("收起已隐藏的模块") : model.localized("显示已隐藏的模块 (%@)",model.language.number(hidden.count)),systemImage:showHidden ? "eye.slash" : "eye")
-                            .font(ACFont.tech(11))
-                    }.buttonStyle(.plain).foregroundStyle(Color.ink.opacity(0.48))
+                            .font(ACFont.tech(11,weight:.medium))
+                    }.buttonStyle(.plain).foregroundStyle(Color.ink.opacity(0.55))
                 }
             }.padding(.horizontal,48).padding(.vertical,44).frame(maxWidth:ACLayout.contentWidth + 96,alignment:.leading).frame(maxWidth:.infinity)
         }
@@ -155,37 +173,80 @@ struct ModuleTile: View {
     var body: some View {
         let isActive = model.activeModuleID == module.id
         Button { model.enterModule(module.id) } label: {
-            VStack(alignment:.leading,spacing:0) {
-                HStack(alignment:.top) {
-                    ModuleTileIcon(icon:module.icon,color:module.color,size:34,active:isActive,hovering:hovering)
-                    Spacer()
-                    HStack(spacing:5) {
-                        if isActive {
-                            Circle()
-                                .fill(Color.acPink)
-                                .frame(width:5,height:5)
+            HStack(spacing:0) {
+                if isActive {
+                    Rectangle()
+                        .fill(Color.acPink)
+                        .frame(width:5)
+                }
+                ZStack {
+                    Text(String(format:"%02d",index))
+                        .font(ACFont.tech(24,weight:.bold))
+                        .tracking(-1)
+                        .foregroundStyle(hovering ? Color.acPink : (isActive ? Color.acPink : Color.ink.opacity(0.84)))
+                }
+                .frame(width:isActive ? 57 : 62)
+                .frame(maxHeight:.infinity)
+                Rectangle()
+                    .fill(hovering ? Color.canvas.opacity(0.22) : Color.ink.opacity(0.18))
+                    .frame(width:1)
+                    .padding(.vertical,12)
+                VStack(alignment:.leading,spacing:4) {
+                    HStack(alignment:.center,spacing:6) {
+                        Text(module.name)
+                            .font(.editorial(18,weight:.bold))
+                            .foregroundStyle(hovering ? Color.canvas : Color.ink)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Spacer(minLength:4)
+                        if isActive && !hovering {
+                            ACKnockoutStamp(text:"NOW",accent:true,size:9)
+                        } else if hovering {
+                            Image(systemName:"arrow.up.right")
+                                .font(.system(size:10.5,weight:.bold))
+                                .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063))
+                                .frame(width:20,height:20)
+                                .background(Color.acPink)
                         }
-                        Text(String(format:"%02d",index))
-                            .font(ACFont.tech(10.5))
-                            .foregroundStyle(isActive ? Color.acPink : Color.ink.opacity(hovering ? 0.65 : 0.36))
+                    }
+                    HStack(spacing:6) {
+                        Image(systemName:ModuleStyle.symbol(module.icon))
+                            .font(.system(size:10.5,weight:.medium))
+                            .foregroundStyle(hovering ? Color.canvas.opacity(0.65) : Color.ink.opacity(0.42))
+                        Text(module.folder.uppercased())
+                            .font(ACFont.tech(9.5,weight:.medium))
+                            .tracking(0.9)
+                            .foregroundStyle(hovering ? Color.canvas.opacity(0.65) : Color.ink.opacity(0.42))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                 }
-                Spacer(minLength:8)
-                Text(module.name)
-                    .font(.editorial(14.5,weight:isActive || hovering ? .medium : .regular))
-                    .foregroundStyle(isActive ? Color.ink : Color.ink.opacity(hovering ? 0.96 : 0.80))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                .padding(.horizontal,16)
             }
-            .padding(14)
-            .frame(height:104)
+            .frame(height:84)
             .frame(maxWidth:.infinity,alignment:.leading)
-            .background(isActive || hovering ? Color.rail : Color.rail.opacity(0.55),in:RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous))
+            .background {
+                if hovering {
+                    ZStack {
+                        Color.ink
+                        ACWornInkOverlay(seed:UInt32(0x104129 &+ index * 997),opacity:0.12)
+                    }
+                } else {
+                    Color.canvas
+                }
+            }
             .overlay(
-                RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous)
-                    .strokeBorder(isActive ? Color.acPink.opacity(0.65) : (hovering ? Color.ink.opacity(0.26) : Color.faint),lineWidth:1)
+                Rectangle()
+                    .strokeBorder(hovering || isActive ? Color.ink : Color.ink.opacity(0.28),lineWidth:hovering || isActive ? 1.5 : 1)
             )
-            .offset(y:hovering ? -1.5 : 0)
+            .background {
+                if hovering {
+                    Rectangle()
+                        .fill(Color.acPink)
+                        .offset(x:4,y:4)
+                }
+            }
+            .offset(x:hovering ? -1.5 : 0,y:hovering ? -1.5 : 0)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).help(module.folder)
@@ -298,20 +359,27 @@ struct ModuleHomeView: View {
             let showRail = hasRail && textLeft >= 216
             TrackedBookScrollView(state:scroll,accent:accent,inset:22,trailing:6) {
                 VStack(alignment:.leading,spacing:24) {
-                    VStack(alignment:.leading,spacing:6) {
-                        HStack(alignment:.firstTextBaseline,spacing:10) {
+                    VStack(alignment:.leading,spacing:14) {
+                        HStack(spacing:8) {
+                            ACCropMark(size:9,opacity:0.55)
+                            Text("MODULE // \(module.folder.uppercased())")
+                                .font(ACFont.tech(10.5,weight:.semibold))
+                                .tracking(1.3)
+                                .foregroundStyle(Color.ink.opacity(0.54))
+                            Spacer()
+                            ACKnockoutStamp(text:String(format:"%02d SHEETS",visible.count),accent:false,size:10)
+                        }
+                        HStack(alignment:.bottom,spacing:16) {
                             Text(activeSub ?? activeTop ?? module.name)
-                                .font(.editorial(32,weight:.bold))
-                                .tracking(-0.3)
-                            if activeTop != nil {
-                                Text("\(visible.count)")
-                                    .font(.editorial(13,weight:.regular))
-                                    .foregroundStyle(Color.secondary.opacity(0.5))
+                                .font(.editorial(44,weight:.bold))
+                                .tracking(-1.2)
+                                .foregroundStyle(Color.ink)
+                            Spacer(minLength:12)
+                            if activeTop == nil, let resume = model.lastReadPage(in:module) {
+                                ContinueReadingRow(title:AppModel.editableName(resume)) { model.open(resume) }
                             }
                         }
-                        if activeTop == nil, let resume = model.lastReadPage(in:module) {
-                            ContinueReadingRow(title:AppModel.editableName(resume)) { model.open(resume) }
-                        }
+                        ACDoubleRule()
                     }
                     if visible.isEmpty {
                         ACHandEmptyPageView { model.newPageFromEditor() }
@@ -677,40 +745,42 @@ private struct SubtagRailRow: View {
     var body: some View {
         let parts = labelParts
         Button(action:action) {
-            HStack(alignment:.firstTextBaseline,spacing:0) {
+            HStack(alignment:.center,spacing:7) {
                 if active {
                     Rectangle()
                         .fill(accent)
-                        .frame(width:indented ? 7 : 10,height:1.2)
-                        .offset(y:-3.5)
-                        .padding(.trailing,7)
+                        .frame(width:5,height:5)
                 }
                 VStack(alignment:.leading,spacing:1.5) {
-                    Group {
-                        Text(parts.primary)
-                            .font(.editorial(indented ? 12.5 : 13.5,weight:active ? .medium : .regular))
-                            .foregroundStyle(active ? accent : (hovered ? Color.ink : Color.secondary.opacity(indented ? 0.68 : 0.78)))
-                        + Text(" \(count)")
-                            .font(.editorial(9.5,weight:.regular))
-                            .baselineOffset(4)
-                            .foregroundStyle(active ? accent.opacity(0.72) : Color.secondary.opacity(hovered ? 0.62 : 0.38))
-                    }
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    Text(parts.primary)
+                        .font(.editorial(indented ? 12.5 : 13.5,weight:active ? .bold : .regular))
+                        .foregroundStyle(active ? Color.canvas : (hovered ? Color.ink : Color.ink.opacity(indented ? 0.68 : 0.78)))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                     if let secondary = parts.secondary {
                         Text(secondary)
                             .font(.editorial(indented ? 10.5 : 11.5,weight:.regular))
-                            .foregroundStyle(active ? accent.opacity(0.72) : Color.secondary.opacity(hovered ? 0.68 : 0.50))
+                            .foregroundStyle(active ? Color.canvas.opacity(0.72) : Color.ink.opacity(hovered ? 0.68 : 0.48))
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
                     }
                 }
                 .multilineTextAlignment(.leading)
-                Spacer(minLength:0)
+                Spacer(minLength:4)
+                Text(String(format:"%02d",count))
+                    .font(ACFont.tech(9.5,weight:active ? .bold : .regular))
+                    .foregroundStyle(active ? accent : Color.ink.opacity(hovered ? 0.65 : 0.36))
             }
-            .padding(.vertical,indented ? 4.5 : 5.5)
-            .offset(x:hovered && !active ? 3 : 0)
-            .animation(.easeOut(duration:0.16),value:hovered)
+            .padding(.horizontal,active ? 8 : 2)
+            .padding(.vertical,indented ? 5 : 6)
+            .background(active ? Color.ink : (hovered ? Color.wash : .clear))
+            .overlay(alignment:.bottom) {
+                if !active && hovered {
+                    Rectangle().fill(Color.ink.opacity(0.45)).frame(height:1)
+                }
+            }
+            .animation(ACMotion.gentle,value:hovered)
+            .animation(ACMotion.gentle,value:active)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -726,35 +796,50 @@ struct ContinueReadingRow: View {
 
     var body: some View {
         Button(action:action) {
-            HStack(spacing:8) {
-                Circle()
-                    .fill(Color.acPink)
-                    .frame(width:5,height:5)
-                Text(model.localized("继续阅读"))
-                    .font(ACFont.tech(10.5))
-                    .foregroundStyle(Color.ink.opacity(0.44))
-                Text(title)
-                    .font(.editorial(12.5,weight:hovered ? .medium : .regular))
-                    .foregroundStyle(hovered ? Color.ink : Color.ink.opacity(0.76))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Image(systemName:"arrow.right")
-                    .font(.system(size:9.5,weight:.semibold))
-                    .foregroundStyle(Color.acPink.opacity(hovered ? 0.95 : 0.45))
-                    .offset(x:hovered ? 2 : 0)
+            HStack(spacing:0) {
+                VStack(alignment:.leading,spacing:1) {
+                    Text("RESUME")
+                        .font(ACFont.tech(8.5,weight:.bold))
+                        .tracking(1.2)
+                    Text("↗")
+                        .font(ACFont.tech(11,weight:.bold))
+                }
+                .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063))
+                .padding(.leading,15)
+                .padding(.trailing,9)
+                ACPerforation(axis:.vertical,color:Color(red:0.067,green:0.063,blue:0.063),opacity:0.45)
+                    .padding(.vertical,5)
+                VStack(alignment:.leading,spacing:1) {
+                    Text(model.localized("继续阅读"))
+                        .font(ACFont.tech(9,weight:.semibold))
+                        .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063).opacity(0.70))
+                    Text(title)
+                        .font(.editorial(13,weight:.bold))
+                        .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .padding(.horizontal,11)
+                .frame(maxWidth:220,alignment:.leading)
             }
-            .padding(.horizontal,10)
-            .padding(.vertical,5)
-            .background(hovered ? Color.rail : Color.rail.opacity(0.55),in:RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous)
-                    .strokeBorder(hovered ? Color.acPink.opacity(0.45) : Color.faint,lineWidth:1)
-            )
+            .frame(height:42)
+            .background {
+                ZStack {
+                    ACChamferedShape(chamfer:11).fill(Color.acPink)
+                    ACWornInkOverlay(seed:0x62E91C45,opacity:0.13)
+                        .clipShape(ACChamferedShape(chamfer:11))
+                }
+            }
+            .background {
+                ACChamferedShape(chamfer:11)
+                    .fill(Color.ink)
+                    .offset(x:hovered ? 4 : 2.5,y:hovered ? 4 : 2.5)
+            }
+            .offset(x:hovered ? -1.5 : 0,y:hovered ? -1.5 : 0)
             .animation(ACMotion.gentle,value:hovered)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.top,4)
         .onHover { hovered = $0 }
     }
 }
@@ -767,24 +852,22 @@ struct EditorialSectionHeader: View {
     @State private var hovered = false
 
     var body: some View {
-        VStack(alignment:.leading,spacing:7) {
+        VStack(alignment:.leading,spacing:8) {
             Button(action:action) {
-                HStack(alignment:.firstTextBaseline,spacing:8) {
+                HStack(alignment:.center,spacing:8) {
                     Text(title)
-                        .font(.editorial(13.5,weight:.medium))
-                        .foregroundStyle(hovered ? accent : Color.ink.opacity(0.72))
+                        .font(.editorial(15,weight:.bold))
+                        .foregroundStyle(hovered ? accent : Color.ink)
                     Spacer(minLength:0)
-                    Text(String(format:"%02d",count))
-                        .font(ACFont.tech(10.5))
-                        .foregroundStyle(hovered ? accent.opacity(0.85) : Color.ink.opacity(0.36))
+                    ACKnockoutStamp(text:String(format:"%02d",count),accent:hovered,size:10)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .onHover { hovered = $0 }
             Rectangle()
-                .fill(hovered ? accent.opacity(0.42) : Color.faint)
-                .frame(height:1)
+                .fill(hovered ? accent : Color.ink.opacity(0.75))
+                .frame(height:1.5)
                 .animation(ACMotion.gentle,value:hovered)
         }
     }
@@ -801,29 +884,38 @@ struct EditorialIndexRow: View {
     var body: some View {
         Button(action:onOpen) {
             HStack(spacing:10) {
-                ACHandIcon(kind:.pageDoc,size:14,lineWidth:1.4,active:hovered && enabled,hovered:hovered && enabled)
-                    .frame(width:14,alignment:.center)
+                ACHandIcon(kind:.pageDoc,size:14.5,lineWidth:1.5,active:hovered && enabled,hovered:hovered && enabled)
+                    .frame(width:16,alignment:.center)
                 Text(title)
-                    .font(.editorial(14.5,weight:hovered ? .medium : .regular))
-                    .foregroundStyle(hovered ? Color.ink : Color.ink.opacity(0.84))
+                    .font(.editorial(15,weight:hovered ? .semibold : .regular))
+                    .foregroundStyle(hovered ? Color.ink : Color.ink.opacity(0.88))
                     .lineLimit(1)
                     .truncationMode(.tail)
                 if let byline, !byline.isEmpty {
-                    Text("· \(byline)")
-                        .font(.editorial(12,weight:.regular))
-                        .foregroundStyle(Color.ink.opacity(hovered ? 0.62 : 0.42))
+                    Text("// \(byline)")
+                        .font(ACFont.tech(10.5))
+                        .foregroundStyle(Color.ink.opacity(hovered ? 0.68 : 0.44))
                         .lineLimit(1)
                         .fixedSize()
                 }
-                Image(systemName:"arrow.up.right")
-                    .font(.system(size:9,weight:.medium))
-                    .foregroundStyle(accent.opacity(0.82))
-                    .opacity(hovered && enabled ? 1 : 0)
-                    .offset(x:hovered ? 0 : -3)
-                Spacer(minLength:0)
+                Spacer(minLength:8)
+                if hovered && enabled {
+                    Text("↗")
+                        .font(ACFont.tech(10.5,weight:.bold))
+                        .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063))
+                        .frame(width:20,height:18)
+                        .background(accent)
+                        .transition(.opacity.combined(with:.scale(scale:0.88)))
+                }
             }
-            .padding(.vertical,7.5)
-            .offset(x:hovered && enabled ? 2.5 : 0)
+            .padding(.vertical,9)
+            .padding(.horizontal,hovered && enabled ? 6 : 0)
+            .background(hovered && enabled ? Color.wash : .clear)
+            .overlay(alignment:.bottom) {
+                Rectangle()
+                    .fill(hovered && enabled ? Color.ink.opacity(0.45) : Color.faint)
+                    .frame(height:0.75)
+            }
             .animation(ACMotion.gentle,value:hovered)
             .frame(maxWidth:.infinity,alignment:.leading)
             .contentShape(Rectangle())
@@ -1114,11 +1206,16 @@ struct ModuleDrawerOverlay: View {
                         .frame(width:ACLayout.edgeTriggerWidth,height:min(max(120,geo.size.height - 80),720))
                         .contentShape(Rectangle())
                         .overlay(alignment:.leading) {
-                            Capsule()
-                                .fill(Color.acPink.opacity(open ? 0 : 0.38))
-                                .frame(width:2.5,height:42)
-                                .padding(.leading,3)
-                                .animation(ACMotion.gentle,value:open)
+                            HStack(spacing:1.5) {
+                                Rectangle()
+                                    .fill(Color.acPink.opacity(open ? 0 : 0.85))
+                                    .frame(width:3,height:48)
+                                Rectangle()
+                                    .fill(Color.ink.opacity(open ? 0 : 0.32))
+                                    .frame(width:1,height:32)
+                            }
+                            .padding(.leading,2)
+                            .animation(ACMotion.gentle,value:open)
                         }
                         .onHover { inside in
                             hoverEdge = inside
@@ -1127,49 +1224,53 @@ struct ModuleDrawerOverlay: View {
                     if open {
                         LinearGradient(
                             stops:[
-                                .init(color:Color.canvas.opacity(0.96),location:0),
-                                .init(color:Color.canvas.opacity(0.86),location:0.56),
-                                .init(color:Color.canvas.opacity(0.38),location:0.82),
+                                .init(color:Color.canvas.opacity(0.95),location:0),
+                                .init(color:Color.canvas.opacity(0.80),location:0.54),
+                                .init(color:Color.canvas.opacity(0.28),location:0.82),
                                 .init(color:Color.canvas.opacity(0),location:1)
                             ],
                             startPoint:.leading,
                             endPoint:.trailing
                         )
-                        .frame(width:336)
+                        .frame(width:356)
                         .frame(maxHeight:.infinity)
                         .ignoresSafeArea()
                         .allowsHitTesting(false)
                         .transition(.opacity)
                         VStack(alignment:.leading,spacing:0) {
-                            VStack(alignment:.leading,spacing:6) {
-                                HStack(alignment:.firstTextBaseline) {
-                                    Text(model.localized("模块目录"))
-                                        .font(.editorial(15,weight:.semibold))
-                                        .foregroundStyle(Color.ink.opacity(0.82))
+                            VStack(alignment:.leading,spacing:0) {
+                                HStack(alignment:.center,spacing:8) {
+                                    VStack(alignment:.leading,spacing:2) {
+                                        Text("INDEX")
+                                            .font(ACFont.tech(12,weight:.bold))
+                                            .tracking(1.6)
+                                            .foregroundStyle(Color.canvas)
+                                        Text(model.localized("模块目录"))
+                                            .font(.editorial(12,weight:.medium))
+                                            .foregroundStyle(Color.canvas.opacity(0.72))
+                                    }
                                     Spacer()
-                                    Text(String(format:"%02d",modules.count))
-                                        .font(ACFont.tech(10.5))
-                                        .foregroundStyle(Color.ink.opacity(0.38))
+                                    ACKnockoutStamp(text:String(format:"%02d",modules.count),accent:true,size:11)
                                 }
-                                HStack(spacing:4) {
-                                    Rectangle()
-                                        .fill(Color.acPink.opacity(0.85))
-                                        .frame(width:3.5,height:3.5)
-                                        .rotationEffect(.degrees(45))
-                                    Rectangle()
-                                        .fill(Color.acPink.opacity(0.42))
-                                        .frame(width:16,height:1)
+                                .padding(.horizontal,16)
+                                .padding(.vertical,14)
+                                .background {
+                                    ZStack {
+                                        Color.ink
+                                        ACWornInkOverlay(seed:0x37B4E219,opacity:0.12)
+                                    }
                                 }
+                                Rectangle().fill(Color.acPink).frame(height:2.5)
                             }
-                            .padding(.horizontal,18)
-                            .padding(.top,ACLayout.topbarHeight + 22)
-                            .padding(.bottom,14)
-                            Rectangle().fill(Color.faint).frame(height:1).padding(.horizontal,18).padding(.bottom,8)
-                            BookScrollView(accent:Color.acPink,inset:12,trailing:4) {
-                                VStack(alignment:.leading,spacing:2) {
+                            .padding(.leading,14)
+                            .padding(.trailing,14)
+                            .padding(.top,ACLayout.topbarHeight + 16)
+                            .padding(.bottom,10)
+                            BookScrollView(accent:Color.acPink,inset:10,trailing:4) {
+                                VStack(alignment:.leading,spacing:0) {
                                     ForEach(Array(modules.enumerated()),id:\.element.id) { idx, mod in
-                                        let isHover = hoveredID == mod.id
                                         let isActive = model.activeModuleID == mod.id
+                                        let isHover = hoveredID == mod.id && !isActive
                                         Button {
                                             model.splitFocused = false
                                             model.showModuleHome(mod.id)
@@ -1177,25 +1278,39 @@ struct ModuleDrawerOverlay: View {
                                         } label: {
                                             HStack(spacing:10) {
                                                 Text(String(format:"%02d",idx + 1))
-                                                    .font(ACFont.tech(10.5))
-                                                    .foregroundStyle(isActive ? Color.acPink : Color.ink.opacity(isHover ? 0.62 : 0.34))
+                                                    .font(ACFont.tech(10.5,weight:.bold))
+                                                    .foregroundStyle(isActive ? Color(red:0.067,green:0.063,blue:0.063) : (isHover ? Color.acPink : Color.ink.opacity(0.42)))
                                                     .frame(width:18,alignment:.leading)
                                                 Text(mod.name)
-                                                    .font(.editorial(13.5,weight:isActive ? .semibold : .regular))
-                                                    .foregroundStyle(isActive ? Color.acPink : Color.ink.opacity(isHover ? 0.94 : 0.74))
+                                                    .font(.editorial(13.5,weight:isActive ? .bold : .regular))
+                                                    .foregroundStyle(isActive ? Color(red:0.067,green:0.063,blue:0.063) : (isHover ? Color.canvas : Color.ink.opacity(0.84)))
                                                     .lineLimit(1)
                                                     .truncationMode(.tail)
                                                 Spacer(minLength:4)
                                                 if isActive {
-                                                    Circle()
-                                                        .fill(Color.acPink)
-                                                        .frame(width:4.5,height:4.5)
+                                                    Text("■")
+                                                        .font(ACFont.tech(8))
+                                                        .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063))
                                                 }
                                             }
                                             .padding(.horizontal,10)
-                                            .padding(.vertical,7)
+                                            .padding(.vertical,8)
                                             .frame(maxWidth:.infinity,alignment:.leading)
-                                            .background(RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous).fill(isHover ? Color.wash : .clear))
+                                            .background {
+                                                if isActive {
+                                                    ZStack {
+                                                        Color.acPink
+                                                        ACWornInkOverlay(seed:0x7712CA49,opacity:0.10)
+                                                    }
+                                                } else if isHover {
+                                                    Color.ink
+                                                }
+                                            }
+                                            .overlay(alignment:.bottom) {
+                                                if !isActive && !isHover {
+                                                    Rectangle().fill(Color.faint).frame(height:0.75)
+                                                }
+                                            }
                                             .contentShape(Rectangle())
                                         }
                                         .buttonStyle(.plain)
@@ -1210,17 +1325,35 @@ struct ModuleDrawerOverlay: View {
                                         }
                                     }
                                 }
-                                .padding(.horizontal,8)
-                                .padding(.bottom,20)
+                                .padding(.leading,14)
+                                .padding(.trailing,14)
+                                .padding(.bottom,18)
+                            }
+                            HStack {
+                                Text("FLAP // L · ⌘K")
+                                    .font(ACFont.tech(9.5,weight:.medium))
+                                    .tracking(0.8)
+                                    .foregroundStyle(Color.ink.opacity(0.42))
+                                Spacer()
+                                ACCropMark(size:8,opacity:0.50)
+                            }
+                            .padding(.leading,14)
+                            .padding(.trailing,16)
+                            .padding(.vertical,10)
+                            .overlay(alignment:.top) {
+                                Rectangle().fill(Color.ink.opacity(0.22)).frame(height:1).padding(.leading,14).padding(.trailing,14)
                             }
                         }
                         .frame(width:ACLayout.drawerWidth)
                         .frame(maxHeight:.infinity)
                         .background(PaperSurface())
                         .overlay(alignment:.trailing) {
-                            Rectangle().fill(Color.ink.opacity(0.12)).frame(width:1)
+                            HStack(spacing:5) {
+                                ACPerforation(axis:.vertical,color:Color.ink,opacity:0.32)
+                                Rectangle().fill(Color.ink).frame(width:2)
+                            }
                         }
-                        .shadow(color:.black.opacity(0.13),radius:22,x:8,y:0)
+                        .shadow(color:.black.opacity(0.18),radius:20,x:8,y:0)
                         .contentShape(Rectangle())
                         .onHover { inside in
                             hoverPanel = inside

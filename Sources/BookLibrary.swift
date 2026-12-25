@@ -1668,9 +1668,9 @@ struct BookLibraryButton: View {
             if active { model.goHome() }
             else { model.openBookLibrary() }
         } label: {
-            ACHandIcon(kind:.library,size:16.5,active:active,hovered:hovering)
+            ACHandIcon(kind:.library,size:17,active:active,hovered:hovering,inverted:active)
                 .frame(width:28,height:28)
-                .background(active ? Color.acPink.opacity(0.11) : (hovering ? Color.wash : .clear),in:RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous))
+                .background(active ? Color.ink : .clear)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

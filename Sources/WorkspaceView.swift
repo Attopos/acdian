@@ -37,20 +37,27 @@ struct WorkspaceView: View {
                 let showRail = hasRail && textLeft >= 216
                 TrackedBookScrollView(state:scroll,accent:accent,inset:22,trailing:6) {
                     VStack(alignment:.leading,spacing:24) {
-                        VStack(alignment:.leading,spacing:6) {
-                            HStack(alignment:.firstTextBaseline,spacing:10) {
+                        VStack(alignment:.leading,spacing:14) {
+                            HStack(spacing:8) {
+                                ACCropMark(size:9,opacity:0.55)
+                                Text("WORKSPACE // \(doc.title.uppercased())")
+                                    .font(ACFont.tech(10.5,weight:.semibold))
+                                    .tracking(1.3)
+                                    .foregroundStyle(Color.ink.opacity(0.54))
+                                Spacer()
+                                ACKnockoutStamp(text:String(format:"%02d ITEMS",items.count),accent:false,size:10)
+                            }
+                            HStack(alignment:.bottom,spacing:16) {
                                 Text(activeDomain ?? doc.title)
-                                    .font(.editorial(32,weight:.bold))
-                                    .tracking(-0.3)
-                                if activeDomain != nil {
-                                    Text("\(items.count)")
-                                        .font(.editorial(13,weight:.regular))
-                                        .foregroundStyle(Color.secondary.opacity(0.5))
+                                    .font(.editorial(44,weight:.bold))
+                                    .tracking(-1.2)
+                                    .foregroundStyle(Color.ink)
+                                Spacer(minLength:12)
+                                if activeDomain == nil, let mod = model.activeModule, let resume = model.lastReadPage(in:mod) {
+                                    ContinueReadingRow(title:AppModel.editableName(resume)) { model.open(resume) }
                                 }
                             }
-                            if activeDomain == nil, let mod = model.activeModule, let resume = model.lastReadPage(in:mod) {
-                                ContinueReadingRow(title:AppModel.editableName(resume)) { model.open(resume) }
-                            }
+                            ACDoubleRule()
                         }
                         if items.isEmpty {
                             emptyState

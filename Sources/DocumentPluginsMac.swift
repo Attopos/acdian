@@ -104,14 +104,13 @@ private struct MarkdownPrimaryPane: View {
                                         showRefDrawer = true
                                     }
                                 } label: {
-                                    HStack(spacing: 4) {
-                                        Image(systemName: item.icon).font(.system(size: 10, weight: .semibold))
-                                        Text(item.key).font(ACFont.tech(11, weight: .semibold))
+                                    HStack(spacing: 5) {
+                                        Rectangle().fill(Color.acPink).frame(width: 5, height: 5)
+                                        Text(item.key).font(ACFont.tech(10.5, weight: .bold)).tracking(0.6)
                                     }
-                                    .foregroundStyle(Color.ink)
-                                    .padding(.horizontal, 8).padding(.vertical, 4.5)
-                                    .background(Color.wash, in: RoundedRectangle(cornerRadius: ACRadius.control, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: ACRadius.control, style: .continuous).strokeBorder(Color.faint, lineWidth: 1))
+                                    .foregroundStyle(Color.canvas)
+                                    .padding(.horizontal, 9).padding(.vertical, 5)
+                                    .background(Color.ink)
                                 }
                                 .buttonStyle(.plain)
                                 .help(item.title)
@@ -127,13 +126,13 @@ private struct MarkdownPrimaryPane: View {
                                     }
                                 } label: {
                                     HStack(spacing: 4) {
-                                        Image(systemName: "plus").font(.system(size: 9.5, weight: .semibold))
-                                        Text("JD").font(ACFont.tech(11, weight: .semibold))
+                                        Text("+").font(ACFont.tech(11, weight: .bold))
+                                        Text("JD").font(ACFont.tech(10.5, weight: .bold)).tracking(0.6)
                                     }
-                                    .foregroundStyle(Color.ink.opacity(0.62))
+                                    .foregroundStyle(Color.ink)
                                     .padding(.horizontal, 8).padding(.vertical, 4.5)
-                                    .background(Color.wash, in: RoundedRectangle(cornerRadius: ACRadius.control, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: ACRadius.control, style: .continuous).strokeBorder(Color.faint, lineWidth: 1))
+                                    .background(Color.canvas)
+                                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.65), lineWidth: 1.2))
                                 }
                                 .buttonStyle(.plain)
                             }

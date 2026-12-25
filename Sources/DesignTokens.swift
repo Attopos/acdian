@@ -2,16 +2,16 @@ import SwiftUI
 
 enum ACRadius {
     static let sharp: CGFloat = 0
-    static let control: CGFloat = 4
-    static let surface: CGFloat = 8
+    static let control: CGFloat = 2
+    static let surface: CGFloat = 4
 }
 
 enum ACLayout {
-    static let topbarHeight: CGFloat = 44
+    static let topbarHeight: CGFloat = 46
     static let contentWidth: CGFloat = 760
     static let editorColumnWidth: CGFloat = 876
     static let edgeTriggerWidth: CGFloat = 14
-    static let drawerWidth: CGFloat = 264
+    static let drawerWidth: CGFloat = 276
     static let grid: CGFloat = 8
 }
 
@@ -22,16 +22,127 @@ enum ACFont {
 }
 
 enum ACPalette {
-    static let magentaLight: (Double, Double, Double) = (0.839, 0.157, 0.447)
-    static let magentaDark: (Double, Double, Double) = (0.949, 0.298, 0.580)
-    static let canvasLight: (Double, Double, Double) = (0.957, 0.949, 0.933)
-    static let canvasDark: (Double, Double, Double) = (0.067, 0.067, 0.071)
-    static let railLight: (Double, Double, Double) = (0.925, 0.914, 0.890)
-    static let railDark: (Double, Double, Double) = (0.094, 0.094, 0.102)
-    static let inkLight: (Double, Double, Double) = (0.082, 0.078, 0.078)
-    static let inkDark: (Double, Double, Double) = (0.941, 0.929, 0.910)
-    static let magentaHexLight = "#d62872"
-    static let magentaHexDark = "#f24c94"
+    static let magentaLight: (Double, Double, Double) = (0.878, 0.118, 0.427)
+    static let magentaDark: (Double, Double, Double) = (1.000, 0.200, 0.522)
+    static let canvasLight: (Double, Double, Double) = (0.937, 0.914, 0.863)
+    static let canvasDark: (Double, Double, Double) = (0.055, 0.055, 0.059)
+    static let railLight: (Double, Double, Double) = (0.898, 0.871, 0.816)
+    static let railDark: (Double, Double, Double) = (0.086, 0.086, 0.094)
+    static let inkLight: (Double, Double, Double) = (0.067, 0.063, 0.063)
+    static let inkDark: (Double, Double, Double) = (0.937, 0.914, 0.863)
+    static let magentaHexLight = "#e01e6d"
+    static let magentaHexDark = "#ff3385"
+}
+
+struct ACChamferedShape: Shape {
+    var chamfer: CGFloat = 12
+    func path(in rect: CGRect) -> Path {
+        let c = min(chamfer, min(rect.width, rect.height) * 0.45)
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX + c, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.minY + c))
+        p.closeSubpath()
+        return p
+    }
+}
+
+struct ACDoubleRule: View {
+    var color: Color = .ink
+    var body: some View {
+        VStack(spacing: 2.5) {
+            Rectangle().fill(color.opacity(0.90)).frame(height: 2)
+            Rectangle().fill(color.opacity(0.45)).frame(height: 0.75)
+        }
+    }
+}
+
+struct ACPerforation: View {
+    var axis: Axis = .vertical
+    var color: Color = .ink
+    var opacity: Double = 0.28
+    var body: some View {
+        GeometryReader { geo in
+            Path { p in
+                if axis == .vertical {
+                    p.move(to: CGPoint(x: geo.size.width / 2, y: 0))
+                    p.addLine(to: CGPoint(x: geo.size.width / 2, y: geo.size.height))
+                } else {
+                    p.move(to: CGPoint(x: 0, y: geo.size.height / 2))
+                    p.addLine(to: CGPoint(x: geo.size.width, y: geo.size.height / 2))
+                }
+            }
+            .stroke(color.opacity(opacity), style: StrokeStyle(lineWidth: 1, dash: [3, 3.5]))
+        }
+        .frame(width: axis == .vertical ? 2 : nil, height: axis == .horizontal ? 2 : nil)
+    }
+}
+
+struct ACCropMark: View {
+    var size: CGFloat = 9
+    var color: Color = .ink
+    var opacity: Double = 0.42
+    var body: some View {
+        Canvas { ctx, s in
+            let cx = s.width / 2
+            let cy = s.height / 2
+            var p = Path()
+            p.move(to: CGPoint(x: cx, y: 0))
+            p.addLine(to: CGPoint(x: cx, y: s.height))
+            p.move(to: CGPoint(x: 0, y: cy))
+            p.addLine(to: CGPoint(x: s.width, y: cy))
+            ctx.stroke(p, with: .color(color.opacity(opacity)), lineWidth: 0.9)
+        }
+        .frame(width: size, height: size)
+        .allowsHitTesting(false)
+    }
+}
+
+struct ACWornInkOverlay: View {
+    var seed: UInt32 = 0x7A21F9B3
+    var opacity: Double = 0.14
+    var body: some View {
+        Canvas { ctx, size in
+            var s = seed
+            let area = Int(size.width * size.height)
+            let count = min(140, max(24, area / 240))
+            for _ in 0..<count {
+                s = s &* 1664525 &+ 1013904223
+                let rx = CGFloat(s & 0xFFFF) / 65535.0 * size.width
+                s = s &* 1664525 &+ 1013904223
+                let ry = CGFloat(s & 0xFFFF) / 65535.0 * size.height
+                s = s &* 1664525 &+ 1013904223
+                let rw = 0.7 + CGFloat(s & 0xFF) / 255.0 * 1.4
+                let rh = 0.7 + CGFloat((s >> 8) & 0xFF) / 255.0 * 0.9
+                let rect = CGRect(x: rx, y: ry, width: rw, height: rh)
+                ctx.fill(Path(rect), with: .color(Color.canvas.opacity(opacity)))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+struct ACKnockoutStamp: View {
+    let text: String
+    var accent: Bool = false
+    var size: CGFloat = 10.5
+    var body: some View {
+        Text(text)
+            .font(ACFont.tech(size, weight: .bold))
+            .tracking(0.8)
+            .foregroundStyle(accent ? Color(red: 0.067, green: 0.063, blue: 0.063) : Color.canvas)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2.5)
+            .background {
+                ZStack {
+                    Rectangle().fill(accent ? Color.acPink : Color.ink)
+                    ACWornInkOverlay(seed: accent ? 0x33D4A109 : 0x91B2C3D4, opacity: accent ? 0.11 : 0.14)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: ACRadius.sharp))
+    }
 }
 
 enum ACHandKind {
@@ -131,67 +242,27 @@ struct ACHandShape: Shape {
 struct ACHandIcon: View {
     let kind: ACHandKind
     var size: CGFloat = 17
-    var lineWidth: CGFloat = 1.65
+    var lineWidth: CGFloat = 1.75
     var active: Bool = false
     var hovered: Bool = false
+    var inverted: Bool = false
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                .fill(Color.acPink.opacity(active ? 0.24 : (hovered ? 0.14 : 0)))
+            Rectangle()
+                .fill(Color.acPink)
                 .frame(width: size * 0.62, height: size * 0.62)
-                .offset(x: active || hovered ? 2.5 : 0, y: active || hovered ? 2.5 : 0)
+                .opacity(active ? 0.92 : (hovered ? 0.84 : 0))
+                .offset(x: active || hovered ? 3 : 0, y: active || hovered ? 3 : 0)
             ACHandShape(kind: kind)
                 .stroke(
-                    active ? Color.acPink : (hovered ? Color.ink : Color.ink.opacity(0.62)),
+                    inverted ? Color.canvas : (active || hovered ? Color.ink : Color.ink.opacity(0.76)),
                     style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
                 )
         }
         .frame(width: size, height: size)
-        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.2), value: active)
-        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.2), value: hovered)
-    }
-}
-
-struct ACHandBrandGlyph: View {
-    var height: CGFloat = 17
-    var hovered: Bool = false
-
-    var body: some View {
-        let width = height * 1.48
-        ZStack(alignment: .bottomTrailing) {
-            Canvas { ctx, size in
-                let sx = size.width / 28
-                let sy = size.height / 20
-                var a = Path()
-                a.move(to: CGPoint(x: 2.5 * sx, y: 17.5 * sy))
-                a.addLine(to: CGPoint(x: 8.6 * sx, y: 3.2 * sy))
-                a.addLine(to: CGPoint(x: 13.8 * sx, y: 17.5 * sy))
-                a.move(to: CGPoint(x: 4.8 * sx, y: 12.8 * sy))
-                a.addLine(to: CGPoint(x: 11.7 * sx, y: 12.8 * sy))
-                ctx.stroke(a, with: .color(Color.ink), style: StrokeStyle(lineWidth: 1.85, lineCap: .round, lineJoin: .round))
-
-                var c = Path()
-                c.move(to: CGPoint(x: 23.6 * sx, y: 6.4 * sy))
-                c.addCurve(
-                    to: CGPoint(x: 14.4 * sx, y: 10.6 * sy),
-                    control1: CGPoint(x: 21.8 * sx, y: 3.0 * sy),
-                    control2: CGPoint(x: 15.0 * sx, y: 4.4 * sy)
-                )
-                c.addCurve(
-                    to: CGPoint(x: 23.6 * sx, y: 14.8 * sy),
-                    control1: CGPoint(x: 13.9 * sx, y: 16.4 * sy),
-                    control2: CGPoint(x: 20.6 * sx, y: 18.6 * sy)
-                )
-                ctx.stroke(c, with: .color(Color.ink), style: StrokeStyle(lineWidth: 1.85, lineCap: .round, lineJoin: .round))
-            }
-            Circle()
-                .fill(Color.acPink)
-                .frame(width: hovered ? 5.2 : 4.2, height: hovered ? 5.2 : 4.2)
-                .offset(x: 1, y: -1)
-        }
-        .frame(width: width, height: height)
-        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.2), value: hovered)
+        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.18), value: active)
+        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.18), value: hovered)
     }
 }
 
@@ -202,43 +273,49 @@ struct ACHandEmptyPageView: View {
 
     var body: some View {
         Button(action: action) {
-            ZStack {
-                RoundedRectangle(cornerRadius: ACRadius.control, style: .continuous)
-                    .fill(Color.acPink.opacity(hovered ? 0.22 : 0.13))
-                    .frame(width: 44, height: 56)
-                    .offset(x: hovered ? 8 : 6, y: hovered ? 6 : 5)
-                ZStack(alignment: .topLeading) {
-                    RoundedRectangle(cornerRadius: ACRadius.control, style: .continuous)
-                        .fill(Color.canvas)
-                    RoundedRectangle(cornerRadius: ACRadius.control, style: .continuous)
-                        .strokeBorder(Color.ink.opacity(hovered ? 0.92 : 0.72), lineWidth: 1.75)
-                    VStack(alignment: .leading, spacing: 7) {
-                        Capsule().fill(Color.ink.opacity(0.65)).frame(width: 24, height: 1.8)
-                        Capsule().fill(Color.ink.opacity(0.35)).frame(width: 18, height: 1.6)
-                        HStack(spacing: 3) {
+            VStack(alignment: .leading, spacing: 14) {
+                ZStack {
+                    ACChamferedShape(chamfer: 9)
+                        .fill(Color.acPink)
+                        .overlay(ACWornInkOverlay(seed: 0x44A18B07, opacity: 0.12))
+                        .frame(width: 58, height: 74)
+                        .offset(x: hovered ? 11 : 8, y: hovered ? 9 : 7)
+                    ZStack(alignment: .topLeading) {
+                        Rectangle().fill(Color.canvas)
+                        Rectangle().strokeBorder(Color.ink, lineWidth: 2)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Rectangle().fill(Color.ink).frame(width: 30, height: 2.5)
+                            Rectangle().fill(Color.ink.opacity(0.45)).frame(width: 22, height: 1.5)
                             Rectangle()
                                 .fill(Color.acPink)
-                                .frame(width: 2, height: 10)
-                                .opacity(caretOn ? 1 : 0.15)
+                                .frame(width: 2.5, height: 13)
+                                .opacity(caretOn ? 1 : 0.12)
+                                .padding(.top, 4)
                         }
-                        .padding(.top, 2)
+                        .padding(.top, 14)
+                        .padding(.leading, 11)
                     }
-                    .padding(.top, 13)
-                    .padding(.leading, 10)
+                    .frame(width: 58, height: 74)
+                    .offset(y: hovered ? -2 : 0)
                 }
-                .frame(width: 44, height: 56)
-                .offset(y: hovered ? -2 : 0)
+                .frame(width: 80, height: 92)
+                HStack(spacing: 6) {
+                    ACKnockoutStamp(text: "00", accent: hovered, size: 10)
+                    Text("BLANK SHEET · ⌘N")
+                        .font(ACFont.tech(10.5, weight: .medium))
+                        .tracking(0.8)
+                        .foregroundStyle(Color.ink.opacity(hovered ? 0.95 : 0.52))
+                }
             }
-            .frame(width: 72, height: 76)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.22), value: hovered)
+        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.18), value: hovered)
         .task {
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 720_000_000)
-                withAnimation(.easeInOut(duration: 0.25)) { caretOn.toggle() }
+                try? await Task.sleep(nanoseconds: 680_000_000)
+                withAnimation(.easeInOut(duration: 0.22)) { caretOn.toggle() }
             }
         }
     }
