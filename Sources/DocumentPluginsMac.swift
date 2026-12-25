@@ -53,7 +53,7 @@ private struct MarkdownPrimaryPane: View {
         HStack(spacing: 0) {
             GeometryReader { geometry in
                 let width = geometry.size.width
-                let shift: CGFloat = (!model.widePage && width >= 1120) ? -56 : 0
+                let shift: CGFloat = 0
                 let layout = ContentView.outlineLayout(width, shift: shift, showOutline: model.showOutline)
                 let title = model.isDraft ? model.draftTitle : file.url.deletingPathExtension().lastPathComponent
                 ZStack(alignment: .topLeading) {
@@ -105,13 +105,13 @@ private struct MarkdownPrimaryPane: View {
                                     }
                                 } label: {
                                     HStack(spacing: 4) {
-                                        Image(systemName: item.icon).font(.system(size: 10.5, weight: .semibold))
-                                        Text(item.key).font(.system(size: 11.5, weight: .semibold))
+                                        Image(systemName: item.icon).font(.system(size: 10, weight: .semibold))
+                                        Text(item.key).font(ACFont.tech(11, weight: .semibold))
                                     }
-                                    .foregroundStyle(Color.primary)
-                                    .padding(.horizontal, 9).padding(.vertical, 5)
-                                    .background(Color.wash, in: Capsule())
-                                    .overlay(Capsule().strokeBorder(Color.faint, lineWidth: 1))
+                                    .foregroundStyle(Color.ink)
+                                    .padding(.horizontal, 8).padding(.vertical, 4.5)
+                                    .background(Color.wash, in: RoundedRectangle(cornerRadius: ACRadius.control, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: ACRadius.control, style: .continuous).strokeBorder(Color.faint, lineWidth: 1))
                                 }
                                 .buttonStyle(.plain)
                                 .help(item.title)
@@ -127,13 +127,13 @@ private struct MarkdownPrimaryPane: View {
                                     }
                                 } label: {
                                     HStack(spacing: 4) {
-                                        Image(systemName: "plus").font(.system(size: 10, weight: .semibold))
-                                        Text("JD").font(.system(size: 11.5, weight: .semibold))
+                                        Image(systemName: "plus").font(.system(size: 9.5, weight: .semibold))
+                                        Text("JD").font(ACFont.tech(11, weight: .semibold))
                                     }
-                                    .foregroundStyle(Color.secondary)
-                                    .padding(.horizontal, 9).padding(.vertical, 5)
-                                    .background(Color.wash, in: Capsule())
-                                    .overlay(Capsule().strokeBorder(Color.faint, lineWidth: 1))
+                                    .foregroundStyle(Color.ink.opacity(0.62))
+                                    .padding(.horizontal, 8).padding(.vertical, 4.5)
+                                    .background(Color.wash, in: RoundedRectangle(cornerRadius: ACRadius.control, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: ACRadius.control, style: .continuous).strokeBorder(Color.faint, lineWidth: 1))
                                 }
                                 .buttonStyle(.plain)
                             }

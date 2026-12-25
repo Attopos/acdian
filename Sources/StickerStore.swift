@@ -407,9 +407,9 @@ private struct StickerCanvasStage: View {
     }
 
     private func marginGuide(width: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius:12,style:.continuous)
-            .strokeBorder(accent.opacity(0.24),style:StrokeStyle(lineWidth:1,dash:[5,5]))
-            .background(accent.opacity(0.025),in:RoundedRectangle(cornerRadius:12,style:.continuous))
+        RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous)
+            .strokeBorder(accent.opacity(0.28),style:StrokeStyle(lineWidth:1,dash:[4,4]))
+            .background(accent.opacity(0.02),in:RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous))
             .frame(width:max(0,width))
             .frame(maxHeight:.infinity)
     }
@@ -550,16 +550,16 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
                 root.addSublayer(borderLayer)
                 for kind in HandleKind.allCases {
                     let h = CALayer()
-                    h.bounds = CGRect(x:0,y:0,width:22,height:22)
-                    h.cornerRadius = 11
+                    h.bounds = CGRect(x:0,y:0,width:20,height:20)
+                    h.cornerRadius = 4
                     h.borderWidth = 1
                     h.shadowColor = NSColor.black.cgColor
-                    h.shadowOpacity = 0.14
-                    h.shadowRadius = 2.5
+                    h.shadowOpacity = 0.12
+                    h.shadowRadius = 2
                     h.shadowOffset = CGSize(width:0,height:1)
                     h.isHidden = true
                     let glyph = CALayer()
-                    glyph.frame = CGRect(x:5,y:5,width:12,height:12)
+                    glyph.frame = CGRect(x:4.5,y:4.5,width:11,height:11)
                     glyph.contentsGravity = .resizeAspect
                     h.addSublayer(glyph)
                     root.addSublayer(h)
@@ -921,18 +921,18 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
             let h = node.root.bounds.height
             if isActive {
                 node.borderLayer.isHidden = false
-                node.borderLayer.strokeColor = accentColor.withAlphaComponent(0.65).cgColor
-                node.borderLayer.path = CGPath(roundedRect:CGRect(x:0,y:0,width:w,height:h),cornerWidth:8,cornerHeight:8,transform:nil)
+                node.borderLayer.strokeColor = accentColor.withAlphaComponent(0.75).cgColor
+                node.borderLayer.path = CGPath(roundedRect:CGRect(x:0,y:0,width:w,height:h),cornerWidth:4,cornerHeight:4,transform:nil)
             } else if isHovered {
                 node.borderLayer.isHidden = false
-                node.borderLayer.strokeColor = accentColor.withAlphaComponent(0.35).cgColor
-                node.borderLayer.path = CGPath(roundedRect:CGRect(x:2,y:2,width:w - 4,height:h - 4),cornerWidth:8,cornerHeight:8,transform:nil)
+                node.borderLayer.strokeColor = accentColor.withAlphaComponent(0.38).cgColor
+                node.borderLayer.path = CGPath(roundedRect:CGRect(x:2,y:2,width:w - 4,height:h - 4),cornerWidth:4,cornerHeight:4,transform:nil)
             } else {
                 node.borderLayer.isHidden = true
             }
 
-            let canvasBg = (dark ? NSColor(white:0.12,alpha:1) : NSColor(red:0.973,green:0.961,blue:0.933,alpha:1)).cgColor
-            let borderBg = (dark ? NSColor.white.withAlphaComponent(0.14) : NSColor.black.withAlphaComponent(0.10)).cgColor
+            let canvasBg = (dark ? NSColor(red:ACPalette.canvasDark.0,green:ACPalette.canvasDark.1,blue:ACPalette.canvasDark.2,alpha:1) : NSColor(red:ACPalette.canvasLight.0,green:ACPalette.canvasLight.1,blue:ACPalette.canvasLight.2,alpha:1)).cgColor
+            let borderBg = (dark ? NSColor(red:0.941,green:0.929,blue:0.910,alpha:0.22) : NSColor(red:0.082,green:0.078,blue:0.078,alpha:0.22)).cgColor
             let positions: [HandleKind: CGPoint] = [
                 .delete: CGPoint(x:0,y:0),
                 .multiply: CGPoint(x:0,y:h),
@@ -1228,14 +1228,12 @@ struct StickerLibraryButton: View {
     @State private var hovering = false
     var body: some View {
         Button { model.showingStickerLibrary.toggle() } label: {
-            Image(systemName:"sparkles.rectangle.stack")
-                .font(.system(size:14.5,weight:.medium))
-                .frame(width:32,height:32)
-                .background(model.showingStickerLibrary ? Color.acPink.opacity(0.12) : (hovering ? Color.wash : .clear),in:RoundedRectangle(cornerRadius:8,style:.continuous))
+            ACHandIcon(kind:.stickers,size:16.5,active:model.showingStickerLibrary,hovered:hovering)
+                .frame(width:28,height:28)
+                .background(model.showingStickerLibrary ? Color.acPink.opacity(0.11) : (hovering ? Color.wash : .clear),in:RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(model.showingStickerLibrary ? Color.acPink : (hovering ? Color.primary : Color.secondary))
         .onHover { hovering = $0 }
         .help(model.localized("贴纸库"))
         .accessibilityLabel(model.localized("贴纸库"))
@@ -1280,19 +1278,19 @@ struct StickerLibraryOverlay: View {
                             .font(.editorial(21,weight:.semibold))
                             .foregroundStyle(Color.ink)
                         if !files.isEmpty {
-                            Text("\(files.count)")
-                                .font(.editorial(12))
-                                .foregroundStyle(Color.secondary.opacity(0.55))
+                            Text(String(format:"%02d",files.count))
+                                .font(ACFont.tech(11))
+                                .foregroundStyle(Color.ink.opacity(0.42))
                         }
                         if let pageTarget {
                             Text("· \(AppModel.editableName(pageTarget))")
-                                .font(.system(size:12))
-                                .foregroundStyle(.secondary)
+                                .font(.editorial(12.5))
+                                .foregroundStyle(Color.ink.opacity(0.55))
                                 .lineLimit(1)
                         } else if let mod = model.activeModule {
                             Text("· \(mod.name)")
-                                .font(.system(size:12))
-                                .foregroundStyle(.secondary)
+                                .font(.editorial(12.5))
+                                .foregroundStyle(Color.ink.opacity(0.55))
                                 .lineLimit(1)
                         }
                     }
@@ -1303,15 +1301,16 @@ struct StickerLibraryOverlay: View {
                             model.editingStickers.toggle()
                         } label: {
                             HStack(spacing:5) {
-                                Image(systemName:model.editingStickers ? "checkmark.circle" : "slider.horizontal.below.square.and.square.filled")
+                                Image(systemName:model.editingStickers ? "checkmark" : "slider.horizontal.3")
                                     .font(.system(size:10.5,weight:.semibold))
                                 Text(model.localized(model.editingStickers ? "完成贴纸编辑" : "编辑贴纸"))
-                                    .font(.system(size:12,weight:.medium))
+                                    .font(.editorial(12,weight:.medium))
                             }
-                            .foregroundStyle(Color.primary)
-                            .padding(.horizontal,11)
-                            .padding(.vertical,5.5)
-                            .background(Color.wash,in:Capsule())
+                            .foregroundStyle(Color.ink)
+                            .padding(.horizontal,10)
+                            .padding(.vertical,5)
+                            .background(Color.wash,in:RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous))
+                            .overlay(RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous).strokeBorder(Color.faint,lineWidth:1))
                         }
                         .buttonStyle(.plain)
                     }
@@ -1320,21 +1319,22 @@ struct StickerLibraryOverlay: View {
                             Image(systemName:"plus")
                                 .font(.system(size:10.5,weight:.semibold))
                             Text(model.localized("导入图片"))
-                                .font(.system(size:12,weight:.medium))
+                                .font(.editorial(12,weight:.medium))
                         }
                         .foregroundStyle(accent)
-                        .padding(.horizontal,11)
-                        .padding(.vertical,5.5)
-                        .background(accent.opacity(0.11),in:Capsule())
+                        .padding(.horizontal,10)
+                        .padding(.vertical,5)
+                        .background(accent.opacity(0.10),in:RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous))
+                        .overlay(RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous).strokeBorder(accent.opacity(0.28),lineWidth:1))
                     }
                     .buttonStyle(.plain)
                     Button { close() } label: {
                         Image(systemName:"xmark")
-                            .font(.system(size:11,weight:.semibold))
-                            .foregroundStyle(.secondary)
+                            .font(.system(size:10.5,weight:.semibold))
+                            .foregroundStyle(Color.ink.opacity(0.55))
                             .frame(width:26,height:26)
-                            .background(Color.wash,in:Circle())
-                            .contentShape(Circle())
+                            .background(Color.wash,in:RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous))
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help("Esc")
@@ -1382,15 +1382,15 @@ struct StickerLibraryOverlay: View {
             }
             .frame(width:680,height:490)
             .background(PaperSurface())
-            .clipShape(RoundedRectangle(cornerRadius:16,style:.continuous))
+            .clipShape(RoundedRectangle(cornerRadius:ACRadius.surface,style:.continuous))
             .overlay(
-                RoundedRectangle(cornerRadius:16,style:.continuous)
+                RoundedRectangle(cornerRadius:ACRadius.surface,style:.continuous)
                     .strokeBorder(
-                        dropTargeted ? accent.opacity(0.65) : Color.faint,
-                        style:dropTargeted ? StrokeStyle(lineWidth:1.8,dash:[6,5]) : StrokeStyle(lineWidth:1)
+                        dropTargeted ? accent.opacity(0.65) : Color.ink.opacity(0.14),
+                        style:dropTargeted ? StrokeStyle(lineWidth:1.5,dash:[6,5]) : StrokeStyle(lineWidth:1)
                     )
             )
-            .shadow(color:.black.opacity(scheme == .dark ? 0.50 : 0.16),radius:30,y:12)
+            .shadow(color:.black.opacity(scheme == .dark ? 0.50 : 0.14),radius:26,y:10)
             .scaleEffect(appeared ? 1 : 0.965)
             .opacity(appeared ? 1 : 0)
             .onDrop(of:[.fileURL],isTargeted:$dropTargeted) { providers in

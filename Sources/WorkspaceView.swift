@@ -245,8 +245,8 @@ struct WorkspaceView: View {
         }
         .padding(.horizontal,12)
         .frame(height:34)
-        .background(.regularMaterial,in:RoundedRectangle(cornerRadius:9,style:.continuous))
-        .overlay(RoundedRectangle(cornerRadius:9,style:.continuous).strokeBorder(Color.faint))
+        .background(PaperSurface().clipShape(RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous)))
+        .overlay(RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous).strokeBorder(Color.ink.opacity(0.16)))
         .shadow(color:.black.opacity(0.08),radius:8,y:3)
     }
 

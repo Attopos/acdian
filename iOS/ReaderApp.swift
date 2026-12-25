@@ -6,28 +6,28 @@ extension Color {
         Color(uiColor:UIColor { $0.userInterfaceStyle == .light ? light : dark })
     }
     static let acPink = adaptive(
-        dark:UIColor(red:0.875,green:0.435,blue:0.620,alpha:1),
-        light:UIColor(red:217.0/255,green:59.0/255,blue:134.0/255,alpha:1)
+        dark:UIColor(red:ACPalette.magentaDark.0,green:ACPalette.magentaDark.1,blue:ACPalette.magentaDark.2,alpha:1),
+        light:UIColor(red:ACPalette.magentaLight.0,green:ACPalette.magentaLight.1,blue:ACPalette.magentaLight.2,alpha:1)
     )
     static let canvas = adaptive(
-        dark:UIColor(red:0.090,green:0.082,blue:0.075,alpha:1),
-        light:UIColor(red:0.973,green:0.961,blue:0.933,alpha:1)
+        dark:UIColor(red:ACPalette.canvasDark.0,green:ACPalette.canvasDark.1,blue:ACPalette.canvasDark.2,alpha:1),
+        light:UIColor(red:ACPalette.canvasLight.0,green:ACPalette.canvasLight.1,blue:ACPalette.canvasLight.2,alpha:1)
     )
     static let rail = adaptive(
-        dark:UIColor(red:0.125,green:0.114,blue:0.102,alpha:1),
-        light:UIColor(red:0.945,green:0.933,blue:0.906,alpha:1)
+        dark:UIColor(red:ACPalette.railDark.0,green:ACPalette.railDark.1,blue:ACPalette.railDark.2,alpha:1),
+        light:UIColor(red:ACPalette.railLight.0,green:ACPalette.railLight.1,blue:ACPalette.railLight.2,alpha:1)
     )
     static let faint = adaptive(
-        dark:UIColor(red:0.96,green:0.92,blue:0.86,alpha:0.085),
-        light:UIColor.black.withAlphaComponent(0.08)
+        dark:UIColor(red:0.941,green:0.929,blue:0.910,alpha:0.095),
+        light:UIColor(red:0.082,green:0.078,blue:0.078,alpha:0.095)
     )
     static let ink = adaptive(
-        dark:UIColor(red:0.902,green:0.875,blue:0.827,alpha:1),
-        light:UIColor(red:0.09,green:0.086,blue:0.106,alpha:1)
+        dark:UIColor(red:ACPalette.inkDark.0,green:ACPalette.inkDark.1,blue:ACPalette.inkDark.2,alpha:1),
+        light:UIColor(red:ACPalette.inkLight.0,green:ACPalette.inkLight.1,blue:ACPalette.inkLight.2,alpha:1)
     )
     static let wash = adaptive(
-        dark:UIColor(red:0.96,green:0.92,blue:0.86,alpha:0.05),
-        light:UIColor.black.withAlphaComponent(0.04)
+        dark:UIColor(red:0.941,green:0.929,blue:0.910,alpha:0.048),
+        light:UIColor(red:0.082,green:0.078,blue:0.078,alpha:0.042)
     )
 }
 

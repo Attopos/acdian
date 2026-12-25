@@ -97,12 +97,12 @@ enum ModuleStore {
         case "plum": return Swatch(light:(0.52,0.30,0.70),dark:(0.72,0.56,0.85))
         case "rose": return Swatch(light:(0.88,0.42,0.62),dark:(0.89,0.57,0.71))
         case "graphite": return Swatch(light:(0.45,0.45,0.50),dark:(0.64,0.62,0.59))
-        default: return Swatch(light:(217.0/255,59.0/255,134.0/255),dark:(0.875,0.435,0.620))
+        default: return Swatch(light:ACPalette.magentaLight,dark:ACPalette.magentaDark)
         }
     }
 
     static func accentHex(_ name: String, dark: Bool = false) -> String {
-        swatch(name == "black" ? "pink" : name).hex(dark:dark)
+        dark ? ACPalette.magentaHexDark : ACPalette.magentaHexLight
     }
 
     private static func ensureBooks(_ modules: [PageModule]) -> [PageModule] {

@@ -335,14 +335,12 @@ struct BlindBoxButton: View {
 
     var body: some View {
         Button { open.toggle() } label: {
-            Image(systemName:"shippingbox")
-                .font(.system(size:14.5,weight:.medium))
-                .frame(width:32,height:32)
-                .background(hovering || open ? Color.wash : .clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
+            ACHandIcon(kind:.blindBox,size:16.5,active:open,hovered:hovering)
+                .frame(width:28,height:28)
+                .background(open ? Color.acPink.opacity(0.11) : (hovering ? Color.wash : .clear),in:RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(hovering || open ? model.accentColor : Color.secondary)
         .onHover { hovering = $0 }
         .help(model.localized("旧笔记盲盒"))
         .popover(isPresented:$open,arrowEdge:.bottom) {

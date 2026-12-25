@@ -18,16 +18,11 @@ struct ModuleSheet: View {
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:6),spacing:10) {
                         ForEach(Self.validIcons,id:\.self) { symbol in
                             Image(systemName:symbol).font(.title3).frame(width:40,height:36)
-                                .background(icon == symbol ? Color.acPink.opacity(0.18) : Color.wash,in:RoundedRectangle(cornerRadius:8))
+                                .foregroundStyle(icon == symbol ? Color.acPink : Color.ink.opacity(0.75))
+                                .background(icon == symbol ? Color.acPink.opacity(0.14) : Color.wash,in:RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous))
                                 .onTapGesture { icon = symbol }
                         }
                     }
-                }
-                Section(model.localized("颜色")) {
-                    HStack { ForEach(ModuleStore.colors,id:\.self) { option in
-                        Circle().fill(ModuleStyle.tile(option)).frame(width:26,height:26).padding(3)
-                            .overlay(Circle().strokeBorder(color == option ? Color.acPink : .clear,lineWidth:2)).onTapGesture { color = option }
-                    } }
                 }
             }
             .navigationTitle(module == nil ? model.localized("新建模块") : model.localized("编辑模块")).navigationBarTitleDisplayMode(.inline)

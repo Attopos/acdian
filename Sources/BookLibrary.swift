@@ -1668,14 +1668,12 @@ struct BookLibraryButton: View {
             if active { model.goHome() }
             else { model.openBookLibrary() }
         } label: {
-            Image(systemName:"books.vertical")
-                .font(.system(size:14.5,weight:.medium))
-                .frame(width:32,height:32)
-                .background(active ? Color.acPink.opacity(0.12) : (hovering ? Color.wash : .clear),in:RoundedRectangle(cornerRadius:8,style:.continuous))
+            ACHandIcon(kind:.library,size:16.5,active:active,hovered:hovering)
+                .frame(width:28,height:28)
+                .background(active ? Color.acPink.opacity(0.11) : (hovering ? Color.wash : .clear),in:RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(active ? Color.acPink : (hovering ? Color.primary : Color.secondary))
         .onHover { hovering = $0 }
         .help(model.localized("书库"))
         .accessibilityLabel(model.localized("书库"))

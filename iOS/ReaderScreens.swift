@@ -3,27 +3,21 @@ import UIKit
 
 enum ModuleStyle {
     static func tile(_ name: String) -> Color {
-        if name == "black" { return Color.ink }
-        let s = ModuleStore.swatch(name)
-        return Color.adaptive(
-            dark:UIColor(red:s.dark.0,green:s.dark.1,blue:s.dark.2,alpha:1),
-            light:UIColor(red:s.light.0,green:s.light.1,blue:s.light.2,alpha:1)
-        )
+        Color.ink
     }
     static func glyph(_ name: String, active: Bool = false) -> LinearGradient {
-        let base: Color = active && name == "black" ? .acPink : active && name == "graphite" ? .white : tile(name)
-        let second: Color = name == "black" ? (active ? Color(.sRGB,red:0.97,green:0.55,blue:0.75,opacity:1) : .acPink) : base.opacity(0.62)
-        return LinearGradient(colors:[base,second],startPoint:.topLeading,endPoint:.bottomTrailing)
+        let base: Color = active ? .acPink : Color.ink.opacity(0.84)
+        return LinearGradient(colors:[base,base],startPoint:.topLeading,endPoint:.bottomTrailing)
     }
     static func accentColor(_ name: String) -> Color {
-        name == "black" ? .acPink : tile(name)
+        .acPink
     }
     static func accentHex(_ name: String, dark: Bool = false) -> String {
         ModuleStore.accentHex(name,dark:dark)
     }
-    static let frost = Color.adaptive(dark:UIColor.white.withAlphaComponent(0.07),light:UIColor(red:0.93,green:0.92,blue:0.95,alpha:1))
-    static let frostEdge = Color.adaptive(dark:UIColor.white.withAlphaComponent(0.10),light:UIColor.black.withAlphaComponent(0.07))
-    static let dark = Color.adaptive(dark:UIColor(red:0.20,green:0.20,blue:0.23,alpha:1),light:UIColor(red:0.16,green:0.16,blue:0.19,alpha:1))
+    static let frost = Color.rail
+    static let frostEdge = Color.faint
+    static let dark = Color.ink
     static func symbol(_ name: String) -> String { UIImage(systemName:name) != nil ? name : "folder" }
 }
 

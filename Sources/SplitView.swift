@@ -7,20 +7,27 @@ struct SplitTabBar: View {
     let entry: VaultEntry
     var atWindowEdge = false
     @State private var hovering = false
+    @State private var swapHovering = false
     var body: some View {
         GeometryReader { geometry in
-            let leading: CGFloat = !atWindowEdge || model.fullScreen ? 8 : 76
-            HStack(alignment:.bottom,spacing:0) {
-                ChromeTab(title:AppModel.editableName(entry),symbol:FileRow.symbol(ext:entry.ext.lowercased()),active:true,dimmed:!model.splitFocused,hovering:hovering,width:min(ChromeTab.maxWidth,max(ChromeTab.minWidth,geometry.size.width - leading - 40)),accent:ModuleStyle.accentColor(model.moduleColor(for:entry)),closeLabel:model.localized("关闭分屏")) { model.closeSplit() }
+            let leading: CGFloat = !atWindowEdge || model.fullScreen ? 8 : 82
+            HStack(alignment:.center,spacing:0) {
+                ChromeTab(title:AppModel.editableName(entry),symbol:FileRow.symbol(ext:entry.ext.lowercased()),active:true,dimmed:!model.splitFocused,hovering:hovering,width:min(ChromeTab.maxWidth,max(ChromeTab.minWidth,geometry.size.width - leading - 44)),accent:Color.acPink,closeLabel:model.localized("关闭分屏")) { model.closeSplit() }
                     .onTapGesture { model.splitFocused = true }
                     .onHover { hovering = $0 }
                     .help(entry.relativePath)
                 Spacer(minLength:0)
-                Button { model.swapSplitSides() } label: { Image(systemName:"arrow.left.arrow.right").font(.system(size:11)).frame(width:28,height:28).contentShape(Rectangle()) }
-                    .buttonStyle(.plain).foregroundStyle(.secondary).padding(.bottom,(ChromeTab.height - 28) / 2)
-                    .help(model.localized("左右互换")).accessibilityLabel(model.localized("左右互换"))
-            }.padding(.leading,leading).padding(.trailing,8).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottomLeading)
-        }.background(Color.adaptive(dark:NSColor.white.withAlphaComponent(0.025),light:NSColor.black.withAlphaComponent(0.028))).contentShape(Rectangle()).clipped()
+                Button { model.swapSplitSides() } label: {
+                    ACHandIcon(kind:.swap,size:15,hovered:swapHovering)
+                        .frame(width:28,height:28)
+                        .background(swapHovering ? Color.wash : .clear,in:RoundedRectangle(cornerRadius:ACRadius.control,style:.continuous))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { swapHovering = $0 }
+                .help(model.localized("左右互换")).accessibilityLabel(model.localized("左右互换"))
+            }.padding(.leading,leading).padding(.trailing,12).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
+        }.background(Color.canvas).contentShape(Rectangle()).clipped()
     }
 }
 
