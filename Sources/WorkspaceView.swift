@@ -45,7 +45,6 @@ struct WorkspaceView: View {
                                     .tracking(1.3)
                                     .foregroundStyle(Color.ink.opacity(0.54))
                                 Spacer()
-                                ACKnockoutStamp(text:String(format:"%02d ITEMS",items.count),accent:false,size:10)
                             }
                             HStack(alignment:.bottom,spacing:16) {
                                 Text(activeDomain ?? doc.title)

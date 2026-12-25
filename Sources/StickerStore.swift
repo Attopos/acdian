@@ -1397,9 +1397,6 @@ struct StickerLibraryOverlay: View {
                         Text(model.localized("贴纸库"))
                             .font(.editorial(19,weight:.bold))
                             .foregroundStyle(Color.canvas)
-                        if !files.isEmpty {
-                            ACKnockoutStamp(text:String(format:"%02d",files.count),accent:true,size:10.5)
-                        }
                         if let pageTarget {
                             Text("// \(AppModel.editableName(pageTarget))")
                                 .font(ACFont.tech(11))

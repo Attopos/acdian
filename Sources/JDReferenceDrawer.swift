@@ -171,7 +171,6 @@ struct JDReferenceDrawer: View {
                             .lineLimit(1)
                     }
                     Spacer(minLength:4)
-                    ACKnockoutStamp(text:String(format:"%02d",items.count),accent:true,size:10.5)
                     if let item = activeItem, !model.isReadOnly(item.file.relativePath) {
                         Button {
                             isEditing.toggle()

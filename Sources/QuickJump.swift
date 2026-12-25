@@ -161,7 +161,6 @@ struct QuickJumpView: View {
                     .tracking(1.4)
                     .foregroundStyle(Color.canvas)
                 Spacer()
-                ACKnockoutStamp(text:String(format:"%02d",all.count),accent:true,size:10)
             }
             .padding(.horizontal,18)
             .padding(.vertical,10)
@@ -187,7 +186,6 @@ struct QuickJumpView: View {
                                     .font(ACFont.tech(10.5,weight:.bold))
                                     .tracking(0.8)
                                     .foregroundStyle(Color.ink.opacity(0.68))
-                                ACKnockoutStamp(text:String(format:"%02d",results.body.count),accent:false,size:9.5)
                                 Spacer(minLength:0)
                             }
                             .padding(.horizontal,18)
@@ -497,7 +495,6 @@ struct VaultSearchView: View {
                         .tracking(1.4)
                         .foregroundStyle(Color.canvas)
                     Spacer()
-                    ACKnockoutStamp(text:String(format:"%02d",hits.count + aiResults.count),accent:true,size:10)
                 }
                 .padding(.horizontal,18)
                 .padding(.vertical,10)
@@ -1034,7 +1031,6 @@ private struct SearchSectionHeader: View {
                 .font(ACFont.tech(10.5,weight:.bold))
                 .tracking(0.8)
                 .foregroundStyle(Color.ink.opacity(prominent ? 0.90 : 0.65))
-            ACKnockoutStamp(text:String(format:"%02d",count),accent:prominent,size:9.5)
             Spacer(minLength:0)
         }
         .padding(.horizontal,18).padding(.top,9).padding(.bottom,6)

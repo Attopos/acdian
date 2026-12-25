@@ -89,7 +89,6 @@ struct IOSBookLibraryScreen: View {
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.85)
                                 Spacer(minLength:8)
-                                ACKnockoutStamp(text:String(format:"%02d VOLS",books.count),accent:false,size:9.5)
                             }
                             Text(model.localized("书库"))
                                 .font(.editorial(34,weight:.bold))

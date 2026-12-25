@@ -4491,7 +4491,6 @@ struct EPUBPane: View {
                     }
                     .buttonStyle(.plain)
                     .help(model.localized("打开书摘笔记"))
-                    ACKnockoutStamp(text:String(format:"%02d",highlights.count),accent:true,size:11)
                 }
                 .padding(.horizontal,14)
                 .padding(.vertical,13)
@@ -4592,7 +4591,6 @@ struct EPUBPane: View {
                             .lineLimit(1)
                     }
                     Spacer(minLength:8)
-                    ACKnockoutStamp(text:String(format:"%02d",book.toc.count),accent:true,size:11)
                 }
                 .padding(.horizontal,14)
                 .padding(.vertical,13)

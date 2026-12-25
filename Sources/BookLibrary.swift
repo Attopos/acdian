@@ -1711,11 +1711,7 @@ struct BookLibraryPage: View {
                     if let root {
                         if filteredBooks.isEmpty && !books.isEmpty {
                             VStack(spacing:12) {
-                                HStack(spacing:8) {
-                                    ACCropMark(size:8,opacity:0.45)
-                                    ACKnockoutStamp(text:"00 MATCH",accent:false,size:10)
-                                    ACCropMark(size:8,opacity:0.45)
-                                }
+                                ACCropMark(size:9,opacity:0.45)
                                 Text(model.localized("没有匹配的书籍"))
                                     .font(.editorial(14,weight:.medium))
                                     .foregroundStyle(Color.ink.opacity(0.68))
@@ -1804,7 +1800,6 @@ struct BookLibraryPage: View {
                     .tracking(1.3)
                     .foregroundStyle(Color.ink.opacity(0.54))
                 Spacer()
-                ACKnockoutStamp(text:String(format:"%02d VOLS",books.count),accent:false,size:10)
             }
             HStack(alignment:.bottom,spacing:16) {
                 Text(model.localized("书库"))
@@ -2171,16 +2166,6 @@ private struct BookShelfCaption: View {
             return Int((progress.overallFraction * 100).rounded())
         }()
         return VStack(alignment:.leading,spacing:4) {
-            HStack(spacing:6) {
-                Text(String(format:"NO.%02d",catalogNumber))
-                    .font(ACFont.tech(9,weight:.semibold))
-                    .tracking(0.8)
-                    .foregroundStyle(Color.ink.opacity(0.42))
-                if pct > 0 {
-                    ACKnockoutStamp(text:"\(pct)%",accent:true,size:8.5)
-                        .fixedSize()
-                }
-            }
             if editing {
                 TextField("",text:$draft)
                     .textFieldStyle(.plain)
@@ -2209,12 +2194,20 @@ private struct BookShelfCaption: View {
                         DispatchQueue.main.async { focused = true }
                     }
             }
-            if !book.author.isEmpty {
-                Text(book.author)
-                    .font(ACFont.tech(10))
-                    .foregroundStyle(Color.ink.opacity(0.55))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+            if !book.author.isEmpty || pct > 0 {
+                HStack(spacing:6) {
+                    if !book.author.isEmpty {
+                        Text(book.author)
+                            .font(ACFont.tech(10))
+                            .foregroundStyle(Color.ink.opacity(0.55))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    if pct > 0 {
+                        ACKnockoutStamp(text:"\(pct)%",accent:true,size:8.5)
+                            .fixedSize()
+                    }
+                }
             }
         }
         .frame(width:142,alignment:.leading)

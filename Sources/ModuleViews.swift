@@ -76,13 +76,11 @@ struct LauncherView: View {
                 VStack(alignment:.leading,spacing:14) {
                     HStack(spacing:8) {
                         ACCropMark(size:9,opacity:0.55)
-                        Text("ACDIAN // ARCHIVE CATALOGUE")
+                        Text("ACDIAN // ARCHIVE")
                             .font(ACFont.tech(10.5,weight:.semibold))
                             .tracking(1.4)
                             .foregroundStyle(Color.ink.opacity(0.56))
                         Spacer()
-                        ACKnockoutStamp(text:"VOL.26",accent:false,size:10)
-                        ACKnockoutStamp(text:String(format:"%02d ISSUES",shown.count),accent:true,size:10)
                     }
                     HStack(alignment:.lastTextBaseline,spacing:14) {
                         Text(model.localized("模块"))
@@ -90,10 +88,6 @@ struct LauncherView: View {
                             .tracking(-1.4)
                             .foregroundStyle(Color.ink)
                         Spacer()
-                        Text("INDEX")
-                            .font(ACFont.tech(11,weight:.bold))
-                            .tracking(2.0)
-                            .foregroundStyle(Color.ink.opacity(0.36))
                     }
                     ACDoubleRule()
                 }
@@ -371,7 +365,6 @@ struct ModuleHomeView: View {
                                 .tracking(1.3)
                                 .foregroundStyle(Color.ink.opacity(0.54))
                             Spacer()
-                            ACKnockoutStamp(text:String(format:"%02d SHEETS",visible.count),accent:false,size:10)
                         }
                         HStack(alignment:.bottom,spacing:16) {
                             Text(activeSub ?? activeTop ?? module.name)
@@ -771,9 +764,6 @@ private struct SubtagRailRow: View {
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength:4)
-                Text(String(format:"%02d",count))
-                    .font(ACFont.tech(9.5,weight:active ? .bold : .regular))
-                    .foregroundStyle(active ? accent : Color.ink.opacity(hovered ? 0.65 : 0.36))
             }
             .padding(.horizontal,active ? 8 : 2)
             .padding(.vertical,indented ? 5 : 6)
@@ -903,7 +893,6 @@ struct EditorialSectionHeader: View {
                         .font(.editorial(15,weight:.bold))
                         .foregroundStyle(hovered ? accent : Color.ink)
                     Spacer(minLength:0)
-                    ACKnockoutStamp(text:String(format:"%02d",count),accent:hovered,size:10)
                 }
                 .contentShape(Rectangle())
             }
@@ -1040,10 +1029,6 @@ struct AttachmentsView: View {
                             .tracking(-1.2)
                             .foregroundStyle(Color.ink)
                         Spacer()
-                        Text(String(format:"%02d ITEMS",shown.count))
-                            .font(ACFont.tech(10.5,weight:.bold))
-                            .tracking(1.4)
-                            .foregroundStyle(Color.ink.opacity(0.42))
                     }
                     ACDoubleRule()
                 }
@@ -1092,7 +1077,7 @@ struct AttachmentsView: View {
                 .padding(.top,4)
                 if shown.isEmpty {
                     VStack(spacing:10) {
-                        ACKnockoutStamp(text:"00 ITEMS",accent:false,size:10)
+                        ACCropMark(size:9,opacity:0.45)
                         Text(model.localized("没有找到匹配的文件"))
                             .font(ACFont.tech(11.5,weight:.medium))
                             .foregroundStyle(Color.ink.opacity(0.52))
@@ -1268,23 +1253,11 @@ struct AttachmentCard: View {
                         .foregroundStyle(Color.ink.opacity(0.48))
                         .lineLimit(1)
                     Spacer(minLength:4)
-                    if counted {
-                        if !pages.isEmpty {
-                            Text(String(format:"%02d REF",pages.count))
-                                .font(ACFont.tech(9,weight:.bold))
-                                .foregroundStyle(Color.ink.opacity(0.74))
-                                .fixedSize()
-                        } else if protected {
-                            Text("SYS")
-                                .font(ACFont.tech(9,weight:.bold))
-                                .foregroundStyle(Color.ink.opacity(0.42))
-                                .fixedSize()
-                        } else {
-                            Text("00 REF")
-                                .font(ACFont.tech(9,weight:.bold))
-                                .foregroundStyle(Color.acPink)
-                                .fixedSize()
-                        }
+                    if counted && pages.isEmpty && protected {
+                        Text("SYS")
+                            .font(ACFont.tech(9,weight:.bold))
+                            .foregroundStyle(Color.ink.opacity(0.42))
+                            .fixedSize()
                     }
                 }
             }
@@ -1479,7 +1452,6 @@ struct ModuleDrawerOverlay: View {
                                             .font(ACFont.tech(12,weight:.bold))
                                             .tracking(1.6)
                                             .foregroundStyle(Color.canvas)
-                                        ACKnockoutStamp(text:String(format:"%02d",modules.count),accent:true,size:10)
                                     }
                                     Text(model.localized("模块目录"))
                                         .font(.editorial(12,weight:.medium))

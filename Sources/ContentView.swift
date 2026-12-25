@@ -961,7 +961,6 @@ struct TrashView: View {
                             .foregroundStyle(Color.ink.opacity(0.48))
                     }
                     Spacer()
-                    ACKnockoutStamp(text:String(format:"%02d",model.trashEntries.count))
                 }
                 HStack(alignment:.bottom,spacing:16) {
                     Text(model.localized("垃圾桶"))
@@ -1010,7 +1009,7 @@ struct TrashView: View {
                 VStack(spacing:18) {
                     ACSpotIllustration(kind:.archiveCrane,height:108)
                     HStack(spacing:8) {
-                        ACKnockoutStamp(text:"00",size:10)
+                        ACCropMark(size:8,opacity:0.45)
                         Text("EMPTY ARCHIVE · 15D RETENTION")
                             .font(ACFont.tech(10.5,weight:.medium))
                             .tracking(0.9)
@@ -2093,7 +2092,6 @@ private struct OutlineSidebarPanel: View {
                             .foregroundStyle(Color.canvas.opacity(0.72))
                     }
                     Spacer()
-                    ACKnockoutStamp(text:String(format:"%02d",model.headings.count),accent:true,size:11)
                 }
                 .padding(.horizontal,16)
                 .padding(.vertical,14)

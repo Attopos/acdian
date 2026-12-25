@@ -228,19 +228,11 @@ struct IOSLauncherView: View {
                     .tracking(1.3)
                     .foregroundStyle(Color.ink.opacity(0.56))
                 Spacer(minLength:8)
-                ACKnockoutStamp(text:String(format:"%02d",count),accent:true,size:9.5)
             }
-            HStack(alignment:.lastTextBaseline,spacing:10) {
-                Text(model.localized("模块"))
-                    .font(.editorial(34,weight:.bold))
-                    .tracking(-0.9)
-                    .foregroundStyle(Color.ink)
-                Spacer(minLength:4)
-                Text("VOL.26")
-                    .font(ACFont.tech(9.5,weight:.bold))
-                    .tracking(1.4)
-                    .foregroundStyle(Color.ink.opacity(0.36))
-            }
+            Text(model.localized("模块"))
+                .font(.editorial(34,weight:.bold))
+                .tracking(-0.9)
+                .foregroundStyle(Color.ink)
             ACDoubleRule()
         }
     }
@@ -693,7 +685,6 @@ struct IOSLauncherView: View {
                             .tracking(0.8)
                             .foregroundStyle(Color.ink.opacity(0.75))
                         Spacer(minLength:4)
-                        ACKnockoutStamp(text:String(format:"%02d",searchNames.count),accent:true,size:9)
                     }
                     VStack(spacing:0) {
                         ForEach(Array(searchNames.enumerated()),id:\.element.id) { idx, item in
@@ -746,7 +737,6 @@ struct IOSLauncherView: View {
                             .tracking(0.8)
                             .foregroundStyle(Color.ink.opacity(0.75))
                         Spacer(minLength:4)
-                        ACKnockoutStamp(text:String(format:"%02d",searchHits.count),accent:false,size:9)
                     }
                     VStack(spacing:0) {
                         ForEach(Array(searchHits.enumerated()),id:\.element.id) { idx, hit in
@@ -902,7 +892,6 @@ struct IOSModuleHomeView: View {
                                     .foregroundStyle(Color.ink.opacity(0.56))
                                     .lineLimit(1)
                                 Spacer(minLength:8)
-                                ACKnockoutStamp(text:String(format:"%02d",visible.count),accent:activeTop != nil,size:9.5)
                             }
                             Text(activeSub ?? activeTop ?? module.name)
                                 .font(.editorial(36,weight:.bold))
@@ -975,7 +964,7 @@ struct IOSModuleHomeView: View {
                                 ACSpotIllustration(kind:.emptyPage,height:96)
                                 HStack(spacing:6) {
                                     ACCropMark(size:8,opacity:0.45)
-                                    Text("EMPTY FOLIO // 00 PAGES")
+                                    Text("EMPTY FOLIO")
                                         .font(ACFont.tech(10,weight:.semibold))
                                         .tracking(1.1)
                                         .foregroundStyle(Color.ink.opacity(0.50))
@@ -1093,7 +1082,6 @@ struct IOSModuleHomeView: View {
                     .font(.editorial(14.5,weight:.bold))
                     .foregroundStyle(Color.ink)
                 Spacer(minLength:6)
-                ACKnockoutStamp(text:String(format:"%02d",count),accent:false,size:9)
             }
             Rectangle().fill(Color.ink.opacity(0.65)).frame(height:1.2)
         }
@@ -1110,9 +1098,6 @@ struct IOSModuleHomeView: View {
                 }
                 Text(title)
                     .font(.editorial(12.5,weight:active ? .bold : .medium))
-                Text(String(format:"%02d",count))
-                    .font(ACFont.tech(9.5,weight:.bold))
-                    .opacity(active ? 0.78 : 0.55)
             }
             .foregroundStyle(active ? Color.canvas : Color.ink.opacity(0.76))
             .padding(.horizontal,10)
@@ -1137,10 +1122,6 @@ struct IOSModuleHomeView: View {
                     .foregroundStyle(active ? accent : Color.secondary.opacity(0.78))
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
-                Text("\(count)")
-                    .font(.system(size:9.5).monospacedDigit())
-                    .foregroundStyle(active ? accent.opacity(0.75) : Color.secondary.opacity(0.45))
-                    .baselineOffset(3)
             }
             .padding(.leading,indent ? 12 : 0)
             .contentShape(Rectangle())
@@ -1383,9 +1364,6 @@ struct IOSBacklinksDrawer: View {
                                     Text(model.localized("已链接提及"))
                                         .font(.system(size:11.5,weight:.semibold))
                                         .foregroundStyle(.secondary)
-                                    Text("\(result.linked.count)")
-                                        .font(.system(size:11,weight:.medium).monospacedDigit())
-                                        .foregroundStyle(.tertiary)
                                     Spacer()
                                 }
                                 ForEach(result.linked) { item in
@@ -1410,9 +1388,6 @@ struct IOSBacklinksDrawer: View {
                                         Text(model.localized("未链接提及"))
                                             .font(.system(size:11.5,weight:.semibold))
                                             .foregroundStyle(.secondary)
-                                        Text("\(result.unlinked.count)")
-                                            .font(.system(size:11,weight:.medium).monospacedDigit())
-                                            .foregroundStyle(.tertiary)
                                         Spacer()
                                     }
                                     .contentShape(Rectangle())

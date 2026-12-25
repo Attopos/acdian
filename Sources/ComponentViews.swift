@@ -123,8 +123,6 @@ struct CardIndexView: View {
                             .tracking(1.4)
                             .foregroundStyle(Color.ink.opacity(0.56))
                         Spacer()
-                        ACKnockoutStamp(text:String(format:"%02d CARDS",shown.count),accent:false,size:10)
-                        ACKnockoutStamp(text:String(format:"★ %02d",saved.count),accent:true,size:10)
                     }
                     HStack(alignment:.lastTextBaseline,spacing:10*zoom) {
                         Text(title)
@@ -348,8 +346,6 @@ struct ComponentMarketView: View {
                             .tracking(1.4)
                             .foregroundStyle(Color.ink.opacity(0.56))
                         Spacer()
-                        ACKnockoutStamp(text:String(format:"%02d TYPES",ComponentKind.allCases.count),accent:false,size:10)
-                        ACKnockoutStamp(text:String(format:"%02d ACTIVE",placed.count),accent:true,size:10)
                     }
                     HStack(alignment:.lastTextBaseline,spacing:14) {
                         Text(model.localized("组件"))
@@ -357,10 +353,6 @@ struct ComponentMarketView: View {
                             .tracking(-1.2)
                             .foregroundStyle(Color.ink)
                         Spacer()
-                        Text("CATALOGUE")
-                            .font(ACFont.tech(11,weight:.bold))
-                            .tracking(2.0)
-                            .foregroundStyle(Color.ink.opacity(0.36))
                     }
                     ACDoubleRule()
                 }
@@ -382,7 +374,6 @@ struct ComponentMarketView: View {
                                 .font(ACFont.tech(11,weight:.bold))
                                 .tracking(1.1)
                                 .foregroundStyle(Color.ink.opacity(0.75))
-                            ACKnockoutStamp(text:String(format:"%02d",placed.count),accent:true,size:10)
                             Spacer()
                         }
                         ACDoubleRule()

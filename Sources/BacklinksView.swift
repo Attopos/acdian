@@ -8,7 +8,6 @@ struct BacklinksDrawer: View {
 
     var body: some View {
         let result = model.backlinks(for:path)
-        let total = result.linked.count + result.unlinked.count
         let showUnlinked = unlinkedExpanded ?? !result.unlinked.isEmpty
         VStack(alignment:.leading,spacing:0) {
             VStack(alignment:.leading,spacing:0) {
@@ -23,7 +22,6 @@ struct BacklinksDrawer: View {
                             .foregroundStyle(Color.canvas.opacity(0.74))
                     }
                     Spacer()
-                    ACKnockoutStamp(text:String(format:"%02d",total),accent:true,size:10.5)
                     Button(action:close) {
                         Image(systemName:"xmark")
                             .font(.system(size:10,weight:.bold))
@@ -52,7 +50,6 @@ struct BacklinksDrawer: View {
             if result.linked.isEmpty && result.unlinked.isEmpty {
                 VStack(spacing:10) {
                     ACCropMark(size:11,opacity:0.48)
-                    ACKnockoutStamp(text:"00 // NONE",accent:false,size:10)
                     Text(model.localized("暂无其他页面链接到本页"))
                         .font(.editorial(12.5,weight:.regular))
                         .foregroundStyle(Color.ink.opacity(0.48))
@@ -68,7 +65,6 @@ struct BacklinksDrawer: View {
                                     .font(ACFont.tech(10.5,weight:.bold))
                                     .tracking(0.8)
                                     .foregroundStyle(Color.ink.opacity(0.75))
-                                ACKnockoutStamp(text:String(format:"%02d",result.linked.count),accent:!result.linked.isEmpty,size:9.5)
                                 Spacer()
                             }
                             .padding(.bottom,7)
@@ -99,7 +95,6 @@ struct BacklinksDrawer: View {
                                         .font(ACFont.tech(10.5,weight:.bold))
                                         .tracking(0.8)
                                         .foregroundStyle(Color.ink.opacity(0.75))
-                                    ACKnockoutStamp(text:String(format:"%02d",result.unlinked.count),accent:false,size:9.5)
                                     Spacer()
                                 }
                                 .padding(.bottom,7)

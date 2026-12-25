@@ -635,7 +635,7 @@ struct ACHandEmptyPageView: View {
                     .rotationEffect(.degrees(hovered ? -2 : 0))
                     .offset(y: hovered ? -3 : 0)
                 HStack(spacing: 6) {
-                    ACKnockoutStamp(text: "00", accent: hovered, size: 10)
+                    ACCropMark(size: 8, opacity: hovered ? 0.85 : 0.45)
                     Text("BLANK FOLIO · ⌘N")
                         .font(ACFont.tech(10.5, weight: .semibold))
                         .tracking(0.8)
