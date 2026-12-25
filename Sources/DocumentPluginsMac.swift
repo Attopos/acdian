@@ -77,6 +77,24 @@ private struct MarkdownPrimaryPane: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     let textLeft = ContentView.pageLeft(width, shift: layout.shift, wide: model.widePage) + ContentView.pageSide(width)
+                    if !model.isDraft && !model.imageViewerOpen {
+                        let colWidth: CGFloat = model.widePage ? min(1260, max(0, width - 32)) : 876
+                        let contentOrigin = model.commentTextLeft ?? ContentView.pageLeft(width, shift: layout.shift, wide: model.widePage)
+                        let commentReserve: CGFloat = model.commentTextLeft != nil ? 310 : 0
+                        let outlineReserve: CGFloat = (model.showOutline && textLeft > 84) ? 24 : 0
+                        let modFolder = model.activeModule?.folder ?? file.relativePath.split(separator: "/").first.map(String.init) ?? ""
+                        HomepageStickerCanvas(
+                            moduleFolder: modFolder,
+                            pagePath: file.relativePath,
+                            scrollTracker: model.pageScrollTracker,
+                            contentLeft: contentOrigin,
+                            contentWidth: colWidth,
+                            leftReserve: outlineReserve,
+                            rightReserve: commentReserve,
+                            viewportHeight: geometry.size.height
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                     if model.showOutline && !model.imageViewerOpen && textLeft > 84 {
                         let lead = textLeft >= 312 ? textLeft - 296 : max(48, textLeft - 252)
                         FloatingOutline(model: model, title: title, onLeft: true, leading: lead, height: geometry.size.height)

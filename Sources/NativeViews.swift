@@ -136,6 +136,7 @@ struct LiveMarkdownEditor: NSViewRepresentable {
         syncFailures = 0; syncBlocked = false; lastConfig = ""
         initialSelection = model.pendingEditorSelection; focusPending = initialSelection != nil
         model.pendingEditorSelection = nil
+        model.pageScrollTracker.reset()
     }
     func focusEditorIfReady() {
         guard focusPending, ready, documentInstalled, isCurrent else { return }
@@ -230,6 +231,11 @@ struct LiveMarkdownEditor: NSViewRepresentable {
         guard message.frameInfo.isMainFrame, let value = message.body as? [String:Any], let type = value["type"] as? String else { return }
         if type == "ready" { ready = true; applyCenterShift(); render(); return }
         if type == "textLeft" { model?.commentTextLeft = (value["left"] as? Double).map { CGFloat($0) }; return }
+        if type == "pageScroll", let top = value["top"] as? Double {
+            let height = (value["height"] as? Double) ?? 0
+            model?.pageScrollTracker.update(top:CGFloat(top),contentHeight:CGFloat(height))
+            return
+        }
         if type == "comments" { model?.storeComments(value["data"] as? String,page:value["currentPath"] as? String); return }
         if model?.answerEditorRequest(value,reply:{ [weak self] script in self?.view.evaluateJavaScript(script,completionHandler:nil) }) == true { return }
         guard isCurrent, let model, let documentID, value["documentID"] as? String == documentID.uuidString else { return }

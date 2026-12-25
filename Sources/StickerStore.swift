@@ -12,6 +12,7 @@ struct HomepageSticker: Codable, Identifiable, Equatable {
     enum Side: String, Codable { case left, right }
     var id: String
     var module: String
+    var page: String? = nil
     var file: String
     var side: Side
     var relX: Double
@@ -19,6 +20,42 @@ struct HomepageSticker: Codable, Identifiable, Equatable {
     var size: Double
     var rotation: Double
     var multiply: Bool
+}
+
+@MainActor final class PageScrollTracker {
+    private(set) var top: CGFloat = 0
+    private(set) var contentHeight: CGFloat = 0
+    private var listeners: [UUID: (CGFloat, CGFloat) -> Void] = [:]
+
+    func update(top: CGFloat, contentHeight: CGFloat) {
+        let clampedTop = max(0,top)
+        let clampedHeight = max(0,contentHeight)
+        guard abs(self.top - clampedTop) >= 0.25 || abs(self.contentHeight - clampedHeight) >= 0.5 else { return }
+        self.top = clampedTop
+        self.contentHeight = clampedHeight
+        for listener in listeners.values {
+            listener(clampedTop,clampedHeight)
+        }
+    }
+
+    func reset() {
+        top = 0
+        contentHeight = 0
+        for listener in listeners.values {
+            listener(0,0)
+        }
+    }
+
+    func addListener(_ handler: @escaping (CGFloat, CGFloat) -> Void) -> UUID {
+        let id = UUID()
+        listeners[id] = handler
+        handler(top,contentHeight)
+        return id
+    }
+
+    func removeListener(_ id: UUID) {
+        listeners.removeValue(forKey:id)
+    }
 }
 
 @MainActor final class StickerEditorState: ObservableObject {
@@ -258,20 +295,26 @@ enum StickerImages {
 struct HomepageStickerCanvas: View {
     @EnvironmentObject var model: AppModel
     let moduleFolder: String
+    var pagePath: String? = nil
+    var scrollTracker: PageScrollTracker? = nil
     var contentLeft: CGFloat? = nil
     let contentWidth: CGFloat
     var leftReserve: CGFloat = 0
+    var rightReserve: CGFloat = 0
     let viewportHeight: CGFloat
 
     var body: some View {
         StickerCanvasStage(
             state:model.stickerState,
             moduleFolder:moduleFolder,
+            pagePath:pagePath,
+            scrollTracker:scrollTracker,
             root:model.index?.root,
             accent:model.accentColor,
             contentLeft:contentLeft,
             contentWidth:contentWidth,
             leftReserve:leftReserve,
+            rightReserve:rightReserve,
             viewportHeight:viewportHeight,
             localized:{ model.localized($0) },
             onUpdate:{ model.updateSticker($0) },
@@ -283,25 +326,33 @@ struct HomepageStickerCanvas: View {
 private struct StickerCanvasStage: View {
     @ObservedObject var state: StickerEditorState
     let moduleFolder: String
+    let pagePath: String?
+    let scrollTracker: PageScrollTracker?
     let root: URL?
     let accent: Color
     let contentLeft: CGFloat?
     let contentWidth: CGFloat
     let leftReserve: CGFloat
+    let rightReserve: CGFloat
     let viewportHeight: CGFloat
     let localized: (String) -> String
     let onUpdate: (HomepageSticker) -> Void
     let onDelete: (String) -> Void
 
     var body: some View {
-        let items = state.stickers.filter { $0.module == moduleFolder }
+        let items: [HomepageSticker] = {
+            if let pagePath {
+                return state.stickers.filter { $0.page == pagePath }
+            }
+            return state.stickers.filter { $0.module == moduleFolder && $0.page == nil }
+        }()
         let editing = state.editing
         if !items.isEmpty || editing {
             GeometryReader { geo in
                 let vw = geo.size.width
                 let vh = geo.size.height
                 let leftArea = contentLeft ?? max(0,(vw - contentWidth) / 2)
-                let rightMarginW = max(0,vw - leftArea - contentWidth)
+                let rightMarginW = max(0,vw - leftArea - contentWidth - rightReserve)
                 let leftMarginW = max(0,leftArea - leftReserve)
                 let showRight = rightMarginW >= 72
                 let showLeft = leftMarginW >= 64
@@ -315,7 +366,7 @@ private struct StickerCanvasStage: View {
                             Spacer(minLength:contentWidth + leftReserve)
                             if showRight {
                                 marginGuide(width:rightMarginW - 14)
-                                    .padding(.trailing,10)
+                                    .padding(.trailing,10 + rightReserve)
                             }
                         }
                         .padding(.vertical,14)
@@ -337,6 +388,9 @@ private struct StickerCanvasStage: View {
                             viewportHeight:max(1,viewportHeight),
                             leftMarginWidth:leftMarginW,
                             rightMarginWidth:rightMarginW,
+                            rightReserve:rightReserve,
+                            isPageMode:pagePath != nil,
+                            scrollTracker:scrollTracker,
                             editing:editing,
                             activeID:editing ? state.activeID : nil,
                             localized:localized,
@@ -410,6 +464,9 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
     let viewportHeight: CGFloat
     let leftMarginWidth: CGFloat
     let rightMarginWidth: CGFloat
+    let rightReserve: CGFloat
+    let isPageMode: Bool
+    let scrollTracker: PageScrollTracker?
     let editing: Bool
     let activeID: String?
     let localized: (String) -> String
@@ -428,6 +485,10 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
         apply(to:nsView)
     }
 
+    static func dismantleNSView(_ nsView: StageView, coordinator: ()) {
+        nsView.detachScrollTracker()
+    }
+
     private func apply(to view: StageView) {
         view.configure(
             items:items,
@@ -437,6 +498,9 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
             viewportHeight:viewportHeight,
             leftMarginWidth:leftMarginWidth,
             rightMarginWidth:rightMarginWidth,
+            rightReserve:rightReserve,
+            isPageMode:isPageMode,
+            scrollTracker:scrollTracker,
             editing:editing,
             activeID:activeID,
             localized:localized,
@@ -512,6 +576,12 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
         private var viewportHeight: CGFloat = 1
         private var leftMarginWidth: CGFloat = 0
         private var rightMarginWidth: CGFloat = 0
+        private var rightReserve: CGFloat = 0
+        private var isPageMode = false
+        private weak var scrollTracker: PageScrollTracker?
+        private var scrollListenerID: UUID?
+        private var scrollOffset: CGFloat = 0
+        private var contentHeight: CGFloat = 0
         private var editing = false
         private var activeID: String?
         private var hoveredID: String?
@@ -538,6 +608,50 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
 
         deinit {
             for node in nodes.values { node.loadingTask?.cancel() }
+            if let id = scrollListenerID, let tracker = scrollTracker {
+                Task { @MainActor in tracker.removeListener(id) }
+            }
+        }
+
+        func detachScrollTracker() {
+            if let id = scrollListenerID {
+                scrollTracker?.removeListener(id)
+                scrollListenerID = nil
+            }
+            scrollTracker = nil
+        }
+
+        private func bindScrollTracker(_ tracker: PageScrollTracker?) {
+            if scrollTracker === tracker { return }
+            detachScrollTracker()
+            scrollTracker = tracker
+            guard let tracker else {
+                scrollOffset = 0
+                contentHeight = 0
+                return
+            }
+            scrollOffset = tracker.top
+            contentHeight = tracker.contentHeight
+            scrollListenerID = tracker.addListener { [weak self] top, height in
+                self?.updatePageScroll(top:top,contentHeight:height)
+            }
+        }
+
+        private func updatePageScroll(top: CGFloat, contentHeight: CGFloat) {
+            guard isPageMode else { return }
+            let changed = abs(self.scrollOffset - top) >= 0.25 || abs(self.contentHeight - contentHeight) >= 0.5
+            guard changed else { return }
+            self.scrollOffset = top
+            self.contentHeight = contentHeight
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            for node in nodes.values {
+                if case .move(let id, _, _, _, _, _) = interaction, id == node.sticker.id { continue }
+                let pos = resolvedPosition(for:node.sticker,size:node.baseSize)
+                node.basePos = pos
+                node.root.position = pos
+            }
+            CATransaction.commit()
         }
 
         override func updateTrackingAreas() {
@@ -569,6 +683,9 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
             viewportHeight: CGFloat,
             leftMarginWidth: CGFloat,
             rightMarginWidth: CGFloat,
+            rightReserve: CGFloat,
+            isPageMode: Bool,
+            scrollTracker: PageScrollTracker?,
             editing: Bool,
             activeID: String?,
             localized: @escaping (String) -> String,
@@ -584,6 +701,10 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
             self.viewportHeight = viewportHeight
             self.leftMarginWidth = leftMarginWidth
             self.rightMarginWidth = rightMarginWidth
+            self.rightReserve = rightReserve
+            self.isPageMode = isPageMode
+            self.layer?.masksToBounds = isPageMode
+            bindScrollTracker(isPageMode ? scrollTracker : nil)
             self.editing = editing
             self.activeID = activeID
             self.localized = localized
@@ -604,7 +725,7 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
                     interaction = nil
                 }
             }
-            let key = "\(items.count)|\(editing)|\(activeID ?? "")|\(Int(canvasSize.width))x\(Int(canvasSize.height))|\(Int(viewportHeight))|\(Int(leftMarginWidth))|\(Int(rightMarginWidth))|\(isDark)|\(items.map { "\($0.id):\($0.file):\($0.side.rawValue):\($0.relX):\($0.relY):\($0.size):\($0.rotation):\($0.multiply)" }.joined(separator:","))"
+            let key = "\(items.count)|\(isPageMode)|\(editing)|\(activeID ?? "")|\(Int(canvasSize.width))x\(Int(canvasSize.height))|\(Int(viewportHeight))|\(Int(leftMarginWidth))|\(Int(rightMarginWidth))|\(Int(rightReserve))|\(isDark)|\(items.map { "\($0.id):\($0.file):\($0.side.rawValue):\($0.relX):\($0.relY):\($0.size):\($0.rotation):\($0.multiply)" }.joined(separator:","))"
             if key != lastSyncKey {
                 lastSyncKey = key
                 syncLayers()
@@ -631,8 +752,9 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
                 let minX = min(maxX,half + pad)
                 return (minX,maxX)
             } else {
-                let minX = canvasSize.width - rightMarginWidth + half + 10
-                let maxX = max(minX,canvasSize.width - half - pad)
+                let rightEdge = canvasSize.width - rightReserve
+                let minX = rightEdge - rightMarginWidth + half + 10
+                let maxX = max(minX,rightEdge - half - pad)
                 return (minX,maxX)
             }
         }
@@ -640,22 +762,34 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
         private func resolvedPosition(for sticker: HomepageSticker, size: CGFloat) -> CGPoint {
             let half = size / 2
             let minY = half + 16
-            let maxY = max(minY,canvasSize.height - half - 16)
-            let y = min(maxY,max(minY,CGFloat(max(0,sticker.relY)) * viewportHeight))
             let bounds = horizontalBounds(side:sticker.side,size:size)
             let x = bounds.minX + CGFloat(min(1,max(0,sticker.relX))) * (bounds.maxX - bounds.minX)
+            if isPageMode {
+                let docMax = max(canvasSize.height,contentHeight) - half - 16
+                let docY = max(minY,min(max(minY,docMax),CGFloat(max(0,sticker.relY)) * viewportHeight))
+                return CGPoint(x:x,y:docY - scrollOffset)
+            }
+            let maxY = max(minY,canvasSize.height - half - 16)
+            let y = min(maxY,max(minY,CGFloat(max(0,sticker.relY)) * viewportHeight))
             return CGPoint(x:x,y:y)
         }
 
         private func clampedPoint(_ raw: CGPoint, side: HomepageSticker.Side, size: CGFloat) -> (point: CGPoint, relX: Double, relY: Double) {
             let half = size / 2
             let minY = half + 16
-            let maxY = max(minY,canvasSize.height - half - 16)
-            let cy = min(maxY,max(minY,raw.y))
-            let relY = Double(cy / viewportHeight)
             let bounds = horizontalBounds(side:side,size:size)
             let cx = min(bounds.maxX,max(bounds.minX,raw.x))
             let relX = bounds.maxX > bounds.minX ? Double((cx - bounds.minX) / (bounds.maxX - bounds.minX)) : 0.5
+            if isPageMode {
+                let docMax = max(canvasSize.height,contentHeight) - half - 16
+                let cyScreen = min(canvasSize.height - half - 8,max(half + 8,raw.y))
+                let docY = max(minY,min(max(minY,docMax),cyScreen + scrollOffset))
+                let relY = Double(docY / viewportHeight)
+                return (CGPoint(x:cx,y:docY - scrollOffset),relX,relY)
+            }
+            let maxY = max(minY,canvasSize.height - half - 16)
+            let cy = min(maxY,max(minY,raw.y))
+            let relY = Double(cy / viewportHeight)
             return (CGPoint(x:cx,y:cy),relX,relY)
         }
 
@@ -891,13 +1025,18 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
         }
 
         override func hitTest(_ point: NSPoint) -> NSView? {
+            if NSApp.currentEvent?.type == .scrollWheel { return nil }
             let local = convert(point,from:superview)
             guard bounds.contains(local) else { return nil }
             let isRightClick = NSApp.currentEvent?.type == .rightMouseDown
-            if !editing && isRightClick { return nil }
+            if !editing && isRightClick && !isPageMode { return nil }
             if hitHandle(at:local) != nil || hitNode(at:local) != nil { return self }
             if editing && activeID != nil, NSApp.currentEvent?.type == .leftMouseDown { return self }
             return nil
+        }
+
+        override func scrollWheel(with event: NSEvent) {
+            nextResponder?.scrollWheel(with:event)
         }
 
         override func mouseMoved(with event: NSEvent) {
@@ -1038,11 +1177,17 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
         }
 
         override func menu(for event: NSEvent) -> NSMenu? {
-            guard editing else { return nil }
+            guard editing || isPageMode else { return nil }
             let pt = convert(event.locationInWindow,from:nil)
             guard let node = hitNode(at:pt) else { return nil }
             menuTargetID = node.sticker.id
             let menu = NSMenu()
+            if !editing {
+                let edit = NSMenuItem(title:localized("编辑贴纸"),action:#selector(editStickerMenu),keyEquivalent:"")
+                edit.target = self
+                menu.addItem(edit)
+                menu.addItem(.separator())
+            }
             let mul = NSMenuItem(title:localized(node.sticker.multiply ? "普通模式" : "印章模式"),action:#selector(toggleMultiplyMenu),keyEquivalent:"")
             mul.target = self
             menu.addItem(mul)
@@ -1054,6 +1199,11 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
             del.target = self
             menu.addItem(del)
             return menu
+        }
+
+        @objc private func editStickerMenu() {
+            guard let id = menuTargetID else { return }
+            onStartEdit(id)
         }
 
         @objc private func toggleMultiplyMenu() {
@@ -1100,9 +1250,25 @@ struct StickerLibraryOverlay: View {
     @State private var files: [String] = []
     private let columns = [GridItem(.adaptive(minimum:118,maximum:142),spacing:22,alignment:.center)]
 
+    private var targetPageEntry: VaultEntry? {
+        guard let sel = model.selected, sel.ext == "md", !model.isDraft, !model.selectedIsReadOnly else { return nil }
+        return sel
+    }
+
+    private var targetHasStickers: Bool {
+        if let page = targetPageEntry {
+            return model.stickers.contains { $0.page == page.relativePath }
+        }
+        if let mod = model.activeModule {
+            return model.stickers.contains { $0.module == mod.folder && $0.page == nil }
+        }
+        return false
+    }
+
     var body: some View {
         let root = model.index?.root
         let accent = model.accentColor
+        let pageTarget = targetPageEntry
         ZStack {
             Color.black.opacity(appeared ? (scheme == .dark ? 0.50 : 0.16) : 0)
                 .ignoresSafeArea()
@@ -1118,8 +1284,37 @@ struct StickerLibraryOverlay: View {
                                 .font(.editorial(12))
                                 .foregroundStyle(Color.secondary.opacity(0.55))
                         }
+                        if let pageTarget {
+                            Text("· \(AppModel.editableName(pageTarget))")
+                                .font(.system(size:12))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        } else if let mod = model.activeModule {
+                            Text("· \(mod.name)")
+                                .font(.system(size:12))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
                     Spacer()
+                    if targetHasStickers {
+                        Button {
+                            close()
+                            model.editingStickers.toggle()
+                        } label: {
+                            HStack(spacing:5) {
+                                Image(systemName:model.editingStickers ? "checkmark.circle" : "slider.horizontal.below.square.and.square.filled")
+                                    .font(.system(size:10.5,weight:.semibold))
+                                Text(model.localized(model.editingStickers ? "完成贴纸编辑" : "编辑贴纸"))
+                                    .font(.system(size:12,weight:.medium))
+                            }
+                            .foregroundStyle(Color.primary)
+                            .padding(.horizontal,11)
+                            .padding(.vertical,5.5)
+                            .background(Color.wash,in:Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
                     Button { model.pickStickersForLibrary() } label: {
                         HStack(spacing:5) {
                             Image(systemName:"plus")
@@ -1217,6 +1412,12 @@ struct StickerLibraryOverlay: View {
     private func place(_ relativePath: String) {
         guard model.showingStickerLibrary else { return }
         NSApp.keyWindow?.makeFirstResponder(nil)
+        if let page = targetPageEntry {
+            let folder = model.activeModule?.folder ?? page.relativePath.split(separator:"/").first.map(String.init) ?? ""
+            let vh = max(500,(NSApp.keyWindow?.contentView?.bounds.height ?? 760) - 56)
+            model.placeStickerFromLibrary(relativePath,for:folder,page:page.relativePath,viewportHeight:vh)
+            return
+        }
         if let mod = model.activeModule {
             let folder = mod.folder
             if model.selected != nil {

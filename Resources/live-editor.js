@@ -1944,7 +1944,17 @@ view.contentDOM.addEventListener('scroll',event=>{
   if(line.scrollLeft!==left){line.scrollLeft=left;line.cmSyncLeft=line.scrollLeft;}
   for(const el of codeGroupOf(line)){if(el!==line&&el.scrollLeft!==left){el.scrollLeft=left;el.cmSyncLeft=el.scrollLeft;}}
 },true);
-new ResizeObserver(()=>{const w=view.contentDOM.clientWidth;if(w!==lastContentWidth){lastContentWidth=w;scheduleCodeWidths();}}).observe(view.contentDOM);
+new ResizeObserver(()=>{const w=view.contentDOM.clientWidth;if(w!==lastContentWidth){lastContentWidth=w;scheduleCodeWidths();}schedulePageScroll();}).observe(view.contentDOM);
+let pageScrollRAF=0,lastPageScrollTop=-1,lastPageScrollHeight=-1;
+function emitPageScroll(){
+  pageScrollRAF=0;
+  const top=Math.round(view.scrollDOM.scrollTop*2)/2,height=Math.round(view.scrollDOM.scrollHeight);
+  if(top===lastPageScrollTop&&height===lastPageScrollHeight)return;
+  lastPageScrollTop=top;lastPageScrollHeight=height;
+  post({type:'pageScroll',top,height});
+}
+function schedulePageScroll(){if(!pageScrollRAF)pageScrollRAF=requestAnimationFrame(emitPageScroll);}
+view.scrollDOM.addEventListener('scroll',schedulePageScroll,{passive:true});
 document.fonts?.ready?.then(scheduleCodeWidths);
 view.scrollDOM.insertBefore(titleBlock,view.contentDOM);
 view.scrollDOM.insertBefore(dateStamp,view.contentDOM);
@@ -2099,6 +2109,8 @@ window.acdianSetDocument=payload=>{
   paintDateStamp(hasText?payload.text:rawSource);
   if(!switched&&typeof payload.commentsReload==='string')view.dispatch({effects:reloadComments(view.state,payload.commentsReload),annotations:Transaction.addToHistory.of(false)});
   scheduleCodeWidths();
+  lastPageScrollTop=-1;lastPageScrollHeight=-1;
+  schedulePageScroll();
 };
 window.acdianGetDocument=()=>{const place=scrollPlace();return{text:rawSource,currentPath:metadata.currentPath,documentID:metadata.documentID,revision,selectionAnchor:view.state.selection.main.anchor,selectionHead:view.state.selection.main.head,scrollPosition:place.pos,scrollOffset:place.offset};};
 window.acdianInsertText=(text,insertionID,block)=>{if(insertionID&&insertions.has(insertionID))return true;if(!metadata.editable)return false;const insert=canonical(String(text));

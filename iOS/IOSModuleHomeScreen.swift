@@ -881,7 +881,7 @@ struct IOSModuleHomeView: View {
                     .overlay {
                         if !isCompact, let root = model.index?.root {
                             IOSHomepageStickerOverlay(
-                                stickers:model.stickerState.stickers.filter { $0.module == module.folder },
+                                stickers:model.stickerState.stickers.filter { $0.module == module.folder && $0.page == nil },
                                 root:root,
                                 contentLeft:textLeft,
                                 contentWidth:colWidth,

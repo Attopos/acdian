@@ -420,12 +420,24 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     func openStickerLibrary() {
         activeOverlay = .stickers
     }
-    func placeStickerFromLibrary(_ relativePath: String, for moduleFolder: String) {
+    func placeStickerFromLibrary(_ relativePath: String, for moduleFolder: String, page: String? = nil, viewportHeight: CGFloat = 700) {
         guard let root = index?.root else { return }
-        let existing = stickers.filter { $0.module == moduleFolder }
+        let existing: [HomepageSticker]
+        if let page {
+            existing = stickers.filter { $0.page == page }
+        } else {
+            existing = stickers.filter { $0.module == moduleFolder && $0.page == nil }
+        }
         let side: HomepageSticker.Side = existing.count % 2 == 0 ? .right : .left
-        let relY = min(0.82,max(0.18,0.28 + Double(existing.count % 4) * 0.16))
-        let sticker = HomepageSticker(id:UUID().uuidString.lowercased(),module:moduleFolder,file:relativePath,side:side,relX:0.5,relY:relY,size:0.29,rotation:Double(existing.count % 2 == 0 ? -3 : 3),multiply:false)
+        let relY: Double
+        if page != nil {
+            let vh = max(320,Double(viewportHeight))
+            let docY = Double(pageScrollTracker.top) + vh * (0.26 + Double(existing.count % 3) * 0.22)
+            relY = max(0.14,docY / vh)
+        } else {
+            relY = min(0.82,max(0.18,0.28 + Double(existing.count % 4) * 0.16))
+        }
+        let sticker = HomepageSticker(id:UUID().uuidString.lowercased(),module:moduleFolder,page:page,file:relativePath,side:side,relX:0.5,relY:relY,size:0.29,rotation:Double(existing.count % 2 == 0 ? -3 : 3),multiply:false)
         stickers.append(sticker)
         StickerStore.save(stickers,root:root)
         showingStickerLibrary = false
@@ -902,6 +914,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @Published var stickerLibraryRevision = 0
     @Published var bookLibraryRevision = 0
     let stickerState = StickerEditorState()
+    let pageScrollTracker = PageScrollTracker()
     var stickers: [HomepageSticker] {
         get { stickerState.stickers }
         set { stickerState.stickers = newValue }
@@ -2988,6 +3001,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         for i in nextStickers.indices {
             if nextStickers[i].module == old || nextStickers[i].module.hasPrefix(old + "/") {
                 nextStickers[i].module = new + nextStickers[i].module.dropFirst(old.count)
+                changedStickers = true
+            }
+            if let page = nextStickers[i].page, page == old || page.hasPrefix(old + "/") {
+                nextStickers[i].page = new + page.dropFirst(old.count)
                 changedStickers = true
             }
             if nextStickers[i].file == old || nextStickers[i].file.hasPrefix(old + "/") {
