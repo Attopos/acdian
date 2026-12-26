@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+from collections import Counter
 import concurrent.futures
 import datetime
 import hashlib
@@ -734,7 +735,12 @@ class MarkdownRenderer:
                 htxt = re.sub(r"\s+", " ", self._render_inline(c)).strip()
                 htxt = re.sub(r"^\*\*(.*)\*\*$", r"\1", htxt).strip()
                 if htxt:
-                    blocks.append(f"{'#' * lvl} {htxt}")
+                    if re.sub(r"__ACDIAN_IMG_\d+__", "", htxt).strip():
+                        blocks.append(f"{'#' * lvl} {htxt}")
+                    else:
+                        for chunk in re.split(r"\s+", htxt):
+                            if chunk:
+                                blocks.append(chunk)
             elif tag == "hr":
                 flush_inline()
                 blocks.append("---")
@@ -801,12 +807,12 @@ class MarkdownRenderer:
         return blocks
 
 
-def download_images(urls: list[str], referer: str, slug: str, dry_run: bool = False) -> tuple[dict[int, str | None], dict[int, str], dict[int, tuple[int, int, str]]]:
+def download_images(urls: list[str], referer: str, slug: str, dry_run: bool = False) -> tuple[dict[int, str | None], dict[int, str], dict[int, tuple[int, int, str, int]]]:
     if not dry_run:
         ATTACHMENTS_DIR.mkdir(parents=True, exist_ok=True)
     results: dict[int, str | None] = {}
     hashes: dict[int, str] = {}
-    dims: dict[int, tuple[int, int, str]] = {}
+    dims: dict[int, tuple[int, int, str, int]] = {}
 
     def fetch_one(idx_url):
         idx, img_url = idx_url
@@ -819,10 +825,10 @@ def download_images(urls: list[str], referer: str, slug: str, dry_run: bool = Fa
             except Exception:
                 continue
         if not data:
-            return idx, None, "", (0, 0, "")
+            return idx, None, "", (0, 0, "", 0)
         ext = detect_image_ext(data, img_url)
         if is_junk_image(data, ext):
-            return idx, None, "", (0, 0, "")
+            return idx, None, "", (0, 0, "", 0)
         w, h = image_dimensions(data, ext)
         content_hash = hashlib.sha1(data).hexdigest()[:10]
         fname = f"{slug}-{idx:02d}-{content_hash}.{ext}"
@@ -830,7 +836,7 @@ def download_images(urls: list[str], referer: str, slug: str, dry_run: bool = Fa
             dest = ATTACHMENTS_DIR / fname
             if not dest.exists():
                 dest.write_bytes(data)
-        return idx, fname, content_hash, (w, h, ext)
+        return idx, fname, content_hash, (w, h, ext, len(data))
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
         seen_hashes: dict[str, str] = {}
@@ -901,16 +907,43 @@ def main():
 
     saved_imgs, img_hashes, img_dims = download_images(all_imgs, referer=args.url, slug=slug, dry_run=args.dry_run) if all_imgs else ({}, {}, {})
 
+    hash_counts = Counter(
+        img_hashes.get(i, "")
+        for i in range(len(renderer.images))
+        if saved_imgs.get(i) and img_hashes.get(i)
+    )
+    dropped_fnames = set()
+    for i in range(len(renderer.images)):
+        fname = saved_imgs.get(i)
+        if not fname:
+            continue
+        w, h, ext, size = img_dims.get(i, (0, 0, "", 0))
+        chash = img_hashes.get(i, "")
+        is_dup_small = hash_counts.get(chash, 0) >= 2 and (
+            (ext == "gif" and size < 80000) or (w > 0 and h > 0 and w <= 500 and h <= 300)
+        )
+        is_wechat_divider_gif = (
+            is_wechat and ext == "gif" and size < 30000 and w > 0 and h > 0 and w <= 400 and h <= 200
+        )
+        if is_dup_small or is_wechat_divider_gif:
+            saved_imgs[i] = None
+            dropped_fnames.add(fname)
+
     if is_wechat and renderer.images:
         last_idx = len(renderer.images) - 1
         last_tok = f"__ACDIAN_IMG_{last_idx}__"
         if body_md.rstrip().endswith(last_tok):
-            w, h, ext = img_dims.get(last_idx, (0, 0, ""))
+            w, h, ext, _ = img_dims.get(last_idx, (0, 0, "", 0))
             if ext == "gif" and h > 0 and (w / h) >= 3.2:
                 drop_fname = saved_imgs.get(last_idx)
                 saved_imgs[last_idx] = None
-                if drop_fname and not args.dry_run:
-                    (ATTACHMENTS_DIR / drop_fname).unlink(missing_ok=True)
+                if drop_fname:
+                    dropped_fnames.add(drop_fname)
+
+    if dropped_fnames and not args.dry_run:
+        kept_fnames = {v for v in saved_imgs.values() if v}
+        for fname in dropped_fnames - kept_fnames:
+            (ATTACHMENTS_DIR / fname).unlink(missing_ok=True)
 
     for i in range(len(renderer.images)):
         token = f"__ACDIAN_IMG_{i}__"
