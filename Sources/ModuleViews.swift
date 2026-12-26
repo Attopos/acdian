@@ -559,7 +559,14 @@ struct ModuleHomeView: View {
     }
     private func modulePageRow(_ page: VaultEntry, accent: Color) -> some View {
         let author: String? = page.ext == "md" ? model.author(for: page.relativePath) : nil
-        return EditorialIndexRow(title:AppModel.editableName(page),accent:accent,byline:author,onOpen:{ model.open(page) })
+        let activePath = model.selected?.relativePath ?? model.lastReadPage(in: module)?.relativePath
+        return EditorialIndexRow(
+            title:AppModel.editableName(page),
+            accent:accent,
+            byline:author,
+            active:page.relativePath == activePath,
+            onOpen:{ model.open(page) }
+        )
             .contextMenu {
                 Button { model.openInSplit(page) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
                 Button { model.services.reveal(page.url) } label: { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
@@ -844,20 +851,31 @@ private struct SubtagRailRow: View {
         let activeFG = dark ? ACPalette.pureCarbon : ACPalette.rawCotton
         Button(action:action) {
             HStack(alignment:.center,spacing:7) {
-                Rectangle()
-                    .fill(accent)
-                    .frame(width:5,height:5)
-                    .opacity(active ? 1 : 0)
+                Group {
+                    if active {
+                        Rectangle()
+                            .fill(accent)
+                            .frame(width:5,height:5)
+                    } else if hovered {
+                        Rectangle()
+                            .strokeBorder(Color.ink.opacity(0.75),lineWidth:1.1)
+                            .frame(width:4.5,height:4.5)
+                    } else {
+                        Color.clear
+                            .frame(width:5,height:5)
+                    }
+                }
+                .frame(width:5,height:5)
                 VStack(alignment:.leading,spacing:1.5) {
                     Text(parts.primary)
-                        .font(.editorial(indented ? 12.5 : 13.5,weight:active ? .bold : .regular))
+                        .font(.editorial(indented ? 12.5 : 13.5,weight:active ? .bold : (hovered ? .medium : .regular)))
                         .foregroundStyle(active ? activeFG : (hovered ? Color.ink : Color.ink.opacity(indented ? 0.68 : 0.78)))
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                     if let secondary = parts.secondary {
                         Text(secondary)
                             .font(.editorial(indented ? 10.5 : 11.5,weight:.regular))
-                            .foregroundStyle(active ? activeFG.opacity(0.72) : Color.ink.opacity(hovered ? 0.68 : 0.48))
+                            .foregroundStyle(active ? activeFG.opacity(0.72) : Color.ink.opacity(hovered ? 0.72 : 0.48))
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
                     }
@@ -870,13 +888,11 @@ private struct SubtagRailRow: View {
             .background {
                 if active {
                     ACTornPaperBackground(fill:Color.ink,stripStyle:dark ? .light : .dark,seed:seed,animatedTear:false)
-                } else if hovered {
-                    Color.wash
                 }
             }
             .overlay(alignment:.bottom) {
                 if !active && hovered {
-                    Rectangle().fill(Color.ink.opacity(0.45)).frame(height:1)
+                    Rectangle().fill(Color.ink.opacity(0.78)).frame(height:1.25)
                 }
             }
             .animation(ACMotion.gentle,value:hovered)
@@ -981,39 +997,49 @@ struct EditorialIndexRow: View {
     let title: String
     let accent: Color
     var byline: String? = nil
+    var active: Bool = false
     var enabled: Bool = true
     let onOpen: () -> Void
     @State private var hovered = false
 
     var body: some View {
         let lit = hovered && enabled
+        let iconColor: Color? = active ? Color.acPink : (lit ? Color.ink : nil)
+        let ruleColor: Color = active ? Color.acPink : (lit ? Color.ink.opacity(0.78) : Color.faint)
+        let ruleHeight: CGFloat = active ? 1.5 : (lit ? 1.25 : 0.75)
         Button(action:onOpen) {
             HStack(spacing:10) {
-                ACHandIcon(kind:.pageDoc,size:14.5,lineWidth:1.5,active:false,hovered:false,strokeColor:lit ? Color.acPink : nil)
+                ACHandIcon(kind:.pageDoc,size:14.5,lineWidth:active ? 1.7 : 1.5,active:false,hovered:false,strokeColor:iconColor)
                     .frame(width:16,alignment:.center)
                 Text(title)
-                    .font(.editorial(15,weight:.regular))
-                    .foregroundStyle(lit ? Color.ink : Color.ink.opacity(0.84))
+                    .font(.editorial(15,weight:active ? .bold : (lit ? .medium : .regular)))
+                    .foregroundStyle(active || lit ? Color.ink : Color.ink.opacity(0.84))
                     .lineLimit(1)
                     .truncationMode(.tail)
                 if let byline, !byline.isEmpty {
                     Text("· \(byline)")
                         .font(ACFont.tech(10.5))
-                        .foregroundStyle(Color.ink.opacity(lit ? 0.68 : 0.44))
+                        .foregroundStyle(Color.ink.opacity(active ? 0.64 : (lit ? 0.66 : 0.44)))
                         .lineLimit(1)
                         .fixedSize()
                 }
                 Spacer(minLength:8)
+                if active {
+                    Rectangle()
+                        .fill(Color.acPink)
+                        .frame(width:4.5,height:4.5)
+                }
             }
             .padding(.vertical,9)
             .padding(.horizontal,4)
             .background(Color.clear)
             .overlay(alignment:.bottom) {
                 Rectangle()
-                    .fill(lit ? Color.acPink : Color.faint)
-                    .frame(height:lit ? 1.5 : 0.75)
+                    .fill(ruleColor)
+                    .frame(height:ruleHeight)
             }
             .animation(ACMotion.gentle,value:lit)
+            .animation(ACMotion.gentle,value:active)
             .frame(maxWidth:.infinity,alignment:.leading)
             .contentShape(Rectangle())
         }
@@ -1637,8 +1663,8 @@ private struct FolioSlipNode: View {
         Button(action:action) {
             HStack(spacing:10) {
                 Image(systemName:ModuleStyle.symbol(module.icon))
-                    .font(.system(size:12,weight:active ? .bold : .medium))
-                    .foregroundStyle(active ? ACPalette.onAccent : (isHover ? Color.acPink : Color.ink.opacity(0.50)))
+                    .font(.system(size:12,weight:active ? .bold : (isHover ? .semibold : .medium)))
+                    .foregroundStyle(active ? ACPalette.onAccent : (isHover ? Color.ink : Color.ink.opacity(0.50)))
                     .frame(width:18,alignment:.center)
                 Text(module.name)
                     .font(.editorial(14.5,weight:active ? .bold : (isHover ? .semibold : .medium)))
@@ -1653,15 +1679,13 @@ private struct FolioSlipNode: View {
             .background {
                 if active {
                     ACTornPaperBackground(fill:ACPalette.accentFill,stripStyle:.pink,seed:seed,animatedTear:false)
-                } else if isHover {
-                    Color.wash
                 }
             }
             .overlay(alignment:.bottom) {
                 if !active {
                     Rectangle()
-                        .fill(isHover ? Color.ink.opacity(0.42) : Color.faint)
-                        .frame(height:0.75)
+                        .fill(isHover ? Color.ink.opacity(0.76) : Color.faint)
+                        .frame(height:isHover ? 1.25 : 0.75)
                 }
             }
             .animation(ACMotion.gentle,value:isHover)

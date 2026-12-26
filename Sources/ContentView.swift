@@ -1270,7 +1270,7 @@ private struct TrashIndexRow: View {
                 if entry.isDirectory {
                     TrashFolderGlyph(active:lit,size:18)
                 } else {
-                    ACHandIcon(kind:.pageDoc,size:17,lineWidth:1.55,active:false,hovered:false,strokeColor:lit ? Color.acPink : nil)
+                    ACHandIcon(kind:.pageDoc,size:17,lineWidth:1.55,active:false,hovered:false,strokeColor:restoring ? Color.acPink : (hovered ? Color.ink : nil))
                 }
             }
             .frame(width:26,height:26)
@@ -1315,8 +1315,8 @@ private struct TrashIndexRow: View {
         .background(Color.clear)
         .overlay(alignment:.bottom) {
             Rectangle()
-                .fill(lit ? Color.acPink : Color.faint)
-                .frame(height:lit ? 1.5 : 0.75)
+                .fill(restoring ? Color.acPink : (hovered ? Color.ink.opacity(0.76) : Color.faint))
+                .frame(height:restoring ? 1.5 : (hovered ? 1.25 : 0.75))
         }
         .animation(ACMotion.gentle,value:lit)
         .offset(x:exiting ? 44 : 0)
@@ -1428,20 +1428,20 @@ struct SettingsPanel: View {
                                     .lineLimit(1)
                                 Spacer(minLength:4)
                             }
-                            .foregroundStyle(active ? ACPalette.onAccent : Color.ink.opacity(isHover ? 0.95 : 0.72))
+                            .foregroundStyle(active ? ACPalette.onAccent : (isHover ? Color.ink : Color.ink.opacity(0.72)))
                             .padding(.horizontal,12)
                             .padding(.vertical,10)
                             .frame(maxWidth:.infinity,alignment:.leading)
                             .background {
                                 if active {
                                     ACTornPaperBackground(fill:ACPalette.accentFill,stripStyle:.pink,seed:seed,animatedTear:false)
-                                } else if isHover {
-                                    Color.wash
                                 }
                             }
                             .overlay(alignment:.bottom) {
                                 if !active {
-                                    Rectangle().fill(Color.faint).frame(height:0.75)
+                                    Rectangle()
+                                        .fill(isHover ? Color.ink.opacity(0.76) : Color.faint)
+                                        .frame(height:isHover ? 1.25 : 0.75)
                                 }
                             }
                             .contentShape(Rectangle())
@@ -2367,13 +2367,13 @@ private struct OutlineSidebarPanel: View {
                                         .foregroundStyle(ACPalette.onAccent)
                                 } else {
                                     Rectangle()
-                                        .fill(isHover ? Color.acPink : Color.ink.opacity(0.32))
-                                        .frame(width:row.level <= 2 ? 8 : 5,height:1.2)
+                                        .fill(isHover ? Color.ink : Color.ink.opacity(0.32))
+                                        .frame(width:isHover ? 10 : (row.level <= 2 ? 8 : 5),height:isHover ? 1.5 : 1.2)
                                 }
                             }
-                            .frame(width:8,alignment:.leading)
+                            .frame(width:10,alignment:.leading)
                             Text(row.title)
-                                .font(.editorial(13.5,weight:active ? .bold : .regular))
+                                .font(.editorial(13.5,weight:active ? .bold : (isHover ? .medium : .regular)))
                                 .foregroundStyle(active ? ACPalette.onAccent : (isHover ? Color.ink : Color.ink.opacity(0.84)))
                                 .lineLimit(1)
                                 .truncationMode(.tail)
@@ -2393,13 +2393,13 @@ private struct OutlineSidebarPanel: View {
                                     tearLeft:true,
                                     animatedTear:false
                                 )
-                            } else if isHover {
-                                Color.wash
                             }
                         }
                         .overlay(alignment:.bottom) {
-                            if !active && !isHover {
-                                Rectangle().fill(Color.faint).frame(height:0.75)
+                            if !active {
+                                Rectangle()
+                                    .fill(isHover ? Color.ink.opacity(0.76) : Color.faint)
+                                    .frame(height:isHover ? 1.25 : 0.75)
                             }
                         }
                         .contentShape(Rectangle())

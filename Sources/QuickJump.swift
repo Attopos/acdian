@@ -416,13 +416,18 @@ private struct JumpRow: View {
                     Color.ink
                     ACWornInkOverlay(seed:0x2F41B8A5,opacity:0.09)
                 }
-            } else if hovered {
-                Color.wash
+            }
+        }
+        .overlay(alignment:.leading) {
+            if !selected && hovered {
+                Rectangle().fill(Color.ink.opacity(0.85)).frame(width:2.5)
             }
         }
         .overlay(alignment:.bottom) {
             if !selected {
-                Rectangle().fill(Color.faint).frame(height:0.75)
+                Rectangle()
+                    .fill(hovered ? Color.ink.opacity(0.72) : Color.faint)
+                    .frame(height:hovered ? 1.25 : 0.75)
             }
         }
         .contentShape(Rectangle())
@@ -1022,20 +1027,20 @@ private struct SearchHitRow: View, Equatable {
                     Color.ink
                     ACWornInkOverlay(seed:0x63A2E91C,opacity:0.09)
                 }
-            } else if hovered {
-                Color.wash
             }
         }
         .overlay(alignment:.leading) {
-            if isTitle && !selected {
+            if !selected && (isTitle || hovered) {
                 Rectangle()
-                    .fill(Color.acPink.opacity(hovered ? 0.95 : 0.55))
+                    .fill(isTitle ? Color.acPink.opacity(hovered ? 0.95 : 0.55) : Color.ink.opacity(0.85))
                     .frame(width:2.5)
             }
         }
         .overlay(alignment:.bottom) {
             if !selected {
-                Rectangle().fill(Color.faint).frame(height:0.75)
+                Rectangle()
+                    .fill(hovered ? Color.ink.opacity(0.72) : Color.faint)
+                    .frame(height:hovered ? 1.25 : 0.75)
             }
         }
         .contentShape(Rectangle())
