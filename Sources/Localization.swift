@@ -458,7 +458,14 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         "AI 未找到足够相关的笔记": ("No closely related notes found", "No se encontraron notas relevantes"),
         "请先在设置中配置 AI API Key": ("Configure an AI API key in Settings first", "Configura una clave API de IA en Ajustes"),
         "导入失败": ("Import failed", "Error al importar"),
-        "返回书库": ("Back to Library", "Volver a la biblioteca")
+        "返回书库": ("Back to Library", "Volver a la biblioteca"),
+        "跳转": ("Jump", "Ir"),
+        "停止": ("Stop", "Detener"),
+        "导入电子书": ("Import Book", "Importar libro"),
+        "返回": ("Back", "Atrás"),
+        "已链接": ("Linked", "Enlazadas"),
+        "未链接": ("Unlinked", "Sin enlace"),
+        "无法预览": ("Unavailable", "Sin vista previa")
     ]
 }
 

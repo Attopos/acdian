@@ -45,7 +45,7 @@ struct SplitPane: View {
     let entry: VaultEntry
     var body: some View { content.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color.clear) }
     @ViewBuilder private var content: some View {
-        if model.splitLoading { ACPressSpinner(label:"LOADING") }
+        if model.splitLoading { ACPressSpinner() }
         else { DocumentKernel.shared.splitView(for: entry, model: model) }
     }
 }
@@ -192,12 +192,13 @@ struct SplitPDFView: View {
                     Image(systemName:"magnifyingglass")
                         .font(.system(size:11,weight:.bold))
                         .foregroundStyle(Color.ink.opacity(0.62))
-                    TextField(model.localized("在页面中查找"),text:$findQuery)
+                    TextField("",text:$findQuery)
                         .textFieldStyle(.plain)
                         .font(ACFont.tech(12))
                         .foregroundStyle(Color.ink)
                         .frame(width:150)
                         .focused($findFocused)
+                        .accessibilityLabel(model.localized("在页面中查找"))
                         .onSubmit { controller.nextMatch() }
                         .onExitCommand { closeFind() }
                     if !findQuery.isEmpty {
@@ -599,7 +600,7 @@ struct SplitMarkdownEditor: NSViewRepresentable {
     }
     func importAttachment(imagesOnly: Bool = false) {
         guard let model, let entry = model.splitEntry, entry.ext == "md", !model.isReadOnly(entry.relativePath), !model.isReadOnly(model.attachmentsFolder) else { return }
-        model.services.pickFiles(message:model.localized("附件会复制到页面的 Attachments 文件夹，并插入链接。"),imagesOnly:imagesOnly) { [weak self, weak model] urls in
+        model.services.pickFiles(message:"",imagesOnly:imagesOnly) { [weak self, weak model] urls in
             guard let self, let model, !urls.isEmpty else { return }
             do {
                 let links = try urls.map { src in try model.storeAttachment(named:src.lastPathComponent) { try FileManager.default.copyItem(at:src,to:$0) } }

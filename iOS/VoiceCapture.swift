@@ -652,29 +652,20 @@ struct VoiceCaptureOverlay: View {
         VStack(alignment:.leading,spacing:0) {
             HStack(spacing:10) {
                 ACSignalArtwork(kind:.wave,height:32)
-                VStack(alignment:.leading,spacing:3) {
-                    HStack(spacing:6) {
-                        Rectangle()
-                            .fill(Color.acPink)
-                            .frame(width:6,height:6)
-                            .opacity(recBlink ? 1 : 0.25)
-                        TimelineView(.periodic(from:.now,by:0.25)) { context in
-                            Text("REC · \(formattedElapsed(at:context.date))")
-                                .font(ACFont.tech(11,weight:.bold))
-                                .monospacedDigit()
-                                .tracking(1.1)
-                                .foregroundStyle(Color.ink)
-                        }
+                HStack(spacing:6) {
+                    Rectangle()
+                        .fill(Color.acPink)
+                        .frame(width:6,height:6)
+                        .opacity(recBlink ? 1 : 0.25)
+                    TimelineView(.periodic(from:.now,by:0.25)) { context in
+                        Text(formattedElapsed(at:context.date))
+                            .font(ACFont.tech(12,weight:.bold))
+                            .monospacedDigit()
+                            .tracking(1.0)
+                            .foregroundStyle(Color.ink)
                     }
-                    Text("FIELD DICTAPHONE")
-                        .font(ACFont.tech(8.5,weight:.semibold))
-                        .tracking(1.3)
-                        .foregroundStyle(Color.ink.opacity(0.50))
                 }
                 Spacer(minLength:4)
-                if vc.isRecording {
-                    ACSpriteLoopView(kind:.birds,height:34,fps:6.5)
-                }
                 ACCropMark(size:8,opacity:0.55)
             }
             .padding(.horizontal,14)
@@ -684,24 +675,16 @@ struct VoiceCaptureOverlay: View {
             ACDoubleRule()
                 .padding(.horizontal,14)
 
-            Group {
-                if !vc.transcript.isEmpty {
-                    Text(vc.transcript)
-                        .font(.editorial(15.5,weight:.medium))
-                        .foregroundStyle(Color.ink)
-                        .lineLimit(6)
-                        .frame(maxWidth:.infinity,alignment:.leading)
-                } else {
-                    Text("LISTENING…")
-                        .font(ACFont.tech(10.5,weight:.medium))
-                        .tracking(0.9)
-                        .foregroundStyle(Color.ink.opacity(0.46))
-                        .frame(maxWidth:.infinity,alignment:.leading)
-                }
+            if !vc.transcript.isEmpty {
+                Text(vc.transcript)
+                    .font(.editorial(15.5,weight:.medium))
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(6)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+                    .padding(.horizontal,14)
+                    .padding(.top,12)
+                    .padding(.bottom,6)
             }
-            .padding(.horizontal,14)
-            .padding(.top,12)
-            .padding(.bottom,12)
 
             TimelineView(.animation(minimumInterval:1.0 / 30.0,paused:!vc.isRecording)) { context in
                 let phase = vc.isRecording ? context.date.timeIntervalSinceReferenceDate * 5.5 : 0
@@ -721,25 +704,9 @@ struct VoiceCaptureOverlay: View {
                 .frame(maxWidth:.infinity)
                 .frame(height:34,alignment:.bottom)
                 .padding(.horizontal,14)
-                .padding(.bottom,12)
+                .padding(.top,12)
+                .padding(.bottom,14)
             }
-
-            ACPerforation(axis:.horizontal,color:Color.ink,opacity:0.34)
-                .padding(.horizontal,10)
-
-            HStack {
-                Text("PRESS TAPE")
-                    .font(ACFont.tech(8.5,weight:.bold))
-                    .tracking(1.2)
-                    .foregroundStyle(Color.ink.opacity(0.48))
-                Spacer()
-                Text("TAP BACKDROP TO SAVE")
-                    .font(ACFont.tech(8,weight:.semibold))
-                    .tracking(0.9)
-                    .foregroundStyle(Color.acPink)
-            }
-            .padding(.horizontal,14)
-            .padding(.vertical,8)
         }
         .frame(width:vc.transcript.isEmpty ? 268 : 308)
         .background {
@@ -785,6 +752,7 @@ struct VoiceCaptureOverlay: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(ACStampPressStyle(depth:2,haptic:.medium))
+        .accessibilityLabel(model.localized("取消"))
     }
 
     private var aiAssistButton: some View {
@@ -798,13 +766,9 @@ struct VoiceCaptureOverlay: View {
                 if busy {
                     ACPressSpinner(size:18)
                 } else {
-                    VStack(spacing:2) {
-                        ACKnockoutStamp(text:"AI",accent:true,size:12)
-                        Text("NOTE")
-                            .font(ACFont.tech(7.5,weight:.bold))
-                            .tracking(0.9)
-                            .foregroundStyle(Color.ink.opacity(0.68))
-                    }
+                    Image(systemName:"sparkles")
+                        .font(.system(size:20,weight:.semibold))
+                        .foregroundStyle(Color.acPink)
                 }
             }
             .frame(width:52,height:52)
@@ -821,6 +785,7 @@ struct VoiceCaptureOverlay: View {
         }
         .buttonStyle(ACStampPressStyle(depth:2,haptic:.medium))
         .disabled(busy)
+        .accessibilityLabel("AI")
         .accessibilityIdentifier("aiAssistButton")
     }
 
@@ -861,39 +826,23 @@ struct VoiceCaptureOverlay: View {
                 }
 
                 if active {
-                    VStack(spacing:5) {
-                        Rectangle()
-                            .fill(ACPalette.onAccent)
-                            .frame(width:16,height:16)
-                        Text("STOP")
-                            .font(ACFont.tech(8.5,weight:.bold))
-                            .tracking(1.1)
-                            .foregroundStyle(ACPalette.onAccent)
-                    }
+                    Image(systemName:"stop.fill")
+                        .font(.system(size:22,weight:.bold))
+                        .foregroundStyle(ACPalette.onAccent)
                 } else if isBusy {
                     ACPressSpinner(size:20)
                 } else if isDone {
-                    VStack(spacing:3) {
-                        ACBrushCheckView(size:24)
-                        Text("OPEN")
-                            .font(ACFont.tech(8,weight:.bold))
-                            .tracking(1.0)
-                            .foregroundStyle(Color.ink)
-                    }
+                    Image(systemName:"arrow.up.right")
+                        .font(.system(size:22,weight:.bold))
+                        .foregroundStyle(Color.acPink)
                 } else if isError {
                     Image(systemName:vc.feedback == .denied ? "mic.slash.fill" : "exclamationmark")
                         .font(.system(size:24,weight:.bold))
                         .foregroundStyle(Color.canvas)
                 } else {
-                    VStack(spacing:4) {
-                        Image(systemName:"mic.fill")
-                            .font(.system(size:22,weight:.semibold))
-                            .foregroundStyle(Color.canvas)
-                        Text("REC")
-                            .font(ACFont.tech(8,weight:.bold))
-                            .tracking(1.2)
-                            .foregroundStyle(Color.canvas.opacity(0.76))
-                    }
+                    Image(systemName:"mic.fill")
+                        .font(.system(size:24,weight:.semibold))
+                        .foregroundStyle(Color.canvas)
                 }
             }
             .frame(width:side,height:side)
@@ -947,6 +896,7 @@ struct VoiceCaptureOverlay: View {
         .buttonStyle(ACStampPressStyle(depth:2.5,haptic:.heavy))
         .modifier(ShakeEffect(animatableData:CGFloat(vc.shakeTrigger)))
         .animation(.easeInOut(duration:0.32),value:vc.shakeTrigger)
+        .accessibilityLabel(active ? model.localized("停止") : (isDone ? model.localized("打开") : "Mic"))
         .accessibilityIdentifier("voiceCaptureButton")
     }
 

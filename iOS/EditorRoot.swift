@@ -491,13 +491,6 @@ private struct TemplatePickerSheet: View {
                         VStack(spacing:12) {
                             Spacer()
                             ACCollageCutout(kind:.nibPen,height:86,animateEntry:true)
-                            HStack(spacing:6) {
-                                ACCropMark(size:8,opacity:0.48)
-                                Text("NO TEMPLATES")
-                                    .font(ACFont.tech(10,weight:.bold))
-                                    .tracking(1.2)
-                                    .foregroundStyle(Color.ink.opacity(0.52))
-                            }
                             Spacer()
                         }
                     } else {
@@ -576,19 +569,10 @@ struct SidebarList: View {
                     }
                 }
                 if !hasNames && !hasBody {
-                    VStack(spacing:10) {
-                        ACSpotIllustration(kind:.archiveCrane,height:92)
-                        HStack(spacing:6) {
-                            ACCropMark(size:8,opacity:0.48)
-                            Text("NO MATCHING FOLIOS")
-                                .font(ACFont.tech(10,weight:.bold))
-                                .tracking(1.1)
-                                .foregroundStyle(Color.ink.opacity(0.52))
-                        }
-                    }
-                    .frame(maxWidth:.infinity)
-                    .padding(.vertical,32)
-                    .listRowBackground(Color.clear)
+                    ACSpotIllustration(kind:.archiveCrane,height:92)
+                        .frame(maxWidth:.infinity)
+                        .padding(.vertical,32)
+                        .listRowBackground(Color.clear)
                 }
             } else {
                 if model.activeModule == nil {
@@ -1703,41 +1687,29 @@ struct AttachmentPreview: View {
                     PaperSurface()
                     VStack(spacing:16) {
                         ACCollageCutout(kind:.crumpled,height:80,animateEntry:true)
-                        HStack(spacing:6) {
-                            ACCropMark(size:8,opacity:0.50)
-                            Text("LOAD FAILED")
-                                .font(ACFont.tech(10,weight:.bold))
-                                .tracking(1.3)
-                                .foregroundStyle(Color.ink.opacity(0.56))
-                        }
                         Button {
                             retryToken += 1
                         } label: {
-                            HStack(spacing:7) {
-                                Image(systemName:"arrow.clockwise")
-                                    .font(.system(size:12,weight:.bold))
-                                Text("RETRY")
-                                    .font(ACFont.tech(11,weight:.bold))
-                                    .tracking(1.2)
-                            }
-                            .foregroundStyle(ACPalette.onAccent)
-                            .padding(.horizontal,16)
-                            .padding(.vertical,9)
-                            .background {
-                                ZStack {
-                                    ACChamferedShape(chamfer:8).fill(ACPalette.accentFill)
-                                    ACWornInkOverlay(seed:0x51A8C3E2,opacity:0.10)
-                                        .clipShape(ACChamferedShape(chamfer:8))
+                            Image(systemName:"arrow.clockwise")
+                                .font(.system(size:15,weight:.bold))
+                                .foregroundStyle(ACPalette.onAccent)
+                                .frame(width:44,height:40)
+                                .background {
+                                    ZStack {
+                                        ACChamferedShape(chamfer:8).fill(ACPalette.accentFill)
+                                        ACWornInkOverlay(seed:0x51A8C3E2,opacity:0.10)
+                                            .clipShape(ACChamferedShape(chamfer:8))
+                                    }
                                 }
-                            }
-                            .overlay(ACChamferedShape(chamfer:8).stroke(Color.ink,lineWidth:1.2))
-                            .background {
-                                ACChamferedShape(chamfer:8)
-                                    .fill(Color.ink)
-                                    .offset(x:2.5,y:2.5)
-                            }
+                                .overlay(ACChamferedShape(chamfer:8).stroke(Color.ink,lineWidth:1.2))
+                                .background {
+                                    ACChamferedShape(chamfer:8)
+                                        .fill(Color.ink)
+                                        .offset(x:2.5,y:2.5)
+                                }
                         }
                         .buttonStyle(ACStampPressStyle(depth:2,haptic:.medium))
+                        .accessibilityLabel(model.localized("重试"))
                     }
                 }
             } else {
@@ -1780,13 +1752,6 @@ struct TrashList: View {
 
                 if !model.trashEntries.isEmpty {
                     HStack {
-                        HStack(spacing:6) {
-                            ACCropMark(size:7,opacity:0.50)
-                            Text("DISCARDED FOLIOS")
-                                .font(ACFont.tech(9.5,weight:.bold))
-                                .tracking(1.2)
-                                .foregroundStyle(Color.ink.opacity(0.55))
-                        }
                         Spacer()
                         Button { model.confirmEmptyTrash() } label: {
                             HStack(spacing:6) {
@@ -1825,20 +1790,12 @@ struct TrashList: View {
                     VStack(spacing:14) {
                         Spacer()
                         ACSpriteLoopView(kind:.birds,height:112,fps:5.0)
-                        HStack(spacing:6) {
-                            ACCropMark(size:8,opacity:0.50)
-                            Text("EMPTY")
-                                .font(ACFont.tech(10,weight:.bold))
-                                .tracking(1.3)
-                                .foregroundStyle(Color.ink.opacity(0.52))
-                            ACCropMark(size:8,opacity:0.50)
-                        }
                         Spacer()
                     }
                     .frame(maxWidth:.infinity,maxHeight:.infinity)
                 } else {
                     List(model.trashEntries) { entry in
-                        let daysText = model.language.remainingTrashDays(max(1,Int(ceil(entry.expiresAt.timeIntervalSinceNow / 86400))))
+                        let days = max(1,Int(ceil(entry.expiresAt.timeIntervalSinceNow / 86400)))
                         HStack(spacing:10) {
                             VStack(alignment:.leading,spacing:3) {
                                 Text(entry.name)
@@ -1851,7 +1808,7 @@ struct TrashList: View {
                                     .lineLimit(1)
                             }
                             Spacer(minLength:6)
-                            ACDateStamp(text:daysText,accent:false,compact:true)
+                            ACDateStamp(text:"\(days)d",accent:false,compact:true)
                             Button { model.restoreFromTrash(entry) } label: {
                                 Image(systemName:"arrow.uturn.backward")
                                     .font(.system(size:12.5,weight:.bold))
@@ -1904,13 +1861,6 @@ struct RenameSheet: View {
                         dismiss()
                     }
                     VStack(alignment:.leading,spacing:10) {
-                        HStack(spacing:6) {
-                            ACCropMark(size:7,opacity:0.52)
-                            Text("FOLIO TITLE")
-                                .font(ACFont.tech(9.5,weight:.bold))
-                                .tracking(1.2)
-                                .foregroundStyle(Color.ink.opacity(0.56))
-                        }
                         TextField(model.localized("名称"),text:$name)
                             .font(.editorial(16,weight:.medium))
                             .foregroundStyle(Color.ink)

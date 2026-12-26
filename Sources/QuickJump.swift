@@ -164,23 +164,6 @@ struct QuickJumpView: View {
         GeometryReader { geo in
             let maxResultsHeight = max(160,min(460,geo.size.height - 220))
             PaletteOverlay(showPaperclip:true,onClose:close) {
-            HStack(spacing:8) {
-                Text("QUICK JUMP  ⌘O")
-                    .font(ACFont.tech(10.5,weight:.bold))
-                    .tracking(1.4)
-                    .foregroundStyle(Color.canvas)
-                Spacer()
-            }
-            .padding(.horizontal,18)
-            .padding(.vertical,10)
-            .background {
-                ZStack {
-                    Color.ink
-                    ACWornInkOverlay(seed:0x5A1C88D3,opacity:0.13)
-                }
-            }
-            ACBrushUnderlineView(height:6,animatedDraw:true,seed:0x5A1C88D3)
-                .padding(.top,2)
             field
             Rectangle().fill(Color.ink).frame(height:1.5)
             ScrollViewReader { proxy in
@@ -210,36 +193,14 @@ struct QuickJumpView: View {
                             }
                         }
                         if all.isEmpty {
-                            VStack(spacing:12) {
-                                ACSignalArtwork(kind:.portal,height:96)
-                                Text(model.localized("没有找到匹配的文件"))
-                                    .font(ACFont.tech(11.5,weight:.medium))
-                                    .foregroundStyle(Color.ink.opacity(0.52))
-                            }
-                            .frame(maxWidth:.infinity)
-                            .padding(.vertical,22)
+                            ACSignalArtwork(kind:.portal,height:96)
+                                .frame(maxWidth:.infinity)
+                                .padding(.vertical,24)
                         }
                     }
                 }
                 .frame(maxHeight:maxResultsHeight).fixedSize(horizontal:false,vertical:true)
                 .onChange(of:selection) { _,value in proxy.scrollTo(value) }
-            }
-            HStack(spacing:8) {
-                ACCropMark(size:8,opacity:0.48)
-                Text(model.activeModule != nil ? "↑↓ SELECT · ⏎ OPEN · ⌥⏎ SPLIT · ⇥ SCOPE" : "↑↓ SELECT · ⏎ OPEN · ⌥⏎ SPLIT")
-                    .font(ACFont.tech(9.5,weight:.medium))
-                    .tracking(0.6)
-                    .foregroundStyle(Color.ink.opacity(0.50))
-                Spacer()
-                Text("ESC CLOSE")
-                    .font(ACFont.tech(9.5,weight:.medium))
-                    .tracking(0.6)
-                    .foregroundStyle(Color.ink.opacity(0.42))
-            }
-            .padding(.horizontal,18)
-            .padding(.vertical,9)
-            .overlay(alignment:.top) {
-                Rectangle().fill(Color.ink.opacity(0.22)).frame(height:1)
             }
             }
         }
@@ -277,11 +238,12 @@ struct QuickJumpView: View {
             Image(systemName:"magnifyingglass")
                 .font(.system(size:14,weight:.semibold))
                 .foregroundStyle(Color.ink.opacity(0.65))
-            TextField(model.localized("跳转到页面"),text:$text)
+            TextField(model.localized("跳转"),text:$text)
                 .textFieldStyle(.plain)
                 .font(.editorial(17,weight:.medium))
                 .foregroundStyle(Color.ink)
                 .focused($focused)
+                .accessibilityLabel(model.localized("跳转到页面"))
                 .onSubmit { openSelected(split:NSEvent.modifierFlags.contains(.option)) }
                 .onExitCommand { close() }
             if let module = model.activeModule {
@@ -490,43 +452,27 @@ struct VaultSearchView: View {
         let hasQuery = !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
         GeometryReader { geo in
             let maxResultsHeight = max(180,min(480,geo.size.height - 240))
-            let showAI = aiLoading || !aiResults.isEmpty || aiError != nil || (!aiSearchedQuery.isEmpty && aiSearchedQuery == text)
+            let showAI = aiLoading || !aiResults.isEmpty || aiError != nil || (!aiSearchedQuery.isEmpty && aiSearchedQuery == text && hits.isEmpty)
             let titleHits = hits.filter(\.titleMatch)
             let bodyHits = hits.filter { !$0.titleMatch }
             let showHeaders = !titleHits.isEmpty && !bodyHits.isEmpty
             let sectionOverhead = showHeaders ? 76 : 0
-            let aiHeight: CGFloat = !showAI ? 0 : (aiResults.isEmpty ? (hits.isEmpty && !aiLoading && aiError == nil ? 196 : 84) : CGFloat(aiResults.count) * 62 + 40)
+            let aiHeight: CGFloat = !showAI ? 0 : (aiResults.isEmpty ? (hits.isEmpty && !aiLoading && aiError == nil ? 160 : 88) : CGFloat(aiResults.count) * 62 + 40)
             let hitsHeight: CGFloat = hits.isEmpty
-                ? (showAI ? 0 : 210)
+                ? (showAI ? 0 : 168)
                 : CGFloat(hits.count) * 66 + CGFloat(sectionOverhead) + 12
             PaletteOverlay(showPaperclip:true,onClose:{ model.showingSearch = false }) {
-                HStack(spacing:8) {
-                    Text("SEARCH  ⌘⇧F")
-                        .font(ACFont.tech(10.5,weight:.bold))
-                        .tracking(1.4)
-                        .foregroundStyle(Color.canvas)
-                    Spacer()
-                }
-                .padding(.horizontal,18)
-                .padding(.vertical,10)
-                .background {
-                    ZStack {
-                        Color.ink
-                        ACWornInkOverlay(seed:0x7E32C4B1,opacity:0.13)
-                    }
-                }
-                ACBrushUnderlineView(height:6,animatedDraw:true,seed:0x7E32C4B1)
-                    .padding(.top,2)
                 HStack(spacing:10) {
                     ACCropMark(size:9,opacity:0.55)
                     Image(systemName:"magnifyingglass")
                         .font(.system(size:14,weight:.semibold))
                         .foregroundStyle(Color.ink.opacity(0.65))
-                    TextField(model.localized("搜索全部页面"),text:$text)
+                    TextField(model.localized("搜索"),text:$text)
                         .textFieldStyle(.plain)
                         .font(.editorial(17,weight:.medium))
                         .foregroundStyle(Color.ink)
                         .focused($focused)
+                        .accessibilityLabel(model.localized("搜索全部页面"))
                         .onSubmit { openSelected() }
                         .onExitCommand { model.showingSearch = false }
                     Button {
@@ -538,7 +484,7 @@ struct VaultSearchView: View {
                             } else {
                                 Image(systemName:"sparkles").font(.system(size:11,weight:.bold))
                             }
-                            Text(model.localized("AI 搜")).font(ACFont.tech(11,weight:.bold))
+                            Text("AI").font(ACFont.tech(11,weight:.bold))
                         }
                         .foregroundStyle(hasQuery ? ACPalette.onAccent : Color.ink.opacity(0.38))
                         .padding(.horizontal,11)
@@ -582,39 +528,10 @@ struct VaultSearchView: View {
                                 }
                                 if hits.isEmpty {
                                     if aiResults.isEmpty && !aiLoading && aiError == nil && aiSearchedQuery != text {
-                                        VStack(spacing:12) {
-                                            ACSpriteLoopView(kind:.leap,height:112,fps:5.0)
-                                            HStack(spacing:7) {
-                                                ACCropMark(size:8,opacity:0.45)
-                                                Text(model.localized("没有找到匹配的文件"))
-                                                    .font(ACFont.tech(11,weight:.medium))
-                                                    .foregroundStyle(Color.ink.opacity(0.55))
-                                            }
-                                            Button { runAISearch() } label: {
-                                                Label(model.localized("用 AI 帮我搜"),systemImage:"sparkles")
-                                                    .font(ACFont.tech(11,weight:.bold))
-                                                    .foregroundStyle(ACPalette.onAccent)
-                                                    .padding(.horizontal,12)
-                                                    .padding(.vertical,6.5)
-                                                    .background {
-                                                        ZStack {
-                                                            ACChamferedShape(chamfer:6).fill(ACPalette.accentFill)
-                                                            ACWornInkOverlay(seed:0x3C71B892,opacity:0.10)
-                                                                .clipShape(ACChamferedShape(chamfer:6))
-                                                        }
-                                                    }
-                                                    .background {
-                                                        ACChamferedShape(chamfer:6)
-                                                            .fill(Color.ink)
-                                                            .offset(x:2,y:2)
-                                                    }
-                                                    .contentShape(Rectangle())
-                                            }
-                                            .buttonStyle(ACStampPressStyle(depth:1.5))
-                                        }
-                                        .frame(maxWidth:.infinity)
-                                        .padding(.vertical,24)
-                                        .padding(.horizontal,18)
+                                        ACSpriteLoopView(kind:.leap,height:112,fps:5.0)
+                                            .frame(maxWidth:.infinity)
+                                            .padding(.vertical,24)
+                                            .padding(.horizontal,18)
                                     }
                                 } else {
                                     if !titleHits.isEmpty {
@@ -651,35 +568,9 @@ struct VaultSearchView: View {
                     }
                 } else {
                     Rectangle().fill(Color.ink).frame(height:1.5)
-                    VStack(spacing:10) {
-                        ACSpriteLoopView(kind:.leap,height:112,fps:5.0)
-                        HStack(spacing:7) {
-                            ACCropMark(size:8,opacity:0.45)
-                            Text(model.localized("输入关键词搜索"))
-                                .font(ACFont.tech(10,weight:.semibold))
-                                .tracking(1.1)
-                                .foregroundStyle(Color.ink.opacity(0.48))
-                        }
-                    }
-                    .frame(maxWidth:.infinity)
-                    .padding(.vertical,24)
-                }
-                HStack(spacing:8) {
-                    ACCropMark(size:8,opacity:0.48)
-                    Text("↑↓ SELECT · ⏎ OPEN")
-                        .font(ACFont.tech(9.5,weight:.medium))
-                        .tracking(0.6)
-                        .foregroundStyle(Color.ink.opacity(0.50))
-                    Spacer()
-                    Text("ESC CLOSE")
-                        .font(ACFont.tech(9.5,weight:.medium))
-                        .tracking(0.6)
-                        .foregroundStyle(Color.ink.opacity(0.42))
-                }
-                .padding(.horizontal,18)
-                .padding(.vertical,9)
-                .overlay(alignment:.top) {
-                    Rectangle().fill(Color.ink.opacity(0.22)).frame(height:1)
+                    ACSpriteLoopView(kind:.leap,height:112,fps:5.0)
+                        .frame(maxWidth:.infinity)
+                        .padding(.vertical,24)
                 }
             }
         }
@@ -770,25 +661,19 @@ struct VaultSearchView: View {
 
     @ViewBuilder private var aiSearchSection: some View {
         VStack(alignment:.leading,spacing:0) {
-            SearchSectionHeader(
-                title:model.localized("AI 语义匹配"),
-                count:aiResults.count,
-                icon:"sparkles",
-                tint:Color.acPink,
-                prominent:true
-            )
+            if aiLoading || !aiResults.isEmpty || aiError != nil {
+                SearchSectionHeader(
+                    title:"AI",
+                    count:aiResults.count,
+                    icon:"sparkles",
+                    tint:Color.acPink,
+                    prominent:true
+                )
+            }
             if aiLoading {
-                HStack(spacing:12) {
-                    ACSpriteLoopView(kind:.eye,height:48,fps:6.5)
-                    VStack(alignment:.leading,spacing:3) {
-                        ACPressSpinner(label:"AI",size:12)
-                        Text(model.localized("正在结合上下文检索…"))
-                            .font(ACFont.tech(10.5,weight:.regular))
-                            .foregroundStyle(Color.ink.opacity(0.52))
-                    }
-                    Spacer(minLength:0)
-                }
-                .padding(.horizontal,18).padding(.vertical,10)
+                ACSpriteLoopView(kind:.eye,height:48,fps:6.5)
+                    .frame(maxWidth:.infinity)
+                    .padding(.horizontal,18).padding(.vertical,10)
             } else if let aiError {
                 Text(aiError)
                     .font(ACFont.tech(11.5,weight:.medium))
@@ -796,22 +681,9 @@ struct VaultSearchView: View {
                     .padding(.horizontal,18).padding(.vertical,9)
             } else if aiResults.isEmpty {
                 if hits.isEmpty {
-                    VStack(spacing:10) {
-                        ACSpriteLoopView(kind:.leap,height:112,fps:5.0)
-                        HStack(spacing:7) {
-                            ACCropMark(size:8,opacity:0.45)
-                            Text(model.localized("AI 未找到足够相关的笔记"))
-                                .font(ACFont.tech(11,weight:.medium))
-                                .foregroundStyle(Color.ink.opacity(0.52))
-                        }
-                    }
-                    .frame(maxWidth:.infinity)
-                    .padding(.vertical,20)
-                } else {
-                    Text(model.localized("AI 未找到足够相关的笔记"))
-                        .font(ACFont.tech(11.5,weight:.medium))
-                        .foregroundStyle(Color.ink.opacity(0.48))
-                        .padding(.horizontal,18).padding(.vertical,9)
+                    ACSpriteLoopView(kind:.leap,height:112,fps:5.0)
+                        .frame(maxWidth:.infinity)
+                        .padding(.vertical,20)
                 }
             } else {
                 ForEach(aiResults) { item in
@@ -1038,12 +910,18 @@ private struct SearchSectionHeader: View {
     let tint: Color
     let prominent: Bool
     var body: some View {
-        HStack(spacing:7) {
-            ACCropMark(size:8,color:prominent ? Color.acPink : Color.ink,opacity:prominent ? 0.90 : 0.50)
-            if prominent {
-                Rectangle()
-                    .fill(Color.acPink)
-                    .frame(width:4,height:4)
+        HStack(spacing:6) {
+            if icon == "sparkles" {
+                Image(systemName:"sparkles")
+                    .font(.system(size:10.5,weight:.bold))
+                    .foregroundStyle(Color.acPink)
+            } else {
+                ACCropMark(size:8,color:prominent ? Color.acPink : Color.ink,opacity:prominent ? 0.90 : 0.50)
+                if prominent {
+                    Rectangle()
+                        .fill(Color.acPink)
+                        .frame(width:4,height:4)
+                }
             }
             Text(title.uppercased())
                 .font(ACFont.tech(10.5,weight:.bold))

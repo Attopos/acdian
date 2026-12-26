@@ -606,24 +606,46 @@ struct AIProviderLogo: View {
 struct AISummaryOverlay: View {
     @EnvironmentObject var model: AppModel
     @State private var copied = false
-    @State private var closeHovered = false
 
     var body: some View {
         let rawTitle = model.aiSummaryTitle?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
         let displayTitle = rawTitle.isEmpty ? model.localized("页面摘要") : rawTitle
         PaletteOverlay(width:620,showPaperclip:true,onClose:{ model.dismissAISummary() }) {
-            HStack(alignment:.center,spacing:12) {
-                VStack(alignment:.leading,spacing:3) {
-                    Text("AI")
-                        .font(ACFont.tech(10.5,weight:.bold))
-                        .tracking(1.5)
-                        .foregroundStyle(Color.canvas.opacity(0.76))
-                    Text(displayTitle)
-                        .font(.editorial(15.5,weight:.bold))
-                        .foregroundStyle(Color.canvas)
-                        .lineLimit(1)
-                }
+            HStack(alignment:.center,spacing:8) {
+                Image(systemName:"sparkles")
+                    .font(.system(size:12,weight:.bold))
+                    .foregroundStyle(Color.acPink)
+                Text(displayTitle)
+                    .font(.editorial(15.5,weight:.bold))
+                    .foregroundStyle(Color.canvas)
+                    .lineLimit(1)
                 Spacer()
+                if !model.aiSummaryBody.isEmpty {
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(model.aiSummaryBody,forType:.string)
+                        withAnimation(ACPaperMotion.stampPress) { copied = true }
+                        DispatchQueue.main.asyncAfter(deadline:.now() + 1.5) {
+                            withAnimation(ACMotion.gentle) { copied = false }
+                        }
+                    } label: {
+                        Group {
+                            if copied {
+                                ACBrushCheckView(size:13,animated:true)
+                            } else {
+                                Image(systemName:"doc.on.doc")
+                                    .font(.system(size:10.5,weight:.bold))
+                                    .foregroundStyle(Color.canvas)
+                            }
+                        }
+                        .frame(width:24,height:24)
+                        .overlay(Rectangle().strokeBorder(Color.canvas.opacity(0.32),lineWidth:1))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ACStampPressStyle(depth:1.5))
+                    .help(model.localized(copied ? "已复制" : "复制"))
+                    .accessibilityLabel(model.localized(copied ? "已复制" : "复制"))
+                }
                 Button { model.dismissAISummary() } label: {
                     Image(systemName:"xmark")
                         .font(.system(size:10.5,weight:.bold))
@@ -650,12 +672,9 @@ struct AISummaryOverlay: View {
             BookScrollView(accent:Color.acPink,inset:12,trailing:4) {
                 VStack(alignment:.leading,spacing:12) {
                     if model.aiSummaryLoading {
-                        VStack(spacing:14) {
-                            ACSpriteLoopView(kind:.eye,height:112,fps:6.0)
-                            ACPressSpinner(label:model.localized("正在生成摘要"))
-                        }
-                        .frame(maxWidth:.infinity)
-                        .padding(.vertical,24)
+                        ACSpriteLoopView(kind:.eye,height:112,fps:6.0)
+                            .frame(maxWidth:.infinity)
+                            .padding(.vertical,24)
                     } else if let error = model.aiSummaryError {
                         Text(error)
                             .font(.system(size:13,weight:.medium))
@@ -683,72 +702,8 @@ struct AISummaryOverlay: View {
                 }
                 .padding(20)
             }
-            .frame(maxHeight:440)
+            .frame(maxHeight:460)
             .fixedSize(horizontal:false,vertical:true)
-
-            HStack(spacing:10) {
-                ACCropMark(size:8,opacity:0.48)
-                Text("ESC CLOSE")
-                    .font(ACFont.tech(9.5,weight:.medium))
-                    .tracking(0.6)
-                    .foregroundStyle(Color.ink.opacity(0.45))
-                Spacer()
-                Button { model.dismissAISummary() } label: {
-                    Text(model.localized("收起"))
-                        .font(ACFont.tech(11,weight:.semibold))
-                        .foregroundStyle(closeHovered ? Color.canvas : Color.ink)
-                        .padding(.horizontal,12)
-                        .padding(.vertical,6)
-                        .background(closeHovered ? Color.ink : Color.clear)
-                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.80),lineWidth:1.2))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(ACStampPressStyle(depth:1.5))
-                .onHover { closeHovered = $0 }
-                if !model.aiSummaryBody.isEmpty {
-                    Button {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(model.aiSummaryBody,forType:.string)
-                        withAnimation(ACPaperMotion.stampPress) { copied = true }
-                        DispatchQueue.main.asyncAfter(deadline:.now() + 1.5) {
-                            withAnimation(ACMotion.gentle) { copied = false }
-                        }
-                    } label: {
-                        HStack(spacing:6) {
-                            if copied {
-                                ACBrushCheckView(size:14,animated:true)
-                            } else {
-                                Image(systemName:"doc.on.doc")
-                                    .font(.system(size:11,weight:.bold))
-                            }
-                            Text(model.localized(copied ? "已复制" : "复制"))
-                                .font(ACFont.tech(11,weight:.bold))
-                        }
-                        .foregroundStyle(copied ? Color.canvas : ACPalette.onAccent)
-                        .padding(.horizontal,14)
-                        .padding(.vertical,6.5)
-                        .background {
-                            ZStack {
-                                ACChamferedShape(chamfer:7).fill(copied ? Color.ink : ACPalette.accentFill)
-                                ACWornInkOverlay(seed:0x39B1D204,opacity:0.10)
-                                    .clipShape(ACChamferedShape(chamfer:7))
-                            }
-                        }
-                        .background {
-                            ACChamferedShape(chamfer:7)
-                                .fill(copied ? Color.acPink : Color.ink)
-                                .offset(x:2,y:2)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(ACStampPressStyle(depth:1.5))
-                }
-            }
-            .padding(.horizontal,18)
-            .padding(.vertical,11)
-            .overlay(alignment:.top) {
-                Rectangle().fill(Color.ink.opacity(0.22)).frame(height:1)
-            }
         }
     }
 }

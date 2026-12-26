@@ -151,7 +151,6 @@ struct WorkspaceView: View {
         } else {
             VStack(spacing:14) {
                 ACSignalArtwork(kind:.portal,height:92)
-                ACKnockoutStamp(text:"WORKSPACE ERROR",accent:true,size:10)
                 Text(model.localized("无法读取这个组件。"))
                     .font(.editorial(14.5,weight:.medium))
                     .foregroundStyle(Color.ink.opacity(0.72))
@@ -227,12 +226,13 @@ struct WorkspaceView: View {
             Image(systemName:"magnifyingglass")
                 .font(.system(size:11.5,weight:.bold))
                 .foregroundStyle(Color.ink.opacity(0.62))
-            TextField(model.localized("在页面中查找"),text:$query)
+            TextField("",text:$query)
                 .textFieldStyle(.plain)
                 .font(ACFont.tech(12))
                 .foregroundStyle(Color.ink)
                 .focused($findFocused)
                 .frame(width:190)
+                .accessibilityLabel(model.localized("在页面中查找"))
                 .onExitCommand { closeFindBar() }
             if hasQuery {
                 Text("\(matchCount)")
@@ -276,15 +276,9 @@ struct WorkspaceView: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing:12) {
-            ACSpotIllustration(kind:.archiveCrane,height:96)
-            Text(model.localized("没有匹配的项目"))
-                .font(ACFont.tech(11.5,weight:.medium))
-                .tracking(0.6)
-                .foregroundStyle(Color.ink.opacity(0.56))
-        }
-        .frame(maxWidth:.infinity)
-        .padding(.vertical,48)
+        ACSpotIllustration(kind:.archiveCrane,height:96)
+            .frame(maxWidth:.infinity)
+            .padding(.vertical,48)
     }
 
     private func buildDomainGroups(_ items: [EntryItem]) -> [SubtagGroup] {

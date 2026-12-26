@@ -97,10 +97,6 @@ struct IOSLauncherView: View {
                                     .tracking(0.8)
                                     .foregroundStyle(ready ? ACPalette.onAccent : Color.ink.opacity(0.76))
                                 Spacer(minLength:0)
-                                Text(ready ? "RELEASE" : "PULL")
-                                    .font(ACFont.tech(9,weight:.bold))
-                                    .tracking(1.1)
-                                    .foregroundStyle(ready ? ACPalette.onAccent.opacity(0.84) : Color.ink.opacity(0.42))
                             }
                             .padding(.horizontal,13)
                             .padding(.vertical,10)
@@ -162,23 +158,15 @@ struct IOSLauncherView: View {
 
                                 Button { sheet = .module(nil) } label: {
                                     HStack(spacing:0) {
-                                        Text("++")
-                                            .font(ACFont.tech(18,weight:.bold))
-                                            .foregroundStyle(Color.ink.opacity(0.42))
+                                        ACHandIcon(kind:.plus,size:17)
                                             .frame(width:52)
                                             .frame(maxHeight:.infinity)
                                         ACPerforation(axis:.vertical,color:Color.ink,opacity:0.26)
                                             .padding(.vertical,8)
-                                        VStack(alignment:.leading,spacing:3) {
-                                            Text(model.localized("新建模块"))
-                                                .font(.editorial(16,weight:.semibold))
-                                                .foregroundStyle(Color.ink.opacity(0.66))
-                                            Text("NEW VOLUME")
-                                                .font(ACFont.tech(9,weight:.medium))
-                                                .tracking(1.1)
-                                                .foregroundStyle(Color.ink.opacity(0.38))
-                                        }
-                                        .padding(.horizontal,14)
+                                        Text(model.localized("新建模块"))
+                                            .font(.editorial(16,weight:.semibold))
+                                            .foregroundStyle(Color.ink.opacity(0.66))
+                                            .padding(.horizontal,14)
                                         Spacer(minLength:0)
                                     }
                                     .frame(height:78)
@@ -278,20 +266,12 @@ struct IOSLauncherView: View {
                     .fill(Color.ink.opacity(0.18))
                     .frame(width:1)
                     .padding(.vertical,11)
-                VStack(alignment:.leading,spacing:4) {
-                    Text(module.name)
-                        .font(.editorial(17,weight:.bold))
-                        .foregroundStyle(Color.ink)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Text(module.folder.uppercased())
-                        .font(ACFont.tech(9.5,weight:.medium))
-                        .tracking(0.8)
-                        .foregroundStyle(Color.ink.opacity(0.44))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-                .padding(.horizontal,14)
+                Text(module.name)
+                    .font(.editorial(17,weight:.bold))
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .padding(.horizontal,14)
                 Spacer(minLength:0)
                 if !isActive {
                     ACCollageCutout(kind:.arrowScrap,height:15,shadow:false)
@@ -388,18 +368,12 @@ struct IOSLauncherView: View {
     }
 
     private func compactResumeStrip(_ target: ResumeTarget) -> some View {
-        let iconName: String
         let title: String
-        let badge: String?
         switch target {
-        case .book(_, let t, let percent):
-            iconName = "book.closed.fill"
+        case .book(_, let t, _):
             title = t
-            badge = percent > 0 ? "\(percent)%" : nil
-        case .page(_, let t, let moduleName):
-            iconName = "doc.text.fill"
+        case .page(_, let t, _):
             title = t
-            badge = moduleName.isEmpty ? nil : moduleName
         }
 
         return Button {
@@ -418,43 +392,22 @@ struct IOSLauncherView: View {
             }
         } label: {
             HStack(spacing:0) {
-                VStack(alignment:.leading,spacing:2) {
-                    HStack(spacing:5) {
-                        Image(systemName:iconName)
-                            .font(.system(size:9.5,weight:.bold))
-                        Text(model.localized("继续阅读").uppercased())
-                            .font(ACFont.tech(8.5,weight:.bold))
-                            .tracking(1.1)
-                            .lineLimit(1)
-                    }
-                    .foregroundStyle(ACPalette.onAccent.opacity(0.84))
-                    Text(title)
-                        .font(.editorial(14.5,weight:.bold))
-                        .foregroundStyle(ACPalette.onAccent)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-                .padding(.leading,14)
-                .padding(.trailing,10)
+                Text(title)
+                    .font(.editorial(14.5,weight:.bold))
+                    .foregroundStyle(ACPalette.onAccent)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .padding(.leading,14)
+                    .padding(.trailing,10)
                 Spacer(minLength:4)
                 ACPerforation(axis:.vertical,color:ACPalette.onAccent,opacity:0.48)
                     .padding(.vertical,7)
-                HStack(spacing:5) {
-                    if let badge {
-                        Text(badge)
-                            .font(ACFont.tech(10,weight:.bold))
-                            .foregroundStyle(ACPalette.onAccent)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .frame(maxWidth:84,alignment:.trailing)
-                    }
-                    Image(systemName:"arrow.up.right")
-                        .font(.system(size:10.5,weight:.bold))
-                        .foregroundStyle(ACPalette.onAccent)
-                }
-                .padding(.horizontal,11)
+                Image(systemName:"arrow.up.right")
+                    .font(.system(size:11,weight:.bold))
+                    .foregroundStyle(ACPalette.onAccent)
+                    .padding(.horizontal,13)
             }
-            .frame(height:52)
+            .frame(height:44)
             .background {
                 ZStack {
                     ACChamferedShape(chamfer:9).fill(ACPalette.accentFill)
@@ -494,23 +447,16 @@ struct IOSLauncherView: View {
                             .opacity(0.72)
                     }
                 }
-                VStack(alignment:.leading,spacing:2) {
-                    Text(module.name)
-                        .font(.editorial(16,weight:.bold))
-                        .foregroundStyle(Color.ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.84)
-                        .frame(maxWidth:.infinity,alignment:.leading)
-                    Text(module.folder.uppercased())
-                        .font(ACFont.tech(8.5,weight:.medium))
-                        .tracking(0.7)
-                        .foregroundStyle(Color.ink.opacity(0.42))
-                        .lineLimit(1)
-                }
+                Text(module.name)
+                    .font(.editorial(16,weight:.bold))
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.84)
+                    .frame(maxWidth:.infinity,alignment:.leading)
             }
             .padding(.horizontal,12)
             .padding(.vertical,11)
-            .frame(maxWidth:.infinity,minHeight:88,maxHeight:88,alignment:.topLeading)
+            .frame(maxWidth:.infinity,minHeight:78,maxHeight:78,alignment:.topLeading)
             .background(Color.canvas)
             .overlay(Rectangle().strokeBorder(isActive ? Color.ink : Color.ink.opacity(0.32),lineWidth:isActive ? 1.5 : 1.2))
             .overlay(alignment:.top) {
@@ -825,18 +771,9 @@ struct IOSLauncherView: View {
             }
 
             if searchNames.isEmpty && searchHits.isEmpty {
-                VStack(spacing:10) {
-                    ACSpotIllustration(kind:.archiveCrane,height:84)
-                    HStack(spacing:6) {
-                        ACCropMark(size:8,opacity:0.45)
-                        Text("NO MATCHING FOLIOS")
-                            .font(ACFont.tech(10,weight:.semibold))
-                            .tracking(1.0)
-                            .foregroundStyle(Color.ink.opacity(0.48))
-                    }
-                }
-                .frame(maxWidth:.infinity)
-                .padding(.top,44)
+                ACSpotIllustration(kind:.archiveCrane,height:84)
+                    .frame(maxWidth:.infinity)
+                    .padding(.top,44)
             }
         }
     }
@@ -952,17 +889,11 @@ struct IOSModuleHomeView: View {
                                         HStack(spacing:0) {
                                             HStack(spacing:8) {
                                                 ACHandIcon(kind:.pageDoc,size:15,active:true)
-                                                VStack(alignment:.leading,spacing:1) {
-                                                    Text(model.localized("继续阅读").uppercased())
-                                                        .font(ACFont.tech(8.5,weight:.bold))
-                                                        .tracking(0.8)
-                                                        .foregroundStyle(Color.ink.opacity(0.55))
-                                                    Text(AppModel.editableName(resume))
-                                                        .font(.editorial(13,weight:.bold))
-                                                        .foregroundStyle(Color.ink)
-                                                        .lineLimit(1)
-                                                        .truncationMode(.tail)
-                                                }
+                                                Text(AppModel.editableName(resume))
+                                                    .font(.editorial(13.5,weight:.bold))
+                                                    .foregroundStyle(Color.ink)
+                                                    .lineLimit(1)
+                                                    .truncationMode(.tail)
                                             }
                                             .padding(.leading,13)
                                             .padding(.trailing,8)
@@ -1015,18 +946,9 @@ struct IOSModuleHomeView: View {
                         }
 
                         if visible.isEmpty {
-                            VStack(spacing:12) {
-                                ACSpotIllustration(kind:.emptyPage,height:96)
-                                HStack(spacing:6) {
-                                    ACCropMark(size:8,opacity:0.45)
-                                    Text("EMPTY FOLIO")
-                                        .font(ACFont.tech(10,weight:.semibold))
-                                        .tracking(1.1)
-                                        .foregroundStyle(Color.ink.opacity(0.50))
-                                }
-                            }
-                            .frame(maxWidth:.infinity)
-                            .padding(.top,40)
+                            ACSpotIllustration(kind:.emptyPage,height:96)
+                                .frame(maxWidth:.infinity)
+                                .padding(.top,40)
                         } else {
                             let sections = buildSections(visible,prefix:prefix,activeTop:activeTop,activeSub:activeSub)
                             VStack(alignment:.leading,spacing:26) {
@@ -1149,28 +1071,20 @@ struct IOSModuleHomeView: View {
             UISelectionFeedbackGenerator().selectionChanged()
             action()
         } label: {
-            HStack(spacing:5) {
-                if active {
-                    Text("■")
-                        .font(ACFont.tech(7))
-                        .foregroundStyle(ACPalette.onAccent)
+            Text(title)
+                .font(.editorial(12.5,weight:.semibold))
+                .foregroundStyle(active ? ACPalette.onAccent : Color.ink.opacity(0.76))
+                .padding(.horizontal,12)
+                .padding(.vertical,6.5)
+                .background {
+                    if active {
+                        ACTornPaperBackground(fill:ACPalette.accentFill,stripStyle:.pink,seed:iosStableSeed(title),animatedTear:false)
+                    } else {
+                        Color.canvas
+                            .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.30),lineWidth:1.1))
+                    }
                 }
-                Text(title)
-                    .font(.editorial(12.5,weight:active ? .bold : .medium))
-            }
-            .foregroundStyle(active ? ACPalette.onAccent : Color.ink.opacity(0.76))
-            .padding(.horizontal,active ? 12 : 10)
-            .padding(.vertical,6.5)
-            .background {
-                if active {
-                    ACTornPaperBackground(fill:ACPalette.accentFill,stripStyle:.pink,seed:iosStableSeed(title),animatedTear:true)
-                        .rotationEffect(.degrees(-0.8))
-                } else {
-                    Color.canvas
-                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.30),lineWidth:1.1))
-                }
-            }
-            .contentShape(Rectangle())
+                .contentShape(Rectangle())
         }
         .buttonStyle(ACStampPressStyle(depth:1.5,haptic:nil))
     }
@@ -1181,28 +1095,20 @@ struct IOSModuleHomeView: View {
 
     private func railButton(title: String, count: Int, active: Bool, accent: Color, indent: Bool, action: @escaping () -> Void) -> some View {
         Button(action:action) {
-            HStack(alignment:.firstTextBaseline,spacing:5) {
-                if active {
-                    Text("■")
-                        .font(ACFont.tech(7))
-                        .foregroundStyle(ACPalette.onAccent)
+            Text(title)
+                .font(.editorial(indent ? 12 : 13,weight:.medium))
+                .foregroundStyle(active ? ACPalette.onAccent : Color.ink.opacity(0.76))
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .padding(.horizontal,10)
+                .padding(.vertical,5.5)
+                .background {
+                    if active {
+                        ACTornPaperBackground(fill:ACPalette.accentFill,stripStyle:.pink,seed:stableSeed(title),animatedTear:false)
+                    }
                 }
-                Text(title)
-                    .font(.editorial(indent ? 12 : 13,weight:active ? .bold : .regular))
-                    .foregroundStyle(active ? ACPalette.onAccent : Color.ink.opacity(0.76))
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-            }
-            .padding(.horizontal,active ? 10 : 2)
-            .padding(.vertical,active ? 5.5 : 3)
-            .background {
-                if active {
-                    ACTornPaperBackground(fill:ACPalette.accentFill,stripStyle:.pink,seed:stableSeed(title))
-                        .rotationEffect(.degrees(-0.8))
-                }
-            }
-            .padding(.leading,indent ? 12 : 0)
-            .contentShape(Rectangle())
+                .padding(.leading,indent ? 12 : 0)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -1426,16 +1332,6 @@ struct IOSBacklinksDrawer: View {
                     VStack(spacing:12) {
                         Spacer()
                         ACSignalArtwork(kind:.hands,height:88)
-                        HStack(spacing:6) {
-                            ACCropMark(size:7,opacity:0.48)
-                            Text("NO BACKLINKS")
-                                .font(ACFont.tech(9.5,weight:.bold))
-                                .tracking(1.2)
-                                .foregroundStyle(Color.ink.opacity(0.50))
-                        }
-                        Text(model.localized("暂无其他页面链接到本页"))
-                            .font(.editorial(13.5))
-                            .foregroundStyle(Color.ink.opacity(0.56))
                         Spacer()
                     }
                     .frame(maxWidth:.infinity,maxHeight:.infinity)

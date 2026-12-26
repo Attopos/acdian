@@ -16,16 +16,19 @@ html,body { width:100%; max-width:100%; overflow-x:hidden!important; -webkit-tex
 
 @media (min-width:641px) and (max-width:1000px) {
   .cm-editor .cm-page-title { --page-side:36px; padding-top:24px; }
+  .cm-editor .cm-date-stamp { --page-side:36px; top:26px; }
   .cm-editor .cm-content { padding:16px 36px 96px!important; }
 }
 @media (max-width:900px) {
-  .cm-editor .cm-date-stamp { left:auto; right:36px; top:18px; width:64px; height:64px; transform:rotate(-9deg); animation-name:acDateStampPressMobile; }
-  .cm-editor .cm-page-title.has-stamp { padding-right:112px; }
+  .cm-editor .cm-date-stamp { right:var(--page-side); min-width:58px; padding:4px 0 3.5px; }
+  .cm-editor .cm-date-stamp-top { font-size:8px; gap:4px; margin-bottom:2.5px; }
+  .cm-editor .cm-date-stamp-main { font-size:11px; }
+  .cm-editor .cm-page-title.has-stamp { padding-right:calc(var(--page-side) + 82px); }
 }
 @media (max-width:640px) {
   .cm-editor, .cm-editor .cm-scroller { line-height:1.72; }
   .cm-editor .cm-page-title { --page-side:22px; padding-top:12px; font-size:1.65em; line-height:1.08; max-width:100%!important; box-sizing:border-box!important; }
   .cm-editor .cm-content { padding:8px 22px 96px!important; }
-  .cm-editor .cm-date-stamp { right:16px; top:10px; width:62px; height:62px; }
-  .cm-editor .cm-page-title.has-stamp { padding-right:92px; min-height:76px; }
+  .cm-editor .cm-date-stamp { --page-side:22px; right:22px; top:13px; min-width:54px; padding:3.5px 0 3px; }
+  .cm-editor .cm-page-title.has-stamp { padding-right:calc(var(--page-side) + 82px); min-height:52px; }
 }

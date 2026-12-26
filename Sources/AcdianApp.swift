@@ -48,7 +48,7 @@ import AppKit
                 Picker(model.localized("外观"),selection:$model.appearance) { ForEach(AppAppearance.allCases) { Text(model.localized($0.title)).tag($0) } }
                 Divider()
                 Button(model.localized("显示或隐藏目录")) { model.showOutline.toggle() }.keyboardShortcut("l",modifiers:[.command,.shift])
-                Button(model.localized("显示或隐藏反向链接")) { withAnimation(ACPaperMotion.flapUnfold) { model.showBacklinks.toggle() } }.keyboardShortcut("b",modifiers:[.command,.shift]).disabled(model.selected?.ext != "md")
+                Button(model.localized("显示或隐藏反向链接")) { withAnimation(ACPaperMotion.sheetPull) { model.showBacklinks.toggle() } }.keyboardShortcut("b",modifiers:[.command,.shift]).disabled(model.selected?.ext != "md")
                 Button(model.localized(model.widePage ? "标准页宽" : "宽版页面")) { model.toggleWidePage() }.keyboardShortcut("w",modifiers:[.command,.option])
                 Divider()
                 Button(model.localized("增大字号")) { model.zoomIn() }.keyboardShortcut("=",modifiers:[.command])
@@ -67,7 +67,7 @@ import AppKit
         Settings {
             SettingsPanel(onClose:{ NSApp.keyWindow?.close() },showCloseButton:false)
                 .environmentObject(model)
-                .frame(width:520,height:430)
+                .frame(width:640,height:480)
                 .background(PaperSurface())
         }
     }

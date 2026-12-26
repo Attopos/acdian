@@ -1418,28 +1418,30 @@ struct StickerLibraryOverlay: View {
                             close()
                             model.editingStickers.toggle()
                         } label: {
-                            Text(model.localized(model.editingStickers ? "完成贴纸编辑" : "编辑贴纸"))
-                                .font(ACFont.tech(11,weight:.semibold))
+                            Image(systemName:model.editingStickers ? "checkmark" : "slider.horizontal.3")
+                                .font(.system(size:11.5,weight:.bold))
                                 .foregroundStyle(Color.canvas)
-                                .padding(.horizontal,10)
-                                .padding(.vertical,5)
+                                .frame(width:26,height:26)
                                 .overlay(Rectangle().strokeBorder(Color.canvas.opacity(0.45),lineWidth:1))
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(ACStampPressStyle(depth:1.5))
+                        .help(model.localized(model.editingStickers ? "完成贴纸编辑" : "编辑贴纸"))
+                        .accessibilityLabel(model.localized(model.editingStickers ? "完成贴纸编辑" : "编辑贴纸"))
                     }
                     Button { model.pickStickersForLibrary() } label: {
-                        HStack(spacing:5) {
-                            Text("+").font(ACFont.tech(11.5,weight:.bold))
-                            Text(model.localized("导入图片")).font(ACFont.tech(11,weight:.bold))
-                        }
-                        .foregroundStyle(ACPalette.onAccent)
-                        .padding(.horizontal,12)
-                        .padding(.vertical,5.5)
-                        .background {
-                            ACChamferedShape(chamfer:7).fill(ACPalette.accentFill)
-                        }
+                        Image(systemName:"plus")
+                            .font(.system(size:11.5,weight:.bold))
+                            .foregroundStyle(ACPalette.onAccent)
+                            .frame(width:28,height:26)
+                            .background {
+                                ACChamferedShape(chamfer:6).fill(ACPalette.accentFill)
+                            }
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(ACStampPressStyle(depth:1.5))
+                    .help(model.localized("导入图片"))
+                    .accessibilityLabel(model.localized("导入图片"))
                     Button { close() } label: {
                         Image(systemName:"xmark")
                             .font(.system(size:10.5,weight:.bold))
@@ -1464,17 +1466,9 @@ struct StickerLibraryOverlay: View {
 
                 if let root {
                     if files.isEmpty {
-                        VStack(spacing:14) {
-                            ACSpriteLoopView(kind:.leap,height:104,fps:5.0)
-                            Text(model.localized("把透明 PNG、胶片照或印章拖到这里"))
-                                .font(.editorial(14.5))
-                                .foregroundStyle(Color.ink.opacity(0.75))
-                            Text(model.localized("收藏的贴纸会存在 Attachments/stickers，随时贴到任意模块首页"))
-                                .font(.system(size:11.5))
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth:.infinity,maxHeight:.infinity)
-                        .padding(32)
+                        ACSpriteLoopView(kind:.leap,height:104,fps:5.0)
+                            .frame(maxWidth:.infinity,maxHeight:.infinity)
+                            .padding(32)
                     } else {
                         BookScrollView(accent:accent,inset:14,trailing:5) {
                             LazyVGrid(columns:columns,spacing:26) {

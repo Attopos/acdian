@@ -122,7 +122,6 @@ struct ReaderEmptyState: View {
     let icon: String
     let message: String
     var collage: ACCollageKind? = nil
-    var code: String = "ARCHIVE // EMPTY"
     var body: some View {
         ZStack {
             PaperSurface()
@@ -150,14 +149,6 @@ struct ReaderEmptyState: View {
                             .fill(Color.ink.opacity(0.85))
                             .offset(x:3,y:3)
                     }
-                }
-                HStack(spacing:6) {
-                    ACCropMark(size:8,opacity:0.52)
-                    Text(code.uppercased())
-                        .font(ACFont.tech(10,weight:.bold))
-                        .tracking(1.3)
-                        .foregroundStyle(Color.ink.opacity(0.54))
-                    ACCropMark(size:8,opacity:0.52)
                 }
                 Text(message)
                     .font(.poster(16,weight:.heavy))

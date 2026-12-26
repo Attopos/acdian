@@ -56,21 +56,15 @@ struct ComponentPage: View {
             case .workspace: WorkspaceView(file:file).id(file.relativePath)
             }
         } else {
-            VStack(spacing:12) {
-                HStack(spacing:8) {
-                    ACCropMark(size:9,opacity:0.55)
-                    ACKnockoutStamp(text:"COMPONENT ERROR",accent:true,size:10.5)
-                }
-                Text(model.localized("无法读取这个组件。"))
-                    .font(.editorial(15,weight:.medium))
-                    .foregroundStyle(Color.ink.opacity(0.72))
-            }
-            .padding(.horizontal,28)
-            .padding(.vertical,24)
-            .background(Color.canvas)
-            .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
-            .frame(maxWidth:.infinity,maxHeight:.infinity)
-            .background(PaperSurface())
+            Text(model.localized("无法读取这个组件。"))
+                .font(.editorial(15,weight:.medium))
+                .foregroundStyle(Color.ink.opacity(0.72))
+                .padding(.horizontal,28)
+                .padding(.vertical,24)
+                .background(Color.canvas)
+                .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
+                .frame(maxWidth:.infinity,maxHeight:.infinity)
+                .background(PaperSurface())
         }
     }
 }
@@ -153,10 +147,11 @@ struct CardIndexView: View {
                     Image(systemName:"magnifyingglass")
                         .font(.system(size:12*zoom,weight:.semibold))
                         .foregroundStyle(Color.ink.opacity(0.60))
-                    TextField(model.localized("搜索"),text:$query)
+                    TextField("",text:$query)
                         .textFieldStyle(.plain)
                         .font(.editorial(13.5*zoom,weight:.regular))
                         .foregroundStyle(Color.ink)
+                        .accessibilityLabel(model.localized("搜索"))
                         .onSubmit { if let first = shown.first { model.open(first.page) } }
                     if !query.isEmpty {
                         Button { query = ""; debouncedQuery = "" } label: {
@@ -186,17 +181,9 @@ struct CardIndexView: View {
                         .padding(.trailing,4)
                         .padding(.bottom,24*zoom)
                         if shown.isEmpty {
-                            VStack(spacing:14) {
-                                ACSpriteLoopView(kind:.pages,height:104,fps:5.0)
-                                HStack(spacing:8) {
-                                    ACCropMark(size:8,opacity:0.45)
-                                    Text(model.localized(needle.isEmpty && current == Self.starred ? "还没有收藏。点卡片右上角的星标收藏。" : "没有找到匹配的文件"))
-                                        .font(ACFont.tech(11.5*zoom,weight:.medium))
-                                        .foregroundStyle(Color.ink.opacity(0.56))
-                                }
-                            }
-                            .frame(maxWidth:.infinity)
-                            .padding(.top,44*zoom)
+                            ACSpriteLoopView(kind:.pages,height:104,fps:5.0)
+                                .frame(maxWidth:.infinity)
+                                .padding(.top,44*zoom)
                         }
                     }
                     .onChange(of:current) { _, _ in proxy.scrollTo("cardIndexTop",anchor:.top) }
@@ -391,11 +378,11 @@ private struct ComponentMarketCard: View {
             HStack(alignment:.center,spacing:8) {
                 ACCropMark(size:8,opacity:hovering ? 0.85 : 0.42)
                 Spacer()
-                ACKnockoutStamp(
-                    text:active ? model.localized("使用中") : model.localized("未使用"),
-                    accent:active,
-                    size:9.5
-                )
+                if active {
+                    Circle()
+                        .fill(Color.acPink)
+                        .frame(width:7,height:7)
+                }
             }
             HStack(spacing:12) {
                 ModuleTileIcon(icon:kind.icon,color:kind.color,size:40,active:active,hovering:hovering)
@@ -404,33 +391,27 @@ private struct ComponentMarketCard: View {
                     .foregroundStyle(Color.ink)
                     .lineLimit(1)
             }
-            Text(model.localized(kind.summary))
-                .font(.system(size:12))
-                .foregroundStyle(Color.ink.opacity(0.70))
-                .lineSpacing(3)
-                .fixedSize(horizontal:false,vertical:true)
             Spacer(minLength:0)
             Button(action:add) {
-                HStack(spacing:6) {
-                    Image(systemName:"plus").font(.system(size:10.5,weight:.bold))
-                    Text(model.localized("添加到模块…")).font(ACFont.tech(11,weight:.bold))
-                }
-                .foregroundStyle(ACPalette.onAccent)
-                .padding(.horizontal,13)
-                .padding(.vertical,7)
-                .background {
-                    ZStack {
-                        ACChamferedShape(chamfer:6).fill(ACPalette.accentFill)
-                        ACWornInkOverlay(seed:0x44C8E91A,opacity:0.10)
-                            .clipShape(ACChamferedShape(chamfer:6))
+                Image(systemName:"plus")
+                    .font(.system(size:12,weight:.bold))
+                    .foregroundStyle(ACPalette.onAccent)
+                    .frame(width:32,height:28)
+                    .background {
+                        ZStack {
+                            ACChamferedShape(chamfer:6).fill(ACPalette.accentFill)
+                            ACWornInkOverlay(seed:0x44C8E91A,opacity:0.10)
+                                .clipShape(ACChamferedShape(chamfer:6))
+                        }
                     }
-                }
-                .contentShape(Rectangle())
+                    .contentShape(Rectangle())
             }
             .buttonStyle(ACStampPressStyle(depth:1.5))
+            .help(model.localized("添加到模块…"))
+            .accessibilityLabel(model.localized("添加到模块…"))
         }
         .padding(16)
-        .frame(maxWidth:.infinity,minHeight:176,alignment:.topLeading)
+        .frame(maxWidth:.infinity,minHeight:140,alignment:.topLeading)
         .background(Color.canvas)
         .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
         .background {
@@ -468,16 +449,17 @@ private struct PlacedComponentRow: View {
             }
             Spacer()
             Button { model.open(item.file) } label: {
-                Text(model.localized("打开"))
-                    .font(ACFont.tech(10.5,weight:.bold))
+                Image(systemName:"arrow.up.right")
+                    .font(.system(size:11,weight:.bold))
                     .foregroundStyle(hovering ? ACPalette.onAccent : Color.ink)
-                    .padding(.horizontal,10)
-                    .padding(.vertical,5)
+                    .frame(width:26,height:26)
                     .background(hovering ? ACPalette.accentFill : Color.clear)
                     .overlay(Rectangle().strokeBorder(hovering ? ACPalette.accentFill : Color.ink.opacity(0.65),lineWidth:1.2))
                     .contentShape(Rectangle())
             }
             .buttonStyle(ACStampPressStyle(depth:1.2))
+            .help(model.localized("打开"))
+            .accessibilityLabel(model.localized("打开"))
             Button { model.delete(item.file) } label: {
                 Image(systemName:"trash")
                     .font(.system(size:11.5,weight:.medium))

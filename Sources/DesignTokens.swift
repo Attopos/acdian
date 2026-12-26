@@ -29,9 +29,10 @@ enum ACFont {
 
 enum ACPaperMotion {
     static let sheetTurn = Animation.spring(response: 0.38, dampingFraction: 0.84, blendDuration: 0.06)
-    static let flapUnfold = Animation.spring(response: 0.44, dampingFraction: 0.78, blendDuration: 0.06)
-    static let stampPress = Animation.spring(response: 0.20, dampingFraction: 0.68)
-    static let ticketTug = Animation.spring(response: 0.26, dampingFraction: 0.72)
+    static let sheetPull = Animation.timingCurve(0.16, 1.0, 0.30, 1.0, duration: 0.30)
+    static let flapUnfold = Animation.timingCurve(0.16, 1.0, 0.30, 1.0, duration: 0.30)
+    static let stampPress = Animation.spring(response: 0.20, dampingFraction: 0.78)
+    static let ticketTug = Animation.easeOut(duration: 0.16)
 }
 
 enum ACPalette {
@@ -83,7 +84,6 @@ enum ACCollageKind: String {
     case scissors = "collage-scissors"
     case tape = "collage-tape"
     case filmstrip = "collage-filmstrip"
-    case handPoint = "collage-hand-point"
     case paperclip = "collage-paperclip"
     case handsLink = "collage-hands-link"
     case bustAI = "collage-bust-ai"
@@ -147,11 +147,6 @@ enum ACPrintAssets {
         return loadImage(name, ext: "png")
     }
 
-    static func stampRect(dark: Bool, accent: Bool) -> NSImage? {
-        let name = accent ? "stamp-rect-pink" : (dark ? "stamp-rect-dark" : "stamp-rect-light")
-        return loadImage(name, ext: "png", pointSize: NSSize(width: 105, height: 38.25))
-    }
-
     static func animFrame(_ kind: ACSpriteAnimationKind, index: Int, dark: Bool) -> NSImage? {
         let clamped = ((index % 4) + 4) % 4 + 1
         let suffix = dark ? "dark" : "light"
@@ -212,11 +207,6 @@ enum ACPrintAssets {
     static func brushCheck(dark: Bool) -> UIImage? {
         let name = dark ? "brush-check-dark" : "brush-check-pink"
         return loadImage(name, ext: "png", scale: 2)
-    }
-
-    static func stampRect(dark: Bool, accent: Bool) -> UIImage? {
-        let name = accent ? "stamp-rect-pink" : (dark ? "stamp-rect-dark" : "stamp-rect-light")
-        return loadImage(name, ext: "png", scale: 4)
     }
 
     static func animFrame(_ kind: ACSpriteAnimationKind, index: Int, dark: Bool) -> UIImage? {
@@ -349,63 +339,42 @@ struct ACDateStamp: View {
     var animatePress: Bool = false
     var onDarkSurface: Bool? = nil
     @Environment(\.colorScheme) private var colorScheme
-    @State private var pressed = false
-
-    private var tilt: Double {
-        var h: UInt32 = 2166136261
-        for byte in text.utf8 {
-            h ^= UInt32(byte)
-            h = h &* 16777619
-        }
-        let angles: [Double] = [-2.4, -1.6, 1.4, -2.0, 1.8, -1.2]
-        return angles[Int(h % UInt32(angles.count))]
-    }
+    @State private var shown = false
 
     var body: some View {
         let dark = onDarkSurface ?? (colorScheme == .dark)
         let magenta = dark ? ACPalette.magentaDark : ACPalette.magentaLight
-        let inkColor: Color = accent
-            ? Color(red: magenta.0, green: magenta.1, blue: magenta.2)
-            : (dark ? ACPalette.rawCotton.opacity(0.84) : ACPalette.pureCarbon.opacity(0.78))
-        let caps = EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6)
-        Text(text.uppercased())
-            .font(ACFont.tech(compact ? 8.5 : 9.5, weight: .bold))
-            .tracking(0.9)
-            .foregroundStyle(inkColor)
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.horizontal, compact ? 9 : 11)
-            .padding(.vertical, compact ? 5 : 6)
-            .background {
-                #if os(macOS)
-                if let img = ACPrintAssets.stampRect(dark: dark, accent: accent) {
-                    Image(nsImage: img)
-                        .resizable(capInsets: caps, resizingMode: .stretch)
-                        .interpolation(.high)
-                        .opacity(accent ? (dark ? 0.94 : 0.88) : 0.76)
-                } else {
-                    Rectangle().strokeBorder(inkColor.opacity(0.72), lineWidth: 1.1)
-                }
-                #else
-                if let img = ACPrintAssets.stampRect(dark: dark, accent: accent) {
-                    Image(uiImage: img)
-                        .resizable(capInsets: caps, resizingMode: .stretch)
-                        .interpolation(.high)
-                        .opacity(accent ? (dark ? 0.94 : 0.88) : 0.76)
-                } else {
-                    Rectangle().strokeBorder(inkColor.opacity(0.72), lineWidth: 1.1)
-                }
-                #endif
+        let accentColor = Color(red: magenta.0, green: magenta.1, blue: magenta.2)
+        let inkColor = dark ? ACPalette.rawCotton : ACPalette.pureCarbon
+        HStack(spacing: compact ? 4 : 5) {
+            if accent {
+                Rectangle()
+                    .fill(accentColor)
+                    .frame(width: compact ? 3.5 : 4, height: compact ? 3.5 : 4)
             }
-            .rotationEffect(.degrees(tilt))
-            .scaleEffect(!animatePress || pressed ? 1 : 1.18)
-            .opacity(!animatePress || pressed ? 1 : 0)
-            .onAppear {
-                guard animatePress, !pressed else { return }
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.64)) {
-                    pressed = true
-                }
+            Text(text.uppercased())
+                .font(ACFont.tech(compact ? 8.5 : 9.5, weight: .bold))
+                .monospacedDigit()
+                .tracking(0.8)
+                .foregroundStyle(inkColor.opacity(accent ? 0.90 : 0.72))
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .padding(.horizontal, compact ? 5 : 7)
+        .padding(.vertical, compact ? 3 : 4)
+        .overlay(alignment: .top) {
+            Rectangle().fill(inkColor.opacity(accent ? 0.72 : 0.42)).frame(height: 1.5)
+        }
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(inkColor.opacity(accent ? 0.36 : 0.24)).frame(height: 1)
+        }
+        .opacity(!animatePress || shown ? 1 : 0)
+        .onAppear {
+            guard animatePress, !shown else { return }
+            withAnimation(.easeOut(duration: 0.18)) {
+                shown = true
             }
+        }
     }
 }
 
@@ -464,191 +433,72 @@ struct ACPaperTearClipShape: Shape {
     }
 }
 
-struct ACPaperTearFlashModifier: ViewModifier, Animatable {
-    var progress: CGFloat
-    var fromTrailing: Bool
+private struct ACSlotClipShape: Shape {
+    let edge: HorizontalEdge
+    var bleed: CGFloat = 48
+    var verticalBleed: CGFloat = 80
 
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
-    }
-
-    func body(content: Content) -> some View {
-        let p = max(0, min(1, progress))
-        let intensity = (p > 0.03 && p < 0.95) ? sin(Double(p) * .pi) * 0.82 : 0
-        content.overlay {
-            if intensity > 0.01 {
-                GeometryReader { geo in
-                    let x = fromTrailing ? geo.size.width * (1 - p) : geo.size.width * p
-                    Rectangle()
-                        .fill(Color.white.opacity(intensity))
-                        .frame(width: 4.5, height: geo.size.height + 10)
-                        .rotationEffect(.degrees(fromTrailing ? -8 : 8))
-                        .offset(x: x - 2.25, y: -5)
-                }
-                .allowsHitTesting(false)
-            }
-        }
+    func path(in rect: CGRect) -> Path {
+        let minX = edge == .leading ? rect.minX : rect.minX - bleed
+        let maxX = edge == .leading ? rect.maxX + bleed : rect.maxX
+        let clipRect = CGRect(
+            x: minX,
+            y: rect.minY - verticalBleed,
+            width: max(0, maxX - minX),
+            height: rect.height + verticalBleed * 2
+        )
+        return Path(clipRect)
     }
 }
 
-struct ACAccordionPaperUnfold<LiveContent: View, FoldContent: View>: View, Animatable {
+struct ACPaperPullOutDrawer<Content: View>: View, Animatable {
     var progress: CGFloat
     let edge: HorizontalEdge
     let bodyWidth: CGFloat
     let tornOverhang: CGFloat
     let height: CGFloat
-    @ViewBuilder let liveContent: () -> LiveContent
-    @ViewBuilder let foldContent: () -> FoldContent
+    @ViewBuilder let content: () -> Content
 
     var animatableData: CGFloat {
         get { progress }
         set { progress = newValue }
-    }
-
-    private func foldMatrix(anchorX: CGFloat, anchorY: CGFloat, angle: CGFloat, translateX: CGFloat, depth: CGFloat) -> CATransform3D {
-        var t = CATransform3DIdentity
-        t = CATransform3DTranslate(t, translateX + anchorX, anchorY, 0)
-        var p = CATransform3DIdentity
-        p.m34 = -1.0 / depth
-        t = CATransform3DConcat(p, t)
-        t = CATransform3DConcat(CATransform3DMakeRotation(angle, 0, 1, 0), t)
-        t = CATransform3DConcat(CATransform3DMakeTranslation(-anchorX, -anchorY, 0), t)
-        return t
     }
 
     var body: some View {
         let p = max(0, min(1, progress))
         let totalW = bodyWidth + tornOverhang
         let safeH = max(1, height)
-        if p >= 0.996 {
-            liveContent()
-                .frame(width: totalW, height: safeH, alignment: .topLeading)
-        } else if p <= 0.002 {
+        if p <= 0.002 {
             Color.clear
                 .frame(width: totalW, height: safeH)
                 .allowsHitTesting(false)
+        } else if p >= 0.999 {
+            content()
+                .frame(width: totalW, height: safeH, alignment: .topLeading)
         } else {
-            let s = bodyWidth / 3.0
-            let rad = CGFloat(1 - p) * (84.0 * .pi / 180.0)
-            let depth: CGFloat = 950.0
-            let seamX = (s * cos(rad)) / (1.0 + (s * sin(rad)) / depth)
-            let shade = Double(sin(rad))
-            let midY = safeH * 0.5
-            let opacity = min(1.0, Double(p) * 5.0)
-            let outerMargin = tornOverhang + 14
-
-            ZStack(alignment: .topLeading) {
-                if edge == .leading {
-                    stripView(srcX: 0, stripW: s, totalW: totalW, h: safeH)
-                        .overlay {
-                            LinearGradient(
-                                stops: [
-                                    .init(color: Color.black.opacity(shade * 0.06), location: 0),
-                                    .init(color: Color.black.opacity(shade * 0.40), location: 1)
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        }
-                        .overlay(alignment: .trailing) {
-                            Rectangle().fill(Color.black.opacity(shade * 0.28)).frame(width: 1)
-                        }
-                        .projectionEffect(ProjectionTransform(foldMatrix(anchorX: 0, anchorY: midY, angle: rad, translateX: 0, depth: depth)))
-
-                    stripView(srcX: s, stripW: s, totalW: totalW, h: safeH)
-                        .overlay {
-                            LinearGradient(
-                                stops: [
-                                    .init(color: Color.black.opacity(shade * 0.34), location: 0),
-                                    .init(color: Color.clear, location: 0.55),
-                                    .init(color: Color.white.opacity(shade * 0.16), location: 1)
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        }
-                        .overlay(alignment: .trailing) {
-                            Rectangle().fill(Color.white.opacity(shade * 0.26)).frame(width: 1)
-                        }
-                        .projectionEffect(ProjectionTransform(foldMatrix(anchorX: s, anchorY: midY, angle: -rad, translateX: 2 * seamX - s, depth: depth)))
-
-                    stripView(srcX: 2 * s, stripW: s + tornOverhang, totalW: totalW, h: safeH)
-                        .overlay {
-                            LinearGradient(
-                                stops: [
-                                    .init(color: Color.black.opacity(shade * 0.24), location: 0),
-                                    .init(color: Color.black.opacity(shade * 0.08), location: 0.65),
-                                    .init(color: Color.clear, location: 1)
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                            .padding(.trailing, outerMargin)
-                        }
-                        .projectionEffect(ProjectionTransform(foldMatrix(anchorX: 0, anchorY: midY, angle: rad, translateX: 2 * seamX, depth: depth)))
-                } else {
-                    stripView(srcX: tornOverhang + 2 * s, stripW: s, totalW: totalW, h: safeH)
-                        .overlay {
-                            LinearGradient(
-                                stops: [
-                                    .init(color: Color.black.opacity(shade * 0.40), location: 0),
-                                    .init(color: Color.black.opacity(shade * 0.06), location: 1)
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        }
-                        .overlay(alignment: .leading) {
-                            Rectangle().fill(Color.black.opacity(shade * 0.28)).frame(width: 1)
-                        }
-                        .projectionEffect(ProjectionTransform(foldMatrix(anchorX: s, anchorY: midY, angle: -rad, translateX: totalW - s, depth: depth)))
-
-                    stripView(srcX: tornOverhang + s, stripW: s, totalW: totalW, h: safeH)
-                        .overlay {
-                            LinearGradient(
-                                stops: [
-                                    .init(color: Color.white.opacity(shade * 0.16), location: 0),
-                                    .init(color: Color.clear, location: 0.45),
-                                    .init(color: Color.black.opacity(shade * 0.34), location: 1)
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        }
-                        .overlay(alignment: .leading) {
-                            Rectangle().fill(Color.white.opacity(shade * 0.26)).frame(width: 1)
-                        }
-                        .projectionEffect(ProjectionTransform(foldMatrix(anchorX: 0, anchorY: midY, angle: rad, translateX: totalW - 2 * seamX, depth: depth)))
-
-                    stripView(srcX: 0, stripW: s + tornOverhang, totalW: totalW, h: safeH)
-                        .overlay {
-                            LinearGradient(
-                                stops: [
-                                    .init(color: Color.clear, location: 0),
-                                    .init(color: Color.black.opacity(shade * 0.08), location: 0.35),
-                                    .init(color: Color.black.opacity(shade * 0.24), location: 1)
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                            .padding(.leading, outerMargin)
-                        }
-                        .projectionEffect(ProjectionTransform(foldMatrix(anchorX: s + tornOverhang, anchorY: midY, angle: -rad, translateX: totalW - 2 * seamX - (s + tornOverhang), depth: depth)))
-                }
+            let dir: CGFloat = edge == .leading ? -1 : 1
+            let slideX = dir * (1 - p) * (totalW + 12)
+            let slotGrip = Double(sin(p * .pi) * 0.24 + p * 0.10)
+            ZStack(alignment: edge == .leading ? .leading : .trailing) {
+                content()
+                    .frame(width: totalW, height: safeH, alignment: .topLeading)
+                    .offset(x: slideX)
+                LinearGradient(
+                    colors: [
+                        Color.black.opacity(slotGrip),
+                        Color.black.opacity(slotGrip * 0.28),
+                        Color.clear
+                    ],
+                    startPoint: edge == .leading ? .leading : .trailing,
+                    endPoint: edge == .leading ? .trailing : .leading
+                )
+                .frame(width: 12, height: safeH)
+                .allowsHitTesting(false)
             }
             .frame(width: totalW, height: safeH, alignment: .topLeading)
-            .opacity(opacity)
-            .allowsHitTesting(false)
+            .clipShape(ACSlotClipShape(edge: edge))
+            .allowsHitTesting(p > 0.85)
         }
-    }
-
-    private func stripView(srcX: CGFloat, stripW: CGFloat, totalW: CGFloat, h: CGFloat) -> some View {
-        foldContent()
-            .frame(width: totalW, height: h, alignment: .topLeading)
-            .offset(x: -srcX)
-            .frame(width: stripW, height: h, alignment: .topLeading)
-            .clipped()
     }
 }
 
@@ -656,6 +506,7 @@ struct ACPaperGatefoldModifier: ViewModifier, Animatable {
     var progress: CGFloat
     let edge: HorizontalEdge
     var tornMargin: CGFloat = 0
+    var slideWidth: CGFloat = 340
 
     var animatableData: CGFloat {
         get { progress }
@@ -664,79 +515,29 @@ struct ACPaperGatefoldModifier: ViewModifier, Animatable {
 
     func body(content: Content) -> some View {
         let p = max(0, min(1, progress))
-        let c = 1 - p
-        let anchor: UnitPoint = edge == .leading ? .leading : .trailing
-        let scaleX = 0.42 + 0.58 * p
-        let scaleY = 0.86 + 0.14 * p
-        let crinkle3D = Double(c) * (edge == .leading ? 18.0 : -18.0)
-        let tiltZ = Double(c) * (edge == .leading ? -2.8 : 2.8)
-        let slideX = c * (edge == .leading ? -26 : 26)
-        let creasePower = Double(c * c)
-        content
-            .overlay {
-                if c > 0.01 {
-                    Canvas { ctx, size in
-                        let w = size.width
-                        let h = size.height
-                        guard w > 4, h > 4 else { return }
-                        let drift = c * 18
-                        let m1 = CGPoint(x: w * 0.34 + drift, y: h * 0.24 - drift * 0.4)
-                        let m2 = CGPoint(x: w * 0.68 - drift * 0.6, y: h * 0.46 + drift * 0.5)
-                        let m3 = CGPoint(x: w * 0.28 + drift * 0.8, y: h * 0.72 - drift * 0.3)
-                        let m4 = CGPoint(x: w * 0.74 - drift * 0.5, y: h * 0.84 + drift * 0.4)
-                        let tl = CGPoint(x: 0, y: 0)
-                        let tr = CGPoint(x: w, y: 0)
-                        let bl = CGPoint(x: 0, y: h)
-                        let br = CGPoint(x: w, y: h)
-                        let tm = CGPoint(x: w * 0.56, y: 0)
-                        let lm = CGPoint(x: 0, y: h * 0.48)
-                        let rm = CGPoint(x: w, y: h * 0.38)
-                        let bm = CGPoint(x: w * 0.46, y: h)
-
-                        func poly(_ pts: [CGPoint]) -> Path {
-                            var path = Path()
-                            guard let first = pts.first else { return path }
-                            path.move(to: first)
-                            for pt in pts.dropFirst() { path.addLine(to: pt) }
-                            path.closeSubpath()
-                            return path
-                        }
-
-                        ctx.fill(poly([tl, tm, m1, lm]), with: .color(Color.black.opacity(creasePower * 0.26)))
-                        ctx.fill(poly([tm, tr, rm, m2, m1]), with: .color(Color.white.opacity(creasePower * 0.14)))
-                        ctx.fill(poly([lm, m1, m2, m3]), with: .color(Color.black.opacity(creasePower * 0.20)))
-                        ctx.fill(poly([m2, rm, br, m4]), with: .color(Color.black.opacity(creasePower * 0.24)))
-                        ctx.fill(poly([lm, m3, bl]), with: .color(Color.white.opacity(creasePower * 0.12)))
-                        ctx.fill(poly([m3, m2, m4, bm]), with: .color(Color.white.opacity(creasePower * 0.11)))
-                        ctx.fill(poly([bl, m3, bm]), with: .color(Color.black.opacity(creasePower * 0.18)))
-
-                        var ridges = Path()
-                        let segments: [(CGPoint, CGPoint)] = [
-                            (tm, m1), (m1, lm), (m1, m2), (m2, rm),
-                            (m2, m3), (m3, bl), (m3, bm), (m2, m4), (m4, br), (m4, bm)
-                        ]
-                        for (a, b) in segments {
-                            ridges.move(to: a)
-                            ridges.addLine(to: b)
-                        }
-                        ctx.stroke(ridges, with: .color(Color.black.opacity(Double(c) * 0.22)), lineWidth: 1.0)
-                        var hilite = Path()
-                        for (a, b) in segments {
-                            hilite.move(to: CGPoint(x: a.x + 1.2, y: a.y + 0.8))
-                            hilite.addLine(to: CGPoint(x: b.x + 1.2, y: b.y + 0.8))
-                        }
-                        ctx.stroke(hilite, with: .color(Color.white.opacity(Double(c) * 0.16)), lineWidth: 0.9)
+        if p >= 0.999 {
+            content
+        } else {
+            let dir: CGFloat = edge == .leading ? -1 : 1
+            let slideX = dir * (1 - p) * (slideWidth + tornMargin + 16)
+            let slotAlpha = Double(sin(p * .pi) * 0.22)
+            content
+                .offset(x: slideX)
+                .overlay(alignment: edge == .leading ? .leading : .trailing) {
+                    if p > 0.01 {
+                        LinearGradient(
+                            colors: [Color.black.opacity(slotAlpha), Color.clear],
+                            startPoint: edge == .leading ? .leading : .trailing,
+                            endPoint: edge == .leading ? .trailing : .leading
+                        )
+                        .frame(width: 12)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
                     }
-                    .padding(edge == .leading ? .trailing : .leading, tornMargin)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
                 }
-            }
-            .scaleEffect(x: scaleX, y: scaleY, anchor: anchor)
-            .rotationEffect(.degrees(tiltZ), anchor: anchor)
-            .rotation3DEffect(.degrees(crinkle3D), axis: (x: 0.34, y: 0.86, z: -0.22), anchor: anchor, perspective: 0.36)
-            .offset(x: slideX)
-            .opacity(min(1, Double(p) * 2.6))
+                .clipShape(ACSlotClipShape(edge: edge))
+                .opacity(min(1, Double(p) * 5.0))
+        }
     }
 }
 
@@ -984,9 +785,8 @@ struct ACTornPaperBackground: View {
     var seed: UInt32 = 0x71A3C91F
     var tearRight: Bool = true
     var tearLeft: Bool = false
-    var animatedTear: Bool = true
+    var animatedTear: Bool = false
     @Environment(\.colorScheme) private var colorScheme
-    @State private var tearProgress: CGFloat = 0
 
     private var resolvedStyle: ACTornStripStyle {
         if let stripStyle { return stripStyle }
@@ -998,9 +798,6 @@ struct ACTornPaperBackground: View {
         let flipX: CGFloat = (seed & 1) == 0 ? 1 : -1
         let flipY: CGFloat = (seed & 2) == 0 ? 1 : -1
         let caps = EdgeInsets(top: 0, leading: 22, bottom: 0, trailing: 22)
-        let p: CGFloat = animatedTear ? tearProgress : 1
-        let fromTrailing = tearLeft && !tearRight
-        let peelAnchor: UnitPoint = fromTrailing ? .trailing : .leading
         Group {
             #if os(macOS)
             if let img = ACPrintAssets.tornStrip(resolvedStyle) {
@@ -1026,18 +823,7 @@ struct ACTornPaperBackground: View {
             }
             #endif
         }
-        .modifier(ACPaperTearFlashModifier(progress: p, fromTrailing: fromTrailing))
-        .clipShape(ACPaperTearClipShape(progress: p, seed: seed, fromTrailing: fromTrailing))
-        .rotation3DEffect(.degrees(Double(1 - p) * (fromTrailing ? 13.0 : -13.0)), axis: (x: 0, y: 1, z: 0), anchor: peelAnchor, perspective: 0.38)
-        .scaleEffect(1 + (1 - p) * 0.03, anchor: peelAnchor)
-        .shadow(color: .black.opacity(colorScheme == .dark ? 0.52 : 0.24), radius: 5, x: 1.5, y: 3)
-        .onAppear {
-            guard animatedTear else { return }
-            tearProgress = 0
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
-                tearProgress = 1
-            }
-        }
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.44 : 0.18), radius: 3.5, x: 1, y: 2)
     }
 
     private var fallbackShape: some View {
@@ -1439,19 +1225,9 @@ struct ACHandEmptyPageView: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 14) {
-                ACSpriteLoopView(kind: .pages, height: 118, fps: 5.0)
-                    .rotationEffect(.degrees(hovered ? -2 : 0))
-                    .offset(y: hovered ? -3 : 0)
-                HStack(spacing: 6) {
-                    ACCropMark(size: 8, opacity: hovered ? 0.85 : 0.45)
-                    Text("BLANK FOLIO · ⌘N")
-                        .font(ACFont.tech(10.5, weight: .semibold))
-                        .tracking(0.8)
-                        .foregroundStyle(Color.ink.opacity(hovered ? 0.95 : 0.56))
-                }
-            }
-            .contentShape(Rectangle())
+            ACSpriteLoopView(kind: .pages, height: 118, fps: 5.0)
+                .offset(y: hovered ? -2 : 0)
+                .contentShape(Rectangle())
         }
         .buttonStyle(ACStampPressStyle())
         .onHover { hovered = $0 }
@@ -1538,34 +1314,23 @@ struct ACPressSpinner: View {
 
 struct ACDispatchToastView: View {
     let text: String
-    var badge: String = "FILED"
+    var badge: String = ""
     var isError: Bool = false
     @Environment(\.colorScheme) private var colorScheme
-    @State private var stamped = false
 
     var body: some View {
         HStack(spacing: 10) {
-            ACSpriteLoopView(kind: .birds, height: 34, fps: 6.0)
-                .rotationEffect(.degrees(stamped ? -3 : -12))
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 5) {
-                    ACCropMark(size: 6, color: Color.ink, opacity: 0.55)
-                    Text(badge.uppercased())
-                        .font(ACFont.tech(8.5, weight: .bold))
-                        .tracking(1.2)
-                        .foregroundStyle(isError ? Color.ink.opacity(0.75) : Color.acPink)
-                }
-                Text(text)
-                    .font(.editorial(12.5, weight: .semibold))
-                    .foregroundStyle(Color.ink)
-                    .lineLimit(2)
-            }
+            ACSpriteLoopView(kind: .birds, height: 32, fps: 6.0)
+            Text(text)
+                .font(.editorial(12.5, weight: .semibold))
+                .foregroundStyle(Color.ink)
+                .lineLimit(2)
             Spacer(minLength: 4)
         }
         .padding(.vertical, 8)
         .padding(.trailing, 14)
         .padding(.leading, 12)
-        .frame(minWidth: 180, maxWidth: 320, alignment: .leading)
+        .frame(minWidth: 160, maxWidth: 300, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .background(PaperSurface().clipped())
         .overlay(Rectangle().strokeBorder(Color.ink, lineWidth: 1.5))
@@ -1582,11 +1347,6 @@ struct ACDispatchToastView: View {
                 .offset(x: 3.5, y: 3.5)
         }
         .shadow(color: .black.opacity(colorScheme == .dark ? 0.45 : 0.16), radius: 10, x: 0, y: 4)
-        .onAppear {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.68)) {
-                stamped = true
-            }
-        }
     }
 }
 
@@ -1597,53 +1357,30 @@ struct ACPrintSheetHeader: View {
     var onClose: (() -> Void)? = nil
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 10) {
             HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    if !code.isEmpty {
-                        HStack(spacing: 6) {
-                            ACCropMark(size: 7, color: Color.canvas, opacity: 0.62)
-                            Text(code.uppercased())
-                                .font(ACFont.tech(10, weight: .bold))
-                                .tracking(1.5)
-                                .foregroundStyle(Color.canvas.opacity(0.78))
-                        }
-                    }
-                    Text(title)
-                        .font(.editorial(15.5, weight: .bold))
-                        .foregroundStyle(Color.canvas)
-                        .lineLimit(1)
-                }
+                ACPosterTitle(text: title, size: 22, animateOverprint: false)
+                    .lineLimit(1)
                 Spacer(minLength: 8)
-                if let collage {
-                    ACCollageCutout(kind: collage, height: 30, shadow: false)
-                        .rotationEffect(.degrees(6))
-                }
                 if let onClose {
                     Button(action: onClose) {
                         Image(systemName: "xmark")
-                            .font(.system(size: 10.5, weight: .bold))
-                            .foregroundStyle(Color.canvas)
-                            .frame(width: 26, height: 26)
-                            .overlay(Rectangle().strokeBorder(Color.canvas.opacity(0.35), lineWidth: 1))
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Color.ink)
+                            .frame(width: 28, height: 28)
+                            .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32), lineWidth: 1))
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(ACStampPressStyle(depth: 1.5))
+                    .buttonStyle(ACStampPressStyle(depth: 1.2))
                     .accessibilityLabel("Close")
                     .accessibilityIdentifier("sheetClose")
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background {
-                ZStack {
-                    Color.ink
-                    ACWornInkOverlay(seed: 0x4B82E19A, opacity: 0.13)
-                }
-            }
-            ACBrushUnderlineView(height: 6, animatedDraw: true, seed: 0x4B82E19A)
-                .padding(.top, 2)
+            ACDoubleRule()
         }
+        .padding(.horizontal, 18)
+        .padding(.top, 14)
+        .padding(.bottom, 6)
     }
 }
 
@@ -1703,7 +1440,6 @@ struct ACPosterTitle: View {
                 .foregroundStyle(color)
         }
         .onAppear { triggerOverprint() }
-        .onChange(of: text) { _, _ in triggerOverprint() }
     }
 
     private func triggerOverprint() {
@@ -1714,10 +1450,10 @@ struct ACPosterTitle: View {
         let token = UUID()
         echoToken = token
         showEcho = true
-        echoOffset = 8.0
-        echoOpacity = 1
+        echoOffset = 4.5
+        echoOpacity = 0.85
         DispatchQueue.main.async {
-            withAnimation(.spring(response: 0.44, dampingFraction: 0.78)) {
+            withAnimation(.easeOut(duration: 0.28)) {
                 echoOffset = 0
                 echoOpacity = 0
             } completion: {

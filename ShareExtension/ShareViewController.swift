@@ -214,40 +214,88 @@ private struct ShareCropMark: View {
     }
 }
 
-private struct SharePerforation: View {
-    let color: Color
+private enum SharePrintAssets {
+    private static let lock = NSLock()
+    private static var cache: [String: UIImage] = [:]
 
-    var body: some View {
-        GeometryReader { geo in
-            Path { p in
-                p.move(to: CGPoint(x: 0, y: geo.size.height / 2))
-                p.addLine(to: CGPoint(x: geo.size.width, y: geo.size.height / 2))
-            }
-            .stroke(color.opacity(0.36), style: StrokeStyle(lineWidth: 1, dash: [3.5, 3.5]))
+    private static func containerBundle() -> Bundle? {
+        let appURL = Bundle.main.bundleURL
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        return Bundle(url: appURL)
+    }
+
+    static func birdsFrame(index: Int, dark: Bool) -> UIImage? {
+        let clamped = ((index % 4) + 4) % 4 + 1
+        let suffix = dark ? "dark" : "light"
+        let name = "anim-birds-\(clamped)-\(suffix)"
+        lock.lock()
+        if let hit = cache[name] {
+            lock.unlock()
+            return hit
         }
-        .frame(height: 2)
+        lock.unlock()
+        let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "print")
+            ?? Bundle.main.url(forResource: name, withExtension: "png")
+            ?? containerBundle()?.url(forResource: name, withExtension: "png", subdirectory: "print")
+            ?? containerBundle()?.url(forResource: name, withExtension: "png")
+        guard let url, let img = UIImage(contentsOfFile: url.path) else { return nil }
+        let decoded: UIImage
+        if let cg = img.cgImage {
+            decoded = UIImage(cgImage: cg, scale: 2, orientation: .up)
+        } else {
+            decoded = img
+        }
+        lock.lock()
+        cache[name] = decoded
+        lock.unlock()
+        return decoded
     }
 }
 
-private struct ShareDistressSpecks: View {
-    let speckColor: Color
-    var seed: UInt32 = 0x5E7A21C9
+private struct ShareBirdsSpriteView: View {
+    let dark: Bool
+    let inkColor: Color
+    let magenta: Color
+    @State private var pulsePhase = false
+
+    private var hasFrames: Bool {
+        SharePrintAssets.birdsFrame(index: 0, dark: dark) != nil
+    }
 
     var body: some View {
-        Canvas { ctx, size in
-            var s = seed
-            for _ in 0..<48 {
-                s = s &* 1664525 &+ 1013904223
-                let rx = CGFloat(s & 0xFFFF) / 65535.0 * size.width
-                s = s &* 1664525 &+ 1013904223
-                let ry = CGFloat(s & 0xFFFF) / 65535.0 * size.height
-                s = s &* 1664525 &+ 1013904223
-                let rw = 0.8 + CGFloat(s & 0xFF) / 255.0 * 1.6
-                let rh = 0.8 + CGFloat((s >> 8) & 0xFF) / 255.0 * 1.1
-                ctx.fill(Path(CGRect(x: rx, y: ry, width: rw, height: rh)), with: .color(speckColor.opacity(0.22)))
+        if hasFrames {
+            TimelineView(.periodic(from: .distantPast, by: 1.0 / 5.5)) { context in
+                let idx = Int(floor(context.date.timeIntervalSinceReferenceDate * 5.5)) & 3
+                if let img = SharePrintAssets.birdsFrame(index: idx, dark: dark) {
+                    Image(uiImage: img)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .frame(height: 76)
+                }
+            }
+            .frame(height: 76)
+        } else {
+            ZStack {
+                ShareCropMark(color: inkColor, size: 30, opacity: 0.85)
+                    .rotationEffect(.degrees(pulsePhase ? 180 : 0))
+                Rectangle()
+                    .strokeBorder(inkColor.opacity(0.35), lineWidth: 1)
+                    .frame(width: 22, height: 22)
+                    .scaleEffect(pulsePhase ? 1.12 : 0.88)
+                Rectangle()
+                    .fill(magenta)
+                    .frame(width: 7, height: 7)
+                    .scaleEffect(pulsePhase ? 1.2 : 0.72)
+            }
+            .frame(width: 40, height: 40)
+            .onAppear {
+                withAnimation(.easeInOut(duration: 0.95).repeatForever(autoreverses: true)) {
+                    pulsePhase = true
+                }
             }
         }
-        .allowsHitTesting(false)
     }
 }
 
@@ -256,9 +304,8 @@ private struct ShareOverlayView: View {
     let onDismissError: () -> Void
     @Environment(\.colorScheme) private var scheme
 
-    @State private var pulsePhase = false
-    @State private var stampScale: CGFloat = 1.34
-    @State private var stampOpacity: Double = 0
+    @State private var checkScale: CGFloat = 0.72
+    @State private var checkOpacity: Double = 0
     @State private var checkTrim: CGFloat = 0
 
     private var paperColor: Color {
@@ -303,61 +350,26 @@ private struct ShareOverlayView: View {
             withAnimation(.spring(response: 0.30, dampingFraction: 0.82)) {
                 model.appeared = true
             }
-            withAnimation(.easeInOut(duration: 0.95).repeatForever(autoreverses: true)) {
-                pulsePhase = true
-            }
         }
         .onChange(of: model.phase) { _, next in
             if next == .succeeded {
-                triggerStampSlam()
+                triggerCheckAnimation()
             }
         }
     }
 
     private var receiptCard: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                ShareCropMark(color: paperColor, size: 7, opacity: 0.65)
-                Text("ACDIAN // DISPATCH")
-                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                    .tracking(1.4)
-                    .foregroundStyle(paperColor)
-                Spacer(minLength: 4)
-                Rectangle()
-                    .fill(magenta)
-                    .frame(width: 6, height: 6)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(inkColor)
-
             Rectangle()
                 .fill(magenta)
-                .frame(height: 2.5)
+                .frame(height: 3)
 
             cardBody
-                .padding(.horizontal, 18)
-                .padding(.vertical, 20)
-                .frame(minHeight: 112)
-
-            SharePerforation(color: inkColor)
-                .padding(.horizontal, 10)
-
-            HStack {
-                Text(footerCode)
-                    .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
-                    .tracking(1.2)
-                    .foregroundStyle(inkColor.opacity(0.56))
-                Spacer()
-                Text("ARCHIVE // VAULT")
-                    .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                    .tracking(1.0)
-                    .foregroundStyle(inkColor.opacity(0.56))
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 24)
+                .frame(minHeight: 118)
         }
-        .frame(width: 246)
+        .frame(width: 224)
         .background(paperColor)
         .overlay(Rectangle().strokeBorder(inkColor, lineWidth: 1.5))
         .overlay(alignment: .topLeading) {
@@ -379,28 +391,15 @@ private struct ShareOverlayView: View {
         }
     }
 
-    private var footerCode: String {
-        switch model.phase {
-        case .processing: return "STATUS // FILING"
-        case .succeeded: return "STATUS // ARCHIVED"
-        case .failed: return "STATUS // REJECTED"
-        }
-    }
-
-    private func triggerStampSlam() {
-        stampScale = 1.34
-        stampOpacity = 0
+    private func triggerCheckAnimation() {
+        checkScale = 0.72
+        checkOpacity = 0
         checkTrim = 0
-        withAnimation(.spring(response: 0.22, dampingFraction: 0.62)) {
-            stampScale = 0.95
-            stampOpacity = 1
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.64)) {
+            checkScale = 1.0
+            checkOpacity = 1
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
-            withAnimation(.spring(response: 0.24, dampingFraction: 0.62)) {
-                stampScale = 1.0
-            }
-        }
-        withAnimation(.easeOut(duration: 0.24).delay(0.08)) {
+        withAnimation(.easeOut(duration: 0.24).delay(0.05)) {
             checkTrim = 1
         }
     }
@@ -409,96 +408,44 @@ private struct ShareOverlayView: View {
     private var cardBody: some View {
         switch model.phase {
         case .processing:
-            VStack(spacing: 12) {
-                ZStack {
-                    ShareCropMark(color: inkColor, size: 28, opacity: 0.85)
-                        .rotationEffect(.degrees(pulsePhase ? 180 : 0))
-                    Rectangle()
-                        .strokeBorder(inkColor.opacity(0.35), lineWidth: 1)
-                        .frame(width: 22, height: 22)
-                        .scaleEffect(pulsePhase ? 1.12 : 0.88)
-                    Rectangle()
-                        .fill(magenta)
-                        .frame(width: 7, height: 7)
-                        .scaleEffect(pulsePhase ? 1.2 : 0.72)
-                }
-                .frame(width: 34, height: 34)
-
-                Text("FILING // ACDIAN")
-                    .font(.system(size: 11, weight: .bold, design: .monospaced))
-                    .tracking(1.5)
-                    .foregroundStyle(inkColor)
-            }
-            .frame(maxWidth: .infinity)
-            .transition(.opacity)
+            ShareBirdsSpriteView(dark: scheme == .dark, inkColor: inkColor, magenta: magenta)
+                .frame(maxWidth: .infinity)
+                .transition(.opacity)
         case .succeeded:
-            ZStack {
-                VStack(spacing: 4) {
-                    HStack(spacing: 6) {
-                        ShareCheckmarkShape()
-                            .trim(from: 0, to: checkTrim)
-                            .stroke(magenta, style: StrokeStyle(lineWidth: 2.6, lineCap: .square, lineJoin: .miter))
-                            .frame(width: 16, height: 14)
-                        Text("FILED // ACDIAN")
-                            .font(.system(size: 12.5, weight: .black, design: .monospaced))
-                            .tracking(1.3)
-                            .foregroundStyle(magenta)
-                    }
-                    Rectangle()
-                        .fill(magenta.opacity(0.75))
-                        .frame(height: 1)
-                        .padding(.horizontal, 4)
-                    Text("VAULT ARCHIVE OK")
-                        .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                        .tracking(1.6)
-                        .foregroundStyle(magenta.opacity(0.88))
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .overlay(Rectangle().strokeBorder(magenta, lineWidth: 2.2))
-                .padding(3)
-                .overlay(Rectangle().strokeBorder(magenta.opacity(0.72), lineWidth: 1))
-                .overlay(ShareDistressSpecks(speckColor: paperColor, seed: 0x8C31F2A7))
-                .rotationEffect(.degrees(-8))
-                .scaleEffect(stampScale)
-                .opacity(stampOpacity)
-            }
-            .frame(maxWidth: .infinity)
-            .transition(.opacity)
+            ShareCheckmarkShape()
+                .trim(from: 0, to: checkTrim)
+                .stroke(magenta, style: StrokeStyle(lineWidth: 4, lineCap: .square, lineJoin: .miter))
+                .frame(width: 42, height: 36)
+                .scaleEffect(checkScale)
+                .opacity(checkOpacity)
+                .frame(maxWidth: .infinity)
+                .transition(.opacity)
         case .failed:
-            VStack(spacing: 12) {
-                HStack(spacing: 10) {
-                    Rectangle()
-                        .fill(magenta)
-                        .frame(width: 3, height: 32)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("ARCHIVE // ERROR")
-                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                            .tracking(1.2)
-                            .foregroundStyle(magenta)
-                        if let msg = model.errorMessage, !msg.isEmpty {
-                            Text(msg)
-                                .font(.system(size: 13.5, weight: .semibold))
-                                .foregroundStyle(inkColor)
-                                .lineLimit(2)
-                        }
-                    }
-                    Spacer(minLength: 4)
-                    Button(action: onDismissError) {
-                        Text("✕")
-                            .font(.system(size: 13, weight: .bold, design: .monospaced))
-                            .foregroundStyle(pureCarbon)
-                            .frame(width: 30, height: 30)
-                            .background(magenta)
-                            .overlay(Rectangle().strokeBorder(inkColor, lineWidth: 1.2))
-                            .background {
-                                Rectangle()
-                                    .fill(inkColor)
-                                    .offset(x: 2, y: 2)
-                            }
-                    }
-                    .buttonStyle(.plain)
+            HStack(spacing: 10) {
+                Rectangle()
+                    .fill(magenta)
+                    .frame(width: 3, height: 32)
+                if let msg = model.errorMessage, !msg.isEmpty {
+                    Text(msg)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(inkColor)
+                        .lineLimit(2)
                 }
+                Spacer(minLength: 4)
+                Button(action: onDismissError) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(pureCarbon)
+                        .frame(width: 30, height: 30)
+                        .background(magenta)
+                        .overlay(Rectangle().strokeBorder(inkColor, lineWidth: 1.2))
+                        .background {
+                            Rectangle()
+                                .fill(inkColor)
+                                .offset(x: 2, y: 2)
+                        }
+                }
+                .buttonStyle(.plain)
             }
             .frame(maxWidth: .infinity)
             .transition(.opacity)

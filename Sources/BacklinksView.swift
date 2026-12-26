@@ -12,15 +12,9 @@ struct BacklinksDrawer: View {
         VStack(alignment:.leading,spacing:0) {
             VStack(alignment:.leading,spacing:0) {
                 HStack(alignment:.center,spacing:8) {
-                    VStack(alignment:.leading,spacing:2) {
-                        Text("BACKLINKS")
-                            .font(ACFont.tech(11.5,weight:.bold))
-                            .tracking(1.5)
-                            .foregroundStyle(Color.canvas)
-                        Text(model.localized("反向链接"))
-                            .font(.editorial(12,weight:.medium))
-                            .foregroundStyle(Color.canvas.opacity(0.74))
-                    }
+                    Text(model.localized("反向链接"))
+                        .font(.editorial(14,weight:.bold))
+                        .foregroundStyle(Color.canvas)
                     Spacer()
                     Button(action:close) {
                         Image(systemName:"xmark")
@@ -55,51 +49,21 @@ struct BacklinksDrawer: View {
             .padding(.bottom,10)
 
             if result.linked.isEmpty && result.unlinked.isEmpty {
-                VStack(spacing:14) {
-                    ACSignalArtwork(kind:.hands,height:94)
-                    Text(model.localized("暂无其他页面链接到本页"))
-                        .font(.editorial(12.5,weight:.regular))
-                        .foregroundStyle(Color.ink.opacity(0.52))
-                }
-                .padding(.horizontal,16)
-                .frame(maxWidth:.infinity,maxHeight:.infinity)
+                ACSignalArtwork(kind:.hands,height:94)
+                    .padding(.horizontal,16)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
             } else {
+                let linkedTitle = model.language == .english ? "Linked" : model.language == .spanish ? "Enlazadas" : "已链接"
+                let unlinkedTitle = model.language == .english ? "Unlinked" : model.language == .spanish ? "Sin enlazar" : "未链接"
                 BookScrollView(accent:Color.acPink,inset:12,trailing:3) {
                     LazyVStack(alignment:.leading,spacing:14) {
-                        LazyVStack(alignment:.leading,spacing:0) {
-                            HStack(spacing:6) {
-                                ACCropMark(size:7,opacity:0.48)
-                                Text(model.localized("已链接提及"))
-                                    .font(ACFont.tech(10.5,weight:.bold))
-                                    .tracking(0.8)
-                                    .foregroundStyle(Color.ink.opacity(0.75))
-                                Spacer()
-                            }
-                            .padding(.bottom,7)
-                            .overlay(alignment:.bottom) {
-                                Rectangle().fill(Color.ink.opacity(0.35)).frame(height:1)
-                            }
-                            if result.linked.isEmpty {
-                                Text(model.localized("暂无其他页面链接到本页"))
-                                    .font(ACFont.tech(11,weight:.regular))
-                                    .foregroundStyle(Color.ink.opacity(0.45))
-                                    .padding(.vertical,10)
-                            } else {
-                                ForEach(result.linked) { item in
-                                    BacklinkCard(item:item,linkAction:nil)
-                                }
-                            }
-                        }
-
-                        VStack(alignment:.leading,spacing:0) {
-                            Button {
-                                withAnimation(.easeOut(duration:0.15)) { unlinkedExpanded = !showUnlinked }
-                            } label: {
+                        if !result.linked.isEmpty {
+                            LazyVStack(alignment:.leading,spacing:0) {
                                 HStack(spacing:6) {
-                                    Image(systemName:showUnlinked ? "chevron.down" : "chevron.right")
-                                        .font(.system(size:8.5,weight:.bold))
-                                        .foregroundStyle(Color.ink.opacity(0.55))
-                                    Text(model.localized("未链接提及"))
+                                    Image(systemName:"link")
+                                        .font(.system(size:10,weight:.bold))
+                                        .foregroundStyle(Color.acPink)
+                                    Text(linkedTitle)
                                         .font(ACFont.tech(10.5,weight:.bold))
                                         .tracking(0.8)
                                         .foregroundStyle(Color.ink.opacity(0.75))
@@ -109,17 +73,39 @@ struct BacklinksDrawer: View {
                                 .overlay(alignment:.bottom) {
                                     Rectangle().fill(Color.ink.opacity(0.35)).frame(height:1)
                                 }
-                                .contentShape(Rectangle())
+                                ForEach(result.linked) { item in
+                                    BacklinkCard(item:item,linkAction:nil)
+                                }
                             }
-                            .buttonStyle(.plain)
+                        }
 
-                            if showUnlinked {
-                                if result.unlinked.isEmpty {
-                                    Text(model.localized("未发现未链接的同名提及"))
-                                        .font(ACFont.tech(11,weight:.regular))
-                                        .foregroundStyle(Color.ink.opacity(0.45))
-                                        .padding(.vertical,10)
-                                } else {
+                        if !result.unlinked.isEmpty {
+                            VStack(alignment:.leading,spacing:0) {
+                                Button {
+                                    withAnimation(.easeOut(duration:0.15)) { unlinkedExpanded = !showUnlinked }
+                                } label: {
+                                    HStack(spacing:6) {
+                                        Image(systemName:showUnlinked ? "chevron.down" : "chevron.right")
+                                            .font(.system(size:8.5,weight:.bold))
+                                            .foregroundStyle(Color.ink.opacity(0.55))
+                                        Image(systemName:"link.badge.plus")
+                                            .font(.system(size:10,weight:.bold))
+                                            .foregroundStyle(Color.ink.opacity(0.65))
+                                        Text(unlinkedTitle)
+                                            .font(ACFont.tech(10.5,weight:.bold))
+                                            .tracking(0.8)
+                                            .foregroundStyle(Color.ink.opacity(0.75))
+                                        Spacer()
+                                    }
+                                    .padding(.bottom,7)
+                                    .overlay(alignment:.bottom) {
+                                        Rectangle().fill(Color.ink.opacity(0.35)).frame(height:1)
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+
+                                if showUnlinked {
                                     ForEach(result.unlinked) { item in
                                         BacklinkCard(item:item) {
                                             model.linkUnlinkedMention(item,to:path)
@@ -172,16 +158,16 @@ private struct BacklinkCard: View {
                             justLinked = false
                         }
                     } label: {
-                        HStack(spacing:4) {
+                        Group {
                             if justLinked {
                                 ACBrushCheckView(size:12,animated:true)
+                            } else {
+                                Image(systemName:"link")
+                                    .font(.system(size:10.5,weight:.bold))
+                                    .foregroundStyle(ACPalette.onAccent)
                             }
-                            Text(model.localized("链接"))
-                                .font(ACFont.tech(10,weight:.bold))
-                                .foregroundStyle(justLinked ? Color.acPink : ACPalette.onAccent)
                         }
-                        .padding(.horizontal,7)
-                        .padding(.vertical,2.5)
+                        .frame(width:22,height:20)
                         .background(justLinked ? Color.canvas : ACPalette.accentFill)
                         .overlay(Rectangle().strokeBorder(justLinked ? Color.acPink : Color.clear,lineWidth:1.2))
                         .contentShape(Rectangle())
@@ -190,6 +176,7 @@ private struct BacklinkCard: View {
                     .fixedSize()
                     .layoutPriority(1)
                     .help(model.localized("转为双向链接"))
+                    .accessibilityLabel(model.localized("链接"))
                 } else if hovering {
                     Text("↗")
                         .font(ACFont.tech(10,weight:.bold))

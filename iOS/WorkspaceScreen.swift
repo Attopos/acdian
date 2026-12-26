@@ -138,14 +138,6 @@ private struct IOSWorkspaceContent: View {
                 PaperSurface()
                 VStack(spacing: 14) {
                     ACSignalArtwork(kind: .portal, height: 88)
-                    HStack(spacing: 6) {
-                        ACCropMark(size: 8, opacity: 0.52)
-                        Text("ERROR")
-                            .font(ACFont.tech(10, weight: .bold))
-                            .tracking(1.3)
-                            .foregroundStyle(Color.ink.opacity(0.54))
-                        ACCropMark(size: 8, opacity: 0.52)
-                    }
                     Text(localized("无法读取这个组件。"))
                         .font(.poster(16, weight: .heavy))
                         .tracking(-0.4)
@@ -210,29 +202,21 @@ private struct IOSWorkspaceContent: View {
             UISelectionFeedbackGenerator().selectionChanged()
             action()
         } label: {
-            HStack(spacing: 5) {
-                if active {
-                    Text("■")
-                        .font(ACFont.tech(7))
-                        .foregroundStyle(ACPalette.onAccent)
+            Text(label)
+                .font(.editorial(12.5, weight: .semibold))
+                .lineLimit(1)
+                .foregroundStyle(active ? ACPalette.onAccent : Color.ink.opacity(0.76))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6.5)
+                .background {
+                    if active {
+                        ACTornPaperBackground(fill: ACPalette.accentFill, stripStyle: .pink, seed: stableSeed(label), animatedTear: false)
+                    } else {
+                        Color.canvas
+                            .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.30), lineWidth: 1.1))
+                    }
                 }
-                Text(label)
-                    .font(.editorial(12.5, weight: active ? .bold : .medium))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(active ? ACPalette.onAccent : Color.ink.opacity(0.76))
-            .padding(.horizontal, active ? 12 : 10)
-            .padding(.vertical, 6.5)
-            .background {
-                if active {
-                    ACTornPaperBackground(fill: ACPalette.accentFill, stripStyle: .pink, seed: stableSeed(label), animatedTear: true)
-                        .rotationEffect(.degrees(-0.8))
-                } else {
-                    Color.canvas
-                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.30), lineWidth: 1.1))
-                }
-            }
-            .contentShape(Rectangle())
+                .contentShape(Rectangle())
         }
         .buttonStyle(ACStampPressStyle(depth: 1.5, haptic: nil))
     }
@@ -286,18 +270,9 @@ private struct IOSWorkspaceContent: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 12) {
-            ACSpotIllustration(kind: .archiveCrane, height: 92)
-            HStack(spacing: 6) {
-                ACCropMark(size: 8, opacity: 0.48)
-                Text("NO MATCHING FOLIOS")
-                    .font(ACFont.tech(10, weight: .bold))
-                    .tracking(1.1)
-                    .foregroundStyle(Color.ink.opacity(0.50))
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 44)
+        ACSpotIllustration(kind: .archiveCrane, height: 92)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 44)
     }
 }
 

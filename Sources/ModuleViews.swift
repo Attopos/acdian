@@ -117,45 +117,39 @@ struct LauncherView: View {
                             }
                     }
                     Button { editing = .new } label: {
-                        HStack(spacing:0) {
-                            Text("++")
-                                .font(ACFont.tech(20,weight:.bold))
-                                .foregroundStyle(addHovering ? ACPalette.onAccent : Color.ink.opacity(0.38))
-                                .frame(width:62,alignment:.center)
-                                .frame(maxHeight:.infinity)
-                                .background(addHovering ? ACPalette.accentFill : .clear)
-                            ACPerforation(axis:.vertical,color:Color.ink,opacity:addHovering ? 0.55 : 0.25)
-                            VStack(alignment:.leading,spacing:3) {
-                                Text(model.localized("新建模块"))
-                                    .font(.editorial(17,weight:.semibold))
-                                    .foregroundStyle(addHovering ? Color.canvas : Color.ink.opacity(0.58))
-                                Text("NEW VOLUME")
-                                    .font(ACFont.tech(9.5,weight:.medium))
-                                    .tracking(1.1)
-                                    .foregroundStyle(addHovering ? Color.canvas.opacity(0.65) : Color.ink.opacity(0.34))
-                            }
-                            .padding(.horizontal,16)
-                            Spacer(minLength:0)
-                        }
-                        .frame(height:84)
-                        .frame(maxWidth:.infinity,alignment:.leading)
-                        .background(addHovering ? Color.ink : .clear)
-                        .overlay(
-                            Rectangle()
-                                .strokeBorder(Color.ink.opacity(addHovering ? 1 : 0.30),style:addHovering ? StrokeStyle(lineWidth:1.5) : StrokeStyle(lineWidth:1.2,dash:[4,4]))
-                        )
-                        .contentShape(Rectangle())
+                        Image(systemName:"plus")
+                            .font(.system(size:20,weight:.medium))
+                            .foregroundStyle(addHovering ? Color.acPink : Color.ink.opacity(0.45))
+                            .frame(height:84)
+                            .frame(maxWidth:.infinity)
+                            .background(addHovering ? Color.ink : .clear)
+                            .overlay(
+                                Rectangle()
+                                    .strokeBorder(Color.ink.opacity(addHovering ? 1 : 0.30),style:addHovering ? StrokeStyle(lineWidth:1.5) : StrokeStyle(lineWidth:1.2,dash:[4,4]))
+                            )
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .onHover { addHovering = $0 }
                     .animation(ACMotion.gentle,value:addHovering)
+                    .help(model.localized("新建模块"))
+                    .accessibilityLabel(model.localized("新建模块"))
                     .accessibilityIdentifier("newModule")
                 }
                 if !hidden.isEmpty {
                     Button { withAnimation(.easeInOut(duration:0.15)) { showHidden.toggle() } } label: {
-                        Label(showHidden ? model.localized("收起已隐藏的模块") : model.localized("显示已隐藏的模块 (%@)",model.language.number(hidden.count)),systemImage:showHidden ? "eye.slash" : "eye")
-                            .font(ACFont.tech(11,weight:.medium))
-                    }.buttonStyle(.plain).foregroundStyle(Color.ink.opacity(0.55))
+                        HStack(spacing:5) {
+                            Image(systemName:showHidden ? "eye.slash" : "eye")
+                                .font(.system(size:11.5,weight:.medium))
+                            Text("\(hidden.count)")
+                                .font(ACFont.tech(11,weight:.medium))
+                                .monospacedDigit()
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Color.ink.opacity(0.55))
+                    .help(showHidden ? model.localized("收起已隐藏的模块") : model.localized("显示已隐藏的模块 (%@)",model.language.number(hidden.count)))
                 }
             }.padding(.horizontal,48).padding(.vertical,44).frame(maxWidth:ACLayout.contentWidth + 96,alignment:.leading).frame(maxWidth:.infinity)
         }
@@ -199,26 +193,18 @@ struct ModuleTile: View {
                     .fill(hovering ? Color.canvas.opacity(0.22) : Color.ink.opacity(0.18))
                     .frame(width:1)
                     .padding(.vertical,12)
-                VStack(alignment:.leading,spacing:4) {
-                    HStack(alignment:.center,spacing:6) {
-                        Text(module.name)
-                            .font(.editorial(18,weight:.bold))
-                            .foregroundStyle(hovering ? Color.canvas : Color.ink)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        Spacer(minLength:4)
-                        if hovering {
-                            ACCollageCutout(kind:.arrowScrap,height:26,shadow:false)
-                                .rotationEffect(.degrees(-4))
-                                .transition(.scale(scale:0.8).combined(with:.opacity))
-                        }
-                    }
-                    Text(module.folder.uppercased())
-                        .font(ACFont.tech(9.5,weight:.medium))
-                        .tracking(0.9)
-                        .foregroundStyle(hovering ? Color.canvas.opacity(0.65) : Color.ink.opacity(0.42))
+                HStack(alignment:.center,spacing:6) {
+                    Text(module.name)
+                        .font(.editorial(18,weight:.bold))
+                        .foregroundStyle(hovering ? Color.canvas : Color.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                    Spacer(minLength:4)
+                    if hovering {
+                        ACCollageCutout(kind:.arrowScrap,height:26,shadow:false)
+                            .rotationEffect(.degrees(-4))
+                            .transition(.scale(scale:0.8).combined(with:.opacity))
+                    }
                 }
                 .padding(.horizontal,16)
             }
@@ -311,54 +297,45 @@ struct ModuleEditor: View {
                         .onSubmit(commit)
                 }
 
-                VStack(alignment:.leading,spacing:8) {
-                    HStack(spacing:6) {
-                        ACCropMark(size:7,opacity:0.55)
-                        Text(model.localized("图标").uppercased())
-                            .font(ACFont.tech(10,weight:.bold))
-                            .tracking(1.2)
-                            .foregroundStyle(Color.ink.opacity(0.62))
-                    }
-                    BookScrollView(accent:.acPink,inset:8,trailing:2) {
-                        LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:10),spacing:6) {
-                            ForEach(ModuleStyle.availableIcons,id:\.self) { symbol in
-                                let selected = icon == symbol
-                                let hovered = hoveredIcon == symbol && !selected
-                                Button { icon = symbol } label: {
-                                    ZStack {
-                                        if selected {
-                                            ZStack {
-                                                Rectangle().fill(Color.ink)
-                                                ACWornInkOverlay(seed:0x6B2C841F,opacity:0.13)
-                                            }
-                                            .overlay(alignment:.bottom) {
-                                                Rectangle().fill(Color.acPink).frame(height:2.5)
-                                            }
-                                        } else {
-                                            Rectangle()
-                                                .fill(hovered ? Color.wash : Color.canvas)
-                                                .overlay(Rectangle().strokeBorder(Color.ink.opacity(hovered ? 0.72 : 0.22),lineWidth:1))
+                BookScrollView(accent:.acPink,inset:8,trailing:2) {
+                    LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:10),spacing:6) {
+                        ForEach(ModuleStyle.availableIcons,id:\.self) { symbol in
+                            let selected = icon == symbol
+                            let hovered = hoveredIcon == symbol && !selected
+                            Button { icon = symbol } label: {
+                                ZStack {
+                                    if selected {
+                                        ZStack {
+                                            Rectangle().fill(Color.ink)
+                                            ACWornInkOverlay(seed:0x6B2C841F,opacity:0.13)
                                         }
-                                        Image(systemName:symbol)
-                                            .font(.system(size:14,weight:selected ? .semibold : .regular))
-                                            .foregroundStyle(selected ? Color.acPink : (hovered ? Color.ink : Color.ink.opacity(0.72)))
+                                        .overlay(alignment:.bottom) {
+                                            Rectangle().fill(Color.acPink).frame(height:2.5)
+                                        }
+                                    } else {
+                                        Rectangle()
+                                            .fill(hovered ? Color.wash : Color.canvas)
+                                            .overlay(Rectangle().strokeBorder(Color.ink.opacity(hovered ? 0.72 : 0.22),lineWidth:1))
                                     }
-                                    .frame(maxWidth:.infinity)
-                                    .frame(height:32)
-                                    .contentShape(Rectangle())
+                                    Image(systemName:symbol)
+                                        .font(.system(size:14,weight:selected ? .semibold : .regular))
+                                        .foregroundStyle(selected ? Color.acPink : (hovered ? Color.ink : Color.ink.opacity(0.72)))
                                 }
-                                .buttonStyle(ACStampPressStyle(depth:1.2))
-                                .onHover { hoveredIcon = $0 ? symbol : (hoveredIcon == symbol ? nil : hoveredIcon) }
+                                .frame(maxWidth:.infinity)
+                                .frame(height:32)
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(ACStampPressStyle(depth:1.2))
+                            .onHover { hoveredIcon = $0 ? symbol : (hoveredIcon == symbol ? nil : hoveredIcon) }
                         }
-                        .padding(.vertical,8)
-                        .padding(.leading,8)
-                        .padding(.trailing,14)
                     }
-                    .frame(height:186)
-                    .background(Color.rail.opacity(0.32))
-                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.28),lineWidth:1.2))
+                    .padding(.vertical,8)
+                    .padding(.leading,8)
+                    .padding(.trailing,14)
                 }
+                .frame(height:186)
+                .background(Color.rail.opacity(0.32))
+                .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.28),lineWidth:1.2))
             }
             .padding(20)
 
@@ -368,18 +345,18 @@ struct ModuleEditor: View {
                         dismiss()
                         DispatchQueue.main.async { model.confirmDeleteModule(module.id) }
                     } label: {
-                        Text(model.localized("删除模块…"))
-                            .font(ACFont.tech(10.5,weight:.bold))
-                            .tracking(0.5)
+                        Image(systemName:"trash")
+                            .font(.system(size:12,weight:.bold))
                             .foregroundStyle(deleteHovered ? ACPalette.onAccent : Color.acPink)
-                            .padding(.horizontal,11)
-                            .padding(.vertical,7)
+                            .frame(width:32,height:30)
                             .background(deleteHovered ? ACPalette.accentFill : Color.clear)
                             .overlay(Rectangle().strokeBorder(Color.acPink,lineWidth:1.2))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(ACStampPressStyle(depth:1.5))
                     .onHover { deleteHovered = $0 }
+                    .help(model.localized("删除模块…"))
+                    .accessibilityLabel(model.localized("删除模块…"))
                 }
                 Spacer()
                 Button { dismiss() } label: {
@@ -870,11 +847,10 @@ private struct SubtagRailRow: View {
         let activeFG = dark ? ACPalette.pureCarbon : ACPalette.rawCotton
         Button(action:action) {
             HStack(alignment:.center,spacing:7) {
-                if active {
-                    Rectangle()
-                        .fill(accent)
-                        .frame(width:5,height:5)
-                }
+                Rectangle()
+                    .fill(accent)
+                    .frame(width:5,height:5)
+                    .opacity(active ? 1 : 0)
                 VStack(alignment:.leading,spacing:1.5) {
                     Text(parts.primary)
                         .font(.editorial(indented ? 12.5 : 13.5,weight:active ? .bold : .regular))
@@ -892,12 +868,11 @@ private struct SubtagRailRow: View {
                 .multilineTextAlignment(.leading)
                 Spacer(minLength:4)
             }
-            .padding(.horizontal,active ? 10 : 2)
+            .padding(.horizontal,10)
             .padding(.vertical,indented ? 5.5 : 6.5)
             .background {
                 if active {
-                    ACTornPaperBackground(fill:Color.ink,stripStyle:dark ? .light : .dark,seed:seed)
-                        .rotationEffect(.degrees(-0.6))
+                    ACTornPaperBackground(fill:Color.ink,stripStyle:dark ? .light : .dark,seed:seed,animatedTear:false)
                 } else if hovered {
                     Color.wash
                 }
@@ -917,100 +892,58 @@ private struct SubtagRailRow: View {
 }
 
 struct ContinueReadingRow: View {
-    @EnvironmentObject var model: AppModel
     let title: String
     let action: () -> Void
     @State private var hovered = false
 
     var body: some View {
-        let ticketWidth: CGFloat = 290
-        let ticketHeight: CGFloat = 44
-        let splitRatio: CGFloat = 0.66
+        let ticketWidth: CGFloat = 240
+        let ticketHeight: CGFloat = 38
+        let splitRatio: CGFloat = 0.78
         let splitX = (ticketWidth * splitRatio).rounded()
         let resolvedRatio = splitX / ticketWidth
-        let pad: CGFloat = 6
-        let boxW = ticketWidth + pad * 2
-        let boxH = ticketHeight + pad * 2
         let ticketShape = ACScallopedTicketShape(cornerNotch:4,splitNotch:4.5,splitRatio:resolvedRatio)
-        let anchorX = (pad + splitX) / boxW
-        let anchorY = (pad + ticketHeight) / boxH
         Button(action:action) {
-            ZStack(alignment:.topLeading) {
-                ZStack(alignment:.leading) {
-                    ticketShape
-                        .fill(Color.ink)
-                        .offset(x:2,y:2)
-                    ticketShape
-                        .fill(Color.canvas)
-                    ticketShape
-                        .stroke(Color.ink,lineWidth:1.2)
-                    VStack(alignment:.leading,spacing:1.5) {
-                        Text(model.localized("继续阅读"))
-                            .font(ACFont.tech(9,weight:.semibold))
-                            .tracking(0.6)
-                            .foregroundStyle(Color.ink.opacity(0.56))
-                        Text(title)
-                            .font(.editorial(13,weight:.bold))
-                            .foregroundStyle(Color.ink)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+            ZStack(alignment:.leading) {
+                ticketShape
+                    .fill(Color.ink)
+                    .offset(x:hovered ? 3 : 2,y:hovered ? 3 : 2)
+                ticketShape
+                    .fill(Color.canvas)
+                ticketShape
+                    .fill(ACPalette.accentFill)
+                    .mask {
+                        Path(CGRect(x:splitX,y:0,width:ticketWidth - splitX,height:ticketHeight))
                     }
+                ACWornInkOverlay(seed:0x62E91C45,opacity:0.13)
+                    .clipShape(ticketShape)
+                    .mask {
+                        Path(CGRect(x:splitX,y:0,width:ticketWidth - splitX,height:ticketHeight))
+                    }
+                ticketShape
+                    .stroke(Color.ink,lineWidth:1.2)
+
+                Text(title)
+                    .font(.editorial(13,weight:.bold))
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                     .padding(.leading,13)
                     .padding(.trailing,10)
                     .frame(width:splitX,height:ticketHeight,alignment:.leading)
-                    .frame(maxWidth:195,alignment:.leading)
-                }
-                .frame(width:ticketWidth,height:ticketHeight)
-                .padding(pad)
-                .frame(width:boxW,height:boxH)
-                .mask {
-                    Path(CGRect(x:0,y:0,width:pad + splitX,height:boxH))
-                }
-                .offset(x:-pad,y:-pad)
 
-                ZStack(alignment:.leading) {
-                    ticketShape
-                        .fill(Color.ink)
-                        .offset(x:hovered ? 3 : 2,y:hovered ? 3 : 2)
-                    ticketShape
-                        .fill(ACPalette.accentFill)
-                    ACWornInkOverlay(seed:0x62E91C45,opacity:0.13)
-                        .clipShape(ticketShape)
-                    ticketShape
-                        .stroke(Color.ink,lineWidth:1.2)
-                    HStack(spacing:4) {
-                        Text("RESUME")
-                            .font(ACFont.tech(10,weight:.bold))
-                            .tracking(0.9)
-                        Text("↗")
-                            .font(ACFont.tech(11,weight:.bold))
-                    }
+                Text("↗")
+                    .font(ACFont.tech(12,weight:.bold))
                     .foregroundStyle(ACPalette.onAccent)
                     .frame(width:ticketWidth - splitX,height:ticketHeight)
                     .offset(x:splitX)
-                }
-                .frame(width:ticketWidth,height:ticketHeight)
-                .padding(pad)
-                .frame(width:boxW,height:boxH)
-                .mask {
-                    Path(CGRect(x:pad + splitX,y:0,width:ticketWidth - splitX + pad,height:boxH))
-                }
-                .rotationEffect(.degrees(hovered ? -2 : 0),anchor:UnitPoint(x:anchorX,y:anchorY))
-                .offset(x:-pad + (hovered ? 3.5 : 0),y:-pad + (hovered ? -1 : 0))
-                .animation(ACPaperMotion.ticketTug,value:hovered)
 
                 ACPerforation(axis:.vertical,color:Color.ink,opacity:0.46)
                     .frame(width:2,height:ticketHeight - 10)
-                    .offset(x:splitX - 1,y:5)
-                    .zIndex(2)
-
-                ACCollageCutout(kind:.tape,height:13,shadow:false)
-                    .rotationEffect(.degrees(-6))
-                    .offset(x:10,y:-7)
-                    .allowsHitTesting(false)
-                    .zIndex(3)
+                    .offset(x:splitX - 1)
             }
-            .frame(width:ticketWidth,height:ticketHeight,alignment:.topLeading)
+            .frame(width:ticketWidth,height:ticketHeight,alignment:.leading)
+            .animation(ACMotion.gentle,value:hovered)
             .contentShape(Rectangle())
         }
         .buttonStyle(ACStampPressStyle(depth:2))
@@ -1083,7 +1016,7 @@ struct EditorialIndexRow: View {
                 }
             }
             .padding(.vertical,9)
-            .padding(.horizontal,hovered && enabled ? 6 : 0)
+            .padding(.horizontal,4)
             .background(hovered && enabled ? Color.wash : .clear)
             .overlay(alignment:.bottom) {
                 Rectangle()
@@ -1169,15 +1102,15 @@ struct AttachmentsView: View {
                         Button {
                             confirmingClean = true
                         } label: {
-                            HStack(spacing:6) {
+                            HStack(spacing:5) {
                                 Image(systemName:"trash")
                                     .font(.system(size:10.5,weight:.bold))
-                                Text("\(model.localized("清除未使用")) (\(unusedFiles.count))")
+                                Text("\(unusedFiles.count)")
                                     .font(ACFont.tech(11,weight:.bold))
-                                    .tracking(0.5)
+                                    .monospacedDigit()
                             }
                             .foregroundStyle(ACPalette.onAccent)
-                            .padding(.horizontal,14)
+                            .padding(.horizontal,12)
                             .padding(.vertical,8)
                             .background {
                                 ZStack {
@@ -1197,6 +1130,7 @@ struct AttachmentsView: View {
                         }
                         .buttonStyle(.plain)
                         .onHover { cleanHovering = $0 }
+                        .help(model.localized("清除未使用"))
                     }
                 }
                 LazyVGrid(columns:columns,spacing:18) {
@@ -1206,19 +1140,14 @@ struct AttachmentsView: View {
                 }
                 .padding(.top,4)
                 if shown.isEmpty {
-                    VStack(spacing:14) {
-                        ACSignalArtwork(kind:.stack,height:108)
-                        Text(model.localized("没有找到匹配的文件"))
-                            .font(ACFont.tech(11.5,weight:.medium))
-                            .foregroundStyle(Color.ink.opacity(0.52))
-                    }
-                    .frame(maxWidth:.infinity)
-                    .padding(.vertical,44)
-                    .overlay(
-                        Rectangle()
-                            .strokeBorder(Color.ink.opacity(0.24),style:StrokeStyle(lineWidth:1,dash:[4,4]))
-                    )
-                    .padding(.top,16)
+                    ACSignalArtwork(kind:.stack,height:108)
+                        .frame(maxWidth:.infinity)
+                        .padding(.vertical,44)
+                        .overlay(
+                            Rectangle()
+                                .strokeBorder(Color.ink.opacity(0.24),style:StrokeStyle(lineWidth:1,dash:[4,4]))
+                        )
+                        .padding(.top,16)
                 }
             }
             .padding(.horizontal,48)
@@ -1332,8 +1261,11 @@ struct AttachmentCard: View {
                     }
                     .overlay(alignment:.topTrailing) {
                         if unused {
-                            ACKnockoutStamp(text:"UNUSED",accent:true,size:8.5)
-                                .padding(6)
+                            Circle()
+                                .fill(Color.acPink)
+                                .frame(width:6,height:6)
+                                .overlay(Circle().strokeBorder(Color.canvas,lineWidth:1))
+                                .padding(7)
                                 .help(model.localized("未被引用"))
                         }
                     }
@@ -1371,25 +1303,10 @@ struct AttachmentCard: View {
                         .onTapGesture(count:2) { beginRename() }
                         .onTapGesture(count:1) { model.open(file) }
                 }
-                HStack(spacing:4) {
-                    Text(file.ext.uppercased())
-                        .font(ACFont.tech(9,weight:.bold))
-                        .foregroundStyle(Color.ink.opacity(0.62))
-                    Text("·")
-                        .font(ACFont.tech(9))
-                        .foregroundStyle(Color.ink.opacity(0.32))
-                    Text(ByteCountFormatter.string(fromByteCount:Int64(file.size),countStyle:.file))
-                        .font(ACFont.tech(9))
-                        .foregroundStyle(Color.ink.opacity(0.48))
-                        .lineLimit(1)
-                    Spacer(minLength:4)
-                    if counted && pages.isEmpty && protected {
-                        Text("SYS")
-                            .font(ACFont.tech(9,weight:.bold))
-                            .foregroundStyle(Color.ink.opacity(0.42))
-                            .fixedSize()
-                    }
-                }
+                Text(ByteCountFormatter.string(fromByteCount:Int64(file.size),countStyle:.file))
+                    .font(ACFont.tech(9))
+                    .foregroundStyle(Color.ink.opacity(0.48))
+                    .lineLimit(1)
             }
             .padding(.horizontal,8)
             .padding(.vertical,7)
@@ -1465,14 +1382,13 @@ struct ModuleDrawerOverlay: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var open = false
     @State private var mounted = false
-    @State private var foldProgress: CGFloat = 0
+    @State private var openProgress: CGFloat = 0
     @State private var foldToken = UUID()
-    @State private var backFlapOpen = false
     @State private var hoverEdge = false
     @State private var hoverPanel = false
     @State private var hoveredID: String?
     @State private var closeTask: DispatchWorkItem?
-    @State private var flapOpenWork: DispatchWorkItem?
+    @State private var openWork: DispatchWorkItem?
     @State private var editingModule: ModuleEditorTarget?
 
     private func stableSeed(_ text: String) -> UInt32 {
@@ -1485,19 +1401,9 @@ struct ModuleDrawerOverlay: View {
     }
 
     @ViewBuilder
-    private func drawerSheet(modules: [PageModule], panelW: CGFloat, interactive: Bool) -> some View {
+    private func drawerSheet(modules: [PageModule], panelW: CGFloat) -> some View {
         let dark = colorScheme == .dark
         ZStack(alignment:.trailing) {
-            if interactive {
-                ACTornVerticalEdgeView(flippedHorizontal:false,invertedY:true,castShadow:true)
-                    .frame(width:56)
-                    .opacity(0.60)
-                    .scaleEffect(x:backFlapOpen ? 1 : 0.72,anchor:.leading)
-                    .offset(x:backFlapOpen ? 7 : 0)
-                    .rotationEffect(.degrees(backFlapOpen ? 0.6 : 0),anchor:.leading)
-                    .animation(.spring(response:0.48,dampingFraction:0.76),value:backFlapOpen)
-            }
-
             ZStack(alignment:.trailing) {
                 HStack(spacing:0) {
                     PaperSurface()
@@ -1512,36 +1418,10 @@ struct ModuleDrawerOverlay: View {
             .compositingGroup()
             .shadow(color:.black.opacity(dark ? 0.65 : 0.24),radius:14,x:6,y:0)
 
-            VStack(alignment:.leading,spacing:0) {
-                HStack(alignment:.center,spacing:8) {
-                    Text(model.localized("模块目录"))
-                        .font(.poster(20,weight:.heavy))
-                        .tracking(-0.7)
-                        .foregroundStyle(Color.ink)
-                    Spacer(minLength:4)
-                }
-                .padding(.leading,22)
-                .padding(.trailing,48)
-                .padding(.top,model.fullScreen ? 22 : TabStrip.height + 12)
-                .padding(.bottom,10)
-                .overlay(alignment:.bottom) {
-                    Rectangle()
-                        .fill(Color.ink.opacity(0.18))
-                        .frame(height:1)
-                        .padding(.leading,22)
-                        .padding(.trailing,48)
-                }
-
-                if interactive {
-                    BookScrollView(accent:Color.acPink,inset:10,trailing:38) {
-                        moduleRows(modules:modules,interactive:true)
-                    }
-                } else {
-                    moduleRows(modules:modules,interactive:false)
-                        .frame(maxHeight:.infinity,alignment:.top)
-                        .clipped()
-                }
+            BookScrollView(accent:Color.acPink,inset:10,trailing:38) {
+                moduleRows(modules:modules)
             }
+            .padding(.top,model.fullScreen ? 16 : TabStrip.height + 8)
             .overlay(alignment:.leading) {
                 FolioSpineStitch()
                     .frame(width:16)
@@ -1554,36 +1434,30 @@ struct ModuleDrawerOverlay: View {
         .frame(maxHeight:.infinity,alignment:.leading)
     }
 
-    private func moduleRows(modules: [PageModule], interactive: Bool) -> some View {
+    private func moduleRows(modules: [PageModule]) -> some View {
         VStack(alignment:.leading,spacing:6) {
             ForEach(modules) { mod in
-                let isHover = interactive && hoveredID == mod.id
+                let isHover = hoveredID == mod.id
                 let isActive = model.activeModuleID == mod.id
                 FolioSlipNode(
                     module:mod,
                     seed:stableSeed(mod.id),
                     rowHeight:40,
                     active:isActive,
-                    hovered:isHover,
-                    animatedTear:interactive
+                    hovered:isHover
                 ) {
                     model.splitFocused = false
                     model.showModuleHome(mod.id)
                     closeImmediately()
                 }
                 .overlay {
-                    if interactive {
-                        RightClickCatcher {
-                            closeImmediately()
-                            editingModule = .edit(mod)
-                        }
+                    RightClickCatcher {
+                        closeImmediately()
+                        editingModule = .edit(mod)
                     }
                 }
                 .onHover { inside in
-                    guard interactive else { return }
-                    withAnimation(ACPaperMotion.ticketTug) {
-                        hoveredID = inside ? mod.id : (hoveredID == mod.id ? nil : hoveredID)
-                    }
+                    hoveredID = inside ? mod.id : (hoveredID == mod.id ? nil : hoveredID)
                 }
                 .zIndex(isActive ? 4 : (isHover ? 3 : 1))
             }
@@ -1630,19 +1504,19 @@ struct ModuleDrawerOverlay: View {
                         )
                         .frame(width:panelW + 130)
                         .frame(maxHeight:.infinity)
-                        .opacity(Double(foldProgress))
+                        .opacity(Double(openProgress))
                         .ignoresSafeArea()
                         .allowsHitTesting(false)
 
-                        ACAccordionPaperUnfold(
-                            progress:foldProgress,
+                        ACPaperPullOutDrawer(
+                            progress:openProgress,
                             edge:.leading,
                             bodyWidth:panelW,
                             tornOverhang:30,
-                            height:geo.size.height,
-                            liveContent:{ drawerSheet(modules:modules,panelW:panelW,interactive:true) },
-                            foldContent:{ drawerSheet(modules:modules,panelW:panelW,interactive:false) }
-                        )
+                            height:geo.size.height
+                        ) {
+                            drawerSheet(modules:modules,panelW:panelW)
+                        }
                         .frame(width:panelW + 30,height:geo.size.height,alignment:.leading)
                         .contentShape(Rectangle())
                         .allowsHitTesting(open)
@@ -1656,24 +1530,21 @@ struct ModuleDrawerOverlay: View {
                 .onChange(of:open) { _, isOpen in
                     let token = UUID()
                     foldToken = token
-                    flapOpenWork?.cancel()
-                    flapOpenWork = nil
+                    openWork?.cancel()
+                    openWork = nil
                     if isOpen {
                         mounted = true
-                        backFlapOpen = false
                         let work = DispatchWorkItem {
                             guard foldToken == token, open else { return }
-                            withAnimation(.spring(response:0.56,dampingFraction:0.80,blendDuration:0.04)) {
-                                foldProgress = 1
+                            withAnimation(ACPaperMotion.sheetPull) {
+                                openProgress = 1
                             }
-                            backFlapOpen = true
                         }
-                        flapOpenWork = work
+                        openWork = work
                         DispatchQueue.main.async(execute:work)
                     } else {
-                        backFlapOpen = false
-                        withAnimation(.spring(response:0.36,dampingFraction:0.90,blendDuration:0.04)) {
-                            foldProgress = 0
+                        withAnimation(ACPaperMotion.sheetPull) {
+                            openProgress = 0
                         } completion: {
                             if foldToken == token && !open {
                                 mounted = false
@@ -1688,12 +1559,11 @@ struct ModuleDrawerOverlay: View {
                 }
                 .onDisappear {
                     cancelClose()
-                    flapOpenWork?.cancel()
-                    flapOpenWork = nil
-                    backFlapOpen = false
+                    openWork?.cancel()
+                    openWork = nil
                     open = false
                     mounted = false
-                    foldProgress = 0
+                    openProgress = 0
                     hoverEdge = false
                     hoverPanel = false
                     hoveredID = nil
@@ -1722,9 +1592,8 @@ struct ModuleDrawerOverlay: View {
         cancelClose()
         let task = DispatchWorkItem {
             guard !hoverEdge && !hoverPanel else { return }
-            flapOpenWork?.cancel()
-            flapOpenWork = nil
-            backFlapOpen = false
+            openWork?.cancel()
+            openWork = nil
             open = false
             hoveredID = nil
         }
@@ -1734,11 +1603,10 @@ struct ModuleDrawerOverlay: View {
 
     private func closeImmediately() {
         cancelClose()
-        flapOpenWork?.cancel()
-        flapOpenWork = nil
+        openWork?.cancel()
+        openWork = nil
         hoverEdge = false
         hoverPanel = false
-        backFlapOpen = false
         open = false
         hoveredID = nil
     }
@@ -1770,81 +1638,41 @@ private struct FolioSlipNode: View {
     let rowHeight: CGFloat
     let active: Bool
     let hovered: Bool
-    var animatedTear: Bool = true
     let action: () -> Void
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let knocked = hovered && !active
-        let dark = colorScheme == .dark
-        let hoverFG = dark ? ACPalette.pureCarbon : ACPalette.rawCotton
-        let hoverAccent = dark
-            ? Color(red:ACPalette.magentaLight.0,green:ACPalette.magentaLight.1,blue:ACPalette.magentaLight.2)
-            : Color(red:ACPalette.magentaDark.0,green:ACPalette.magentaDark.1,blue:ACPalette.magentaDark.2)
+        let isHover = hovered && !active
         Button(action:action) {
-            Group {
+            HStack(spacing:9) {
+                Image(systemName:ModuleStyle.symbol(module.icon))
+                    .font(.system(size:11.5,weight:active ? .bold : .medium))
+                    .foregroundStyle(active ? ACPalette.onAccent : (isHover ? Color.acPink : Color.ink.opacity(0.50)))
+                    .frame(width:16)
+                Text(module.name)
+                    .font(.editorial(14.5,weight:active ? .bold : (isHover ? .semibold : .medium)))
+                    .foregroundStyle(active ? ACPalette.onAccent : (isHover ? Color.ink : Color.ink.opacity(0.84)))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength:4)
+            }
+            .padding(.horizontal,12)
+            .padding(.vertical,8)
+            .frame(maxWidth:.infinity,minHeight:rowHeight,alignment:.leading)
+            .background {
                 if active {
-                    HStack(spacing:8) {
-                        Image(systemName:ModuleStyle.symbol(module.icon))
-                            .font(.system(size:11.5,weight:.bold))
-                            .foregroundStyle(ACPalette.onAccent)
-                        Text(module.name)
-                            .font(.editorial(14.5,weight:.bold))
-                            .foregroundStyle(ACPalette.onAccent)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        Spacer(minLength:4)
-                    }
-                    .padding(.leading,14)
-                    .padding(.trailing,18)
-                    .padding(.vertical,8)
-                    .background {
-                        ACTornPaperBackground(fill:ACPalette.accentFill,stripStyle:.pink,seed:seed,animatedTear:animatedTear)
-                    }
-                    .rotationEffect(.degrees(-1.1))
-                    .offset(x:8)
-                } else if knocked {
-                    HStack(spacing:8) {
-                        Image(systemName:ModuleStyle.symbol(module.icon))
-                            .font(.system(size:11.5,weight:.semibold))
-                            .foregroundStyle(hoverAccent)
-                        Text(module.name)
-                            .font(.editorial(14.5,weight:.semibold))
-                            .foregroundStyle(hoverFG)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        Spacer(minLength:4)
-                        ACCollageCutout(kind:.handPoint,height:14,shadow:false)
-                    }
-                    .padding(.leading,13)
-                    .padding(.trailing,16)
-                    .padding(.vertical,7.5)
-                    .background {
-                        ACTornPaperBackground(fill:Color.ink,stripStyle:dark ? .light : .dark,seed:seed ^ 0x22A1B307,animatedTear:animatedTear)
-                    }
-                    .rotationEffect(.degrees(0.6))
-                    .offset(x:6)
-                } else {
-                    HStack(spacing:9) {
-                        Image(systemName:ModuleStyle.symbol(module.icon))
-                            .font(.system(size:11.5,weight:.medium))
-                            .foregroundStyle(Color.ink.opacity(0.50))
-                            .frame(width:16)
-                        Text(module.name)
-                            .font(.editorial(14.5,weight:.medium))
-                            .foregroundStyle(Color.ink.opacity(0.84))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        Spacer(minLength:4)
-                    }
-                    .padding(.horizontal,10)
-                    .padding(.vertical,7)
-                    .overlay(alignment:.bottom) {
-                        Rectangle().fill(Color.faint).frame(height:0.75)
-                    }
+                    ACTornPaperBackground(fill:ACPalette.accentFill,stripStyle:.pink,seed:seed,animatedTear:false)
+                } else if isHover {
+                    Color.wash
                 }
             }
-            .frame(maxWidth:.infinity,minHeight:rowHeight,alignment:.leading)
+            .overlay(alignment:.bottom) {
+                if !active {
+                    Rectangle()
+                        .fill(isHover ? Color.ink.opacity(0.42) : Color.faint)
+                        .frame(height:0.75)
+                }
+            }
+            .animation(ACMotion.gentle,value:isHover)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

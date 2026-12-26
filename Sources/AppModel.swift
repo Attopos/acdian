@@ -319,7 +319,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             corpus += "- \(sub)：\(snippet)\n"
         }
         runAISummary(
-            title:"\(mod.name) · \(localized("模块总览"))",
+            title:mod.name,
             system:prompt(for:.moduleOverview),
             user:"模块名：\(mod.name)（共 \(pages.count) 篇）\n\n文件与摘录：\n\(corpus)",
             temperature:AIScenario.moduleOverview.temperature
@@ -2738,7 +2738,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
     func importAttachment(imagesOnly: Bool = false) {
         guard index != nil, selected?.ext == "md", !selectedIsReadOnly else { return }
-        services.pickFiles(message:localized("附件会复制到页面的 Attachments 文件夹，并插入链接。"),imagesOnly:imagesOnly) { self.insertAttachments($0) }
+        services.pickFiles(message:"",imagesOnly:imagesOnly) { self.insertAttachments($0) }
     }
     var acceptsAttachments: Bool { index != nil && selected?.ext == "md" && !loading && !selectedIsReadOnly && !isReadOnly(attachmentsFolder) }
     @discardableResult func insertAttachments(_ urls: [URL]) -> Bool {

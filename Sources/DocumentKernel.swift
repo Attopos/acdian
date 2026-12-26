@@ -212,12 +212,19 @@ extension DocumentFormatPlugin {
                 .foregroundStyle(Color.acPink)
             Text(entry.name)
                 .font(.title3)
-            Text(model.localized("此类文件可在系统默认应用中打开。"))
-                .foregroundStyle(.secondary)
-            Button(model.localized("打开文件")) {
+            Button {
                 model.services.open(entry.url)
+            } label: {
+                Image(systemName: "arrow.up.forward.app")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.ink)
+                    .frame(width: 34, height: 34)
+                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.65), lineWidth: 1.2))
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(ACStampPressStyle(depth: 1.2))
+            .help(model.localized("打开文件"))
+            .accessibilityLabel(model.localized("打开文件"))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

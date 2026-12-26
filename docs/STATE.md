@@ -4,14 +4,14 @@
 
 ## 现在
 
-Mac 和 iOS / iPadOS 版 **1.10.0**（TestFlight 已上传 **1.10.0 Build 1**；Mac 本机已安装最新 Signal AI × 巴塞罗那孔版海报版）。
-- **暗黑底色协调与全端 77 枚印刷/关键帧素材**：Dark Mode 升级为暖深李炭纸 `#151114`（浮层 `#1D171B`）配高亮孔版玫红 `#FF3B8A` 与生棉白墨 `#EFE9DC`（对比度 14.8:1）；Light Mode 为粗粝生棉纸 `#EFE9DC` 配 `#D81B68`（填充反白字 `#FDFAF4`）。
-- **Nano Banana 4×4 手绘关键帧沸腾线动效与海报级排版**：新增 4 套 4 帧手绘沸腾线序列动画（`anim-leap` / `anim-eye` / `anim-pages` / `anim-birds`，双模式共 32 帧，共享联合边界框零抖动抠像）与 4 幅双色丝网剪影（`signal-hands` / `portal` / `stack` / `wave`，共 8 张）；全端启用紧字距厚重陶土海报标题 `ACPosterTitle`（含孔版错位套印回落动画）、`ACSpriteLoopView`（按可见性与 Reduce Motion 自动休眠）及 `ACSignalArtwork`。
-- **三折 3D 手风琴折纸侧边栏与对抗审查清零**：保留零缝 `ACAccordionPaperUnfold` 三折侧边栏与真撕纸动效，并通过独立对抗审查修复 10 项细节（移除整列表背景复制、修正盲盒背面帧休眠、补齐 EPUB/浅色按钮对比度与无障碍隐藏）。
+Mac 和 iOS / iPadOS 版 **1.10.0**（TestFlight 已上传 **1.10.0 Build 1**；Mac 本机已安装最新极简抽纸与印刷物版）。
+- **零抖动选中、移除手指图标与抽纸动效**：彻底删除 `collage-hand-point.png` 与 `ACTornPaperBackground` 3D 抖动/倾角/横向位移；全端左右抽屉与浮层从三折纸切换为“从书页边槽抽出一张纸”动效（`ACPaperPullOutDrawer` + `ACSlotClipShape` 非对称裁切保影不切边）。
+- **设置面板重构与风格统一**：macOS 设置扩至 `640×480`（左侧栏 `168pt` 不截断），移除黑底 `SETTINGS` 框、`signal-wave` 杂图、`v1.10` 硬编码与原生 Aqua 弹窗；双端语言切换统一为 `中文 / EN / ES` 纸质分段条，iOS 去除假 `A` 图标与 68pt 眼球并修复暗黑选态对比度与返回热区。
+- **全端激进减字与印刷物时间戳**：`.cm-date-stamp` 与原生 `ACDateStamp` 告别粉色斜圆邮戳，统一为水平排版黑白活版印刷眉标（双细线 + 4px 玫红套准点）；全端激进裁撤 60+ 处双语冗余眉标、空态说教、快捷键底栏与重复按钮文案，保留 71 枚有效印刷与 4×4 关键帧素材。
 
 ## 下一步
 
-- 实际体验 Mac 版与真机暗黑/浅色下的新海报排版、沸腾线动画节奏及粗粝纸噪点，确认后可发 `1.10.0 Build 2` TestFlight。
+- 实际体验 Mac 版与真机的新抽纸动效、设置面板、印刷物时间戳与极简去字界面，确认是否有需要回调的少量提示文字后可发 `1.10.0 Build 2` TestFlight。
 
 ## 注意
 

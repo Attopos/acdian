@@ -569,15 +569,7 @@ struct ImagePane: View {
     let url: URL
     @State private var zoom: CGFloat = 1
     @State private var image: NSImage?
-    @State private var pixelSize: (Int, Int)?
     @State private var loadDone = false
-
-    private static func resolvePixelSize(_ img: NSImage) -> (Int, Int) {
-        if let cg = img.cgImage(forProposedRect:nil,context:nil,hints:nil) {
-            return (cg.width, cg.height)
-        }
-        return (Int(img.size.width.rounded()), Int(img.size.height.rounded()))
-    }
 
     var body: some View {
         ZStack {
@@ -613,18 +605,14 @@ struct ImagePane: View {
             } else if loadDone {
                 VStack(spacing:14) {
                     ACSignalArtwork(kind:.portal,height:96)
-                    ACKnockoutStamp(text:"PREVIEW UNAVAILABLE",accent:true,size:10)
-                    Text(model.localized("无法预览图片"))
+                    Text(model.language == .english ? "Cannot preview" : model.language == .spanish ? "Sin vista previa" : "无法预览")
                         .font(.editorial(15,weight:.bold))
                         .foregroundStyle(Color.ink)
-                    Text(model.localized("文件格式可能不受当前 macOS 支持。"))
-                        .font(ACFont.tech(11))
-                        .foregroundStyle(Color.ink.opacity(0.58))
                 }
                 .padding(28)
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
             } else {
-                ACPressSpinner(label:"LOADING")
+                ACPressSpinner()
                     .frame(maxWidth:.infinity,maxHeight:.infinity)
             }
         }
@@ -641,12 +629,10 @@ struct ImagePane: View {
         .task(id:url) {
             loadDone = false
             image = nil
-            pixelSize = nil
             zoom = 1
             let target = url
             let loaded = await Task.detached(priority:.userInitiated) { NSImage(contentsOf:target) }.value
             image = loaded
-            pixelSize = loaded.map(Self.resolvePixelSize)
             loadDone = true
         }
     }
@@ -692,22 +678,14 @@ struct ImagePane: View {
             Button {
                 withAnimation(ACPaperMotion.sheetTurn) { zoom = 1 }
             } label: {
-                Text("FIT")
-                    .font(ACFont.tech(10.5,weight:.bold))
-                    .tracking(0.9)
-                    .padding(.horizontal,6)
-                    .frame(height:22)
+                Image(systemName:"arrow.up.left.and.arrow.down.right")
+                    .font(.system(size:10.5,weight:.semibold))
+                    .frame(width:24,height:22)
                     .overlay(Rectangle().strokeBorder(Color.canvas.opacity(0.32),lineWidth:1))
                     .contentShape(Rectangle())
             }
             .help(model.localized("适应窗口"))
-
-            if let dims = pixelSize, dims.0 > 0, dims.1 > 0 {
-                Rectangle()
-                    .fill(Color.canvas.opacity(0.28))
-                    .frame(width:1,height:14)
-                ACKnockoutStamp(text:"\(dims.0)×\(dims.1)",accent:true,size:9.5)
-            }
+            .accessibilityLabel(model.localized("适应窗口"))
         }
         .foregroundStyle(Color.canvas)
         .buttonStyle(ACStampPressStyle(depth:1.5))

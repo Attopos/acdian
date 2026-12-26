@@ -453,3 +453,8 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - Dark Mode 放弃偏黄褐咖啡黑（会与冷调玫红打架）与死黑，改为微带 320° 李子暖调的深炭纸 `#151114`（浮层 `#1D171B`）搭配高亮孔版玫红 `#FF3B8A` 与生棉暖白墨 `#EFE9DC`（对比度 14.8:1），重调 `paper-dark.jpg` 粗粝噪点并全端同步 CSS、EPUB、Share Extension 与 LaunchBackground。
 - 由 Nano Banana 批量绘制 4 套 4 帧手绘沸腾线序列动画（跳跃人影、神秘之眼、翻页书、飞鸟方印，共 32 张双模式 PNG）及 4 幅双色丝网剪影（8 张），经共享联合边界框零抖动绿幕抠像并按双色分离成碳黑/暖白两套墨版，以 `ACSpriteLoopView`（5–6.5 FPS，离屏/静态/Reduce Motion 自动零唤醒）、`ACSignalArtwork` 与紧字距海报标题 `ACPosterTitle`（瞬态孔版错位套印回落，落稳后卸载残影层）全面植入 macOS、iOS 与 iPadOS。
+
+## 2026-12-26 抽纸动效、零抖动选态、设置重构、印刷物时间戳与激进减字
+
+- 侧边栏与浮层由 3D 折纸展开改为“从边槽抽出一张纸”（`ACPaperPullOutDrawer` + `ACSlotClipShape` 只在屏幕锚边裁切，完整保留撕纸毛边与投影，全程实时可交互）；彻底删除 `collage-hand-point.png` 及全部选中/悬停 3D 抖动、倾角与横向跳动。
+- 重构 macOS（`640×480`、左侧 `168pt`）与 iOS 设置面板：移除黑底标头、`signal-wave`/大眼球杂图、硬编码版本号与原生语言下拉框，双端统一为纸质分段条与高对比选态；WebView `.cm-date-stamp` 与原生 `ACDateStamp` 统一改为水平活版印刷眉标（删除废弃 5 枚邮戳 PNG），并按“能用图标或动画表达绝不用文字”的原则全端激进裁撤 60+ 处冗余双语文案、空态说教与快捷键底栏。

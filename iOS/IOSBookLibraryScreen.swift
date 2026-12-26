@@ -76,10 +76,6 @@ struct IOSBookLibraryScreen: View {
                                         .tracking(0.6)
                                         .foregroundStyle(ready ? ACPalette.onAccent : Color.ink.opacity(0.76))
                                     Spacer(minLength:0)
-                                    Text(ready ? "RELEASE" : "PULL")
-                                        .font(ACFont.tech(9,weight:.bold))
-                                        .tracking(1.1)
-                                        .foregroundStyle(ready ? ACPalette.onAccent.opacity(0.84) : Color.ink.opacity(0.42))
                                 }
                                 .padding(.horizontal,13)
                                 .padding(.vertical,10)
@@ -140,53 +136,34 @@ struct IOSBookLibraryScreen: View {
                                 VStack(spacing:18) {
                                     ACSpotIllustration(kind:.emptyLibrary,height:104)
                                     Button { importing = true } label: {
-                                        HStack(spacing:0) {
-                                            Text("+")
-                                                .font(ACFont.tech(14,weight:.bold))
-                                                .foregroundStyle(ACPalette.onAccent)
-                                                .padding(.leading,14)
-                                                .padding(.trailing,9)
-                                            ACPerforation(axis:.vertical,color:ACPalette.onAccent,opacity:0.48)
-                                                .padding(.vertical,6)
-                                            Text("IMPORT BOOK")
-                                                .font(ACFont.tech(11,weight:.bold))
-                                                .tracking(1.1)
-                                                .foregroundStyle(ACPalette.onAccent)
-                                                .padding(.horizontal,14)
-                                        }
-                                        .frame(height:40)
-                                        .background {
-                                            ZStack {
-                                                ACChamferedShape(chamfer:9).fill(ACPalette.accentFill)
-                                                ACWornInkOverlay(seed:0x58B2E411,opacity:0.10)
-                                                    .clipShape(ACChamferedShape(chamfer:9))
+                                        Image(systemName:"plus")
+                                            .font(.system(size:18,weight:.bold))
+                                            .foregroundStyle(ACPalette.onAccent)
+                                            .frame(width:48,height:42)
+                                            .background {
+                                                ZStack {
+                                                    ACChamferedShape(chamfer:9).fill(ACPalette.accentFill)
+                                                    ACWornInkOverlay(seed:0x58B2E411,opacity:0.10)
+                                                        .clipShape(ACChamferedShape(chamfer:9))
+                                                }
                                             }
-                                        }
-                                        .background {
-                                            ACChamferedShape(chamfer:9)
-                                                .fill(Color.ink)
-                                                .offset(x:3,y:3)
-                                        }
-                                        .contentShape(Rectangle())
+                                            .background {
+                                                ACChamferedShape(chamfer:9)
+                                                    .fill(Color.ink)
+                                                    .offset(x:3,y:3)
+                                            }
+                                            .contentShape(Rectangle())
                                     }
                                     .buttonStyle(ACStampPressStyle(depth:2,haptic:.rigid))
                                     .disabled(isImporting)
+                                    .accessibilityLabel(model.localized("导入电子书"))
                                 }
                                 .frame(maxWidth:.infinity)
                                 .padding(.top,44)
                             } else if filtered.isEmpty && !isImporting {
-                                VStack(spacing:12) {
-                                    ACSignalArtwork(kind:.stack,height:94)
-                                    HStack(spacing:6) {
-                                        ACCropMark(size:8,opacity:0.48)
-                                        Text("NO MATCHING VOLUMES")
-                                            .font(ACFont.tech(10,weight:.bold))
-                                            .tracking(1.1)
-                                            .foregroundStyle(Color.ink.opacity(0.52))
-                                    }
-                                }
-                                .frame(maxWidth:.infinity)
-                                .padding(.top,52)
+                                ACSignalArtwork(kind:.stack,height:94)
+                                    .frame(maxWidth:.infinity)
+                                    .padding(.top,52)
                             } else {
                                 LazyVStack(alignment:.leading,spacing:28) {
                                     ForEach(Array(rows.enumerated()),id:\.offset) { _, row in
@@ -723,13 +700,7 @@ private struct IOSBookImportingCover: View {
                             .fill(Color.canvas.opacity(0.6))
                             .frame(width:coverW,height:coverH)
                             .overlay {
-                                VStack(spacing:8) {
-                                    ACSpriteLoopView(kind:.pages,height:58,fps:6.0)
-                                    Text("IMPORTING")
-                                        .font(ACFont.tech(8.5,weight:.bold))
-                                        .tracking(1.0)
-                                        .foregroundStyle(Color.ink.opacity(pulse ? 0.72 : 0.36))
-                                }
+                                ACSpriteLoopView(kind:.pages,height:58,fps:6.0)
                             }
                             .overlay {
                                 ACWildChalkFrame(color:pulse ? Color.acPink : Color.ink.opacity(0.38),seed:0x7B2E19A4,lineWidth:1.2,overshoot:3)

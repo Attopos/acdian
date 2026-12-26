@@ -45,12 +45,10 @@ function paintDateStamp(text){
   const mon=STAMP_MONTHS[parsed.m-1]||'';
   const top=document.createElement('span');top.className='cm-date-stamp-top';
   const main=document.createElement('span');main.className='cm-date-stamp-main';
-  const foot=document.createElement('span');foot.className='cm-date-stamp-foot';
   top.textContent=String(parsed.y);
   main.textContent=parsed.d!=null?(mon+' '+String(parsed.d).padStart(2,'0')):mon;
-  foot.textContent='◆';
   dateStamp.classList.toggle('cm-stamp-ym',parsed.d==null);
-  dateStamp.replaceChildren(top,main,foot);
+  dateStamp.replaceChildren(top,main);
   dateStamp.hidden=false;
   titleBlock.classList.add('has-stamp');
 }

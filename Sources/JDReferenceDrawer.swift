@@ -160,16 +160,10 @@ struct JDReferenceDrawer: View {
         VStack(alignment:.leading,spacing:0) {
             VStack(alignment:.leading,spacing:0) {
                 HStack(alignment:.center,spacing:8) {
-                    VStack(alignment:.leading,spacing:2) {
-                        Text("REFERENCE")
-                            .font(ACFont.tech(11.5,weight:.bold))
-                            .tracking(1.5)
-                            .foregroundStyle(Color.canvas)
-                        Text(activeItem.map { model.localized($0.title) } ?? "JD")
-                            .font(.editorial(12,weight:.medium))
-                            .foregroundStyle(Color.canvas.opacity(0.74))
-                            .lineLimit(1)
-                    }
+                    Text(activeItem.map { model.localized($0.title) } ?? "JD")
+                        .font(.editorial(14,weight:.bold))
+                        .foregroundStyle(Color.canvas)
+                        .lineLimit(1)
                     Spacer(minLength:4)
                     if let item = activeItem, !model.isReadOnly(item.file.relativePath) {
                         Button {
@@ -336,16 +330,10 @@ struct JDReferenceDrawer: View {
         VStack(alignment:.leading,spacing:0) {
             VStack(alignment:.leading,spacing:0) {
                 HStack(alignment:.center,spacing:8) {
-                    VStack(alignment:.leading,spacing:2) {
-                        Text("REFERENCE")
-                            .font(ACFont.tech(11.5,weight:.bold))
-                            .tracking(1.5)
-                            .foregroundStyle(Color.canvas)
-                        Text(activeItem.map { model.localized($0.title) } ?? "JD")
-                            .font(.editorial(12,weight:.medium))
-                            .foregroundStyle(Color.canvas.opacity(0.74))
-                            .lineLimit(1)
-                    }
+                    Text(activeItem.map { model.localized($0.title) } ?? "JD")
+                        .font(.editorial(14,weight:.bold))
+                        .foregroundStyle(Color.canvas)
+                        .lineLimit(1)
                     Spacer(minLength:4)
                     if let item = activeItem, !model.isReadOnly(item.file.relativePath) {
                         Button {

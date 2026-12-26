@@ -223,12 +223,6 @@ struct BlindBoxCardView: View {
         VStack(alignment:.leading,spacing:0) {
             VStack(spacing:0) {
                 HStack(alignment:.center,spacing:8) {
-                    ACCropMark(size:8,color:Color.canvas,opacity:0.55)
-                    Text("BLIND BOX")
-                        .font(ACFont.tech(11,weight:.bold))
-                        .tracking(1.5)
-                        .foregroundStyle(Color.canvas)
-                        .fixedSize()
                     if let card {
                         let badge = card.tags.first ?? (card.moduleName.isEmpty ? "NOTE" : card.moduleName)
                         ACKnockoutStamp(text:badge.uppercased(),accent:true,size:9.5)
@@ -264,14 +258,8 @@ struct BlindBoxCardView: View {
             }
 
             if loading && card == nil {
-                VStack(spacing:14) {
-                    ACSpriteLoopView(kind:.eye,height:82,fps:6.0)
-                    Text("DRAWING SPECIMEN")
-                        .font(ACFont.tech(10,weight:.bold))
-                        .tracking(1.4)
-                        .foregroundStyle(Color.ink.opacity(0.62))
-                }
-                .frame(maxWidth:.infinity,maxHeight:.infinity)
+                ACSpriteLoopView(kind:.eye,height:82,fps:6.0)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
             } else if let card {
                 ScrollView(.vertical,showsIndicators:false) {
                     VStack(alignment:.leading,spacing:12) {
@@ -322,27 +310,22 @@ struct BlindBoxCardView: View {
                     Button {
                         shuffle(card:card,direction:1)
                     } label: {
-                        HStack(spacing:6) {
-                            ACHandIcon(kind:.swap,size:13.5,lineWidth:1.6,active:false,hovered:false,inverted:shuffleActive)
-                            Text(model.localized("换一张"))
-                                .font(ACFont.tech(11.5,weight:.bold))
-                                .tracking(0.5)
-                        }
-                        .foregroundStyle(shuffleActive ? Color.canvas : Color.ink)
-                        .padding(.horizontal,13)
-                        .padding(.vertical,8)
-                        .background(shuffleActive ? Color.ink : Color.canvas)
-                        .overlay(
-                            Rectangle()
-                                .strokeBorder(Color.ink,lineWidth:1.5)
-                        )
-                        .animation(ACMotion.gentle,value:shuffleActive)
-                        .contentShape(Rectangle())
+                        ACHandIcon(kind:.swap,size:15,lineWidth:1.6,active:false,hovered:false,inverted:shuffleActive)
+                            .frame(width:34,height:32)
+                            .background(shuffleActive ? Color.ink : Color.canvas)
+                            .overlay(
+                                Rectangle()
+                                    .strokeBorder(Color.ink,lineWidth:1.5)
+                            )
+                            .animation(ACMotion.gentle,value:shuffleActive)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(ACStampPressStyle(depth:1.8))
                     .disabled(!canShuffle)
                     .opacity(card.totalCandidates > 1 ? 1 : 0.38)
                     .onHover { shuffleHovering = $0 }
+                    .help(model.localized("换一张"))
+                    .accessibilityLabel(model.localized("换一张"))
 
                     Spacer()
 
@@ -351,44 +334,37 @@ struct BlindBoxCardView: View {
                         onClose()
                         onOpen(target)
                     } label: {
-                        HStack(spacing:6) {
-                            Text(model.localized("打开这篇"))
-                                .font(ACFont.tech(11.5,weight:.bold))
-                                .tracking(0.6)
-                            Text("↗")
-                                .font(ACFont.tech(11.5,weight:.bold))
-                        }
-                        .foregroundStyle(ACPalette.onAccent)
-                        .padding(.horizontal,16)
-                        .padding(.vertical,8.5)
-                        .background {
-                            ZStack {
-                                ACChamferedShape(chamfer:8).fill(ACPalette.accentFill)
-                                ACWornInkOverlay(seed:0x71E4B029,opacity:0.12)
-                                    .clipShape(ACChamferedShape(chamfer:8))
+                        Image(systemName:"arrow.up.right")
+                            .font(.system(size:12.5,weight:.bold))
+                            .foregroundStyle(ACPalette.onAccent)
+                            .frame(width:38,height:32)
+                            .background {
+                                ZStack {
+                                    ACChamferedShape(chamfer:8).fill(ACPalette.accentFill)
+                                    ACWornInkOverlay(seed:0x71E4B029,opacity:0.12)
+                                        .clipShape(ACChamferedShape(chamfer:8))
+                                }
                             }
-                        }
-                        .background {
-                            ACChamferedShape(chamfer:8)
-                                .fill(Color.ink)
-                                .offset(x:openHovering ? 3.5 : 2,y:openHovering ? 3.5 : 2)
-                        }
-                        .offset(x:openHovering ? -1.5 : 0,y:openHovering ? -1.5 : 0)
-                        .animation(ACMotion.gentle,value:openHovering)
-                        .contentShape(Rectangle())
+                            .background {
+                                ACChamferedShape(chamfer:8)
+                                    .fill(Color.ink)
+                                    .offset(x:openHovering ? 3.5 : 2,y:openHovering ? 3.5 : 2)
+                            }
+                            .offset(x:openHovering ? -1.5 : 0,y:openHovering ? -1.5 : 0)
+                            .animation(ACMotion.gentle,value:openHovering)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(ACStampPressStyle(depth:1.8))
                     .onHover { openHovering = $0 }
+                    .help(model.localized("打开这篇"))
+                    .accessibilityLabel(model.localized("打开这篇"))
                 }
                 .padding(.horizontal,16)
                 .padding(.vertical,12)
             } else {
-                VStack(spacing:14) {
-                    ACSpotIllustration(kind:.blindBox,height:112)
-                    ACKnockoutStamp(text:"EMPTY STACK",accent:false,size:9.5)
-                }
-                .frame(maxWidth:.infinity,maxHeight:.infinity)
-                .padding(.vertical,32)
+                ACSpotIllustration(kind:.blindBox,height:112)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                    .padding(.vertical,32)
             }
         }
         .background(PaperSurface())
@@ -424,7 +400,7 @@ struct BlindBoxCardView: View {
                 }
                 .overlay(alignment:.topTrailing) {
                     if dragReady && !isFlipping {
-                        ACKnockoutStamp(text:"DEAL NEXT ⇄",accent:true,size:9.5)
+                        ACKnockoutStamp(text:"⇄",accent:true,size:9.5)
                             .padding(.top,56)
                             .padding(.trailing,14)
                             .transition(.scale(scale:0.9).combined(with:.opacity))
@@ -481,12 +457,6 @@ struct BlindBoxCardView: View {
         VStack(alignment:.leading,spacing:0) {
             VStack(spacing:0) {
                 HStack(alignment:.center,spacing:8) {
-                    ACCropMark(size:8,color:Color.canvas,opacity:0.55)
-                    Text("BLIND BOX")
-                        .font(ACFont.tech(11,weight:.bold))
-                        .tracking(1.5)
-                        .foregroundStyle(Color.canvas)
-                        .fixedSize()
                     if let card {
                         let badge = card.tags.first ?? (card.moduleName.isEmpty ? "NOTE" : card.moduleName)
                         ACKnockoutStamp(text:badge.uppercased(),accent:true,size:9.5)
@@ -521,14 +491,8 @@ struct BlindBoxCardView: View {
             }
 
             if loading && card == nil {
-                VStack(spacing:14) {
-                    ACSpriteLoopView(kind:.eye,height:82,fps:6.0)
-                    Text("DRAWING SPECIMEN")
-                        .font(ACFont.tech(10,weight:.bold))
-                        .tracking(1.4)
-                        .foregroundStyle(Color.ink.opacity(0.62))
-                }
-                .frame(maxWidth:.infinity,maxHeight:.infinity)
+                ACSpriteLoopView(kind:.eye,height:82,fps:6.0)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
             } else if let card {
                 if card.tags.count > 1 {
                     Text(card.tags.dropFirst().joined(separator:" · "))
@@ -549,22 +513,17 @@ struct BlindBoxCardView: View {
                     Button {
                         shuffle(card:card,direction:1)
                     } label: {
-                        HStack(spacing:6) {
-                            ACHandIcon(kind:.swap,size:13.5,lineWidth:1.6)
-                            Text(model.localized("换一张"))
-                                .font(ACFont.tech(11.5,weight:.bold))
-                                .tracking(0.5)
-                        }
-                        .foregroundStyle(Color.ink)
-                        .padding(.horizontal,14)
-                        .padding(.vertical,9)
-                        .background(Color.canvas)
-                        .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
-                        .contentShape(Rectangle())
+                        ACHandIcon(kind:.swap,size:15,lineWidth:1.6)
+                            .frame(width:38,height:34)
+                            .background(Color.canvas)
+                            .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(ACStampPressStyle(depth:1.8))
                     .disabled(!canShuffle)
                     .opacity(card.totalCandidates > 1 ? 1 : 0.38)
+                    .help(model.localized("换一张"))
+                    .accessibilityLabel(model.localized("换一张"))
 
                     Spacer()
 
@@ -573,41 +532,34 @@ struct BlindBoxCardView: View {
                         onClose()
                         onOpen(target)
                     } label: {
-                        HStack(spacing:6) {
-                            Text(model.localized("打开这篇"))
-                                .font(ACFont.tech(11.5,weight:.bold))
-                                .tracking(0.6)
-                            Text("↗")
-                                .font(ACFont.tech(11.5,weight:.bold))
-                        }
-                        .foregroundStyle(ACPalette.onAccent)
-                        .padding(.horizontal,16)
-                        .padding(.vertical,9.5)
-                        .background {
-                            ZStack {
-                                ACChamferedShape(chamfer:8).fill(ACPalette.accentFill)
-                                ACWornInkOverlay(seed:0x71E4B029,opacity:0.12)
-                                    .clipShape(ACChamferedShape(chamfer:8))
+                        Image(systemName:"arrow.up.right")
+                            .font(.system(size:13,weight:.bold))
+                            .foregroundStyle(ACPalette.onAccent)
+                            .frame(width:42,height:34)
+                            .background {
+                                ZStack {
+                                    ACChamferedShape(chamfer:8).fill(ACPalette.accentFill)
+                                    ACWornInkOverlay(seed:0x71E4B029,opacity:0.12)
+                                        .clipShape(ACChamferedShape(chamfer:8))
+                                }
                             }
-                        }
-                        .background {
-                            ACChamferedShape(chamfer:8)
-                                .fill(Color.ink)
-                                .offset(x:2.5,y:2.5)
-                        }
-                        .contentShape(Rectangle())
+                            .background {
+                                ACChamferedShape(chamfer:8)
+                                    .fill(Color.ink)
+                                    .offset(x:2.5,y:2.5)
+                            }
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(ACStampPressStyle(depth:1.8))
+                    .help(model.localized("打开这篇"))
+                    .accessibilityLabel(model.localized("打开这篇"))
                 }
                 .padding(.horizontal,16)
                 .padding(.vertical,13)
             } else {
-                VStack(spacing:14) {
-                    ACSpotIllustration(kind:.blindBox,height:112)
-                    ACKnockoutStamp(text:"EMPTY STACK",accent:false,size:9.5)
-                }
-                .frame(maxWidth:.infinity,maxHeight:.infinity)
-                .padding(.vertical,36)
+                ACSpotIllustration(kind:.blindBox,height:112)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                    .padding(.vertical,36)
             }
         }
         .background(PaperSurface())

@@ -107,7 +107,7 @@ private struct MarkdownPrimaryPane: View {
                             Spacer()
                             ForEach(refs) { item in
                                 Button {
-                                    withAnimation(ACPaperMotion.flapUnfold) {
+                                    withAnimation(ACPaperMotion.sheetPull) {
                                         refDrawerKey = item.key
                                         showRefDrawer = true
                                     }
@@ -128,7 +128,7 @@ private struct MarkdownPrimaryPane: View {
                                 Button {
                                     if RefDocItem.createJD(for:sel,root:root) {
                                         model.refresh()
-                                        withAnimation(ACPaperMotion.flapUnfold) {
+                                        withAnimation(ACPaperMotion.sheetPull) {
                                             refDrawerKey = "JD"
                                             showRefDrawer = true
                                         }
@@ -162,41 +162,41 @@ private struct MarkdownPrimaryPane: View {
 
             if caps.contains(.referenceDrawer), showRefDrawer, !refs.isEmpty {
                 JDReferenceDrawer(items: refs, selectedKey: $refDrawerKey, close: {
-                    withAnimation(ACPaperMotion.flapUnfold) { showRefDrawer = false }
+                    withAnimation(ACPaperMotion.sheetPull) { showRefDrawer = false }
                 }) { target in
                     model.open(target)
                 }
                 .frame(width: 350)
                 .transition(.asymmetric(
                     insertion: .modifier(
-                        active: ACPaperGatefoldModifier(progress: 0, edge: .trailing),
-                        identity: ACPaperGatefoldModifier(progress: 1, edge: .trailing)
+                        active: ACPaperGatefoldModifier(progress: 0, edge: .trailing, slideWidth: 350),
+                        identity: ACPaperGatefoldModifier(progress: 1, edge: .trailing, slideWidth: 350)
                     ),
                     removal: .modifier(
-                        active: ACPaperGatefoldModifier(progress: 0, edge: .trailing),
-                        identity: ACPaperGatefoldModifier(progress: 1, edge: .trailing)
+                        active: ACPaperGatefoldModifier(progress: 0, edge: .trailing, slideWidth: 350),
+                        identity: ACPaperGatefoldModifier(progress: 1, edge: .trailing, slideWidth: 350)
                     )
                 ))
             }
             if caps.contains(.backlinks), model.showBacklinks, let pagePath = model.currentPagePath {
                 BacklinksDrawer(path: pagePath) {
-                    withAnimation(ACPaperMotion.flapUnfold) { model.showBacklinks = false }
+                    withAnimation(ACPaperMotion.sheetPull) { model.showBacklinks = false }
                 }
                 .frame(width: 310)
                 .transition(.asymmetric(
                     insertion: .modifier(
-                        active: ACPaperGatefoldModifier(progress: 0, edge: .trailing),
-                        identity: ACPaperGatefoldModifier(progress: 1, edge: .trailing)
+                        active: ACPaperGatefoldModifier(progress: 0, edge: .trailing, slideWidth: 310),
+                        identity: ACPaperGatefoldModifier(progress: 1, edge: .trailing, slideWidth: 310)
                     ),
                     removal: .modifier(
-                        active: ACPaperGatefoldModifier(progress: 0, edge: .trailing),
-                        identity: ACPaperGatefoldModifier(progress: 1, edge: .trailing)
+                        active: ACPaperGatefoldModifier(progress: 0, edge: .trailing, slideWidth: 310),
+                        identity: ACPaperGatefoldModifier(progress: 1, edge: .trailing, slideWidth: 310)
                     )
                 ))
             }
         }
-        .animation(ACPaperMotion.flapUnfold, value: showRefDrawer)
-        .animation(ACPaperMotion.flapUnfold, value: model.showBacklinks)
+        .animation(ACPaperMotion.sheetPull, value: showRefDrawer)
+        .animation(ACPaperMotion.sheetPull, value: model.showBacklinks)
         .onChange(of: model.selected?.id) { _, _ in
             if showRefDrawer {
                 let hasRefs = model.selected.map {

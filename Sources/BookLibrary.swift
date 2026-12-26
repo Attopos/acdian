@@ -1670,31 +1670,22 @@ struct BookLibraryNavButton: View {
             if active { model.goHome() }
             else { model.openBookLibrary() }
         } label: {
-            HStack(spacing:6) {
-                ACHandIcon(kind:.library,size:15.5,active:active,hovered:hovering)
-                Text(model.localized("书库"))
-                    .font(.editorial(13.5,weight:active ? .bold : .medium))
-                    .foregroundStyle(active || hovering ? Color.ink : Color.ink.opacity(0.72))
-                    .lineLimit(1)
-                    .fixedSize()
-            }
-            .fixedSize()
-            .padding(.horizontal,10)
-            .padding(.bottom,4)
-            .frame(height:ChromeTab.height)
-            .overlay(alignment:.bottom) {
-                if active {
-                    ACBrushUnderlineView(height:6.5,animatedDraw:true,seed:0x4E81B93D)
-                        .padding(.horizontal,6)
-                        .padding(.bottom,1)
-                } else if hovering {
-                    ACBrushUnderlineView(height:5.5,animatedDraw:false,seed:0x4E81B93D)
-                        .padding(.horizontal,6)
-                        .padding(.bottom,1)
-                        .opacity(0.62)
+            ACHandIcon(kind:.library,size:15.5,active:active,hovered:hovering)
+                .padding(.bottom,4)
+                .frame(width:32,height:ChromeTab.height)
+                .overlay(alignment:.bottom) {
+                    if active {
+                        ACBrushUnderlineView(height:6.5,animatedDraw:true,seed:0x4E81B93D)
+                            .padding(.horizontal,4)
+                            .padding(.bottom,1)
+                    } else if hovering {
+                        ACBrushUnderlineView(height:5.5,animatedDraw:false,seed:0x4E81B93D)
+                            .padding(.horizontal,4)
+                            .padding(.bottom,1)
+                            .opacity(0.62)
+                    }
                 }
-            }
-            .contentShape(Rectangle())
+                .contentShape(Rectangle())
         }
         .buttonStyle(ACStampPressStyle(depth:1.2))
         .onHover { hovering = $0 }
@@ -1735,18 +1726,12 @@ struct BookLibraryPage: View {
 
                     if let root {
                         if filteredBooks.isEmpty && !books.isEmpty {
-                            VStack(spacing:14) {
-                                ACSignalArtwork(kind:.stack,height:100)
-                                ACKnockoutStamp(text:"NO MATCH",accent:false,size:9.5)
-                                Text(model.localized("没有匹配的书籍"))
-                                    .font(.editorial(14,weight:.medium))
-                                    .foregroundStyle(Color.ink.opacity(0.68))
-                            }
-                            .frame(maxWidth:.infinity)
-                            .padding(.vertical,56)
-                            .background(Color.canvas)
-                            .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
-                            .padding(.vertical,32)
+                            ACSignalArtwork(kind:.stack,height:100)
+                                .frame(maxWidth:.infinity)
+                                .padding(.vertical,56)
+                                .background(Color.canvas)
+                                .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
+                                .padding(.vertical,32)
                         } else {
                             let rows = shelfRows(from:filteredBooks,perRow:perRow)
                             let needExtraAddRow = searchText.isEmpty && !rows.isEmpty && (rows.last?.count ?? 0) >= perRow
@@ -1790,12 +1775,11 @@ struct BookLibraryPage: View {
                     Rectangle()
                         .strokeBorder(Color.acPink,style:StrokeStyle(lineWidth:2,dash:[8,6]))
                         .padding(16)
-                    VStack(spacing:14) {
+                    VStack(spacing:12) {
                         ACSpriteLoopView(kind:.pages,height:96,fps:6.0)
-                        ACKnockoutStamp(text:"DROP EPUB / PDF",accent:true,size:10.5)
-                        Text(model.localized("放一本书"))
-                            .font(.editorial(13,weight:.medium))
-                            .foregroundStyle(Color.ink.opacity(0.68))
+                        Image(systemName:"plus")
+                            .font(.system(size:18,weight:.bold))
+                            .foregroundStyle(Color.acPink)
                     }
                     .padding(.horizontal,36)
                     .padding(.vertical,28)
@@ -1896,40 +1880,30 @@ private struct AddBookTicketButton: View {
 
     var body: some View {
         Button(action:action) {
-            HStack(spacing:0) {
-                Text("+")
-                    .font(ACFont.tech(13,weight:.bold))
-                    .foregroundStyle(ACPalette.onAccent)
-                    .padding(.leading,14)
-                    .padding(.trailing,8)
-                ACPerforation(axis:.vertical,color:ACPalette.onAccent,opacity:0.45)
-                    .padding(.vertical,5)
-                Text("ADD BOOK")
-                    .font(ACFont.tech(11,weight:.bold))
-                    .tracking(1.1)
-                    .foregroundStyle(ACPalette.onAccent)
-                    .padding(.horizontal,12)
-            }
-            .frame(height:36)
-            .background {
-                ZStack {
-                    ACChamferedShape(chamfer:9).fill(ACPalette.accentFill)
-                    ACWornInkOverlay(seed:0x58B2E411,opacity:0.13)
-                        .clipShape(ACChamferedShape(chamfer:9))
+            Image(systemName:"plus")
+                .font(.system(size:14,weight:.bold))
+                .foregroundStyle(ACPalette.onAccent)
+                .frame(width:36,height:36)
+                .background {
+                    ZStack {
+                        ACChamferedShape(chamfer:8).fill(ACPalette.accentFill)
+                        ACWornInkOverlay(seed:0x58B2E411,opacity:0.13)
+                            .clipShape(ACChamferedShape(chamfer:8))
+                    }
                 }
-            }
-            .background {
-                ACChamferedShape(chamfer:9)
-                    .fill(Color.ink)
-                    .offset(x:hovered ? 4 : 2.5,y:hovered ? 4 : 2.5)
-            }
-            .offset(x:hovered ? -1.5 : 0,y:hovered ? -1.5 : 0)
-            .animation(ACMotion.gentle,value:hovered)
-            .contentShape(Rectangle())
+                .background {
+                    ACChamferedShape(chamfer:8)
+                        .fill(Color.ink)
+                        .offset(x:hovered ? 3.5 : 2.5,y:hovered ? 3.5 : 2.5)
+                }
+                .offset(x:hovered ? -1.5 : 0,y:hovered ? -1.5 : 0)
+                .animation(ACMotion.gentle,value:hovered)
+                .contentShape(Rectangle())
         }
         .buttonStyle(ACStampPressStyle(depth:2))
         .onHover { hovered = $0 }
         .help(helpText)
+        .accessibilityLabel(helpText)
     }
 }
 
@@ -2122,6 +2096,7 @@ private struct BookPageBlockEdge: View {
 
 private struct AddBookSlot: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.colorScheme) private var colorScheme
     let accent: Color
     let action: () -> Void
     @State private var hovering = false
@@ -2141,21 +2116,18 @@ private struct AddBookSlot: View {
                     BookSpineGroove(width:8)
                         .opacity(hovering ? 0.55 : 0.35)
                     VStack(spacing:10) {
-                        if hovering {
-                            ACKnockoutStamp(text:"++",accent:true,size:14)
-                        } else {
-                            ACSpriteLoopView(kind:.pages,height:82,fps:4.5)
-                                .padding(.horizontal,8)
-                        }
-                        VStack(spacing:3) {
-                            Text("ADD VOLUME")
-                                .font(ACFont.tech(9.5,weight:.bold))
-                                .tracking(1.1)
-                                .foregroundStyle(hovering ? Color.canvas : Color.ink.opacity(0.62))
-                            Text(model.localized("放一本书"))
-                                .font(.editorial(11.5,weight:.medium))
-                                .foregroundStyle(hovering ? Color.canvas.opacity(0.72) : Color.ink.opacity(0.42))
-                        }
+                        ACSpriteLoopView(
+                            kind:.pages,
+                            height:82,
+                            fps:4.8,
+                            paused:!hovering,
+                            onDarkSurface:hovering ? (colorScheme != .dark) : nil
+                        )
+                        .padding(.horizontal,8)
+                        Image(systemName:"plus")
+                            .font(.system(size:15,weight:.bold))
+                            .foregroundStyle(Color.acPink)
+                            .opacity(hovering ? 1 : 0)
                     }
                     .frame(maxWidth:.infinity,maxHeight:.infinity)
                 }
@@ -2175,6 +2147,8 @@ private struct AddBookSlot: View {
         }
         .buttonStyle(ACStampPressStyle(depth:1.5))
         .onHover { hovering = $0 }
+        .help(model.localized("放一本书"))
+        .accessibilityLabel(model.localized("放一本书"))
     }
 }
 
@@ -2231,7 +2205,10 @@ private struct BookShelfCaption: View {
                             .truncationMode(.tail)
                     }
                     if pct > 0 {
-                        ACKnockoutStamp(text:"\(pct)%",accent:false,size:8.5)
+                        Text("\(pct)%")
+                            .font(ACFont.tech(9.5,weight:.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.ink.opacity(0.48))
                             .fixedSize()
                     }
                 }

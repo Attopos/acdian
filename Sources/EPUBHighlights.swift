@@ -484,9 +484,8 @@ struct EPUBHighlightRow: View {
 
     private static func formatDate(_ date: Date, localeID: String) -> String {
         let f = DateFormatter()
-        f.locale = Locale(identifier:localeID)
-        f.dateStyle = .full
-        f.timeStyle = .none
+        f.locale = Locale(identifier:"en_US_POSIX")
+        f.dateFormat = "yyyy·MM·dd"
         return f.string(from:date)
     }
 
