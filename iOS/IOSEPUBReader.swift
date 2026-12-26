@@ -1877,7 +1877,7 @@ struct IOSEPUBReaderScreen: View {
                     ACBrushCheckView(size:36,animated:true)
                         .id(copyCheckID)
                         .padding(10)
-                        .background(Circle().fill(Color.canvas.opacity(0.88)))
+                        .background { ACSoftPaperMist(spread:16,centerOpacity:0.72) }
                         .environment(\.colorScheme,currentPalette.dark ? .dark : .light)
                         .allowsHitTesting(false)
                         .transition(.opacity)
@@ -2311,7 +2311,9 @@ struct IOSEPUBReaderScreen: View {
             }
         }
         .padding(.horizontal,6)
-        .background(readerColor(hex:currentPalette.bg).opacity(0.94))
+        .background {
+            ACSoftPaperMist(tint:readerColor(hex:currentPalette.bg),spread:18,centerOpacity:0.86)
+        }
         .overlay(alignment:.bottom) {
             ACBrushUnderlineView(height:4,animatedDraw:false,seed:0x6A41E92D)
                 .padding(.horizontal,6)

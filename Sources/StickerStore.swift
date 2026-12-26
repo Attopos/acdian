@@ -1633,7 +1633,7 @@ private struct StickerTrayItem: View {
                 if stamping {
                     ACBrushCheckView(size:28,animated:true)
                         .padding(8)
-                        .background(Circle().fill(Color.canvas.opacity(0.88)))
+                        .background { ACSoftPaperMist(spread:16,centerOpacity:0.72) }
                         .transition(.scale(scale:1.25).combined(with:.opacity))
                 }
             }

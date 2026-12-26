@@ -4,13 +4,13 @@
 
 ## 现在
 
-Mac 和 iOS / iPadOS 版 **1.10.1**（已完成全端「无框活纸动效」系统重构，Mac 已重新构建安装，iOS / iPadOS 全量编译与 74/74 JS 测试通过）。
-- **无框活纸反馈体系**：macOS、iOS/iPadOS、分享扩展与 WebView 全面拆除外框、硬投影与冗余状态文案，将 Toast、剪贴板嗅探条、下拉搜索、拖放区、开书/图片/附件/分屏加载、复制反馈、返回定位与 Share Extension 回执替换为直接印于纸面（辅以无边框极淡纸色光晕保证可读性）的 Nano Banana 沸腾线动画与干刷勾/下划线；仅真实错误保留无框玫红左竖线提示。
-- **端侧异步剪藏 + 顶部 TL;DR 管线**：`ShareClipPipeline.swift` + `AIScenario.shareTLDR`（180–260 字「动因→过程→结果」因果摘要、自动轻量模型与 DeepSeek→Gemini 回退）配合 App Group + 后台 `URLSession` 实现 Mac 休眠可用的微信后台接力，全端支持首页 `⌘V` 盲贴、切窗嗅探、`⇧⌘V` 浮层、拖放与 `acdian://clip`。
+Mac 和 iOS / iPadOS 版 **1.10.1**（已完成全端「无框活纸动效」与纸面无缝融合优化，Mac 已安装最新构建，iOS / iPadOS 全量编译通过）。
+- **无框活纸反馈与纸面融合**：重制 `anim-birds` 4 帧序列去除厚重玫红实心方块（保留手绘炭黑旋涡群鸟 + 一只玫红领头鸟与旋涡心点缀）；全端沸腾线动画、丝网插画与干刷笔触在浅色模式下以 `.multiply` 正片叠底吃进棉纸纤维，纯动画 Toast 零底块直落纸面，带文字浮层改为无边缘渐隐椭圆薄雾 `ACSoftPaperMist`（彻底消除矩形/圆形底块割裂）。
+- **端侧异步剪藏 + 顶部 TL;DR 管线**：`ShareClipPipeline.swift` + `AIScenario.shareTLDR`（180–260 字因果过程摘要、轻量快模型自动路由与 DeepSeek→Gemini 回退）配合 App Group + 后台 `URLSession` 支持 Mac 休眠可用的微信后台接力，全端支持首页 `⌘V` 盲贴、切窗嗅探、`⇧⌘V` 浮层、拖放与 `acdian://clip`。
 
 ## 下一步
 
-- 体验新无框活纸反馈与剪藏链路，如确认满意可按需发 TestFlight `1.10.1 Build 2` 到 iPhone 实测。
+- 体验 Mac 端最新无缝纸面动效与剪藏链路，满意后可按需发 TestFlight `1.10.1 Build 2` 到 iPhone 实测。
 
 ## 注意
 

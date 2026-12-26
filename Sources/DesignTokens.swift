@@ -315,6 +315,7 @@ struct ACBrushUnderlineView: View {
             #endif
         }
         .frame(height: height)
+        .blendMode(dark ? .normal : .multiply)
         .mask(alignment: .leading) {
             GeometryReader { geo in
                 Rectangle()
@@ -1215,6 +1216,7 @@ struct ACBrushCheckView: View {
             #endif
         }
         .frame(width: size, height: size)
+        .blendMode(dark ? .normal : .multiply)
         .scaleEffect(!animated || shown ? 1 : 0.45)
         .opacity(!animated || shown ? 1 : 0)
         .onAppear {
@@ -1249,6 +1251,38 @@ struct ACPressSpinner: View {
     }
 }
 
+struct ACSoftPaperMist: View {
+    var tint: Color = .canvas
+    var spread: CGFloat = 20
+    var centerOpacity: Double = 0.78
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = max(1, geo.size.width + spread * 2)
+            let h = max(1, geo.size.height + spread * 2)
+            let base: CGFloat = 100
+            Circle()
+                .fill(
+                    RadialGradient(
+                        stops: [
+                            .init(color: tint.opacity(centerOpacity), location: 0.0),
+                            .init(color: tint.opacity(centerOpacity * 0.62), location: 0.42),
+                            .init(color: tint.opacity(centerOpacity * 0.20), location: 0.72),
+                            .init(color: .clear, location: 1.0)
+                        ],
+                        center: .center,
+                        startRadius: 0,
+                        endRadius: base * 0.5
+                    )
+                )
+                .frame(width: base, height: base)
+                .scaleEffect(x: w / base, y: h / base)
+                .position(x: geo.size.width * 0.5, y: geo.size.height * 0.5)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
 enum ACFeedbackVisual: Equatable {
     case birdsCheck
     case eyeLoop
@@ -1266,12 +1300,12 @@ struct ACDispatchToastView: View {
             switch visual {
             case .birdsCheck:
                 ZStack(alignment: .bottomTrailing) {
-                    ACSpriteLoopView(kind: .birds, height: 50, fps: 6.5, echoOnHover: false)
-                    ACBrushCheckView(size: 18, animated: true)
-                        .offset(x: 4, y: 2)
+                    ACSpriteLoopView(kind: .birds, height: 56, fps: 6.5, echoOnHover: false)
+                    ACBrushCheckView(size: 16, animated: true)
+                        .offset(x: 2, y: 2)
                 }
             case .eyeLoop:
-                ACSpriteLoopView(kind: .eye, height: 48, fps: 6.0, echoOnHover: false)
+                ACSpriteLoopView(kind: .eye, height: 50, fps: 6.0, echoOnHover: false)
                     .scaleEffect(eyePulse ? 1.04 : 0.96)
                     .opacity(eyePulse ? 1.0 : 0.84)
                     .onAppear {
@@ -1280,12 +1314,12 @@ struct ACDispatchToastView: View {
                         }
                     }
             case .birdsCount(let n):
-                HStack(alignment: .bottom, spacing: 4) {
-                    ACSpriteLoopView(kind: .birds, height: 48, fps: 6.5, echoOnHover: false)
+                HStack(alignment: .bottom, spacing: 2) {
+                    ACSpriteLoopView(kind: .birds, height: 54, fps: 6.5, echoOnHover: false)
                     Text("+\(n)")
                         .font(ACFont.tech(12, weight: .bold))
                         .foregroundStyle(Color.acPink)
-                        .padding(.bottom, 4)
+                        .padding(.bottom, 5)
                 }
             case .pagesFile(let name):
                 HStack(alignment: .center, spacing: 6) {
@@ -1297,6 +1331,9 @@ struct ACDispatchToastView: View {
                         .truncationMode(.middle)
                         .frame(maxWidth: 200, alignment: .leading)
                 }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background { ACSoftPaperMist(spread: 22, centerOpacity: 0.78) }
             case .error(let message):
                 HStack(alignment: .center, spacing: 8) {
                     Rectangle()
@@ -1311,12 +1348,11 @@ struct ACDispatchToastView: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 280, alignment: .trailing)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background { ACSoftPaperMist(spread: 22, centerOpacity: 0.84) }
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(Color.canvas.opacity(0.92))
-        .shadow(color: Color.canvas.opacity(0.85), radius: 10, x: 0, y: 0)
     }
 }
 
@@ -1370,10 +1406,9 @@ struct ACClipboardClipBanner: View {
                 ACBrushUnderlineView(height: 5, animatedDraw: true)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(Color.canvas.opacity(0.94))
-        .shadow(color: Color.canvas.opacity(0.85), radius: 10, x: 0, y: 0)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background { ACSoftPaperMist(spread: 22, centerOpacity: 0.80) }
     }
 }
 
@@ -1578,6 +1613,7 @@ struct ACSpriteLoopView: View {
                 .interpolation(.high)
                 .scaledToFit()
                 .frame(height: height)
+                .blendMode(dark ? .normal : .multiply)
         }
         #else
         if let img = ACPrintAssets.animFrame(kind, index: index, dark: dark) {
@@ -1586,6 +1622,7 @@ struct ACSpriteLoopView: View {
                 .interpolation(.high)
                 .scaledToFit()
                 .frame(height: height)
+                .blendMode(dark ? .normal : .multiply)
         }
         #endif
     }
@@ -1646,6 +1683,7 @@ struct ACSignalArtwork: View {
                 .interpolation(.high)
                 .scaledToFit()
                 .frame(height: height)
+                .blendMode(dark ? .normal : .multiply)
         }
         #else
         if let img = ACPrintAssets.signalImage(kind, dark: dark) {
@@ -1654,6 +1692,7 @@ struct ACSignalArtwork: View {
                 .interpolation(.high)
                 .scaledToFit()
                 .frame(height: height)
+                .blendMode(dark ? .normal : .multiply)
         }
         #endif
     }

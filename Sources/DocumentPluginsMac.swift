@@ -127,7 +127,7 @@ private struct MarkdownPrimaryPane: View {
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(Color.canvas.opacity(0.90))
+                        .background { ACSoftPaperMist(spread: 18, centerOpacity: 0.76) }
                         .padding(.top, 10)
                         .modifier(CommentAwareTrailingPadding(chrome: model.chrome))
                     }

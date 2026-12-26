@@ -446,7 +446,7 @@ struct EditorWorkspace: View {
             .padding(.horizontal,8)
             .padding(.top,4)
             .padding(.bottom,6)
-            .background(Color.canvas.opacity(0.92))
+            .background { ACSoftPaperMist(spread:18,centerOpacity:0.78) }
             .overlay(alignment:.bottom) {
                 ACBrushUnderlineView(height:5,animatedDraw:false,seed:0x4C91E3A7)
             }
@@ -1398,7 +1398,7 @@ private struct ImageMenuOverlay: View {
                 ACBrushCheckView(size:36,animated:true)
                     .id(copyCheckID)
                     .padding(10)
-                    .background(Circle().fill(Color.canvas.opacity(0.88)))
+                    .background { ACSoftPaperMist(spread:16,centerOpacity:0.72) }
                     .allowsHitTesting(false)
                     .transition(.opacity)
             }

@@ -2401,7 +2401,13 @@ struct EPUBBookmarkRibbonScrubber: View {
                         .padding(.horizontal,8)
                         .padding(.top,3)
                         .padding(.bottom,6)
-                        .background((isDark ? ACPalette.pureCarbon : ACPalette.rawCotton).opacity(0.94))
+                        .background {
+                            ACSoftPaperMist(
+                                tint:isDark ? ACPalette.pureCarbon : ACPalette.rawCotton,
+                                spread:16,
+                                centerOpacity:0.86
+                            )
+                        }
                         .overlay(alignment:.bottom) {
                             ACBrushUnderlineView(height:4)
                         }
