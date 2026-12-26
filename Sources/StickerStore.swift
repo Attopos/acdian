@@ -1400,12 +1400,12 @@ struct StickerLibraryOverlay: View {
                             .font(.editorial(19,weight:.bold))
                             .foregroundStyle(Color.canvas)
                         if let pageTarget {
-                            Text("// \(AppModel.editableName(pageTarget))")
+                            Text("· \(AppModel.editableName(pageTarget))")
                                 .font(ACFont.tech(11))
                                 .foregroundStyle(Color.canvas.opacity(0.65))
                                 .lineLimit(1)
                         } else if let mod = model.activeModule {
-                            Text("// \(mod.name)")
+                            Text("· \(mod.name)")
                                 .font(ACFont.tech(11))
                                 .foregroundStyle(Color.canvas.opacity(0.65))
                                 .lineLimit(1)
@@ -1431,11 +1431,11 @@ struct StickerLibraryOverlay: View {
                             Text("+").font(ACFont.tech(11.5,weight:.bold))
                             Text(model.localized("导入图片")).font(ACFont.tech(11,weight:.bold))
                         }
-                        .foregroundStyle(ACPalette.pureCarbon)
+                        .foregroundStyle(ACPalette.onAccent)
                         .padding(.horizontal,12)
                         .padding(.vertical,5.5)
                         .background {
-                            ACChamferedShape(chamfer:7).fill(Color.acPink)
+                            ACChamferedShape(chamfer:7).fill(ACPalette.accentFill)
                         }
                     }
                     .buttonStyle(ACStampPressStyle(depth:1.5))

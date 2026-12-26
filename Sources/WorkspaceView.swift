@@ -38,14 +38,6 @@ struct WorkspaceView: View {
                 TrackedBookScrollView(state:scroll,accent:accent,inset:22,trailing:6) {
                     VStack(alignment:.leading,spacing:24) {
                         VStack(alignment:.leading,spacing:14) {
-                            HStack(spacing:8) {
-                                ACCropMark(size:9,opacity:0.55)
-                                Text("WORKSPACE // \(doc.title.uppercased())")
-                                    .font(ACFont.tech(10.5,weight:.semibold))
-                                    .tracking(1.3)
-                                    .foregroundStyle(Color.ink.opacity(0.54))
-                                Spacer()
-                            }
                             HStack(alignment:.bottom,spacing:16) {
                                 Text(activeDomain ?? doc.title)
                                     .font(.editorial(44,weight:.bold))
@@ -162,7 +154,7 @@ struct WorkspaceView: View {
         } else {
             VStack(spacing:14) {
                 ACCollageCutout(kind:.loupe,height:84,animateEntry:true)
-                ACKnockoutStamp(text:"ERR // WORKSPACE",accent:true,size:10)
+                ACKnockoutStamp(text:"WORKSPACE ERROR",accent:true,size:10)
                 Text(model.localized("无法读取这个组件。"))
                     .font(.editorial(14.5,weight:.medium))
                     .foregroundStyle(Color.ink.opacity(0.72))
@@ -249,11 +241,11 @@ struct WorkspaceView: View {
                 Text("\(matchCount)")
                     .font(ACFont.tech(10.5,weight:.bold))
                     .monospacedDigit()
-                    .foregroundStyle(matchCount == 0 ? ACPalette.pureCarbon : Color.ink.opacity(0.76))
+                    .foregroundStyle(matchCount == 0 ? ACPalette.onAccent : Color.ink.opacity(0.76))
                     .padding(.horizontal,6)
                     .frame(height:18)
-                    .background(matchCount == 0 ? Color.acPink : Color.wash)
-                    .overlay(Rectangle().strokeBorder(matchCount == 0 ? Color.acPink : Color.ink.opacity(0.24),lineWidth:1))
+                    .background(matchCount == 0 ? ACPalette.accentFill : Color.wash)
+                    .overlay(Rectangle().strokeBorder(matchCount == 0 ? ACPalette.accentFill : Color.ink.opacity(0.24),lineWidth:1))
             }
             Button { closeFindBar() } label: {
                 Image(systemName:"xmark")

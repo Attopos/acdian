@@ -28,7 +28,7 @@ enum ACFont {
 
 enum ACPaperMotion {
     static let sheetTurn = Animation.spring(response: 0.38, dampingFraction: 0.84, blendDuration: 0.06)
-    static let flapUnfold = Animation.spring(response: 0.34, dampingFraction: 0.82, blendDuration: 0.05)
+    static let flapUnfold = Animation.spring(response: 0.44, dampingFraction: 0.78, blendDuration: 0.06)
     static let stampPress = Animation.spring(response: 0.20, dampingFraction: 0.68)
     static let ticketTug = Animation.spring(response: 0.26, dampingFraction: 0.72)
 }
@@ -46,6 +46,8 @@ enum ACPalette {
     static let magentaHexDark = "#ff3385"
     static let pureCarbon = Color(red: 0.067, green: 0.063, blue: 0.063)
     static let rawCotton = Color(red: 0.937, green: 0.914, blue: 0.863)
+    static let onAccent = Color(red: 0.992, green: 0.980, blue: 0.957)
+    static let accentFill = Color(red: 0.808, green: 0.106, blue: 0.388)
 }
 
 enum ACSpotKind: String {
@@ -62,7 +64,7 @@ enum ACCollageKind: String {
     case monitors = "collage-monitors"
     case arrowScrap = "collage-arrow-scrap"
     case scissors = "collage-scissors"
-    case starburst = "collage-starburst"
+    case flourish = "collage-flourish"
     case tape = "collage-tape"
     case filmstrip = "collage-filmstrip"
     case handPoint = "collage-hand-point"
@@ -464,31 +466,79 @@ struct ACPaperGatefoldModifier: ViewModifier, Animatable {
 
     func body(content: Content) -> some View {
         let p = max(0, min(1, progress))
-        let angle = Double(1 - p) * (edge == .leading ? 68.0 : -68.0)
+        let c = 1 - p
         let anchor: UnitPoint = edge == .leading ? .leading : .trailing
-        let slideX = (1 - p) * (edge == .leading ? -22 : 22)
-        let creaseDarkness = Double(1 - p) * 0.42
+        let scaleX = 0.42 + 0.58 * p
+        let scaleY = 0.86 + 0.14 * p
+        let crinkle3D = Double(c) * (edge == .leading ? 18.0 : -18.0)
+        let tiltZ = Double(c) * (edge == .leading ? -2.8 : 2.8)
+        let slideX = c * (edge == .leading ? -26 : 26)
+        let creasePower = Double(c * c)
         content
             .overlay {
-                if creaseDarkness > 0.005 {
-                    LinearGradient(
-                        stops: [
-                            .init(color: Color.black.opacity(creaseDarkness), location: 0),
-                            .init(color: Color.black.opacity(creaseDarkness * 0.35), location: 0.48),
-                            .init(color: .clear, location: 1)
-                        ],
-                        startPoint: edge == .leading ? .leading : .trailing,
-                        endPoint: edge == .leading ? .trailing : .leading
-                    )
+                if c > 0.01 {
+                    Canvas { ctx, size in
+                        let w = size.width
+                        let h = size.height
+                        guard w > 4, h > 4 else { return }
+                        let drift = c * 18
+                        let m1 = CGPoint(x: w * 0.34 + drift, y: h * 0.24 - drift * 0.4)
+                        let m2 = CGPoint(x: w * 0.68 - drift * 0.6, y: h * 0.46 + drift * 0.5)
+                        let m3 = CGPoint(x: w * 0.28 + drift * 0.8, y: h * 0.72 - drift * 0.3)
+                        let m4 = CGPoint(x: w * 0.74 - drift * 0.5, y: h * 0.84 + drift * 0.4)
+                        let tl = CGPoint(x: 0, y: 0)
+                        let tr = CGPoint(x: w, y: 0)
+                        let bl = CGPoint(x: 0, y: h)
+                        let br = CGPoint(x: w, y: h)
+                        let tm = CGPoint(x: w * 0.56, y: 0)
+                        let lm = CGPoint(x: 0, y: h * 0.48)
+                        let rm = CGPoint(x: w, y: h * 0.38)
+                        let bm = CGPoint(x: w * 0.46, y: h)
+
+                        func poly(_ pts: [CGPoint]) -> Path {
+                            var path = Path()
+                            guard let first = pts.first else { return path }
+                            path.move(to: first)
+                            for pt in pts.dropFirst() { path.addLine(to: pt) }
+                            path.closeSubpath()
+                            return path
+                        }
+
+                        ctx.fill(poly([tl, tm, m1, lm]), with: .color(Color.black.opacity(creasePower * 0.26)))
+                        ctx.fill(poly([tm, tr, rm, m2, m1]), with: .color(Color.white.opacity(creasePower * 0.14)))
+                        ctx.fill(poly([lm, m1, m2, m3]), with: .color(Color.black.opacity(creasePower * 0.20)))
+                        ctx.fill(poly([m2, rm, br, m4]), with: .color(Color.black.opacity(creasePower * 0.24)))
+                        ctx.fill(poly([lm, m3, bl]), with: .color(Color.white.opacity(creasePower * 0.12)))
+                        ctx.fill(poly([m3, m2, m4, bm]), with: .color(Color.white.opacity(creasePower * 0.11)))
+                        ctx.fill(poly([bl, m3, bm]), with: .color(Color.black.opacity(creasePower * 0.18)))
+
+                        var ridges = Path()
+                        let segments: [(CGPoint, CGPoint)] = [
+                            (tm, m1), (m1, lm), (m1, m2), (m2, rm),
+                            (m2, m3), (m3, bl), (m3, bm), (m2, m4), (m4, br), (m4, bm)
+                        ]
+                        for (a, b) in segments {
+                            ridges.move(to: a)
+                            ridges.addLine(to: b)
+                        }
+                        ctx.stroke(ridges, with: .color(Color.black.opacity(Double(c) * 0.22)), lineWidth: 1.0)
+                        var hilite = Path()
+                        for (a, b) in segments {
+                            hilite.move(to: CGPoint(x: a.x + 1.2, y: a.y + 0.8))
+                            hilite.addLine(to: CGPoint(x: b.x + 1.2, y: b.y + 0.8))
+                        }
+                        ctx.stroke(hilite, with: .color(Color.white.opacity(Double(c) * 0.16)), lineWidth: 0.9)
+                    }
                     .padding(edge == .leading ? .trailing : .leading, tornMargin)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
                 }
             }
-            .scaleEffect(x: 0.88 + 0.12 * p, y: 0.985 + 0.015 * p, anchor: anchor)
-            .rotation3DEffect(.degrees(angle), axis: (x: 0, y: 1, z: 0), anchor: anchor, perspective: 0.30)
+            .scaleEffect(x: scaleX, y: scaleY, anchor: anchor)
+            .rotationEffect(.degrees(tiltZ), anchor: anchor)
+            .rotation3DEffect(.degrees(crinkle3D), axis: (x: 0.34, y: 0.86, z: -0.22), anchor: anchor, perspective: 0.36)
             .offset(x: slideX)
-            .opacity(min(1, Double(p) * 2.4))
+            .opacity(min(1, Double(p) * 2.6))
     }
 }
 
@@ -1062,13 +1112,13 @@ struct ACKnockoutStamp: View {
         Text(text)
             .font(ACFont.tech(size, weight: .bold))
             .tracking(0.8)
-            .foregroundStyle(accent ? ACPalette.pureCarbon : Color.canvas)
-            .padding(.horizontal, 6)
+            .foregroundStyle(accent ? ACPalette.onAccent : Color.canvas)
+            .padding(.horizontal, 6.5)
             .padding(.vertical, 2.5)
             .background {
                 ZStack {
-                    Rectangle().fill(accent ? Color.acPink : Color.ink)
-                    ACWornInkOverlay(seed: accent ? 0x33D4A109 : 0x91B2C3D4, opacity: accent ? 0.11 : 0.14)
+                    Rectangle().fill(accent ? ACPalette.accentFill : Color.ink)
+                    ACWornInkOverlay(seed: accent ? 0x33D4A109 : 0x91B2C3D4, opacity: accent ? 0.08 : 0.14)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: ACRadius.sharp))
@@ -1354,7 +1404,7 @@ struct ACDispatchToastView: View {
 }
 
 struct ACPrintSheetHeader: View {
-    let code: String
+    var code: String = ""
     let title: String
     var collage: ACCollageKind? = nil
     var onClose: (() -> Void)? = nil
@@ -1363,12 +1413,14 @@ struct ACPrintSheetHeader: View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        ACCropMark(size: 7, color: Color.canvas, opacity: 0.62)
-                        Text(code.uppercased())
-                            .font(ACFont.tech(10, weight: .bold))
-                            .tracking(1.5)
-                            .foregroundStyle(Color.canvas.opacity(0.78))
+                    if !code.isEmpty {
+                        HStack(spacing: 6) {
+                            ACCropMark(size: 7, color: Color.canvas, opacity: 0.62)
+                            Text(code.uppercased())
+                                .font(ACFont.tech(10, weight: .bold))
+                                .tracking(1.5)
+                                .foregroundStyle(Color.canvas.opacity(0.78))
+                        }
                     }
                     Text(title)
                         .font(.editorial(15.5, weight: .bold))

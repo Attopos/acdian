@@ -1792,7 +1792,7 @@ struct BookLibraryPage: View {
                         .padding(16)
                     VStack(spacing:14) {
                         ACCollageCutout(kind:.bookplate,height:84,animateEntry:true)
-                        ACKnockoutStamp(text:"DROP EPUB / PDF // ADD TO STACK",accent:true,size:10.5)
+                        ACKnockoutStamp(text:"DROP EPUB / PDF",accent:true,size:10.5)
                         Text(model.localized("放一本书"))
                             .font(.editorial(13,weight:.medium))
                             .foregroundStyle(Color.ink.opacity(0.68))
@@ -1842,14 +1842,6 @@ struct BookLibraryPage: View {
 
     private func headerBar(accent: Color) -> some View {
         VStack(alignment:.leading,spacing:14) {
-            HStack(spacing:8) {
-                ACCropMark(size:9,opacity:0.55)
-                Text("LIBRARY // READING STACK")
-                    .font(ACFont.tech(10.5,weight:.semibold))
-                    .tracking(1.3)
-                    .foregroundStyle(Color.ink.opacity(0.54))
-                Spacer()
-            }
             HStack(alignment:.bottom,spacing:16) {
                 Text(model.localized("书库"))
                     .font(.editorial(44,weight:.bold))
@@ -1910,21 +1902,21 @@ private struct AddBookTicketButton: View {
             HStack(spacing:0) {
                 Text("+")
                     .font(ACFont.tech(13,weight:.bold))
-                    .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063))
+                    .foregroundStyle(ACPalette.onAccent)
                     .padding(.leading,14)
                     .padding(.trailing,8)
-                ACPerforation(axis:.vertical,color:Color(red:0.067,green:0.063,blue:0.063),opacity:0.45)
+                ACPerforation(axis:.vertical,color:ACPalette.onAccent,opacity:0.45)
                     .padding(.vertical,5)
                 Text("ADD BOOK")
                     .font(ACFont.tech(11,weight:.bold))
                     .tracking(1.1)
-                    .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063))
+                    .foregroundStyle(ACPalette.onAccent)
                     .padding(.horizontal,12)
             }
             .frame(height:36)
             .background {
                 ZStack {
-                    ACChamferedShape(chamfer:9).fill(Color.acPink)
+                    ACChamferedShape(chamfer:9).fill(ACPalette.accentFill)
                     ACWornInkOverlay(seed:0x58B2E411,opacity:0.13)
                         .clipShape(ACChamferedShape(chamfer:9))
                 }
@@ -2358,16 +2350,11 @@ private struct BookShelfVolume: View {
                 }
                 .overlay(alignment:.topTrailing) {
                     if hovering {
-                        ZStack {
-                            ACCollageCutout(kind:.starburst,height:44,shadow:false)
-                                .rotationEffect(.degrees(12))
-                            Text(book.ext.uppercased())
-                                .font(ACFont.tech(7,weight:.bold))
-                                .foregroundStyle(ACPalette.pureCarbon)
-                        }
-                        .offset(x:10,y:-12)
-                        .allowsHitTesting(false)
-                        .transition(.scale(scale:0.75).combined(with:.opacity))
+                        ACCollageCutout(kind:.flourish,height:22,shadow:false)
+                            .rotationEffect(.degrees(-6))
+                            .offset(x:10,y:-10)
+                            .allowsHitTesting(false)
+                            .transition(.scale(scale:0.75).combined(with:.opacity))
                     }
                 }
                 .shadow(

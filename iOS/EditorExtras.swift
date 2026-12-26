@@ -27,7 +27,7 @@ struct ModuleSheet: View {
                 PaperSurface()
                 VStack(spacing:0) {
                     ACPrintSheetHeader(
-                        code:module == nil ? "NEW // VOLUME" : "EDIT // VOLUME",
+                        code:"",
                         title:module == nil ? model.localized("新建模块") : model.localized("编辑模块"),
                         collage:.scissors
                     ) {
@@ -108,13 +108,13 @@ struct ModuleSheet: View {
                                 Text(module == nil ? model.localized("创建") : model.localized("保存"))
                                     .font(ACFont.tech(12,weight:.bold))
                                     .tracking(1.2)
-                                    .foregroundStyle(ACPalette.pureCarbon)
+                                    .foregroundStyle(ACPalette.onAccent)
                                     .frame(maxWidth:.infinity)
                                     .padding(.vertical,13)
                                     .background {
                                         ZStack {
-                                            ACChamferedShape(chamfer:8).fill(Color.acPink)
-                                            ACWornInkOverlay(seed:0x7B21A4C5,opacity:0.12)
+                                            ACChamferedShape(chamfer:8).fill(ACPalette.accentFill)
+                                            ACWornInkOverlay(seed:0x7B21A4C5,opacity:0.10)
                                                 .clipShape(ACChamferedShape(chamfer:8))
                                         }
                                     }
@@ -331,7 +331,7 @@ struct EditableCardIndex: View {
                     foldedNotes = computed.1
                 }
             } else {
-                ACPressSpinner(label:"LOADING // INDEX",size:16)
+                ACPressSpinner(label:model.localized("加载中"),size:16)
                     .task(id:file.id) { instance = try? JSONDecoder().decode(ComponentInstance.self,from:await ReaderFiles.data(file.url)) }
             }
         }
@@ -400,32 +400,28 @@ struct AttachmentsGrid: View {
             PaperSurface()
             VStack(alignment:.leading,spacing:14) {
                 VStack(alignment:.leading,spacing:10) {
-                    HStack(spacing:8) {
-                        ACCropMark(size:8,opacity:0.55)
-                        Text("ARCHIVE // ATTACHMENTS")
-                            .font(ACFont.tech(10,weight:.bold))
-                            .tracking(1.3)
-                            .foregroundStyle(Color.ink.opacity(0.56))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                        ACKnockoutStamp(text:sizeText,accent:false,size:9.5)
-                            .fixedSize()
-                        Spacer(minLength:4)
-                        if sizeClass != .compact, !unusedFiles.isEmpty {
-                            cleanUnusedButton(count:unusedFiles.count)
-                        }
-                    }
-                    if sizeClass == .compact, !unusedFiles.isEmpty {
-                        HStack {
-                            Spacer(minLength:0)
-                            cleanUnusedButton(count:unusedFiles.count)
-                        }
-                    }
                     if sizeClass != .compact {
-                        Text(module.name)
-                            .font(.editorial(32,weight:.bold))
-                            .tracking(-0.8)
-                            .foregroundStyle(Color.ink)
+                        HStack(alignment:.firstTextBaseline,spacing:10) {
+                            Text(module.name)
+                                .font(.editorial(32,weight:.bold))
+                                .tracking(-0.8)
+                                .foregroundStyle(Color.ink)
+                            ACKnockoutStamp(text:sizeText,accent:false,size:9.5)
+                                .fixedSize()
+                            Spacer(minLength:4)
+                            if !unusedFiles.isEmpty {
+                                cleanUnusedButton(count:unusedFiles.count)
+                            }
+                        }
+                    } else {
+                        HStack(spacing:8) {
+                            ACKnockoutStamp(text:sizeText,accent:false,size:9.5)
+                                .fixedSize()
+                            Spacer(minLength:4)
+                            if !unusedFiles.isEmpty {
+                                cleanUnusedButton(count:unusedFiles.count)
+                            }
+                        }
                     }
                     ACDoubleRule()
                 }
@@ -444,17 +440,17 @@ struct AttachmentsGrid: View {
                                     if selected {
                                         Text("■")
                                             .font(ACFont.tech(7))
-                                            .foregroundStyle(ACPalette.pureCarbon)
+                                            .foregroundStyle(ACPalette.onAccent)
                                     }
                                     Text(item.1)
                                         .font(.editorial(12.5,weight:selected ? .bold : .medium))
                                 }
-                                .foregroundStyle(selected ? ACPalette.pureCarbon : Color.ink.opacity(0.76))
+                                .foregroundStyle(selected ? ACPalette.onAccent : Color.ink.opacity(0.76))
                                 .padding(.horizontal,selected ? 12 : 10)
                                 .padding(.vertical,6.5)
                                 .background {
                                     if selected {
-                                        ACTornPaperBackground(fill:Color.acPink,stripStyle:.pink,seed:extrasStableSeed(item.1),animatedTear:true)
+                                        ACTornPaperBackground(fill:ACPalette.accentFill,stripStyle:.pink,seed:extrasStableSeed(item.1),animatedTear:true)
                                             .rotationEffect(.degrees(-0.7))
                                     } else {
                                         Color.canvas
@@ -566,13 +562,13 @@ struct AttachmentsGrid: View {
                     .font(ACFont.tech(10,weight:.bold))
                     .lineLimit(1)
             }
-            .foregroundStyle(ACPalette.pureCarbon)
+            .foregroundStyle(ACPalette.onAccent)
             .padding(.horizontal,10)
             .padding(.vertical,6)
             .background {
                 ZStack {
-                    ACChamferedShape(chamfer:7).fill(Color.acPink)
-                    ACWornInkOverlay(seed:0x62E3A19F,opacity:0.12)
+                    ACChamferedShape(chamfer:7).fill(ACPalette.accentFill)
+                    ACWornInkOverlay(seed:0x62E3A19F,opacity:0.10)
                         .clipShape(ACChamferedShape(chamfer:7))
                 }
             }
@@ -639,7 +635,7 @@ struct OutlineList: View {
         ZStack {
             PaperSurface()
             VStack(spacing:0) {
-                ACPrintSheetHeader(code:"CONTENTS",title:model.localized("文章目录"),collage:.tape,onClose:done)
+                ACPrintSheetHeader(code:"",title:model.localized("文章目录"),collage:.tape,onClose:done)
 
                 if model.headings.isEmpty {
                     VStack(spacing:12) {
@@ -669,7 +665,7 @@ struct OutlineList: View {
                                         if active {
                                             Text("■")
                                                 .font(ACFont.tech(7.5))
-                                                .foregroundStyle(ACPalette.pureCarbon)
+                                                .foregroundStyle(ACPalette.onAccent)
                                         } else {
                                             Rectangle()
                                                 .fill(Color.ink.opacity(0.32))
@@ -677,7 +673,7 @@ struct OutlineList: View {
                                         }
                                         Text(heading.title)
                                             .font(.editorial(14,weight:active ? .bold : .regular))
-                                            .foregroundStyle(active ? ACPalette.pureCarbon : Color.ink.opacity(0.86))
+                                            .foregroundStyle(active ? ACPalette.onAccent : Color.ink.opacity(0.86))
                                             .lineLimit(2)
                                             .multilineTextAlignment(.leading)
                                         Spacer(minLength:4)
@@ -687,7 +683,7 @@ struct OutlineList: View {
                                     .padding(.vertical,active ? 8.5 : 7.5)
                                     .background {
                                         if active {
-                                            ACTornPaperBackground(fill:Color.acPink,stripStyle:.pink,seed:extrasStableSeed(heading.title),animatedTear:true)
+                                            ACTornPaperBackground(fill:ACPalette.accentFill,stripStyle:.pink,seed:extrasStableSeed(heading.title),animatedTear:true)
                                                 .rotationEffect(.degrees(-0.5))
                                         }
                                     }
@@ -719,13 +715,13 @@ struct SettingsSheet: View {
             ZStack {
                 PaperSurface()
                 VStack(spacing:0) {
-                    ACPrintSheetHeader(code:"SETTINGS // COLOPHON",title:model.localized("设置"),collage:.pressGears) {
+                    ACPrintSheetHeader(code:"",title:model.localized("设置"),collage:.pressGears) {
                         dismiss()
                     }
 
                     ScrollView {
                         VStack(alignment:.leading,spacing:20) {
-                            settingsSection(code:"DISPLAY // EDITION") {
+                            settingsSection(title:model.localized("通用")) {
                                 VStack(spacing:0) {
                                     HStack {
                                         settingsLabel(model.localized("外观"),systemImage:"circle.lefthalf.filled")
@@ -807,7 +803,7 @@ struct SettingsSheet: View {
                                 }
                             }
 
-                            settingsSection(code:"AI // ENGINES") {
+                            settingsSection(title:"AI") {
                                 VStack(spacing:0) {
                                     providerLink(.deepseek,key:$apiKey)
                                     Rectangle().fill(Color.ink.opacity(0.14)).frame(height:0.8).padding(.horizontal,14)
@@ -815,7 +811,7 @@ struct SettingsSheet: View {
                                 }
                             }
 
-                            settingsSection(code:"PROMPTS // \(model.localized("提示词").uppercased())") {
+                            settingsSection(title:model.localized("提示词")) {
                                 VStack(spacing:0) {
                                     ForEach(Array(AIScenario.allCases.enumerated()),id:\.element.id) { idx, scenario in
                                         if idx > 0 {
@@ -845,7 +841,7 @@ struct SettingsSheet: View {
                                 }
                             }
 
-                            settingsSection(code:"STORAGE // VAULT") {
+                            settingsSection(title:"iCloud") {
                                 HStack(spacing:10) {
                                     settingsLabel("iCloud",systemImage:isCloud ? "icloud" : "icloud.slash")
                                     Spacer()
@@ -872,14 +868,15 @@ struct SettingsSheet: View {
         }
     }
 
-    private func settingsSection<Content: View>(code: String, @ViewBuilder content: () -> Content) -> some View {
+    private func settingsSection<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment:.leading,spacing:8) {
-            HStack(spacing:6) {
-                ACCropMark(size:7,opacity:0.52)
-                Text(code)
-                    .font(ACFont.tech(9.5,weight:.bold))
-                    .tracking(1.2)
-                    .foregroundStyle(Color.ink.opacity(0.56))
+            HStack(spacing:8) {
+                Text(title)
+                    .font(.editorial(13,weight:.bold))
+                    .foregroundStyle(Color.ink)
+                Rectangle()
+                    .fill(Color.ink.opacity(0.18))
+                    .frame(height:1)
             }
             content()
                 .background(Color.canvas)
@@ -963,31 +960,25 @@ private struct IOSAIProviderDetailView: View {
                 VStack(alignment:.leading,spacing:20) {
                     HStack(spacing:12) {
                         AIProviderLogo(provider:provider,size:28)
-                        VStack(alignment:.leading,spacing:2) {
-                            Text("AI // ENGINE")
-                                .font(ACFont.tech(9.5,weight:.bold))
-                                .tracking(1.3)
-                                .foregroundStyle(Color.ink.opacity(0.54))
-                            Text(provider.name)
-                                .font(.editorial(24,weight:.bold))
-                                .foregroundStyle(Color.ink)
-                        }
+                        Text(provider.name)
+                            .font(.editorial(24,weight:.bold))
+                            .foregroundStyle(Color.ink)
                         Spacer()
                         ACCollageCutout(kind:.bustAI,height:54,shadow:false)
                     }
                     ACDoubleRule()
 
                     VStack(alignment:.leading,spacing:8) {
-                        HStack(spacing:6) {
-                            ACCropMark(size:7,opacity:0.52)
-                            Text("API KEY // CREDENTIALS")
-                                .font(ACFont.tech(9.5,weight:.bold))
-                                .tracking(1.2)
-                                .foregroundStyle(Color.ink.opacity(0.56))
-                            Spacer()
+                        HStack(spacing:8) {
+                            Text("API Key")
+                                .font(.editorial(13,weight:.bold))
+                                .foregroundStyle(Color.ink)
+                            Rectangle()
+                                .fill(Color.ink.opacity(0.18))
+                                .frame(height:1)
                             if testResult != nil && testOK {
                                 HStack(spacing:5) {
-                                    ACKnockoutStamp(text:"OK // READY",accent:true,size:9)
+                                    ACKnockoutStamp(text:"LINKED",accent:true,size:9)
                                     ACBrushCheckView(size:16)
                                 }
                             }
@@ -1013,10 +1004,10 @@ private struct IOSAIProviderDetailView: View {
                                             Text("PING")
                                                 .font(ACFont.tech(10,weight:.bold))
                                                 .tracking(0.8)
-                                                .foregroundStyle(ACPalette.pureCarbon)
+                                                .foregroundStyle(ACPalette.onAccent)
                                                 .padding(.horizontal,9)
                                                 .padding(.vertical,5)
-                                                .background(Color.acPink)
+                                                .background(ACPalette.accentFill)
                                                 .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1))
                                         }
                                     }
@@ -1046,12 +1037,13 @@ private struct IOSAIProviderDetailView: View {
                     }
 
                     VStack(alignment:.leading,spacing:8) {
-                        HStack(spacing:6) {
-                            ACCropMark(size:7,opacity:0.52)
-                            Text("MODEL // \(model.localized("模型").uppercased())")
-                                .font(ACFont.tech(9.5,weight:.bold))
-                                .tracking(1.2)
-                                .foregroundStyle(Color.ink.opacity(0.56))
+                        HStack(spacing:8) {
+                            Text(model.localized("模型"))
+                                .font(.editorial(13,weight:.bold))
+                                .foregroundStyle(Color.ink)
+                            Rectangle()
+                                .fill(Color.ink.opacity(0.18))
+                                .frame(height:1)
                         }
                         VStack(spacing:0) {
                             ForEach(Array(options.enumerated()),id:\.element) { idx, item in
@@ -1083,12 +1075,13 @@ private struct IOSAIProviderDetailView: View {
                     }
 
                     VStack(alignment:.leading,spacing:10) {
-                        HStack(spacing:6) {
-                            ACCropMark(size:7,opacity:0.52)
-                            Text("ADVANCED // \(model.localized("高级").uppercased())")
-                                .font(ACFont.tech(9.5,weight:.bold))
-                                .tracking(1.2)
-                                .foregroundStyle(Color.ink.opacity(0.56))
+                        HStack(spacing:8) {
+                            Text(model.localized("高级"))
+                                .font(.editorial(13,weight:.bold))
+                                .foregroundStyle(Color.ink)
+                            Rectangle()
+                                .fill(Color.ink.opacity(0.18))
+                                .frame(height:1)
                         }
                         VStack(alignment:.leading,spacing:12) {
                             VStack(alignment:.leading,spacing:5) {
@@ -1178,17 +1171,6 @@ private struct IOSScenarioPromptEditorView: View {
         ZStack {
             PaperSurface()
             VStack(alignment:.leading,spacing:12) {
-                HStack(spacing:6) {
-                    ACCropMark(size:7,opacity:0.52)
-                    Text("PROMPT // \(scenario.rawValue.uppercased())")
-                        .font(ACFont.tech(9.5,weight:.bold))
-                        .tracking(1.2)
-                        .foregroundStyle(Color.ink.opacity(0.56))
-                    Spacer()
-                }
-                .padding(.horizontal,16)
-                .padding(.top,12)
-
                 TextEditor(text:model.promptBinding(for:scenario))
                     .font(ACFont.tech(13))
                     .foregroundStyle(Color.ink)
@@ -1197,8 +1179,7 @@ private struct IOSScenarioPromptEditorView: View {
                     .frame(maxWidth:.infinity,maxHeight:.infinity)
                     .background(Color.canvas)
                     .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.36),lineWidth:1.2))
-                    .padding(.horizontal,16)
-                    .padding(.bottom,16)
+                    .padding(16)
             }
         }
         .navigationTitle(model.localized(scenario.title))

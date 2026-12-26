@@ -88,25 +88,25 @@ struct IOSLauncherView: View {
                             let p = min(1,max(0,(y - 6) / 48))
                             let ready = p > 0.9
                             HStack(spacing:8) {
-                                ACCropMark(size:8,color:ready ? ACPalette.pureCarbon : Color.ink,opacity:ready ? 0.85 : 0.48)
+                                ACCropMark(size:8,color:ready ? ACPalette.onAccent : Color.ink,opacity:ready ? 0.90 : 0.48)
                                 Image(systemName:"magnifyingglass")
                                     .font(.system(size:13,weight:.bold))
-                                    .foregroundStyle(ready ? ACPalette.pureCarbon : Color.acPink)
+                                    .foregroundStyle(ready ? ACPalette.onAccent : Color.acPink)
                                 Text(model.localized("搜索"))
                                     .font(ACFont.tech(12,weight:.bold))
                                     .tracking(0.8)
-                                    .foregroundStyle(ready ? ACPalette.pureCarbon : Color.ink.opacity(0.76))
+                                    .foregroundStyle(ready ? ACPalette.onAccent : Color.ink.opacity(0.76))
                                 Spacer(minLength:0)
                                 Text(ready ? "RELEASE" : "PULL")
                                     .font(ACFont.tech(9,weight:.bold))
                                     .tracking(1.1)
-                                    .foregroundStyle(ready ? ACPalette.pureCarbon.opacity(0.78) : Color.ink.opacity(0.42))
+                                    .foregroundStyle(ready ? ACPalette.onAccent.opacity(0.84) : Color.ink.opacity(0.42))
                             }
                             .padding(.horizontal,13)
                             .padding(.vertical,10)
                             .background {
                                 if ready {
-                                    ACTornPaperBackground(fill:Color.acPink,stripStyle:.pink,seed:0x5A3F19C2,animatedTear:false)
+                                    ACTornPaperBackground(fill:ACPalette.accentFill,stripStyle:.pink,seed:0x5A3F19C2,animatedTear:false)
                                 } else {
                                     ZStack {
                                         Color.canvas
@@ -249,14 +249,6 @@ struct IOSLauncherView: View {
 
     private func launcherMasthead(count: Int, isCompact: Bool) -> some View {
         VStack(alignment:.leading,spacing:isCompact ? 9 : 12) {
-            HStack(spacing:7) {
-                ACCropMark(size:8,opacity:0.55)
-                Text("ACDIAN // INDEX")
-                    .font(ACFont.tech(10,weight:.semibold))
-                    .tracking(1.3)
-                    .foregroundStyle(Color.ink.opacity(0.56))
-                Spacer(minLength:8)
-            }
             Text(model.localized("模块"))
                 .font(.editorial(34,weight:.bold))
                 .tracking(-0.9)
@@ -301,7 +293,8 @@ struct IOSLauncherView: View {
                 .padding(.horizontal,14)
                 Spacer(minLength:0)
                 if isActive {
-                    ACCollageCutout(kind:.starburst,height:22,shadow:false)
+                    ACCollageCutout(kind:.flourish,height:15,shadow:false)
+                        .rotationEffect(.degrees(-4))
                         .padding(.trailing,12)
                 } else {
                     ACCollageCutout(kind:.arrowScrap,height:15,shadow:false)
@@ -432,43 +425,43 @@ struct IOSLauncherView: View {
                     HStack(spacing:5) {
                         Image(systemName:iconName)
                             .font(.system(size:9.5,weight:.bold))
-                        Text("RESUME // CONTINUE")
+                        Text(model.localized("继续阅读").uppercased())
                             .font(ACFont.tech(8.5,weight:.bold))
                             .tracking(1.1)
                             .lineLimit(1)
                     }
-                    .foregroundStyle(ACPalette.pureCarbon.opacity(0.74))
+                    .foregroundStyle(ACPalette.onAccent.opacity(0.84))
                     Text(title)
                         .font(.editorial(14.5,weight:.bold))
-                        .foregroundStyle(ACPalette.pureCarbon)
+                        .foregroundStyle(ACPalette.onAccent)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
                 .padding(.leading,14)
                 .padding(.trailing,10)
                 Spacer(minLength:4)
-                ACPerforation(axis:.vertical,color:ACPalette.pureCarbon,opacity:0.45)
+                ACPerforation(axis:.vertical,color:ACPalette.onAccent,opacity:0.48)
                     .padding(.vertical,7)
                 HStack(spacing:5) {
                     if let badge {
                         Text(badge)
                             .font(ACFont.tech(10,weight:.bold))
-                            .foregroundStyle(ACPalette.pureCarbon)
+                            .foregroundStyle(ACPalette.onAccent)
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .frame(maxWidth:84,alignment:.trailing)
                     }
                     Image(systemName:"arrow.up.right")
                         .font(.system(size:10.5,weight:.bold))
-                        .foregroundStyle(ACPalette.pureCarbon)
+                        .foregroundStyle(ACPalette.onAccent)
                 }
                 .padding(.horizontal,11)
             }
             .frame(height:52)
             .background {
                 ZStack {
-                    ACChamferedShape(chamfer:9).fill(Color.acPink)
-                    ACWornInkOverlay(seed:0x4D82C911,opacity:0.12)
+                    ACChamferedShape(chamfer:9).fill(ACPalette.accentFill)
+                    ACWornInkOverlay(seed:0x4D82C911,opacity:0.10)
                         .clipShape(ACChamferedShape(chamfer:9))
                 }
             }
@@ -499,7 +492,8 @@ struct IOSLauncherView: View {
                         .font(.system(size:14,weight:.semibold))
                         .foregroundStyle(isActive ? Color.acPink : Color.ink.opacity(0.78))
                     Spacer(minLength:4)
-                    ACCollageCutout(kind:isActive ? .starburst : .arrowScrap,height:isActive ? 22 : 15,shadow:false)
+                    ACCollageCutout(kind:isActive ? .flourish : .arrowScrap,height:15,shadow:false)
+                        .rotationEffect(.degrees(isActive ? -4 : 0))
                         .opacity(isActive ? 1 : 0.72)
                 }
                 VStack(alignment:.leading,spacing:2) {
@@ -928,15 +922,6 @@ struct IOSModuleHomeView: View {
                 ScrollView {
                     VStack(alignment:.leading,spacing:22) {
                         VStack(alignment:.leading,spacing:11) {
-                            HStack(spacing:7) {
-                                ACCropMark(size:8,opacity:0.55)
-                                Text("MODULE // \(module.folder.uppercased())")
-                                    .font(ACFont.tech(10,weight:.semibold))
-                                    .tracking(1.3)
-                                    .foregroundStyle(Color.ink.opacity(0.56))
-                                    .lineLimit(1)
-                                Spacer(minLength:8)
-                            }
                             Text(activeSub ?? activeTop ?? module.name)
                                 .font(.editorial(36,weight:.bold))
                                 .foregroundStyle(Color.ink)
@@ -955,8 +940,8 @@ struct IOSModuleHomeView: View {
                                             Color.canvas
                                                 .frame(width:splitX,height:ticketH)
                                             ZStack {
-                                                Color.acPink
-                                                ACWornInkOverlay(seed:0x29A7C15E,opacity:0.13)
+                                                ACPalette.accentFill
+                                                ACWornInkOverlay(seed:0x29A7C15E,opacity:0.10)
                                             }
                                             .frame(width:ticketW - splitX,height:ticketH)
                                         }
@@ -989,7 +974,7 @@ struct IOSModuleHomeView: View {
 
                                             Text("↗")
                                                 .font(ACFont.tech(13,weight:.bold))
-                                                .foregroundStyle(ACPalette.pureCarbon)
+                                                .foregroundStyle(ACPalette.onAccent)
                                                 .frame(width:ticketW - splitX,height:ticketH)
                                         }
 
@@ -1172,17 +1157,17 @@ struct IOSModuleHomeView: View {
                 if active {
                     Text("■")
                         .font(ACFont.tech(7))
-                        .foregroundStyle(ACPalette.pureCarbon)
+                        .foregroundStyle(ACPalette.onAccent)
                 }
                 Text(title)
                     .font(.editorial(12.5,weight:active ? .bold : .medium))
             }
-            .foregroundStyle(active ? ACPalette.pureCarbon : Color.ink.opacity(0.76))
+            .foregroundStyle(active ? ACPalette.onAccent : Color.ink.opacity(0.76))
             .padding(.horizontal,active ? 12 : 10)
             .padding(.vertical,6.5)
             .background {
                 if active {
-                    ACTornPaperBackground(fill:Color.acPink,stripStyle:.pink,seed:iosStableSeed(title),animatedTear:true)
+                    ACTornPaperBackground(fill:ACPalette.accentFill,stripStyle:.pink,seed:iosStableSeed(title),animatedTear:true)
                         .rotationEffect(.degrees(-0.8))
                 } else {
                     Color.canvas
@@ -1204,11 +1189,11 @@ struct IOSModuleHomeView: View {
                 if active {
                     Text("■")
                         .font(ACFont.tech(7))
-                        .foregroundStyle(ACPalette.pureCarbon)
+                        .foregroundStyle(ACPalette.onAccent)
                 }
                 Text(title)
                     .font(.editorial(indent ? 12 : 13,weight:active ? .bold : .regular))
-                    .foregroundStyle(active ? ACPalette.pureCarbon : Color.ink.opacity(0.76))
+                    .foregroundStyle(active ? ACPalette.onAccent : Color.ink.opacity(0.76))
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
             }
@@ -1216,7 +1201,7 @@ struct IOSModuleHomeView: View {
             .padding(.vertical,active ? 5.5 : 3)
             .background {
                 if active {
-                    ACTornPaperBackground(fill:Color.acPink,stripStyle:.pink,seed:stableSeed(title))
+                    ACTornPaperBackground(fill:ACPalette.accentFill,stripStyle:.pink,seed:stableSeed(title))
                         .rotationEffect(.degrees(-0.8))
                 }
             }
@@ -1439,7 +1424,7 @@ struct IOSBacklinksDrawer: View {
         ZStack {
             PaperSurface()
             VStack(spacing:0) {
-                ACPrintSheetHeader(code:"BACKLINKS",title:model.localized("反向链接"),collage:.paperclip,onClose:close)
+                ACPrintSheetHeader(code:"",title:model.localized("反向链接"),collage:.paperclip,onClose:close)
 
                 if result.linked.isEmpty && result.unlinked.isEmpty {
                     VStack(spacing:12) {
@@ -1549,13 +1534,13 @@ struct IOSBacklinksDrawer: View {
                         Text(model.localized("链接"))
                             .font(ACFont.tech(10,weight:.bold))
                             .tracking(0.6)
-                            .foregroundStyle(ACPalette.pureCarbon)
+                            .foregroundStyle(ACPalette.onAccent)
                             .padding(.horizontal,9)
                             .padding(.vertical,4)
                             .background {
                                 ZStack {
-                                    Color.acPink
-                                    ACWornInkOverlay(seed:0x42A1B97F,opacity:0.12)
+                                    ACPalette.accentFill
+                                    ACWornInkOverlay(seed:0x42A1B97F,opacity:0.10)
                                 }
                             }
                             .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1))

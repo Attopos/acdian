@@ -177,10 +177,10 @@ struct JDReferenceDrawer: View {
                         } label: {
                             Image(systemName:isEditing ? "checkmark" : "pencil")
                                 .font(.system(size:10.5,weight:.bold))
-                                .foregroundStyle(isEditing ? ACPalette.pureCarbon : Color.canvas)
+                                .foregroundStyle(isEditing ? ACPalette.onAccent : Color.canvas)
                                 .frame(width:22,height:22)
-                                .background(isEditing ? Color.acPink : Color.clear)
-                                .overlay(Rectangle().strokeBorder(isEditing ? Color.acPink : Color.canvas.opacity(0.32),lineWidth:1))
+                                .background(isEditing ? ACPalette.accentFill : Color.clear)
+                                .overlay(Rectangle().strokeBorder(isEditing ? ACPalette.accentFill : Color.canvas.opacity(0.32),lineWidth:1))
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(ACStampPressStyle(depth:1.5))
@@ -274,20 +274,6 @@ struct JDReferenceDrawer: View {
                     .frame(maxWidth:.infinity,alignment:.leading)
                 }
             }
-
-            HStack {
-                ACCropMark(size:8,opacity:0.50)
-                Spacer()
-                Text("\((activeItem?.key ?? "REF").uppercased()) // FLAP")
-                    .font(ACFont.tech(9.5,weight:.medium))
-                    .tracking(0.8)
-                    .foregroundStyle(Color.ink.opacity(0.42))
-            }
-            .padding(.horizontal,14)
-            .padding(.vertical,10)
-            .overlay(alignment:.top) {
-                Rectangle().fill(Color.ink.opacity(0.22)).frame(height:1).padding(.horizontal,14)
-            }
         }
         .background(PaperSurface())
         .overlay(alignment:.leading) {
@@ -367,10 +353,10 @@ struct JDReferenceDrawer: View {
                         } label: {
                             Image(systemName:isEditing ? "checkmark" : "pencil")
                                 .font(.system(size:11.5,weight:.bold))
-                                .foregroundStyle(isEditing ? ACPalette.pureCarbon : Color.canvas)
+                                .foregroundStyle(isEditing ? ACPalette.onAccent : Color.canvas)
                                 .frame(width:28,height:28)
-                                .background(isEditing ? Color.acPink : Color.clear)
-                                .overlay(Rectangle().strokeBorder(isEditing ? Color.acPink : Color.canvas.opacity(0.32),lineWidth:1))
+                                .background(isEditing ? ACPalette.accentFill : Color.clear)
+                                .overlay(Rectangle().strokeBorder(isEditing ? ACPalette.accentFill : Color.canvas.opacity(0.32),lineWidth:1))
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(ACStampPressStyle(depth:1.5))
@@ -491,20 +477,6 @@ struct JDReferenceDrawer: View {
                     .frame(maxWidth:.infinity,alignment:.leading)
                 }
             }
-
-            HStack {
-                ACCropMark(size:8,opacity:0.50)
-                Spacer()
-                Text("\((activeItem?.key ?? "REF").uppercased()) // FLAP")
-                    .font(ACFont.tech(9.5,weight:.medium))
-                    .tracking(0.8)
-                    .foregroundStyle(Color.ink.opacity(0.42))
-            }
-            .padding(.horizontal,14)
-            .padding(.vertical,10)
-            .overlay(alignment:.top) {
-                Rectangle().fill(Color.ink.opacity(0.22)).frame(height:1).padding(.horizontal,14)
-            }
         }
         .background(PaperSurface())
     }
@@ -580,13 +552,13 @@ private struct MacRefTabButton: View {
                 Image(systemName:item.icon).font(.system(size:10,weight:.bold))
                 Text(item.key).font(ACFont.tech(10.5,weight:.bold))
             }
-            .foregroundStyle(active ? Color(red:0.067,green:0.063,blue:0.063) : (hovered ? Color.canvas : Color.ink.opacity(0.78)))
+            .foregroundStyle(active ? ACPalette.onAccent : (hovered ? Color.canvas : Color.ink.opacity(0.78)))
             .padding(.horizontal,9)
             .padding(.vertical,5)
             .background {
                 if active {
                     ZStack {
-                        Color.acPink
+                        ACPalette.accentFill
                         ACWornInkOverlay(seed:0x4E81B5C2,opacity:0.09)
                     }
                 } else if hovered {
@@ -595,7 +567,7 @@ private struct MacRefTabButton: View {
                     Color.clear
                 }
             }
-            .overlay(Rectangle().strokeBorder(active ? Color.acPink : Color.ink.opacity(hovered ? 1 : 0.30),lineWidth:1))
+            .overlay(Rectangle().strokeBorder(active ? ACPalette.accentFill : Color.ink.opacity(hovered ? 1 : 0.30),lineWidth:1))
             .contentShape(Rectangle())
         }
         .buttonStyle(ACStampPressStyle(depth:1.5))

@@ -67,25 +67,25 @@ struct IOSBookLibraryScreen: View {
                                 let p = min(1,max(0,(y - 6) / 48))
                                 let ready = p > 0.9
                                 HStack(spacing:8) {
-                                    ACCropMark(size:8,color:ready ? ACPalette.pureCarbon : Color.ink,opacity:ready ? 0.85 : 0.48)
+                                    ACCropMark(size:8,color:ready ? ACPalette.onAccent : Color.ink,opacity:ready ? 0.90 : 0.48)
                                     Image(systemName:"magnifyingglass")
                                         .font(.system(size:13,weight:.bold))
-                                        .foregroundStyle(ready ? ACPalette.pureCarbon : Color.acPink)
+                                        .foregroundStyle(ready ? ACPalette.onAccent : Color.acPink)
                                     Text(model.localized("搜索书名或作者…"))
                                         .font(ACFont.tech(12,weight:.bold))
                                         .tracking(0.6)
-                                        .foregroundStyle(ready ? ACPalette.pureCarbon : Color.ink.opacity(0.76))
+                                        .foregroundStyle(ready ? ACPalette.onAccent : Color.ink.opacity(0.76))
                                     Spacer(minLength:0)
                                     Text(ready ? "RELEASE" : "PULL")
                                         .font(ACFont.tech(9,weight:.bold))
                                         .tracking(1.1)
-                                        .foregroundStyle(ready ? ACPalette.pureCarbon.opacity(0.78) : Color.ink.opacity(0.42))
+                                        .foregroundStyle(ready ? ACPalette.onAccent.opacity(0.84) : Color.ink.opacity(0.42))
                                 }
                                 .padding(.horizontal,13)
                                 .padding(.vertical,10)
                                 .background {
                                     if ready {
-                                        ACTornPaperBackground(fill:Color.acPink,stripStyle:.pink,seed:0x3C71E2A9,animatedTear:false)
+                                        ACTornPaperBackground(fill:ACPalette.accentFill,stripStyle:.pink,seed:0x3C71E2A9,animatedTear:false)
                                     } else {
                                         ZStack {
                                             Color.canvas
@@ -127,16 +127,6 @@ struct IOSBookLibraryScreen: View {
                             }
 
                             VStack(alignment:.leading,spacing:10) {
-                                HStack(spacing:7) {
-                                    ACCropMark(size:8,opacity:0.55)
-                                    Text("LIBRARY // POCKET STACK")
-                                        .font(ACFont.tech(10,weight:.semibold))
-                                        .tracking(1.3)
-                                        .foregroundStyle(Color.ink.opacity(0.56))
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.85)
-                                    Spacer(minLength:8)
-                                }
                                 Text(model.localized("书库"))
                                     .font(.editorial(34,weight:.bold))
                                     .tracking(-0.9)
@@ -146,7 +136,7 @@ struct IOSBookLibraryScreen: View {
                             .padding(.bottom,22)
 
                             if loading && books.isEmpty && !isImporting {
-                                ACPressSpinner(label:"LOADING // STACK",size:16)
+                                ACPressSpinner(label:model.localized("加载中"),size:16)
                                     .frame(maxWidth:.infinity)
                                     .padding(.top,72)
                             } else if books.isEmpty && !isImporting {
@@ -156,22 +146,22 @@ struct IOSBookLibraryScreen: View {
                                         HStack(spacing:0) {
                                             Text("+")
                                                 .font(ACFont.tech(14,weight:.bold))
-                                                .foregroundStyle(ACPalette.pureCarbon)
+                                                .foregroundStyle(ACPalette.onAccent)
                                                 .padding(.leading,14)
                                                 .padding(.trailing,9)
-                                            ACPerforation(axis:.vertical,color:ACPalette.pureCarbon,opacity:0.45)
+                                            ACPerforation(axis:.vertical,color:ACPalette.onAccent,opacity:0.48)
                                                 .padding(.vertical,6)
                                             Text("IMPORT BOOK")
                                                 .font(ACFont.tech(11,weight:.bold))
                                                 .tracking(1.1)
-                                                .foregroundStyle(ACPalette.pureCarbon)
+                                                .foregroundStyle(ACPalette.onAccent)
                                                 .padding(.horizontal,14)
                                         }
                                         .frame(height:40)
                                         .background {
                                             ZStack {
-                                                ACChamferedShape(chamfer:9).fill(Color.acPink)
-                                                ACWornInkOverlay(seed:0x58B2E411,opacity:0.12)
+                                                ACChamferedShape(chamfer:9).fill(ACPalette.accentFill)
+                                                ACWornInkOverlay(seed:0x58B2E411,opacity:0.10)
                                                     .clipShape(ACChamferedShape(chamfer:9))
                                             }
                                         }
@@ -485,7 +475,7 @@ private struct IOSBookShelfRow: View {
                             IOSBookCoverTile(
                                 book:book,
                                 progressPercent:pct,
-                                showStarburst:pct > 0 || isRecent,
+                                showFlourish:pct > 0 || isRecent,
                                 accent:accent,
                                 model:model
                             )
@@ -556,15 +546,15 @@ private struct IOSBookShelfRow: View {
 private struct IOSBookCoverTile: View {
     let book: BookItem
     let progressPercent: Int
-    let showStarburst: Bool
+    let showFlourish: Bool
     let accent: Color
     @ObservedObject var model: AppModel
     @State private var cover: (bookID: String, image: UIImage)?
 
-    init(book: BookItem, progressPercent: Int, showStarburst: Bool, accent: Color, model: AppModel) {
+    init(book: BookItem, progressPercent: Int, showFlourish: Bool, accent: Color, model: AppModel) {
         self.book = book
         self.progressPercent = progressPercent
-        self.showStarburst = showStarburst
+        self.showFlourish = showFlourish
         self.accent = accent
         self.model = model
         if let hit = BookCovers.cached(for:book.bookID,fallbackRelativePath:book.relativePath) {
@@ -652,9 +642,10 @@ private struct IOSBookCoverTile: View {
                         }
                     }
                     .overlay(alignment:.topTrailing) {
-                        if showStarburst {
-                            ACCollageCutout(kind:.starburst,height:22,shadow:false)
-                                .offset(x:4,y:-8)
+                        if showFlourish {
+                            ACCollageCutout(kind:.flourish,height:15,shadow:false)
+                                .rotationEffect(.degrees(-6))
+                                .offset(x:4,y:-6)
                                 .allowsHitTesting(false)
                         }
                     }

@@ -889,8 +889,8 @@ struct ChromeTab: View {
                     Image(systemName:"xmark")
                         .font(.system(size:8.5,weight:.bold))
                         .frame(width:16,height:16)
-                        .background(closeHovering ? accent : .clear)
-                        .foregroundStyle(closeHovering ? ACPalette.pureCarbon : Color.ink.opacity(0.55))
+                        .background(closeHovering ? ACPalette.accentFill : .clear)
+                        .foregroundStyle(closeHovering ? ACPalette.onAccent : Color.ink.opacity(0.55))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -1044,28 +1044,18 @@ struct TrashView: View {
     var body: some View {
         VStack(alignment:.leading,spacing:0) {
             VStack(alignment:.leading,spacing:12) {
-                HStack(spacing:8) {
-                    ACCropMark(size:9,opacity:0.55)
-                    Text("ARCHIVE // TRASH")
-                        .font(ACFont.tech(10.5,weight:.semibold))
-                        .tracking(1.4)
-                        .foregroundStyle(Color.ink.opacity(0.62))
-                    if !model.trashEntries.isEmpty {
-                        Text("·")
-                            .font(ACFont.tech(10.5,weight:.bold))
-                            .foregroundStyle(Color.ink.opacity(0.32))
-                        Text(model.localized("保留 15 天").uppercased())
-                            .font(ACFont.tech(10,weight:.medium))
-                            .tracking(0.8)
-                            .foregroundStyle(Color.ink.opacity(0.48))
-                    }
-                    Spacer()
-                }
                 HStack(alignment:.bottom,spacing:16) {
                     Text(model.localized("垃圾桶"))
                         .font(.editorial(40,weight:.bold))
                         .tracking(-1.0)
                         .foregroundStyle(Color.ink)
+                    if !model.trashEntries.isEmpty {
+                        Text(model.localized("保留 15 天").uppercased())
+                            .font(ACFont.tech(10,weight:.medium))
+                            .tracking(0.8)
+                            .foregroundStyle(Color.ink.opacity(0.48))
+                            .padding(.bottom,6)
+                    }
                     Spacer()
                     if !model.trashEntries.isEmpty {
                         Button(role:.destructive) { model.confirmEmptyTrash() } label: {
@@ -1076,12 +1066,12 @@ struct TrashView: View {
                                     .font(ACFont.tech(11,weight:.bold))
                                     .tracking(0.6)
                             }
-                            .foregroundStyle(ACPalette.pureCarbon)
+                            .foregroundStyle(ACPalette.onAccent)
                             .padding(.horizontal,14)
                             .padding(.vertical,9)
                             .background {
                                 ZStack {
-                                    ACChamferedShape(chamfer:8).fill(Color.acPink)
+                                    ACChamferedShape(chamfer:8).fill(ACPalette.accentFill)
                                     ACWornInkOverlay(seed:0x51C3A701,opacity:0.11)
                                         .clipShape(ACChamferedShape(chamfer:8))
                                 }
@@ -1339,7 +1329,6 @@ struct SettingsPanel: View {
     @State private var geminiTestOK = false
     @State private var selectedScenario: AIScenario = .comment
     private let customModelSentinel = "__custom__"
-    private static let inkOnPink = Color(red:0.067,green:0.063,blue:0.063)
 
     var body: some View {
         HStack(spacing:0) {
@@ -1395,13 +1384,13 @@ struct SettingsPanel: View {
                                         .font(ACFont.tech(7))
                                 }
                             }
-                            .foregroundStyle(active ? ACPalette.pureCarbon : Color.ink.opacity(isHover ? 0.95 : 0.72))
+                            .foregroundStyle(active ? ACPalette.onAccent : Color.ink.opacity(isHover ? 0.95 : 0.72))
                             .padding(.horizontal,11)
                             .padding(.vertical,9)
                             .frame(maxWidth:.infinity,alignment:.leading)
                             .background {
                                 if active {
-                                    ACTornPaperBackground(fill:Color.acPink,stripStyle:.pink,seed:seed,animatedTear:true)
+                                    ACTornPaperBackground(fill:ACPalette.accentFill,stripStyle:.pink,seed:seed,animatedTear:true)
                                         .rotationEffect(.degrees(-0.8))
                                 } else if isHover {
                                     Color.wash
@@ -1429,7 +1418,7 @@ struct SettingsPanel: View {
                     HStack(spacing:6) {
                         ACCropMark(size:8,opacity:0.48)
                         Spacer()
-                        Text("AC // EDITION 1.10")
+                        Text("v1.10")
                             .font(ACFont.tech(8.5,weight:.semibold))
                             .tracking(0.8)
                             .foregroundStyle(Color.ink.opacity(0.48))
@@ -1849,7 +1838,7 @@ struct SettingsPanel: View {
             }
             if testNote != nil && testOK {
                 HStack(spacing:6) {
-                    ACKnockoutStamp(text:"OK // LINKED",accent:true,size:9)
+                    ACKnockoutStamp(text:"LINKED",accent:true,size:9)
                     ACBrushCheckView(size:14,animated:true)
                 }
                 .padding(.leading,62)
@@ -1957,7 +1946,7 @@ struct SettingsPanel: View {
     @ViewBuilder private func promptsSheet(for scenario: AIScenario) -> some View {
         VStack(alignment:.leading,spacing:0) {
             ACPrintSheetHeader(
-                code:"AI // PROMPT",
+                code:"",
                 title:model.localized(scenario.title),
                 collage:.pressGears,
                 onClose:{ promptSheetScenario = nil }
@@ -1988,12 +1977,12 @@ struct SettingsPanel: View {
                         Text(model.localized("完成"))
                             .font(ACFont.tech(11,weight:.bold))
                             .tracking(0.6)
-                            .foregroundStyle(ACPalette.pureCarbon)
+                            .foregroundStyle(ACPalette.onAccent)
                             .padding(.horizontal,15)
                             .padding(.vertical,7)
                             .background {
                                 ZStack {
-                                    ACChamferedShape(chamfer:7).fill(Color.acPink)
+                                    ACChamferedShape(chamfer:7).fill(ACPalette.accentFill)
                                     ACWornInkOverlay(seed:0x14B8E073,opacity:0.12)
                                         .clipShape(ACChamferedShape(chamfer:7))
                                 }
@@ -2180,6 +2169,7 @@ struct OutlineSidebarOverlay: View {
                     ACTornVerticalEdgeView(flippedHorizontal:true,invertedY:true,castShadow:true)
                         .frame(width:56)
                         .opacity(0.60)
+                        .scaleEffect(x:backFlapOpen ? 1 : 0.72,anchor:.trailing)
                         .offset(x:backFlapOpen ? -7 : 0)
                         .rotationEffect(.degrees(backFlapOpen ? -0.6 : 0),anchor:.trailing)
                         .animation(.spring(response:0.48,dampingFraction:0.76),value:backFlapOpen)
@@ -2321,40 +2311,25 @@ private struct OutlineSidebarPanel: View {
             ? Color(red:ACPalette.magentaLight.0,green:ACPalette.magentaLight.1,blue:ACPalette.magentaLight.2)
             : Color(red:ACPalette.magentaDark.0,green:ACPalette.magentaDark.1,blue:ACPalette.magentaDark.2)
         VStack(alignment:.leading,spacing:0) {
-            ZStack(alignment:.topLeading) {
-                VStack(alignment:.leading,spacing:0) {
-                    HStack(alignment:.center,spacing:8) {
-                        VStack(alignment:.leading,spacing:2) {
-                            Text("CONTENTS")
-                                .font(ACFont.tech(12,weight:.bold))
-                                .tracking(1.6)
-                                .foregroundStyle(Color.canvas)
-                            Text(model.localized("文章目录"))
-                                .font(.editorial(12,weight:.medium))
-                                .foregroundStyle(Color.canvas.opacity(0.72))
-                        }
-                        Spacer()
-                    }
-                    .padding(.horizontal,16)
-                    .padding(.vertical,13)
-                    .background {
-                        ZStack {
-                            Color.ink
-                            ACWornInkOverlay(seed:0x42F911C7,opacity:0.12)
-                        }
-                    }
-                    ACBrushUnderlineView(height:8,animatedDraw:true,seed:0x42F911C7)
-                        .padding(.top,3)
-                }
-                ACCollageCutout(kind:.tape,height:16,shadow:false)
-                    .rotationEffect(.degrees(-8))
-                    .offset(x:-10,y:-7)
-                    .allowsHitTesting(false)
+            HStack(alignment:.center,spacing:8) {
+                Text(model.localized("文章目录"))
+                    .font(.editorial(18,weight:.bold))
+                    .foregroundStyle(Color.ink)
+                Spacer(minLength:4)
+                ACCollageCutout(kind:.flourish,height:14,shadow:false)
+                    .opacity(0.92)
             }
             .padding(.leading,18)
             .padding(.trailing,16)
-            .padding(.top,20)
+            .padding(.top,22)
             .padding(.bottom,10)
+            .overlay(alignment:.bottom) {
+                Rectangle()
+                    .fill(Color.ink.opacity(0.18))
+                    .frame(height:1)
+                    .padding(.leading,18)
+                    .padding(.trailing,16)
+            }
             BookScrollView(accent:Color.acPink,inset:10,trailing:4) {
                 VStack(alignment:.leading,spacing:4) {
                     ForEach(rows,id:\.index) { row in
@@ -2368,7 +2343,7 @@ private struct OutlineSidebarPanel: View {
                                 if active {
                                     Text("■")
                                         .font(ACFont.tech(8))
-                                        .foregroundStyle(ACPalette.pureCarbon)
+                                        .foregroundStyle(ACPalette.onAccent)
                                 } else {
                                     Rectangle()
                                         .fill(isHover ? hoverAccent : Color.ink.opacity(0.32))
@@ -2376,7 +2351,7 @@ private struct OutlineSidebarPanel: View {
                                 }
                                 Text(row.title)
                                     .font(.editorial(13.5,weight:active ? .bold : .regular))
-                                    .foregroundStyle(active ? ACPalette.pureCarbon : (isHover ? hoverFG : Color.ink.opacity(0.84)))
+                                    .foregroundStyle(active ? ACPalette.onAccent : (isHover ? hoverFG : Color.ink.opacity(0.84)))
                                     .lineLimit(1)
                                     .truncationMode(.tail)
                                 Spacer(minLength:4)
@@ -2388,7 +2363,7 @@ private struct OutlineSidebarPanel: View {
                             .background {
                                 if active {
                                     ACTornPaperBackground(
-                                        fill:Color.acPink,
+                                        fill:ACPalette.accentFill,
                                         stripStyle:.pink,
                                         seed:UInt32(0x8831A9E1 &+ max(0,row.index + 2) * 3571),
                                         tearRight:false,
@@ -2421,20 +2396,6 @@ private struct OutlineSidebarPanel: View {
                 .padding(.trailing,16)
                 .padding(.top,10)
                 .padding(.bottom,18)
-            }
-            HStack {
-                ACCropMark(size:8,opacity:0.50)
-                Spacer()
-                Text("FOLIO // ⌘⇧L")
-                    .font(ACFont.tech(9.5,weight:.medium))
-                    .tracking(0.8)
-                    .foregroundStyle(Color.ink.opacity(0.42))
-            }
-            .padding(.leading,18)
-            .padding(.trailing,16)
-            .padding(.vertical,10)
-            .overlay(alignment:.top) {
-                Rectangle().fill(Color.ink.opacity(0.22)).frame(height:1).padding(.leading,18).padding(.trailing,16)
             }
         }
     }

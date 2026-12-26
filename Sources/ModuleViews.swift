@@ -90,14 +90,6 @@ struct LauncherView: View {
         BookScrollView(accent:Color.acPink,inset:18,trailing:6) {
             VStack(alignment:.leading,spacing:28) {
                 VStack(alignment:.leading,spacing:14) {
-                    HStack(spacing:8) {
-                        ACCropMark(size:9,opacity:0.55)
-                        Text("ACDIAN // ARCHIVE")
-                            .font(ACFont.tech(10.5,weight:.semibold))
-                            .tracking(1.4)
-                            .foregroundStyle(Color.ink.opacity(0.56))
-                        Spacer()
-                    }
                     HStack(alignment:.lastTextBaseline,spacing:14) {
                         Text(model.localized("模块"))
                             .font(.editorial(48,weight:.bold))
@@ -130,10 +122,10 @@ struct LauncherView: View {
                         HStack(spacing:0) {
                             Text("++")
                                 .font(ACFont.tech(20,weight:.bold))
-                                .foregroundStyle(addHovering ? Color(red:0.067,green:0.063,blue:0.063) : Color.ink.opacity(0.38))
+                                .foregroundStyle(addHovering ? ACPalette.onAccent : Color.ink.opacity(0.38))
                                 .frame(width:62,alignment:.center)
                                 .frame(maxHeight:.infinity)
-                                .background(addHovering ? Color.acPink : .clear)
+                                .background(addHovering ? ACPalette.accentFill : .clear)
                             ACPerforation(axis:.vertical,color:Color.ink,opacity:addHovering ? 0.55 : 0.25)
                             VStack(alignment:.leading,spacing:3) {
                                 Text(model.localized("新建模块"))
@@ -218,8 +210,8 @@ struct ModuleTile: View {
                             .truncationMode(.tail)
                         Spacer(minLength:4)
                         if isActive && !hovering {
-                            ACCollageCutout(kind:.starburst,height:22,shadow:false)
-                                .rotationEffect(.degrees(10))
+                            ACCollageCutout(kind:.flourish,height:15,shadow:false)
+                                .rotationEffect(.degrees(-4))
                         } else if hovering {
                             ACCollageCutout(kind:.arrowScrap,height:26,shadow:false)
                                 .rotationEffect(.degrees(-4))
@@ -304,7 +296,7 @@ struct ModuleEditor: View {
     var body: some View {
         VStack(alignment:.leading,spacing:0) {
             ACPrintSheetHeader(
-                code:"MODULE // FOLIO",
+                code:"",
                 title:isNew ? model.localized("新建模块") : model.localized("编辑模块"),
                 collage:.pressGears,
                 onClose:{ dismiss() }
@@ -384,10 +376,10 @@ struct ModuleEditor: View {
                         Text(model.localized("删除模块…"))
                             .font(ACFont.tech(10.5,weight:.bold))
                             .tracking(0.5)
-                            .foregroundStyle(deleteHovered ? ACPalette.pureCarbon : Color.acPink)
+                            .foregroundStyle(deleteHovered ? ACPalette.onAccent : Color.acPink)
                             .padding(.horizontal,11)
                             .padding(.vertical,7)
-                            .background(deleteHovered ? Color.acPink : Color.clear)
+                            .background(deleteHovered ? ACPalette.accentFill : Color.clear)
                             .overlay(Rectangle().strokeBorder(Color.acPink,lineWidth:1.2))
                             .contentShape(Rectangle())
                     }
@@ -414,12 +406,12 @@ struct ModuleEditor: View {
                     Text(isNew ? model.localized("创建") : model.localized("保存"))
                         .font(ACFont.tech(11,weight:.bold))
                         .tracking(0.6)
-                        .foregroundStyle(ACPalette.pureCarbon)
+                        .foregroundStyle(ACPalette.onAccent)
                         .padding(.horizontal,16)
                         .padding(.vertical,7.5)
                         .background {
                             ZStack {
-                                ACChamferedShape(chamfer:7).fill(Color.acPink)
+                                ACChamferedShape(chamfer:7).fill(ACPalette.accentFill)
                                 ACWornInkOverlay(seed:0x43A8F192,opacity:0.11)
                                     .clipShape(ACChamferedShape(chamfer:7))
                             }
@@ -496,14 +488,6 @@ struct ModuleHomeView: View {
             TrackedBookScrollView(state:scroll,accent:accent,inset:22,trailing:6) {
                 VStack(alignment:.leading,spacing:24) {
                     VStack(alignment:.leading,spacing:14) {
-                        HStack(spacing:8) {
-                            ACCropMark(size:9,opacity:0.55)
-                            Text("MODULE // \(module.folder.uppercased())")
-                                .font(ACFont.tech(10.5,weight:.semibold))
-                                .tracking(1.3)
-                                .foregroundStyle(Color.ink.opacity(0.54))
-                            Spacer()
-                        }
                         HStack(alignment:.bottom,spacing:16) {
                             Text(activeSub ?? activeTop ?? module.name)
                                 .font(.editorial(44,weight:.bold))
@@ -997,7 +981,7 @@ struct ContinueReadingRow: View {
                         .fill(Color.ink)
                         .offset(x:hovered ? 3 : 2,y:hovered ? 3 : 2)
                     ticketShape
-                        .fill(Color.acPink)
+                        .fill(ACPalette.accentFill)
                     ACWornInkOverlay(seed:0x62E91C45,opacity:0.13)
                         .clipShape(ticketShape)
                     ticketShape
@@ -1009,7 +993,7 @@ struct ContinueReadingRow: View {
                         Text("↗")
                             .font(ACFont.tech(11,weight:.bold))
                     }
-                    .foregroundStyle(ACPalette.pureCarbon)
+                    .foregroundStyle(ACPalette.onAccent)
                     .frame(width:ticketWidth - splitX,height:ticketHeight)
                     .offset(x:splitX)
                 }
@@ -1090,7 +1074,7 @@ struct EditorialIndexRow: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                 if let byline, !byline.isEmpty {
-                    Text("// \(byline)")
+                    Text("· \(byline)")
                         .font(ACFont.tech(10.5))
                         .foregroundStyle(Color.ink.opacity(hovered ? 0.68 : 0.44))
                         .lineLimit(1)
@@ -1100,9 +1084,9 @@ struct EditorialIndexRow: View {
                 if hovered && enabled {
                     Text("↗")
                         .font(ACFont.tech(10.5,weight:.bold))
-                        .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063))
+                        .foregroundStyle(ACPalette.onAccent)
                         .frame(width:20,height:18)
-                        .background(accent)
+                        .background(ACPalette.accentFill)
                         .transition(.opacity.combined(with:.scale(scale:0.88)))
                 }
             }
@@ -1175,25 +1159,17 @@ struct AttachmentsView: View {
         BookScrollView(accent:accent,inset:22,trailing:6) {
             VStack(alignment:.leading,spacing:22) {
                 VStack(alignment:.leading,spacing:14) {
-                    HStack(spacing:8) {
-                        ACCropMark(size:9,opacity:0.55)
-                        Text("ARCHIVE // ATTACHMENTS")
-                            .font(ACFont.tech(10.5,weight:.semibold))
-                            .tracking(1.3)
-                            .foregroundStyle(Color.ink.opacity(0.54))
-                        Spacer()
-                        ACKnockoutStamp(
-                            text:ByteCountFormatter.string(fromByteCount:totalBytes,countStyle:.file).uppercased(),
-                            accent:false,
-                            size:10
-                        )
-                    }
                     HStack(alignment:.lastTextBaseline,spacing:14) {
                         Text(module.name)
                             .font(.editorial(44,weight:.bold))
                             .tracking(-1.2)
                             .foregroundStyle(Color.ink)
                         Spacer()
+                        ACKnockoutStamp(
+                            text:ByteCountFormatter.string(fromByteCount:totalBytes,countStyle:.file).uppercased(),
+                            accent:false,
+                            size:10
+                        )
                     }
                     ACDoubleRule()
                 }
@@ -1211,12 +1187,12 @@ struct AttachmentsView: View {
                                     .font(ACFont.tech(11,weight:.bold))
                                     .tracking(0.5)
                             }
-                            .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063))
+                            .foregroundStyle(ACPalette.onAccent)
                             .padding(.horizontal,14)
                             .padding(.vertical,8)
                             .background {
                                 ZStack {
-                                    ACChamferedShape(chamfer:8).fill(Color.acPink)
+                                    ACChamferedShape(chamfer:8).fill(ACPalette.accentFill)
                                     ACWornInkOverlay(seed:0x89D1A237,opacity:0.13)
                                         .clipShape(ACChamferedShape(chamfer:8))
                                 }
@@ -1562,6 +1538,7 @@ struct ModuleDrawerOverlay: View {
                             ACTornVerticalEdgeView(flippedHorizontal:false,invertedY:true,castShadow:true)
                                 .frame(width:56)
                                 .opacity(0.60)
+                                .scaleEffect(x:backFlapOpen ? 1 : 0.72,anchor:.leading)
                                 .offset(x:backFlapOpen ? 7 : 0)
                                 .rotationEffect(.degrees(backFlapOpen ? 0.6 : 0),anchor:.leading)
                                 .animation(.spring(response:0.48,dampingFraction:0.76),value:backFlapOpen)
@@ -1582,38 +1559,25 @@ struct ModuleDrawerOverlay: View {
                             .ignoresSafeArea()
 
                             VStack(alignment:.leading,spacing:0) {
-                                ZStack(alignment:.topTrailing) {
-                                    VStack(alignment:.leading,spacing:0) {
-                                        VStack(alignment:.leading,spacing:2) {
-                                            Text("INDEX")
-                                                .font(ACFont.tech(12,weight:.bold))
-                                                .tracking(1.8)
-                                                .foregroundStyle(Color.canvas)
-                                            Text(model.localized("模块目录"))
-                                                .font(.editorial(12.5,weight:.medium))
-                                                .foregroundStyle(Color.canvas.opacity(0.76))
-                                        }
-                                        .frame(maxWidth:.infinity,alignment:.leading)
-                                        .padding(.horizontal,13)
-                                        .padding(.vertical,11)
-                                        .background {
-                                            ZStack {
-                                                Color.ink
-                                                ACWornInkOverlay(seed:0x37B4E219,opacity:0.13)
-                                            }
-                                        }
-                                        ACBrushUnderlineView(height:8,animatedDraw:true,seed:0x37B4E219)
-                                            .padding(.top,3)
-                                    }
-                                    ACCollageCutout(kind:.starburst,height:26,shadow:false)
-                                        .rotationEffect(.degrees(14))
-                                        .offset(x:9,y:-9)
-                                        .allowsHitTesting(false)
+                                HStack(alignment:.center,spacing:8) {
+                                    Text(model.localized("模块目录"))
+                                        .font(.editorial(18,weight:.bold))
+                                        .foregroundStyle(Color.ink)
+                                    Spacer(minLength:4)
+                                    ACCollageCutout(kind:.flourish,height:14,shadow:false)
+                                        .opacity(0.92)
                                 }
                                 .padding(.leading,22)
                                 .padding(.trailing,48)
-                                .padding(.top,model.fullScreen ? 22 : TabStrip.height + 10)
-                                .padding(.bottom,14)
+                                .padding(.top,model.fullScreen ? 22 : TabStrip.height + 12)
+                                .padding(.bottom,10)
+                                .overlay(alignment:.bottom) {
+                                    Rectangle()
+                                        .fill(Color.ink.opacity(0.18))
+                                        .frame(height:1)
+                                        .padding(.leading,22)
+                                        .padding(.trailing,48)
+                                }
 
                                 BookScrollView(accent:Color.acPink,inset:10,trailing:38) {
                                     VStack(alignment:.leading,spacing:6) {
@@ -1648,20 +1612,6 @@ struct ModuleDrawerOverlay: View {
                                     .padding(.leading,20)
                                     .padding(.trailing,32)
                                     .padding(.vertical,12)
-                                }
-                                HStack {
-                                    ACCropMark(size:8,opacity:0.50)
-                                    Spacer()
-                                    Text("MODULES // FOLIO")
-                                        .font(ACFont.tech(9.5,weight:.medium))
-                                        .tracking(0.8)
-                                        .foregroundStyle(Color.ink.opacity(0.42))
-                                }
-                                .padding(.leading,22)
-                                .padding(.trailing,48)
-                                .padding(.vertical,10)
-                                .overlay(alignment:.top) {
-                                    Rectangle().fill(Color.ink.opacity(0.22)).frame(height:1).padding(.leading,22).padding(.trailing,48)
                                 }
                             }
                             .overlay(alignment:.leading) {
@@ -1817,10 +1767,10 @@ private struct FolioSlipNode: View {
                     HStack(spacing:8) {
                         Image(systemName:ModuleStyle.symbol(module.icon))
                             .font(.system(size:11.5,weight:.bold))
-                            .foregroundStyle(ACPalette.pureCarbon)
+                            .foregroundStyle(ACPalette.onAccent)
                         Text(module.name)
                             .font(.editorial(14.5,weight:.bold))
-                            .foregroundStyle(ACPalette.pureCarbon)
+                            .foregroundStyle(ACPalette.onAccent)
                             .lineLimit(1)
                             .truncationMode(.tail)
                         Spacer(minLength:4)
@@ -1829,7 +1779,7 @@ private struct FolioSlipNode: View {
                     .padding(.trailing,18)
                     .padding(.vertical,8)
                     .background {
-                        ACTornPaperBackground(fill:Color.acPink,stripStyle:.pink,seed:seed)
+                        ACTornPaperBackground(fill:ACPalette.accentFill,stripStyle:.pink,seed:seed)
                     }
                     .rotationEffect(.degrees(-1.1))
                     .offset(x:8)

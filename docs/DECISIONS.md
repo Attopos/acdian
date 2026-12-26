@@ -438,3 +438,8 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - 增补 9 枚 Nano Banana 素材至 38 枚，全端清零遗留 `Capsule`、`.ultraThinMaterial`、原生 `ProgressView`、系统绿/橙/蓝紫噪点色与旧 `#F8F5EE` 闪白；macOS 与 iOS 盲盒升级为 3D 菱形卡背翻牌（iOS 附左滑发牌），EPUB 开书改为木刻藏书票扉页 + Metal 128×128 棉纸肌理，iOS 语音录入重铸为模拟微磁带收据纸条，分享扩展重铸为盖章归档回执。
 - 经双路独立对抗审查修复 28 项隐患（含 iOS `JDReferenceDrawer` 注入防闪退、macOS 全局 Toast 高度约束与自动保存防打扰、录音按钮防抖、EPUB 气泡避让拇指与主题色对齐、移动端日期圆章边距），发版 `1.10.0` 并上传 TestFlight Build 1。
+
+## 2026-12-26 去冗余眉标、揉纸展开、高对比反白玫红与 ACdian 流体曲线点缀
+
+- 按克制减法原则清除全端 `+ LIBRARY // READING STACK`、`MODULES // FOLIO` 等装饰性 `//` 眉标与页脚，并去除左右侧边栏笨重的黑底 `INDEX`/`CONTENTS` 大块，只保留裸排衬线标题与细线；`ACPaperGatefoldModifier` 改为揉皱纸张展开（多向压缩回弹 + 动态多边形折面光影），避免硬板门扇观感。
+- 将全站尖刺 `collage-starburst.png` 替换为契合 ACdian Logo 丝滑曲线的流体玫红笔触 `collage-flourish.png`；全部玫红底按钮、进度徽章与深色化 `torn-strip-pink.png` 选中条由低对比黑字升级为深孔版玫红底（`ACPalette.accentFill`）配暖纸白反白字（`ACPalette.onAccent`，对比度 5.45–5.62:1）。

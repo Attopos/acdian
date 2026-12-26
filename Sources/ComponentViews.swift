@@ -16,9 +16,9 @@ struct IndexRail: View {
                     .font(ACFont.tech(10.5*zoom,weight:selected ? .bold : .medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                    .foregroundStyle(selected ? Color(red:0.067,green:0.063,blue:0.063) : Color.ink.opacity(0.56))
+                    .foregroundStyle(selected ? ACPalette.onAccent : Color.ink.opacity(0.56))
                     .frame(width:30*zoom,height:rowHeight)
-                    .background(selected ? Color.acPink : Color.clear)
+                    .background(selected ? ACPalette.accentFill : Color.clear)
             }
         }
         .background(Color.canvas.opacity(0.60))
@@ -59,7 +59,7 @@ struct ComponentPage: View {
             VStack(spacing:12) {
                 HStack(spacing:8) {
                     ACCropMark(size:9,opacity:0.55)
-                    ACKnockoutStamp(text:"ERR // COMPONENT",accent:true,size:10.5)
+                    ACKnockoutStamp(text:"COMPONENT ERROR",accent:true,size:10.5)
                 }
                 Text(model.localized("无法读取这个组件。"))
                     .font(.editorial(15,weight:.medium))
@@ -116,14 +116,6 @@ struct CardIndexView: View {
             }
             VStack(alignment:.leading,spacing:14*zoom) {
                 VStack(alignment:.leading,spacing:10*zoom) {
-                    HStack(spacing:8) {
-                        ACCropMark(size:9,opacity:0.55)
-                        Text("COMPONENTS // CARD INDEX")
-                            .font(ACFont.tech(10.5,weight:.semibold))
-                            .tracking(1.4)
-                            .foregroundStyle(Color.ink.opacity(0.56))
-                        Spacer()
-                    }
                     HStack(alignment:.lastTextBaseline,spacing:10*zoom) {
                         Text(title)
                             .font(.editorial(38*zoom,weight:.bold))
@@ -275,9 +267,9 @@ struct IndexCard: View {
             Button(action:toggleSaved) {
                 Image(systemName:saved ? "star.fill" : "star")
                     .font(.system(size:(compact ? 10 : 11.5)*zoom,weight:.bold))
-                    .foregroundStyle(saved ? ACPalette.pureCarbon : (hovering ? Color.canvas.opacity(0.75) : Color.ink.opacity(0.35)))
+                    .foregroundStyle(saved ? ACPalette.onAccent : (hovering ? Color.canvas.opacity(0.75) : Color.ink.opacity(0.35)))
                     .frame(width:(compact ? 20 : 24)*zoom,height:(compact ? 20 : 24)*zoom)
-                    .background(saved ? Color.acPink : Color.clear)
+                    .background(saved ? ACPalette.accentFill : Color.clear)
                     .contentShape(Rectangle())
             }
             .buttonStyle(ACStampPressStyle(depth:1))
@@ -346,14 +338,6 @@ struct ComponentMarketView: View {
         BookScrollView(accent:Color.acPink,inset:18,trailing:6) {
             VStack(alignment:.leading,spacing:26) {
                 VStack(alignment:.leading,spacing:14) {
-                    HStack(spacing:8) {
-                        ACCropMark(size:9,opacity:0.55)
-                        Text("COMPONENTS // ARCHIVE MODULES")
-                            .font(ACFont.tech(10.5,weight:.semibold))
-                            .tracking(1.4)
-                            .foregroundStyle(Color.ink.opacity(0.56))
-                        Spacer()
-                    }
                     HStack(alignment:.lastTextBaseline,spacing:14) {
                         Text(model.localized("组件"))
                             .font(.editorial(42,weight:.bold))
@@ -437,12 +421,12 @@ private struct ComponentMarketCard: View {
                     Image(systemName:"plus").font(.system(size:10.5,weight:.bold))
                     Text(model.localized("添加到模块…")).font(ACFont.tech(11,weight:.bold))
                 }
-                .foregroundStyle(Color(red:0.067,green:0.063,blue:0.063))
+                .foregroundStyle(ACPalette.onAccent)
                 .padding(.horizontal,13)
                 .padding(.vertical,7)
                 .background {
                     ZStack {
-                        ACChamferedShape(chamfer:6).fill(Color.acPink)
+                        ACChamferedShape(chamfer:6).fill(ACPalette.accentFill)
                         ACWornInkOverlay(seed:0x44C8E91A,opacity:0.10)
                             .clipShape(ACChamferedShape(chamfer:6))
                     }
@@ -482,7 +466,7 @@ private struct PlacedComponentRow: View {
                 Text((item.file.name as NSString).deletingPathExtension)
                     .font(.editorial(14.5,weight:.bold))
                     .foregroundStyle(hovering ? Color.canvas : Color.ink)
-                Text(model.localized(item.instance.component.title) + " // " + item.instance.source)
+                Text(model.localized(item.instance.component.title) + " · " + item.instance.source)
                     .font(ACFont.tech(10.5,weight:.regular))
                     .foregroundStyle(hovering ? Color.canvas.opacity(0.65) : Color.ink.opacity(0.48))
                     .lineLimit(1)
@@ -492,11 +476,11 @@ private struct PlacedComponentRow: View {
             Button { model.open(item.file) } label: {
                 Text(model.localized("打开"))
                     .font(ACFont.tech(10.5,weight:.bold))
-                    .foregroundStyle(hovering ? Color(red:0.067,green:0.063,blue:0.063) : Color.ink)
+                    .foregroundStyle(hovering ? ACPalette.onAccent : Color.ink)
                     .padding(.horizontal,10)
                     .padding(.vertical,5)
-                    .background(hovering ? Color.acPink : Color.clear)
-                    .overlay(Rectangle().strokeBorder(hovering ? Color.acPink : Color.ink.opacity(0.65),lineWidth:1.2))
+                    .background(hovering ? ACPalette.accentFill : Color.clear)
+                    .overlay(Rectangle().strokeBorder(hovering ? ACPalette.accentFill : Color.ink.opacity(0.65),lineWidth:1.2))
                     .contentShape(Rectangle())
             }
             .buttonStyle(ACStampPressStyle(depth:1.2))
@@ -544,7 +528,7 @@ struct AddComponentSheet: View {
         let disabled = name.trimmingCharacters(in:.whitespaces).isEmpty || source.isEmpty
         VStack(alignment:.leading,spacing:0) {
             ACPrintSheetHeader(
-                code:"COMPONENTS // NEW",
+                code:"",
                 title:model.localized("添加 %@",model.localized(kind.title)),
                 collage:.pressGears,
                 onClose:{ dismiss() }
@@ -586,14 +570,14 @@ struct AddComponentSheet: View {
                     } label: {
                         Text(model.localized("添加"))
                             .font(ACFont.tech(11,weight:.bold))
-                            .foregroundStyle(disabled ? Color.ink.opacity(0.38) : ACPalette.pureCarbon)
+                            .foregroundStyle(disabled ? Color.ink.opacity(0.38) : ACPalette.onAccent)
                             .padding(.horizontal,16)
                             .padding(.vertical,7)
                             .background {
                                 if disabled {
                                     Rectangle().fill(Color.wash)
                                 } else {
-                                    ACChamferedShape(chamfer:6).fill(Color.acPink)
+                                    ACChamferedShape(chamfer:6).fill(ACPalette.accentFill)
                                 }
                             }
                             .overlay {

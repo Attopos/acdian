@@ -134,7 +134,7 @@ private struct IOSWorkspaceContent: View {
                 selectedDomain = nil
             }
         } else {
-            ReaderEmptyState(icon: "square.grid.2x2", message: localized("无法读取这个组件。"), collage: .monitors, code: "WORKSPACE // ERROR")
+            ReaderEmptyState(icon: "square.grid.2x2", message: localized("无法读取这个组件。"), collage: .monitors, code: "ERROR")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -154,15 +154,6 @@ private struct IOSWorkspaceContent: View {
 
     private func header(_ doc: WorkspaceDocument, activeDomain: String?, compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 11) {
-            HStack(spacing: 7) {
-                ACCropMark(size: 8, opacity: 0.55)
-                Text("WORKSPACE // \(doc.title.uppercased())")
-                    .font(ACFont.tech(10, weight: .semibold))
-                    .tracking(1.3)
-                    .foregroundStyle(Color.ink.opacity(0.56))
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-            }
             Text(activeDomain ?? doc.title)
                 .font(.editorial(compact ? 32 : 38, weight: .bold))
                 .tracking(-0.8)
@@ -207,18 +198,18 @@ private struct IOSWorkspaceContent: View {
                 if active {
                     Text("■")
                         .font(ACFont.tech(7))
-                        .foregroundStyle(ACPalette.pureCarbon)
+                        .foregroundStyle(ACPalette.onAccent)
                 }
                 Text(label)
                     .font(.editorial(12.5, weight: active ? .bold : .medium))
                     .lineLimit(1)
             }
-            .foregroundStyle(active ? ACPalette.pureCarbon : Color.ink.opacity(0.76))
+            .foregroundStyle(active ? ACPalette.onAccent : Color.ink.opacity(0.76))
             .padding(.horizontal, active ? 12 : 10)
             .padding(.vertical, 6.5)
             .background {
                 if active {
-                    ACTornPaperBackground(fill: Color.acPink, stripStyle: .pink, seed: stableSeed(label), animatedTear: true)
+                    ACTornPaperBackground(fill: ACPalette.accentFill, stripStyle: .pink, seed: stableSeed(label), animatedTear: true)
                         .rotationEffect(.degrees(-0.8))
                 } else {
                     Color.canvas

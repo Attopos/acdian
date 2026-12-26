@@ -184,33 +184,12 @@ struct BlindBoxCardView: View {
                 Rectangle()
                     .strokeBorder(Color.ink.opacity(0.24),lineWidth:1)
                     .padding(10)
-                VStack(spacing:10) {
-                    HStack {
-                        ACCropMark(size:9,opacity:0.55)
-                        Spacer()
-                        Text("ARCHIVAL // SPECIMEN")
-                            .font(ACFont.tech(8.5,weight:.bold))
-                            .tracking(1.4)
-                            .foregroundStyle(Color.ink.opacity(0.50))
-                        Spacer()
-                        ACCropMark(size:9,opacity:0.55)
-                    }
-                    Spacer(minLength:4)
-                    ACCollageCutout(kind:.cardBack,height:max(170,min(310,geo.size.height - 86)),shadow:false)
-                    Spacer(minLength:4)
-                    HStack {
-                        ACCropMark(size:9,opacity:0.55)
-                        Spacer()
-                        Text("ACDIAN // BLIND BOX")
-                            .font(ACFont.tech(8.5,weight:.bold))
-                            .tracking(1.4)
-                            .foregroundStyle(Color.acPink)
-                        Spacer()
-                        ACCropMark(size:9,opacity:0.55)
-                    }
-                }
-                .padding(16)
+                ACCollageCutout(kind:.cardBack,height:max(190,min(340,geo.size.height - 56)),shadow:false)
             }
+            .overlay(alignment:.topLeading) { ACCropMark(size:9,opacity:0.55).padding(16) }
+            .overlay(alignment:.topTrailing) { ACCropMark(size:9,opacity:0.55).padding(16) }
+            .overlay(alignment:.bottomLeading) { ACCropMark(size:9,opacity:0.55).padding(16) }
+            .overlay(alignment:.bottomTrailing) { ACCropMark(size:9,opacity:0.55).padding(16) }
             .clipShape(Rectangle())
             .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
         }
@@ -264,9 +243,9 @@ struct BlindBoxCardView: View {
                     Button { onClose() } label: {
                         Image(systemName:"xmark")
                             .font(.system(size:10.5,weight:.bold))
-                            .foregroundStyle(closeHovering ? ACPalette.pureCarbon : Color.canvas.opacity(0.78))
+                            .foregroundStyle(closeHovering ? ACPalette.onAccent : Color.canvas.opacity(0.78))
                             .frame(width:24,height:24)
-                            .background(closeHovering ? Color.acPink : .clear)
+                            .background(closeHovering ? ACPalette.accentFill : .clear)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(ACStampPressStyle(depth:1.5))
@@ -294,7 +273,7 @@ struct BlindBoxCardView: View {
                 ScrollView(.vertical,showsIndicators:false) {
                     VStack(alignment:.leading,spacing:12) {
                         if card.tags.count > 1 {
-                            Text("// \(card.tags.dropFirst().joined(separator:" / "))")
+                            Text(card.tags.dropFirst().joined(separator:" · "))
                                 .font(ACFont.tech(10,weight:.semibold))
                                 .tracking(0.8)
                                 .foregroundStyle(Color.ink.opacity(0.50))
@@ -376,12 +355,12 @@ struct BlindBoxCardView: View {
                             Text("↗")
                                 .font(ACFont.tech(11.5,weight:.bold))
                         }
-                        .foregroundStyle(ACPalette.pureCarbon)
+                        .foregroundStyle(ACPalette.onAccent)
                         .padding(.horizontal,16)
                         .padding(.vertical,8.5)
                         .background {
                             ZStack {
-                                ACChamferedShape(chamfer:8).fill(Color.acPink)
+                                ACChamferedShape(chamfer:8).fill(ACPalette.accentFill)
                                 ACWornInkOverlay(seed:0x71E4B029,opacity:0.12)
                                     .clipShape(ACChamferedShape(chamfer:8))
                             }
@@ -545,7 +524,7 @@ struct BlindBoxCardView: View {
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
             } else if let card {
                 if card.tags.count > 1 {
-                    Text("// \(card.tags.dropFirst().joined(separator:" / "))")
+                    Text(card.tags.dropFirst().joined(separator:" · "))
                         .font(ACFont.tech(10,weight:.semibold))
                         .tracking(0.8)
                         .foregroundStyle(Color.ink.opacity(0.50))
@@ -594,12 +573,12 @@ struct BlindBoxCardView: View {
                             Text("↗")
                                 .font(ACFont.tech(11.5,weight:.bold))
                         }
-                        .foregroundStyle(ACPalette.pureCarbon)
+                        .foregroundStyle(ACPalette.onAccent)
                         .padding(.horizontal,16)
                         .padding(.vertical,9.5)
                         .background {
                             ZStack {
-                                ACChamferedShape(chamfer:8).fill(Color.acPink)
+                                ACChamferedShape(chamfer:8).fill(ACPalette.accentFill)
                                 ACWornInkOverlay(seed:0x71E4B029,opacity:0.12)
                                     .clipShape(ACChamferedShape(chamfer:8))
                             }

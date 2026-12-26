@@ -660,7 +660,7 @@ struct VoiceCaptureOverlay: View {
                             .frame(width:6,height:6)
                             .opacity(recBlink ? 1 : 0.25)
                         TimelineView(.periodic(from:.now,by:0.25)) { context in
-                            Text("REC // \(formattedElapsed(at:context.date))")
+                            Text("REC · \(formattedElapsed(at:context.date))")
                                 .font(ACFont.tech(11,weight:.bold))
                                 .monospacedDigit()
                                 .tracking(1.1)
@@ -690,7 +690,7 @@ struct VoiceCaptureOverlay: View {
                         .lineLimit(6)
                         .frame(maxWidth:.infinity,alignment:.leading)
                 } else {
-                    Text("TAPE RUNNING // LISTENING…")
+                    Text("LISTENING…")
                         .font(ACFont.tech(10.5,weight:.medium))
                         .tracking(0.9)
                         .foregroundStyle(Color.ink.opacity(0.46))
@@ -844,8 +844,8 @@ struct VoiceCaptureOverlay: View {
             let shadowColor: Color = isIdle ? Color.acPink.opacity(0.90) : (isError ? Color.ink.opacity(0.32) : Color.ink)
             ZStack {
                 if active {
-                    shape.fill(Color.acPink)
-                    ACWornInkOverlay(seed:0x8F1E3A7C,opacity:0.14).clipShape(shape)
+                    shape.fill(ACPalette.accentFill)
+                    ACWornInkOverlay(seed:0x8F1E3A7C,opacity:0.10).clipShape(shape)
                 } else if isDone || isBusy {
                     PaperSurface().clipShape(shape)
                 } else {
@@ -861,12 +861,12 @@ struct VoiceCaptureOverlay: View {
                 if active {
                     VStack(spacing:5) {
                         Rectangle()
-                            .fill(ACPalette.pureCarbon)
+                            .fill(ACPalette.onAccent)
                             .frame(width:16,height:16)
                         Text("STOP")
                             .font(ACFont.tech(8.5,weight:.bold))
                             .tracking(1.1)
-                            .foregroundStyle(ACPalette.pureCarbon)
+                            .foregroundStyle(ACPalette.onAccent)
                     }
                 } else if isBusy {
                     ACPressSpinner(size:20)

@@ -134,20 +134,6 @@ struct BacklinksDrawer: View {
                     .frame(maxWidth:.infinity,alignment:.leading)
                 }
             }
-
-            HStack {
-                ACCropMark(size:8,opacity:0.50)
-                Spacer()
-                Text("INDEX // ⌘⇧B")
-                    .font(ACFont.tech(9.5,weight:.medium))
-                    .tracking(0.8)
-                    .foregroundStyle(Color.ink.opacity(0.42))
-            }
-            .padding(.horizontal,14)
-            .padding(.vertical,10)
-            .overlay(alignment:.top) {
-                Rectangle().fill(Color.ink.opacity(0.22)).frame(height:1).padding(.horizontal,14)
-            }
         }
         .background(PaperSurface())
         .overlay(alignment:.leading) {
@@ -192,11 +178,11 @@ private struct BacklinkCard: View {
                             }
                             Text(model.localized("链接"))
                                 .font(ACFont.tech(10,weight:.bold))
-                                .foregroundStyle(justLinked ? Color.acPink : ACPalette.pureCarbon)
+                                .foregroundStyle(justLinked ? Color.acPink : ACPalette.onAccent)
                         }
                         .padding(.horizontal,7)
                         .padding(.vertical,2.5)
-                        .background(justLinked ? Color.canvas : Color.acPink)
+                        .background(justLinked ? Color.canvas : ACPalette.accentFill)
                         .overlay(Rectangle().strokeBorder(justLinked ? Color.acPink : Color.clear,lineWidth:1.2))
                         .contentShape(Rectangle())
                     }
@@ -207,10 +193,10 @@ private struct BacklinkCard: View {
                 } else if hovering {
                     Text("↗")
                         .font(ACFont.tech(10,weight:.bold))
-                        .foregroundStyle(ACPalette.pureCarbon)
+                        .foregroundStyle(ACPalette.onAccent)
                         .padding(.horizontal,4.5)
                         .padding(.vertical,1)
-                        .background(Color.acPink)
+                        .background(ACPalette.accentFill)
                         .fixedSize()
                         .layoutPriority(1)
                 }
@@ -227,7 +213,7 @@ private struct BacklinkCard: View {
                     item.snippet,
                     needle:item.matchText,
                     opacity:hovering ? 0.92 : 0.28,
-                    foreground:hovering ? ACPalette.pureCarbon : Color.ink
+                    foreground:hovering ? ACPalette.onAccent : Color.ink
                 )
                 .font(.system(size:11.5))
                 .foregroundStyle(hovering ? Color.canvas.opacity(0.84) : Color.ink.opacity(0.72))

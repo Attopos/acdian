@@ -1812,13 +1812,6 @@ struct IOSEPUBReaderScreen: View {
                     PaperSurface()
                     VStack(spacing:14) {
                         ACCollageCutout(kind:.bookplate,height:100,animateEntry:true)
-                        HStack(spacing:6) {
-                            ACCropMark(size:8,opacity:0.52)
-                            Text("FOLIO // LOAD ERROR")
-                                .font(ACFont.tech(10,weight:.bold))
-                                .tracking(1.3)
-                                .foregroundStyle(Color.acPink)
-                        }
                         Text(loadError)
                             .font(.editorial(13.5))
                             .foregroundStyle(Color.ink.opacity(0.68))
@@ -2204,7 +2197,7 @@ struct IOSEPUBReaderScreen: View {
                         .font(ACFont.tech(10.5,weight:.bold))
                         .monospacedDigit()
                 }
-                .foregroundStyle(ACPalette.pureCarbon)
+                .foregroundStyle(ACPalette.onAccent)
                 .padding(.leading,12)
                 .padding(.trailing,10)
                 .padding(.vertical,9)
@@ -2212,7 +2205,7 @@ struct IOSEPUBReaderScreen: View {
             }
             .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
 
-            ACPerforation(axis:.vertical,color:ACPalette.pureCarbon,opacity:0.45)
+            ACPerforation(axis:.vertical,color:ACPalette.onAccent,opacity:0.48)
                 .frame(height:22)
 
             Button {
@@ -2220,7 +2213,7 @@ struct IOSEPUBReaderScreen: View {
             } label: {
                 Image(systemName:"xmark")
                     .font(.system(size:10,weight:.bold))
-                    .foregroundStyle(ACPalette.pureCarbon)
+                    .foregroundStyle(ACPalette.onAccent)
                     .padding(.horizontal,10)
                     .padding(.vertical,9)
                     .contentShape(Rectangle())
@@ -2229,8 +2222,8 @@ struct IOSEPUBReaderScreen: View {
         }
         .background {
             ZStack {
-                shape.fill(Color.acPink)
-                ACWornInkOverlay(seed:0x6A41E92D,opacity:0.13).clipShape(shape)
+                shape.fill(ACPalette.accentFill)
+                ACWornInkOverlay(seed:0x6A41E92D,opacity:0.10).clipShape(shape)
             }
         }
         .overlay(shape.stroke(Color.ink,lineWidth:1.3))
@@ -2249,7 +2242,7 @@ struct IOSEPUBReaderScreen: View {
             ZStack {
                 PaperSurface()
                 VStack(spacing:0) {
-                    ACPrintSheetHeader(code:"CONTENTS",title:model.localized("目录"),collage:.key) {
+                    ACPrintSheetHeader(code:"",title:model.localized("目录"),collage:.key) {
                         showTOC = false
                     }
 
@@ -2313,7 +2306,7 @@ struct IOSEPUBReaderScreen: View {
                                             if isCurrent {
                                                 Text("■")
                                                     .font(ACFont.tech(7.5))
-                                                    .foregroundStyle(ACPalette.pureCarbon)
+                                                    .foregroundStyle(ACPalette.onAccent)
                                             } else {
                                                 Rectangle()
                                                     .fill(Color.ink.opacity(0.32))
@@ -2321,7 +2314,7 @@ struct IOSEPUBReaderScreen: View {
                                             }
                                             Text(item.title)
                                                 .font(.editorial(item.depth == 0 ? 14.5 : 13.5,weight:isCurrent ? .bold : (item.depth == 0 ? .semibold : .regular)))
-                                                .foregroundStyle(isCurrent ? ACPalette.pureCarbon : Color.ink.opacity(0.88))
+                                                .foregroundStyle(isCurrent ? ACPalette.onAccent : Color.ink.opacity(0.88))
                                                 .lineLimit(2)
                                                 .multilineTextAlignment(.leading)
                                             Spacer(minLength:4)
@@ -2331,7 +2324,7 @@ struct IOSEPUBReaderScreen: View {
                                         .padding(.vertical,isCurrent ? 9 : 8)
                                         .background {
                                             if isCurrent {
-                                                ACTornPaperBackground(fill:Color.acPink,stripStyle:.pink,seed:epubStableSeed(item.title),animatedTear:true)
+                                                ACTornPaperBackground(fill:ACPalette.accentFill,stripStyle:.pink,seed:epubStableSeed(item.title),animatedTear:true)
                                                     .rotationEffect(.degrees(-0.5))
                                             }
                                         }
@@ -2361,7 +2354,7 @@ struct IOSEPUBReaderScreen: View {
             ZStack {
                 PaperSurface()
                 VStack(spacing:0) {
-                    ACPrintSheetHeader(code:"NOTES",title:model.localized("高亮与笔记"),collage:.stampPad) {
+                    ACPrintSheetHeader(code:"",title:model.localized("高亮与笔记"),collage:.stampPad) {
                         showHighlights = false
                     }
 
@@ -2504,7 +2497,7 @@ struct IOSEPUBReaderScreen: View {
             ZStack {
                 PaperSurface()
                 VStack(spacing:0) {
-                    ACPrintSheetHeader(code:"SEARCH",title:model.localized("查找"),collage:.loupe) {
+                    ACPrintSheetHeader(code:"",title:model.localized("查找"),collage:.loupe) {
                         showSearch = false
                     }
 
@@ -2651,7 +2644,7 @@ struct IOSEPUBReaderScreen: View {
             ZStack {
                 PaperSurface()
                 VStack(spacing:0) {
-                    ACPrintSheetHeader(code:"TYPESETTING",title:model.localized("阅读设置"),collage:.pressGears) {
+                    ACPrintSheetHeader(code:"",title:model.localized("阅读设置"),collage:.pressGears) {
                         showAppearance = false
                     }
 
@@ -2678,7 +2671,7 @@ struct IOSEPUBReaderScreen: View {
                                     .offset(x:3,y:3)
                             }
 
-                            epubSettingSection(code:"PAPER // STOCK",title:model.localized("纸张主题")) {
+                            epubSettingSection(title:model.localized("纸张主题")) {
                                 HStack(spacing:10) {
                                     ForEach(EPUBThemeMode.allCases) { mode in
                                         let on = prefs.theme == mode
@@ -2709,7 +2702,7 @@ struct IOSEPUBReaderScreen: View {
                                 .padding(12)
                             }
 
-                            epubSettingSection(code:"TYPE // FACE",title:model.localized("文字")) {
+                            epubSettingSection(title:model.localized("文字")) {
                                 VStack(spacing:0) {
                                     HStack {
                                         Text(model.localized("字号"))
@@ -2826,7 +2819,7 @@ struct IOSEPUBReaderScreen: View {
                                 }
                             }
 
-                            epubSettingSection(code:"MEASURE // SPACING",title:model.localized("排版与间距")) {
+                            epubSettingSection(title:model.localized("排版与间距")) {
                                 VStack(alignment:.leading,spacing:12) {
                                     HStack(spacing:8) {
                                         Text(model.localized("行距"))
@@ -2838,10 +2831,10 @@ struct IOSEPUBReaderScreen: View {
                                             Button { prefs.lineHeight = preset.value } label: {
                                                 Text(model.localized(preset.label))
                                                     .font(ACFont.tech(10.5,weight:.bold))
-                                                    .foregroundStyle(on ? ACPalette.pureCarbon : Color.ink.opacity(0.76))
+                                                    .foregroundStyle(on ? ACPalette.onAccent : Color.ink.opacity(0.76))
                                                     .frame(maxWidth:.infinity)
                                                     .padding(.vertical,7)
-                                                    .background(on ? Color.acPink : Color.canvas)
+                                                    .background(on ? ACPalette.accentFill : Color.canvas)
                                                     .overlay(Rectangle().strokeBorder(on ? Color.ink : Color.ink.opacity(0.32),lineWidth:1.1))
                                             }
                                             .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
@@ -2859,7 +2852,7 @@ struct IOSEPUBReaderScreen: View {
                                 .padding(14)
                             }
 
-                            epubSettingSection(code:"PAGE // MOTION",title:model.localized("翻页动画")) {
+                            epubSettingSection(title:model.localized("翻页动画")) {
                                 VStack(spacing:12) {
                                     epubSegmentRow(title:model.localized("翻页动画"),selection:Binding(get:{ prefs.animation },set:{ prefs.animation = $0 }),options:EPUBPageAnimation.allCases,label:{ model.localized($0.label) })
                                     Rectangle().fill(Color.ink.opacity(0.14)).frame(height:0.8)
@@ -2911,20 +2904,15 @@ struct IOSEPUBReaderScreen: View {
         }
     }
 
-    private func epubSettingSection<Content: View>(code: String, title: String, @ViewBuilder content: () -> Content) -> some View {
+    private func epubSettingSection<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment:.leading,spacing:8) {
-            HStack(spacing:6) {
-                ACCropMark(size:7,opacity:0.52)
-                Text(code)
-                    .font(ACFont.tech(9.5,weight:.bold))
-                    .tracking(1.2)
-                    .foregroundStyle(Color.ink.opacity(0.54))
-                Text("·")
-                    .font(ACFont.tech(9.5))
-                    .foregroundStyle(Color.ink.opacity(0.35))
+            HStack(spacing:8) {
                 Text(title)
-                    .font(.editorial(12.5,weight:.bold))
+                    .font(.editorial(13,weight:.bold))
                     .foregroundStyle(Color.ink)
+                Rectangle()
+                    .fill(Color.ink.opacity(0.18))
+                    .frame(height:1)
             }
             content()
                 .background(Color.canvas)
@@ -2945,12 +2933,12 @@ struct IOSEPUBReaderScreen: View {
                     } label: {
                         Text(label(opt))
                             .font(ACFont.tech(10.5,weight:.bold))
-                            .foregroundStyle(on ? ACPalette.pureCarbon : Color.ink.opacity(0.76))
+                            .foregroundStyle(on ? ACPalette.onAccent : Color.ink.opacity(0.76))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                             .frame(maxWidth:.infinity)
                             .padding(.vertical,7)
-                            .background(on ? Color.acPink : Color.canvas)
+                            .background(on ? ACPalette.accentFill : Color.canvas)
                             .overlay(Rectangle().strokeBorder(on ? Color.ink : Color.ink.opacity(0.32),lineWidth:1.1))
                     }
                     .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))

@@ -88,11 +88,6 @@ private struct ACdianLaunchMark: View {
 
                 ACBrushUnderlineView(height:7,animatedDraw:true,seed:0xAC1D2026)
                     .frame(width:116)
-
-                Text("ISSUE // ACDIAN")
-                    .font(ACFont.tech(10,weight:.bold))
-                    .tracking(1.6)
-                    .foregroundStyle(Color.ink.opacity(0.58))
             }
         }
     }
@@ -483,7 +478,7 @@ private struct TemplatePickerSheet: View {
             ZStack {
                 PaperSurface()
                 VStack(spacing:0) {
-                    ACPrintSheetHeader(code:"TEMPLATES",title:model.localized("套用模板"),collage:.paperclip,onClose:close)
+                    ACPrintSheetHeader(code:"",title:model.localized("套用模板"),collage:.paperclip,onClose:close)
                     if templates.isEmpty {
                         VStack(spacing:12) {
                             Spacer()
@@ -656,38 +651,23 @@ struct SidebarList: View {
         .background(PaperSurface())
         .safeAreaInset(edge:.top,spacing:0) {
             if sizeClass != .compact {
-                VStack(spacing:0) {
-                    HStack(spacing:8) {
-                        VStack(alignment:.leading,spacing:2) {
-                            HStack(spacing:5) {
-                                ACCropMark(size:6.5,color:Color.canvas,opacity:0.65)
-                                Text(model.activeModule.map { "MODULE // \($0.folder.uppercased())" } ?? "INDEX // ACDIAN")
-                                    .font(ACFont.tech(9,weight:.bold))
-                                    .tracking(1.3)
-                                    .foregroundStyle(Color.canvas.opacity(0.76))
-                                    .lineLimit(1)
-                            }
-                            Text(model.activeModule?.name ?? model.localized("模块"))
-                                .font(.editorial(15,weight:.bold))
-                                .foregroundStyle(Color.canvas)
-                                .lineLimit(1)
-                        }
+                VStack(alignment:.leading,spacing:8) {
+                    HStack(alignment:.center,spacing:8) {
+                        Text(model.activeModule?.name ?? "ACdian")
+                            .font(.editorial(19,weight:.bold))
+                            .tracking(-0.3)
+                            .foregroundStyle(Color.ink)
+                            .lineLimit(1)
                         Spacer(minLength:4)
-                        ACCollageCutout(kind:.starburst,height:22,shadow:false)
+                        ACCollageCutout(kind:.flourish,height:14,shadow:false)
+                            .rotationEffect(.degrees(-4))
                     }
-                    .padding(.horizontal,14)
-                    .padding(.vertical,10)
-                    .background {
-                        ZStack {
-                            Color.ink
-                            ACWornInkOverlay(seed:0x6C2A8E15,opacity:0.13)
-                        }
-                    }
-                    ACBrushUnderlineView(height:5.5,animatedDraw:true,seed:0x6C2A8E15)
-                        .padding(.top,2)
+                    Rectangle()
+                        .fill(Color.ink.opacity(0.18))
+                        .frame(height:1)
                 }
-                .padding(.horizontal,12)
-                .padding(.top,4)
+                .padding(.horizontal,16)
+                .padding(.top,8)
                 .padding(.bottom,6)
                 .background(PaperSurface())
             }
@@ -1722,7 +1702,7 @@ struct AttachmentPreview: View {
                         ACCollageCutout(kind:.crumpled,height:80,animateEntry:true)
                         HStack(spacing:6) {
                             ACCropMark(size:8,opacity:0.50)
-                            Text("LOAD // FAILED")
+                            Text("LOAD FAILED")
                                 .font(ACFont.tech(10,weight:.bold))
                                 .tracking(1.3)
                                 .foregroundStyle(Color.ink.opacity(0.56))
@@ -1737,13 +1717,13 @@ struct AttachmentPreview: View {
                                     .font(ACFont.tech(11,weight:.bold))
                                     .tracking(1.2)
                             }
-                            .foregroundStyle(ACPalette.pureCarbon)
+                            .foregroundStyle(ACPalette.onAccent)
                             .padding(.horizontal,16)
                             .padding(.vertical,9)
                             .background {
                                 ZStack {
-                                    ACChamferedShape(chamfer:8).fill(Color.acPink)
-                                    ACWornInkOverlay(seed:0x51A8C3E2,opacity:0.12)
+                                    ACChamferedShape(chamfer:8).fill(ACPalette.accentFill)
+                                    ACWornInkOverlay(seed:0x51A8C3E2,opacity:0.10)
                                         .clipShape(ACChamferedShape(chamfer:8))
                                 }
                             }
@@ -1760,7 +1740,7 @@ struct AttachmentPreview: View {
             } else {
                 ZStack {
                     PaperSurface()
-                    ACPressSpinner(label:"LOADING // FOLIO",size:16)
+                    ACPressSpinner(label:model.localized("加载中"),size:16)
                 }
             }
         }
@@ -1793,7 +1773,7 @@ struct TrashList: View {
         ZStack {
             PaperSurface()
             VStack(spacing:0) {
-                ACPrintSheetHeader(code:"TRASH // ARCHIVE",title:model.localized("垃圾桶"),collage:.crumpled)
+                ACPrintSheetHeader(code:"",title:model.localized("垃圾桶"),collage:.crumpled)
 
                 if !model.trashEntries.isEmpty {
                     HStack {
@@ -1813,13 +1793,13 @@ struct TrashList: View {
                                     .font(ACFont.tech(10.5,weight:.bold))
                                     .tracking(0.6)
                             }
-                            .foregroundStyle(ACPalette.pureCarbon)
+                            .foregroundStyle(ACPalette.onAccent)
                             .padding(.horizontal,11)
                             .padding(.vertical,6.5)
                             .background {
                                 ZStack {
-                                    ACChamferedShape(chamfer:7).fill(Color.acPink)
-                                    ACWornInkOverlay(seed:0x9B31C2E4,opacity:0.12)
+                                    ACChamferedShape(chamfer:7).fill(ACPalette.accentFill)
+                                    ACWornInkOverlay(seed:0x9B31C2E4,opacity:0.10)
                                         .clipShape(ACChamferedShape(chamfer:7))
                                 }
                             }
@@ -1848,7 +1828,7 @@ struct TrashList: View {
                         }
                         HStack(spacing:6) {
                             ACCropMark(size:8,opacity:0.50)
-                            Text("ARCHIVE // CLEAR")
+                            Text("EMPTY")
                                 .font(ACFont.tech(10,weight:.bold))
                                 .tracking(1.3)
                                 .foregroundStyle(Color.ink.opacity(0.52))
@@ -1921,7 +1901,7 @@ struct RenameSheet: View {
             ZStack {
                 PaperSurface()
                 VStack(alignment:.leading,spacing:18) {
-                    ACPrintSheetHeader(code:"RENAME // FOLIO",title:model.localized("重命名"),collage:.nibPen) {
+                    ACPrintSheetHeader(code:"",title:model.localized("重命名"),collage:.nibPen) {
                         dismiss()
                     }
                     VStack(alignment:.leading,spacing:10) {
@@ -1950,13 +1930,13 @@ struct RenameSheet: View {
                             Text(model.localized("好"))
                                 .font(ACFont.tech(12,weight:.bold))
                                 .tracking(1.1)
-                                .foregroundStyle(ACPalette.pureCarbon)
+                                .foregroundStyle(ACPalette.onAccent)
                                 .frame(maxWidth:.infinity)
                                 .padding(.vertical,12)
                                 .background {
                                     ZStack {
-                                        ACChamferedShape(chamfer:8).fill(Color.acPink)
-                                        ACWornInkOverlay(seed:0x3C92A41F,opacity:0.12)
+                                        ACChamferedShape(chamfer:8).fill(ACPalette.accentFill)
+                                        ACWornInkOverlay(seed:0x3C92A41F,opacity:0.10)
                                             .clipShape(ACChamferedShape(chamfer:8))
                                     }
                                 }
@@ -1998,7 +1978,7 @@ struct MoveSheet: View {
             ZStack {
                 PaperSurface()
                 VStack(spacing:0) {
-                    ACPrintSheetHeader(code:"MOVE // ARCHIVE",title:model.localized("移动到"),collage:.arrowScrap) {
+                    ACPrintSheetHeader(code:"",title:model.localized("移动到"),collage:.arrowScrap) {
                         dismiss()
                     }
                     ScrollView {

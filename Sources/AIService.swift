@@ -614,7 +614,7 @@ struct AISummaryOverlay: View {
         PaletteOverlay(width:620,showPaperclip:true,onClose:{ model.dismissAISummary() }) {
             HStack(alignment:.center,spacing:12) {
                 VStack(alignment:.leading,spacing:3) {
-                    Text("AI // SUMMARY")
+                    Text("AI")
                         .font(ACFont.tech(10.5,weight:.bold))
                         .tracking(1.5)
                         .foregroundStyle(Color.canvas.opacity(0.76))
@@ -652,7 +652,7 @@ struct AISummaryOverlay: View {
                     if model.aiSummaryLoading {
                         VStack(spacing:14) {
                             ACCollageCutout(kind:.bustAI,height:106,animateEntry:true)
-                            ACPressSpinner(label:"SYNTHESIZING // AI")
+                            ACPressSpinner(label:model.localized("正在生成摘要"))
                         }
                         .frame(maxWidth:.infinity)
                         .padding(.vertical,24)
@@ -724,12 +724,12 @@ struct AISummaryOverlay: View {
                             Text(model.localized(copied ? "已复制" : "复制"))
                                 .font(ACFont.tech(11,weight:.bold))
                         }
-                        .foregroundStyle(copied ? Color.canvas : ACPalette.pureCarbon)
+                        .foregroundStyle(copied ? Color.canvas : ACPalette.onAccent)
                         .padding(.horizontal,14)
                         .padding(.vertical,6.5)
                         .background {
                             ZStack {
-                                ACChamferedShape(chamfer:7).fill(copied ? Color.ink : Color.acPink)
+                                ACChamferedShape(chamfer:7).fill(copied ? Color.ink : ACPalette.accentFill)
                                 ACWornInkOverlay(seed:0x39B1D204,opacity:0.10)
                                     .clipShape(ACChamferedShape(chamfer:7))
                             }

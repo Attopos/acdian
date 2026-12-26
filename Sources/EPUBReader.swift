@@ -2298,13 +2298,6 @@ struct BookOpeningShimmer: View {
             PaperSurface()
                 .opacity(palette == nil ? 1 : (isDark ? 0.34 : 0.42))
             VStack(spacing:16) {
-                HStack(spacing:6) {
-                    ACCropMark(size:7,color:inkColor,opacity:0.48)
-                    Text("EX LIBRIS")
-                        .font(ACFont.tech(9.5,weight:.bold))
-                        .tracking(1.8)
-                        .foregroundStyle(inkColor.opacity(0.54))
-                }
                 ACCollageCutout(kind:.bookplate,height:120,shadow:true,animateEntry:true)
                 if !bookTitle.isEmpty {
                     Text(bookTitle)
@@ -2316,21 +2309,15 @@ struct BookOpeningShimmer: View {
                 }
                 ACBrushUnderlineView(height:6,animatedDraw:true,seed:0x6B29E41F)
                     .frame(width:152)
-                HStack(spacing:8) {
-                    ZStack {
-                        ACCropMark(size:11,color:inkColor,opacity:0.72)
-                            .rotationEffect(.degrees(breathe ? 180 : 0))
-                        Rectangle()
-                            .fill(Color.acPink)
-                            .frame(width:3.5,height:3.5)
-                            .scaleEffect(breathe ? 1.15 : 0.65)
-                    }
-                    .frame(width:11,height:11)
-                    Text("OPENING FOLIO")
-                        .font(ACFont.tech(10,weight:.bold))
-                        .tracking(1.6)
-                        .foregroundStyle(inkColor.opacity(breathe ? 0.78 : 0.42))
+                ZStack {
+                    ACCropMark(size:11,color:inkColor,opacity:0.72)
+                        .rotationEffect(.degrees(breathe ? 180 : 0))
+                    Rectangle()
+                        .fill(Color.acPink)
+                        .frame(width:3.5,height:3.5)
+                        .scaleEffect(breathe ? 1.15 : 0.65)
                 }
+                .frame(width:11,height:11)
                 .padding(.top,2)
             }
             .padding(.horizontal,34)
@@ -3372,7 +3359,7 @@ struct EPUBPane: View {
     @State private var tocFilter = ""
     @State private var hoveredTOCItemID: String? = nil
     @State private var prefs = EPUBPreferences.load()
-    private static let inkOnPink = Color(red:0.067,green:0.063,blue:0.063)
+    private static let inkOnPink = ACPalette.onAccent
 
     private var accentHex: String {
         let ns = NSColor(model.accentColor).usingColorSpace(.sRGB) ?? NSColor(red:0.85,green:0.23,blue:0.53,alpha:1)
@@ -3574,12 +3561,12 @@ struct EPUBPane: View {
                             Text(model.localized("返回书库"))
                                 .font(ACFont.tech(11,weight:.bold))
                                 .tracking(0.5)
-                                .foregroundStyle(ACPalette.pureCarbon)
+                                .foregroundStyle(ACPalette.onAccent)
                                 .padding(.horizontal,14)
                                 .padding(.vertical,8)
                                 .background {
                                     ZStack {
-                                        ACChamferedShape(chamfer:7).fill(Color.acPink)
+                                        ACChamferedShape(chamfer:7).fill(ACPalette.accentFill)
                                         ACWornInkOverlay(seed:0x13D48B09,opacity:0.11)
                                             .clipShape(ACChamferedShape(chamfer:7))
                                     }
@@ -3856,7 +3843,7 @@ struct EPUBPane: View {
                                     .background {
                                         if active {
                                             ZStack {
-                                                Color.acPink
+                                                ACPalette.accentFill
                                                 ACWornInkOverlay(seed:0x71D34E05,opacity:0.10)
                                             }
                                         }
@@ -3980,9 +3967,9 @@ struct EPUBPane: View {
                     let on = activePanel == .toc
                     Image(systemName:"list.bullet")
                         .font(.system(size:12,weight:on ? .bold : .semibold))
-                        .foregroundStyle(on ? ACPalette.pureCarbon : Color.ink)
+                        .foregroundStyle(on ? ACPalette.onAccent : Color.ink)
                         .frame(width:32,height:barHeight)
-                        .background(on ? Color.acPink : Color.clear)
+                        .background(on ? ACPalette.accentFill : Color.clear)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(ACStampPressStyle(depth:1.5))
@@ -3998,9 +3985,9 @@ struct EPUBPane: View {
                     let on = activePanel == .highlights
                     Image(systemName:"text.badge.star")
                         .font(.system(size:12,weight:on ? .bold : .semibold))
-                        .foregroundStyle(on ? ACPalette.pureCarbon : Color.ink)
+                        .foregroundStyle(on ? ACPalette.onAccent : Color.ink)
                         .frame(width:32,height:barHeight)
-                        .background(on ? Color.acPink : Color.clear)
+                        .background(on ? ACPalette.accentFill : Color.clear)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(ACStampPressStyle(depth:1.5))
@@ -4019,9 +4006,9 @@ struct EPUBPane: View {
                     let on = showSearchBar
                     Image(systemName:"magnifyingglass")
                         .font(.system(size:11.5,weight:on ? .bold : .semibold))
-                        .foregroundStyle(on ? ACPalette.pureCarbon : Color.ink)
+                        .foregroundStyle(on ? ACPalette.onAccent : Color.ink)
                         .frame(width:32,height:barHeight)
-                        .background(on ? Color.acPink : Color.clear)
+                        .background(on ? ACPalette.accentFill : Color.clear)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(ACStampPressStyle(depth:1.5))
@@ -4067,9 +4054,9 @@ struct EPUBPane: View {
                     let on = showAppearance
                     Text("Aa")
                         .font(.editorial(13,weight:.bold))
-                        .foregroundStyle(on ? ACPalette.pureCarbon : Color.ink)
+                        .foregroundStyle(on ? ACPalette.onAccent : Color.ink)
                         .frame(width:36,height:barHeight)
-                        .background(on ? Color.acPink : Color.clear)
+                        .background(on ? ACPalette.accentFill : Color.clear)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(ACStampPressStyle(depth:1.5))
@@ -4273,7 +4260,7 @@ struct EPUBPane: View {
                                 .font(.system(size:11,weight:.bold))
                                 .foregroundStyle(Self.inkOnPink)
                                 .frame(width:26,height:26)
-                                .background(Color.acPink)
+                                .background(ACPalette.accentFill)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -4633,21 +4620,6 @@ struct EPUBPane: View {
                     .padding(.vertical,4)
                 }
             }
-
-            HStack {
-                ACCropMark(size:8,opacity:0.50)
-                Spacer()
-                Text("EPUB // NOTES")
-                    .font(ACFont.tech(9.5,weight:.medium))
-                    .tracking(0.8)
-                    .foregroundStyle(Color.ink.opacity(0.42))
-            }
-            .padding(.leading,16)
-            .padding(.trailing,12)
-            .padding(.vertical,10)
-            .overlay(alignment:.top) {
-                Rectangle().fill(Color.ink.opacity(0.22)).frame(height:1).padding(.leading,16).padding(.trailing,12)
-            }
         }
     }
 
@@ -4744,7 +4716,7 @@ struct EPUBPane: View {
                                 if isCurrent {
                                     Text("■")
                                         .font(ACFont.tech(8))
-                                        .foregroundStyle(ACPalette.pureCarbon)
+                                        .foregroundStyle(ACPalette.onAccent)
                                 } else {
                                     Rectangle()
                                         .fill(isHover ? Color.acPink : Color.ink.opacity(0.32))
@@ -4752,7 +4724,7 @@ struct EPUBPane: View {
                                 }
                                 Text(item.title)
                                     .font(item.depth == 0 ? .editorial(13.5,weight:isCurrent ? .bold : .medium) : .editorial(12.5,weight:isCurrent ? .bold : .regular))
-                                    .foregroundStyle(isCurrent ? ACPalette.pureCarbon : (isHover ? Color.canvas : Color.ink.opacity(item.depth == 0 ? 0.90 : 0.74)))
+                                    .foregroundStyle(isCurrent ? ACPalette.onAccent : (isHover ? Color.canvas : Color.ink.opacity(item.depth == 0 ? 0.90 : 0.74)))
                                     .lineSpacing(3)
                                     .lineLimit(2)
                                     .multilineTextAlignment(.leading)
@@ -4765,7 +4737,7 @@ struct EPUBPane: View {
                             .background {
                                 if isCurrent {
                                     ACTornPaperBackground(
-                                        fill:Color.acPink,
+                                        fill:ACPalette.accentFill,
                                         stripStyle:.pink,
                                         seed:stableSeed(item.id),
                                         animatedTear:true
@@ -4790,21 +4762,6 @@ struct EPUBPane: View {
                 .padding(.trailing,24)
                 .padding(.top,12)
                 .padding(.bottom,16)
-            }
-
-            HStack {
-                ACCropMark(size:8,opacity:0.50)
-                Spacer()
-                Text("EPUB // TOC")
-                    .font(ACFont.tech(9.5,weight:.medium))
-                    .tracking(0.8)
-                    .foregroundStyle(Color.ink.opacity(0.42))
-            }
-            .padding(.leading,16)
-            .padding(.trailing,12)
-            .padding(.vertical,10)
-            .overlay(alignment:.top) {
-                Rectangle().fill(Color.ink.opacity(0.22)).frame(height:1).padding(.leading,16).padding(.trailing,12)
             }
         }
     }

@@ -98,7 +98,7 @@ extension Text {
         var value = AttributedString(text)
         let clean = needle.trimmingCharacters(in:.whitespacesAndNewlines)
         if !clean.isEmpty, let range = value.range(of:clean,options:[.caseInsensitive,.diacriticInsensitive]) {
-            value[range].backgroundColor = Color.acPink.opacity(opacity)
+            value[range].backgroundColor = (foreground != nil ? ACPalette.accentFill : Color.acPink).opacity(opacity)
             if let foreground { value[range].foregroundColor = foreground }
         }
         return Text(value)
@@ -165,7 +165,7 @@ struct QuickJumpView: View {
             let maxResultsHeight = max(160,min(460,geo.size.height - 220))
             PaletteOverlay(showPaperclip:true,onClose:close) {
             HStack(spacing:8) {
-                Text("QUICK JUMP // ⌘O")
+                Text("QUICK JUMP  ⌘O")
                     .font(ACFont.tech(10.5,weight:.bold))
                     .tracking(1.4)
                     .foregroundStyle(Color.canvas)
@@ -367,11 +367,11 @@ private struct ScopeChip: View {
             Text(title)
                 .font(.system(size:11,weight:on ? .bold : .medium))
                 .lineLimit(1)
-                .foregroundStyle(on ? ACPalette.pureCarbon : (hovered ? Color.ink : Color.ink.opacity(0.68)))
+                .foregroundStyle(on ? ACPalette.onAccent : (hovered ? Color.ink : Color.ink.opacity(0.68)))
                 .padding(.horizontal,9)
                 .frame(height:24)
-                .background(on ? Color.acPink : (hovered ? Color.wash : Color.clear))
-                .overlay(Rectangle().strokeBorder(on ? Color.acPink : Color.ink.opacity(hovered ? 0.65 : 0.28),lineWidth:1))
+                .background(on ? ACPalette.accentFill : (hovered ? Color.wash : Color.clear))
+                .overlay(Rectangle().strokeBorder(on ? ACPalette.accentFill : Color.ink.opacity(hovered ? 0.65 : 0.28),lineWidth:1))
                 .contentShape(Rectangle())
         }
         .buttonStyle(ACStampPressStyle(depth:1.5))
@@ -409,7 +409,7 @@ private struct JumpRow: View {
                         name,
                         needle:query,
                         opacity:selected ? 0.94 : 0.30,
-                        foreground:selected ? Color(red:0.067,green:0.063,blue:0.063) : nil
+                        foreground:selected ? ACPalette.onAccent : nil
                     )
                     .font(.editorial(14.5,weight:chain || selected ? .bold : .medium))
                     .foregroundStyle(selected ? Color.canvas : Color.ink)
@@ -463,11 +463,11 @@ private struct JumpRow: View {
             .font(ACFont.tech(10.5,weight:main ? .bold : .regular))
             .lineLimit(1)
             .fixedSize()
-            .foregroundStyle(main ? Color(red:0.067,green:0.063,blue:0.063) : (selected ? Color.canvas.opacity(0.84) : Color.ink.opacity(0.72)))
+            .foregroundStyle(main ? ACPalette.onAccent : (selected ? Color.canvas.opacity(0.84) : Color.ink.opacity(0.72)))
             .padding(.horizontal,7)
             .frame(height:20)
-            .background(main ? Color.acPink : (selected ? Color.canvas.opacity(0.14) : Color.wash))
-            .overlay(Rectangle().strokeBorder(main ? Color.acPink : (selected ? Color.canvas.opacity(0.32) : Color.ink.opacity(0.20)),lineWidth:0.75))
+            .background(main ? ACPalette.accentFill : (selected ? Color.canvas.opacity(0.14) : Color.wash))
+            .overlay(Rectangle().strokeBorder(main ? ACPalette.accentFill : (selected ? Color.canvas.opacity(0.32) : Color.ink.opacity(0.20)),lineWidth:0.75))
     }
 }
 
@@ -501,7 +501,7 @@ struct VaultSearchView: View {
                 : CGFloat(hits.count) * 66 + CGFloat(sectionOverhead) + 12
             PaletteOverlay(showPaperclip:true,onClose:{ model.showingSearch = false }) {
                 HStack(spacing:8) {
-                    Text("ARCHIVE SEARCH // ⌘⇧F")
+                    Text("SEARCH  ⌘⇧F")
                         .font(ACFont.tech(10.5,weight:.bold))
                         .tracking(1.4)
                         .foregroundStyle(Color.canvas)
@@ -540,13 +540,13 @@ struct VaultSearchView: View {
                             }
                             Text(model.localized("AI 搜")).font(ACFont.tech(11,weight:.bold))
                         }
-                        .foregroundStyle(hasQuery ? ACPalette.pureCarbon : Color.ink.opacity(0.38))
+                        .foregroundStyle(hasQuery ? ACPalette.onAccent : Color.ink.opacity(0.38))
                         .padding(.horizontal,11)
                         .padding(.vertical,5.5)
                         .background {
                             if hasQuery {
                                 ZStack {
-                                    ACChamferedShape(chamfer:6).fill(Color.acPink)
+                                    ACChamferedShape(chamfer:6).fill(ACPalette.accentFill)
                                     ACWornInkOverlay(seed:0x19C2A74F,opacity:0.10)
                                         .clipShape(ACChamferedShape(chamfer:6))
                                 }
@@ -593,12 +593,12 @@ struct VaultSearchView: View {
                                             Button { runAISearch() } label: {
                                                 Label(model.localized("用 AI 帮我搜"),systemImage:"sparkles")
                                                     .font(ACFont.tech(11,weight:.bold))
-                                                    .foregroundStyle(ACPalette.pureCarbon)
+                                                    .foregroundStyle(ACPalette.onAccent)
                                                     .padding(.horizontal,12)
                                                     .padding(.vertical,6.5)
                                                     .background {
                                                         ZStack {
-                                                            ACChamferedShape(chamfer:6).fill(Color.acPink)
+                                                            ACChamferedShape(chamfer:6).fill(ACPalette.accentFill)
                                                             ACWornInkOverlay(seed:0x3C71B892,opacity:0.10)
                                                                 .clipShape(ACChamferedShape(chamfer:6))
                                                         }
@@ -655,7 +655,7 @@ struct VaultSearchView: View {
                         ACSpotIllustration(kind:.archiveCrane,height:88)
                         HStack(spacing:7) {
                             ACCropMark(size:8,opacity:0.45)
-                            Text("ARCHIVE READY // TYPE TO SEARCH")
+                            Text(model.localized("输入关键词搜索"))
                                 .font(ACFont.tech(10,weight:.semibold))
                                 .tracking(1.1)
                                 .foregroundStyle(Color.ink.opacity(0.48))
@@ -781,7 +781,7 @@ struct VaultSearchView: View {
                 HStack(spacing:12) {
                     ACCollageCutout(kind:.bustAI,height:34,shadow:false,animateEntry:true)
                     VStack(alignment:.leading,spacing:3) {
-                        ACPressSpinner(label:"SEARCHING // AI",size:12)
+                        ACPressSpinner(label:"AI",size:12)
                         Text(model.localized("正在结合上下文检索…"))
                             .font(ACFont.tech(10.5,weight:.regular))
                             .foregroundStyle(Color.ink.opacity(0.52))
@@ -1089,7 +1089,7 @@ private struct SearchHitRow: View, Equatable {
                             name,
                             needle:query,
                             opacity:selected ? 0.94 : 0.34,
-                            foreground:selected ? Color(red:0.067,green:0.063,blue:0.063) : nil
+                            foreground:selected ? ACPalette.onAccent : nil
                         )
                         .font(.editorial(14.5,weight:.bold))
                         .foregroundStyle(selected ? Color.canvas : Color.ink)
@@ -1113,7 +1113,7 @@ private struct SearchHitRow: View, Equatable {
                         hit.snippet,
                         needle:query,
                         opacity:selected ? 0.92 : (isTitle ? 0.24 : 0.32),
-                        foreground:selected ? Color(red:0.067,green:0.063,blue:0.063) : nil
+                        foreground:selected ? ACPalette.onAccent : nil
                     )
                     .font(.system(size:12))
                     .foregroundStyle(selected ? Color.canvas.opacity(0.80) : Color.ink.opacity(isTitle ? 0.62 : 0.72))
