@@ -239,6 +239,9 @@ private enum WorkspaceAlert: Identifiable {
 struct EditorWorkspace: View {
     @ObservedObject var model: AppModel
     @ObservedObject var services: IOSPlatformServices
+    @State private var sniffedIOSClipboard = false
+    @State private var lastIOSPasteChangeCount = -1
+    @State private var iosSniffTask: Task<Void, Never>?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var photos: [PhotosPickerItem] = []
@@ -380,6 +383,9 @@ struct EditorWorkspace: View {
             }
         }
         .onChange(of:scenePhase) { _,phase in
+            if phase == .active {
+                checkIOSClipboardForURL()
+            }
             if phase == .inactive {
                 DocumentKernel.shared.notifyAppBackgroundOrTerminate(root: model.index?.root)
                 saveInBackground()
@@ -392,6 +398,49 @@ struct EditorWorkspace: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
             DocumentKernel.shared.notifyAppBackgroundOrTerminate(root: model.index?.root)
         }
+        .overlay(alignment:.bottomLeading) {
+            if sniffedIOSClipboard, model.activeOverlay == nil, sheet == nil, !BlindBoxOverlayState.shared.isOpen {
+                HStack(spacing:8) {
+                    PasteButton(payloadType:URL.self) { urls in
+                        iosSniffTask?.cancel()
+                        sniffedIOSClipboard = false
+                        if let first = urls.first {
+                            model.clipInput(first.absoluteString,folder:model.defaultClipTargetFolder)
+                        }
+                    }
+                    .labelStyle(.titleAndIcon)
+                    .buttonBorderShape(.roundedRectangle(radius:2))
+                    .tint(ACPalette.accentFill)
+                    Button {
+                        iosSniffTask?.cancel()
+                        sniffedIOSClipboard = false
+                    } label: {
+                        Image(systemName:"xmark")
+                            .font(.system(size:11,weight:.bold))
+                            .foregroundStyle(Color.ink.opacity(0.65))
+                            .frame(width:44,height:44)
+                            .contentShape(Rectangle())
+                    }
+                    .padding(-8)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(model.localized("取消"))
+                }
+                .padding(.vertical,6)
+                .padding(.leading,10)
+                .padding(.trailing,6)
+                .background(PaperSurface().clipped())
+                .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
+                .background {
+                    Rectangle()
+                        .fill(Color.ink)
+                        .offset(x:3,y:3)
+                }
+                .padding(.leading,16)
+                .padding(.bottom,22)
+                .transition(.opacity.combined(with:.move(edge:.bottom)))
+            }
+        }
+        .animation(ACPaperMotion.stampPress,value:sniffedIOSClipboard)
         .overlay {
             VoiceCaptureOverlay(model:model,services:services,compactColumn:$compactColumn)
                 .ignoresSafeArea(.keyboard,edges:.bottom)
@@ -406,6 +455,27 @@ struct EditorWorkspace: View {
         }
         .animation(.easeOut(duration:0.22),value:model.activeOverlay == .ai)
     }
+    private func checkIOSClipboardForURL() {
+        let pb = UIPasteboard.general
+        let count = pb.changeCount
+        guard count != lastIOSPasteChangeCount else { return }
+        lastIOSPasteChangeCount = count
+        guard model.activeOverlay == nil, sheet == nil else { return }
+        pb.detectPatterns(for:[.probableWebURL]) { result in
+            if case .success(let patterns) = result, patterns.contains(.probableWebURL) {
+                Task { @MainActor in
+                    iosSniffTask?.cancel()
+                    sniffedIOSClipboard = true
+                    iosSniffTask = Task { @MainActor in
+                        try? await Task.sleep(nanoseconds:6_500_000_000)
+                        guard !Task.isCancelled else { return }
+                        sniffedIOSClipboard = false
+                    }
+                }
+            }
+        }
+    }
+
     private func dismissActiveAlert() {
         if let ask = services.confirmation {
             services.confirmation = nil
@@ -1987,6 +2057,9 @@ struct TrashList: View {
 struct IOSQuickClipSheet: View {
     @ObservedObject var model: AppModel
     let close: () -> Void
+    @State private var sniffedIOSClipboard = false
+    @State private var lastIOSPasteChangeCount = -1
+    @State private var iosSniffTask: Task<Void, Never>?
     @Environment(\.scenePhase) private var scenePhase
     @State private var inputText = ""
     @State private var targetFolder = ShareClipConstants.inboxFolder

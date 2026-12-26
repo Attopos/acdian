@@ -1351,6 +1351,77 @@ struct ACDispatchToastView: View {
     }
 }
 
+struct ACClipboardClipBanner: View {
+    let urlString: String
+    let actionLabel: String
+    let onClip: () -> Void
+    let onDismiss: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var displayHost: String {
+        guard let host = URL(string: urlString)?.host, !host.isEmpty else {
+            return String(urlString.prefix(32))
+        }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "link")
+                .font(.system(size: 11.5, weight: .bold))
+                .foregroundStyle(Color.acPink)
+            Text(displayHost)
+                .font(ACFont.tech(11.5, weight: .bold))
+                .foregroundStyle(Color.ink)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: 180, alignment: .leading)
+            Button(action: onClip) {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.down.to.line")
+                        .font(.system(size: 10.5, weight: .bold))
+                    Text(actionLabel)
+                        .font(ACFont.tech(10.5, weight: .bold))
+                }
+                .foregroundStyle(ACPalette.onAccent)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(ACPalette.accentFill)
+                .overlay(Rectangle().strokeBorder(Color.ink, lineWidth: 1))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(ACStampPressStyle(depth: 1.2))
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundStyle(Color.ink.opacity(0.60))
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close")
+        }
+        .padding(.vertical, 8)
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
+        .background(PaperSurface().clipped())
+        .overlay(Rectangle().strokeBorder(Color.ink, lineWidth: 1.5))
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill(Color.acPink)
+                .frame(width: 3.5)
+                .padding(.vertical, 1.5)
+                .padding(.leading, 1.5)
+        }
+        .background {
+            Rectangle()
+                .fill(Color.ink)
+                .offset(x: 3.5, y: 3.5)
+        }
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.45 : 0.16), radius: 10, x: 0, y: 4)
+    }
+}
+
 struct ACPrintSheetHeader: View {
     var code: String = ""
     let title: String

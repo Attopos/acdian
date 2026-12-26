@@ -112,9 +112,54 @@ import AppKit
         }
         NSEvent.addLocalMonitorForEvents(matching:[.leftMouseUp,.leftMouseDown,.keyDown]) { [weak self] event in
             if let model = self?.model, model.sidebarDrop != nil || model.draggingPath != nil { DispatchQueue.main.async { model.setSidebarDrop(nil); model.draggingPath = nil } }
+            if event.type == .keyDown,
+               let model = self?.model,
+               event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+               event.charactersIgnoringModifiers?.lowercased() == "v",
+               Self.shouldInterceptHomePaste(model: model) {
+                if Self.performHomePasteClip(model: model) {
+                    return nil
+                }
+            }
             return event
         }
         NSApp.appearance = model?.appearance.nsAppearance ?? AppAppearance(rawValue:UserDefaults.standard.string(forKey:"appAppearance") ?? "")?.nsAppearance; AppIconStyle.stored().apply(); AppDelegate.syncSystemLanguage(AppLanguage.stored()); NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps:true) }
+    private static func shouldInterceptHomePaste(model: AppModel) -> Bool {
+        guard model.selected == nil,
+              model.activeOverlay == nil,
+              !BlindBoxOverlayState.shared.isOpen,
+              !model.showingTrash,
+              !model.showingMarket,
+              !model.editingStickers else {
+            return false
+        }
+        guard let window = NSApp.keyWindow, window.sheets.isEmpty else { return false }
+        if let responder = window.firstResponder {
+            if responder is NSText || responder is NSTextView { return false }
+            let typeName = String(describing: type(of: responder))
+            if typeName.contains("WKWebView") || typeName.contains("WKContentView") || typeName.contains("TextField") {
+                return false
+            }
+        }
+        return true
+    }
+
+    private static func performHomePasteClip(model: AppModel) -> Bool {
+        let pb = NSPasteboard.general
+        let folder = model.defaultClipTargetFolder
+        if let fileURLs = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+           !fileURLs.isEmpty {
+            model.clipDroppedURLs(fileURLs, folder: folder)
+            return true
+        }
+        if let text = pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !text.isEmpty {
+            model.clipInput(text, folder: folder)
+            return true
+        }
+        return false
+    }
+
     private static func snapshotAll(_ model: AppModel, done: @escaping () -> Void, onFailure: (() -> Void)? = nil) {
         model.withEditorSnapshot(done,onFailure:onFailure)
     }

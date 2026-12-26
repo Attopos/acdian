@@ -592,20 +592,39 @@ struct ContentView: View {
             .animation(ACMotion.overlay,value:overlayKey)
         }
         .overlay(alignment:.bottomTrailing) {
-            Group {
+            VStack(alignment:.trailing,spacing:10) {
+                if let urlStr = model.sniffedClipboardURL,
+                   model.activeOverlay == nil,
+                   !blindBoxState.isOpen,
+                   !model.focusMode {
+                    ACClipboardClipBanner(
+                        urlString: urlStr,
+                        actionLabel: model.localized("剪藏"),
+                        onClip: { model.acceptSniffedClipboardURL() },
+                        onDismiss: { model.dismissSniffedClipboardURL() }
+                    )
+                    .transition(.asymmetric(
+                        insertion:.opacity.combined(with:.move(edge:.bottom)).combined(with:.scale(scale:0.96,anchor:.bottomTrailing)),
+                        removal:.opacity.combined(with:.offset(y:10))
+                    ))
+                }
                 if let toast = dispatchToast {
                     ACDispatchToastView(text:toast.text,badge:toast.badge,isError:toast.isError)
                         .id(toast.id)
-                        .padding(.trailing,24)
-                        .padding(.bottom,22)
+                        .allowsHitTesting(false)
                         .transition(.asymmetric(
                             insertion:.opacity.combined(with:.move(edge:.bottom)).combined(with:.scale(scale:0.96,anchor:.bottomTrailing)),
                             removal:.opacity.combined(with:.offset(y:10))
                         ))
                 }
             }
+            .padding(.trailing,24)
+            .padding(.bottom,22)
             .animation(ACPaperMotion.stampPress,value:dispatchToast)
-            .allowsHitTesting(false)
+            .animation(ACPaperMotion.stampPress,value:model.sniffedClipboardURL)
+        }
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in
+            model.checkClipboardForWebURL()
         }
         .onChange(of:model.status) { _, next in
             presentDispatchToastIfNeeded(for:next)
@@ -626,6 +645,9 @@ struct ContentView: View {
             }
         }
         .onChange(of:model.activeOverlay) { oldValue, newValue in
+            if newValue != nil && model.sniffedClipboardURL != nil {
+                model.dismissSniffedClipboardURL()
+            }
             if newValue != nil && blindBoxState.isOpen {
                 blindBoxState.close()
             }

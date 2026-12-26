@@ -930,18 +930,78 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         return true
     }
 
+    private final class WeakModelRef: @unchecked Sendable {
+        weak var value: AppModel?
+        init(_ value: AppModel) { self.value = value }
+    }
+
+    @Published var sniffedClipboardURL: String?
+    private var lastSniffedChangeCount: Int = -1
+    private var dismissedSniffedURLs: Set<String> = []
+    private var sniffDismissTask: Task<Void, Never>?
+
+    var defaultClipTargetFolder: String {
+        if let mod = activeModule, mod.kind == .pages, !mod.readOnly {
+            return mod.folder
+        }
+        return ShareClipConstants.inboxFolder
+    }
+
+    func dismissSniffedClipboardURL() {
+        sniffDismissTask?.cancel()
+        sniffDismissTask = nil
+        if let url = sniffedClipboardURL {
+            dismissedSniffedURLs.insert(url)
+        }
+        sniffedClipboardURL = nil
+    }
+
+    func acceptSniffedClipboardURL() {
+        guard let url = sniffedClipboardURL else { return }
+        dismissSniffedClipboardURL()
+        clipInput(url, folder: defaultClipTargetFolder)
+    }
+
+    #if os(macOS)
+    func checkClipboardForWebURL() {
+        let pb = NSPasteboard.general
+        let count = pb.changeCount
+        guard count != lastSniffedChangeCount else { return }
+        lastSniffedChangeCount = count
+        guard activeOverlay == nil, !showingTrash, !showingMarket, !focusMode else { return }
+        guard let raw = pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty,
+              !raw.contains(where: { $0.isWhitespace || $0.isNewline }),
+              let url = URL(string: raw),
+              let scheme = url.scheme?.lowercased(),
+              (scheme == "http" || scheme == "https"),
+              let host = url.host, !host.isEmpty,
+              !dismissedSniffedURLs.contains(raw) else {
+            return
+        }
+        dismissedSniffedURLs.insert(raw)
+        sniffDismissTask?.cancel()
+        sniffedClipboardURL = raw
+        sniffDismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 6_500_000_000)
+            guard let self, !Task.isCancelled, self.sniffedClipboardURL == raw else { return }
+            self.sniffedClipboardURL = nil
+        }
+    }
+    #endif
+
     func drainShareClipsIfNeeded(root: URL) {
         guard shareClipDrainTask == nil else { return }
         shareClipDrainPending = false
-        weak var owner = self
+        let ownerRef = WeakModelRef(self)
         shareClipDrainTask = Task {
             await ShareClipQueue.shared.drainPending(in: root) { oldPath, newPath in
                 Task { @MainActor in
-                    owner?.handleShareClipUpdated(oldPath: oldPath, newPath: newPath)
+                    ownerRef.value?.handleShareClipUpdated(oldPath: oldPath, newPath: newPath)
                 }
             }
             await MainActor.run {
-                guard let owner else { return }
+                guard let owner = ownerRef.value else { return }
                 owner.shareClipDrainTask = nil
                 if owner.shareClipDrainPending, let currentRoot = owner.index?.root ?? owner.pageStorageRoot {
                     owner.shareClipDrainPending = false
@@ -999,6 +1059,12 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     func clipInput(_ raw: String, folder: String = ShareClipConstants.inboxFolder) {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let root = vaultRoot ?? ShareClipQueue.resolveDefaultVaultRoot() else { return }
+        dismissedSniffedURLs.insert(trimmed)
+        if sniffedClipboardURL == trimmed {
+            sniffDismissTask?.cancel()
+            sniffDismissTask = nil
+            sniffedClipboardURL = nil
+        }
         let targetFolder = ShareClipQueue.resolveSafeFolder(folder, vaultRoot: root)
         guard !isReadOnly(targetFolder) else { return }
         let isSingleURL: Bool = {
