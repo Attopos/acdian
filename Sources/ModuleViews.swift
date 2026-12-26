@@ -1363,6 +1363,7 @@ struct VideoPane: NSViewRepresentable {
 }
 
 struct ModuleDrawerOverlay: View {
+    var topInset: CGFloat = TabStrip.height
     @EnvironmentObject var model: AppModel
     @Environment(\.colorScheme) private var colorScheme
     @State private var open = false
@@ -1403,15 +1404,14 @@ struct ModuleDrawerOverlay: View {
             .compositingGroup()
             .shadow(color:.black.opacity(dark ? 0.65 : 0.24),radius:14,x:6,y:0)
 
-            BookScrollView(accent:Color.acPink,inset:10,trailing:38) {
+            BookScrollView(accent:Color.acPink,inset:10,trailing:44) {
                 moduleRows(modules:modules)
             }
-            .padding(.top,model.fullScreen ? 16 : TabStrip.height + 8)
             .overlay(alignment:.leading) {
                 FolioSpineStitch()
                     .frame(width:16)
-                    .padding(.vertical,24)
-                    .padding(.leading,3)
+                    .padding(.vertical,16)
+                    .padding(.leading,4)
                     .allowsHitTesting(false)
             }
         }
@@ -1447,72 +1447,80 @@ struct ModuleDrawerOverlay: View {
                 .zIndex(isActive ? 4 : (isHover ? 3 : 1))
             }
         }
-        .padding(.leading,20)
-        .padding(.trailing,32)
-        .padding(.vertical,12)
+        .padding(.leading,28)
+        .padding(.trailing,52)
+        .padding(.vertical,18)
     }
 
     var body: some View {
         let modules = model.presentModules.filter { !$0.hidden }
         if !modules.isEmpty {
-            let panelW: CGFloat = 248
-            GeometryReader { geo in
-                ZStack(alignment:.leading) {
+            let panelW: CGFloat = ACLayout.drawerWidth
+            VStack(spacing:0) {
+                if topInset > 0 {
                     Color.clear
-                        .frame(width:ACLayout.edgeTriggerWidth,height:min(max(120,geo.size.height - 80),720))
-                        .contentShape(Rectangle())
-                        .overlay(alignment:.leading) {
-                            HStack(spacing:1.5) {
-                                Rectangle()
-                                    .fill(Color.acPink.opacity(open ? 0 : 0.85))
-                                    .frame(width:3,height:48)
-                                Rectangle()
-                                    .fill(Color.ink.opacity(open ? 0 : 0.32))
-                                    .frame(width:1,height:32)
-                            }
-                            .padding(.leading,2)
-                            .animation(ACMotion.gentle,value:open)
-                        }
-                        .onHover { inside in
-                            hoverEdge = inside
-                            syncHover()
-                        }
-                    if mounted {
-                        LinearGradient(
-                            stops:[
-                                .init(color:Color.black.opacity(colorScheme == .dark ? 0.56 : 0.18),location:0),
-                                .init(color:Color.black.opacity(colorScheme == .dark ? 0.24 : 0.06),location:0.65),
-                                .init(color:.clear,location:1)
-                            ],
-                            startPoint:.leading,
-                            endPoint:.trailing
-                        )
-                        .frame(width:panelW + 130)
-                        .frame(maxHeight:.infinity)
-                        .opacity(Double(openProgress))
-                        .ignoresSafeArea()
+                        .frame(height:topInset)
                         .allowsHitTesting(false)
+                }
+                GeometryReader { geo in
+                    ZStack(alignment:.leading) {
+                        Color.clear
+                            .frame(width:ACLayout.edgeTriggerWidth,height:min(max(120,geo.size.height - 80),720))
+                            .contentShape(Rectangle())
+                            .overlay(alignment:.leading) {
+                                HStack(spacing:1.5) {
+                                    Rectangle()
+                                        .fill(Color.acPink.opacity(open ? 0 : 0.85))
+                                        .frame(width:3,height:48)
+                                    Rectangle()
+                                        .fill(Color.ink.opacity(open ? 0 : 0.32))
+                                        .frame(width:1,height:32)
+                                }
+                                .padding(.leading,2)
+                                .animation(ACMotion.gentle,value:open)
+                            }
+                            .onHover { inside in
+                                hoverEdge = inside
+                                syncHover()
+                            }
+                        if mounted {
+                            LinearGradient(
+                                stops:[
+                                    .init(color:Color.black.opacity(colorScheme == .dark ? 0.56 : 0.18),location:0),
+                                    .init(color:Color.black.opacity(colorScheme == .dark ? 0.24 : 0.06),location:0.65),
+                                    .init(color:.clear,location:1)
+                                ],
+                                startPoint:.leading,
+                                endPoint:.trailing
+                            )
+                            .frame(width:panelW + 130)
+                            .frame(maxHeight:.infinity)
+                            .opacity(Double(openProgress))
+                            .allowsHitTesting(false)
 
-                        ACPaperPullOutDrawer(
-                            progress:openProgress,
-                            edge:.leading,
-                            bodyWidth:panelW,
-                            tornOverhang:30,
-                            height:geo.size.height
-                        ) {
-                            drawerSheet(modules:modules,panelW:panelW)
-                        }
-                        .frame(width:panelW + 30,height:geo.size.height,alignment:.leading)
-                        .contentShape(Rectangle())
-                        .allowsHitTesting(open)
-                        .onHover { inside in
-                            hoverPanel = inside
-                            syncHover()
+                            ACPaperPullOutDrawer(
+                                progress:openProgress,
+                                edge:.leading,
+                                bodyWidth:panelW,
+                                tornOverhang:30,
+                                height:geo.size.height
+                            ) {
+                                drawerSheet(modules:modules,panelW:panelW)
+                            }
+                            .frame(width:panelW + 30,height:geo.size.height,alignment:.leading)
+                            .contentShape(Rectangle())
+                            .allowsHitTesting(open)
+                            .onHover { inside in
+                                hoverPanel = inside
+                                syncHover()
+                            }
                         }
                     }
+                    .frame(maxHeight:.infinity,alignment:.leading)
                 }
-                .frame(maxHeight:.infinity,alignment:.leading)
-                .onChange(of:open) { _, isOpen in
+            }
+            .ignoresSafeArea(.container,edges:.top)
+            .onChange(of:open) { _, isOpen in
                     let token = UUID()
                     foldToken = token
                     openWork?.cancel()
@@ -1554,7 +1562,6 @@ struct ModuleDrawerOverlay: View {
                     hoveredID = nil
                 }
                 .sheet(item:$editingModule) { target in ModuleEditor(target:target).environmentObject(model) }
-            }
         }
     }
 
@@ -1628,11 +1635,11 @@ private struct FolioSlipNode: View {
     var body: some View {
         let isHover = hovered && !active
         Button(action:action) {
-            HStack(spacing:9) {
+            HStack(spacing:10) {
                 Image(systemName:ModuleStyle.symbol(module.icon))
-                    .font(.system(size:11.5,weight:active ? .bold : .medium))
+                    .font(.system(size:12,weight:active ? .bold : .medium))
                     .foregroundStyle(active ? ACPalette.onAccent : (isHover ? Color.acPink : Color.ink.opacity(0.50)))
-                    .frame(width:16)
+                    .frame(width:18,alignment:.center)
                 Text(module.name)
                     .font(.editorial(14.5,weight:active ? .bold : (isHover ? .semibold : .medium)))
                     .foregroundStyle(active ? ACPalette.onAccent : (isHover ? Color.ink : Color.ink.opacity(0.84)))

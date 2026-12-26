@@ -545,6 +545,14 @@ struct ContentView: View {
         insertion: .opacity.combined(with: .offset(x: 14)).combined(with: .scale(scale: 0.992, anchor: .leading)),
         removal: .opacity.combined(with: .offset(x: -10))
     )
+    private var drawerTopInset: CGFloat {
+        if model.focusMode { return 0 }
+        if model.selected != nil, !model.showingTrash, !model.showingMarket,
+           DocumentKernel.shared.capabilities(for: model.selected).contains(.hidesTabStrip) {
+            return 0
+        }
+        return TabStrip.height
+    }
     var body: some View {
         VStack(spacing:0) {
             ZStack {
@@ -569,7 +577,7 @@ struct ContentView: View {
         .ignoresSafeArea(.container,edges:.top)
         .overlay(alignment:.leading) {
             if !model.focusMode && !model.imageViewerOpen {
-                ModuleDrawerOverlay()
+                ModuleDrawerOverlay(topInset:drawerTopInset)
             }
         }
         .overlay {
