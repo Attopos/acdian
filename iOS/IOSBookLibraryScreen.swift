@@ -471,11 +471,9 @@ private struct IOSBookShelfRow: View {
                                 .id(slots[idx].id)
                         case .book(let book):
                             let pct = progressByBookID[book.bookID] ?? 0
-                            let isRecent = Date().timeIntervalSince(book.modified) < 86400 * 3
                             IOSBookCoverTile(
                                 book:book,
                                 progressPercent:pct,
-                                showFlourish:pct > 0 || isRecent,
                                 accent:accent,
                                 model:model
                             )
@@ -546,15 +544,13 @@ private struct IOSBookShelfRow: View {
 private struct IOSBookCoverTile: View {
     let book: BookItem
     let progressPercent: Int
-    let showFlourish: Bool
     let accent: Color
     @ObservedObject var model: AppModel
     @State private var cover: (bookID: String, image: UIImage)?
 
-    init(book: BookItem, progressPercent: Int, showFlourish: Bool, accent: Color, model: AppModel) {
+    init(book: BookItem, progressPercent: Int, accent: Color, model: AppModel) {
         self.book = book
         self.progressPercent = progressPercent
-        self.showFlourish = showFlourish
         self.accent = accent
         self.model = model
         if let hit = BookCovers.cached(for:book.bookID,fallbackRelativePath:book.relativePath) {
@@ -639,14 +635,6 @@ private struct IOSBookCoverTile: View {
                                     .zIndex(1)
                             }
                             .frame(width:geo.size.width,height:coverH,alignment:.bottomLeading)
-                        }
-                    }
-                    .overlay(alignment:.topTrailing) {
-                        if showFlourish {
-                            ACCollageCutout(kind:.flourish,height:15,shadow:false)
-                                .rotationEffect(.degrees(-6))
-                                .offset(x:4,y:-6)
-                                .allowsHitTesting(false)
                         }
                     }
                     .shadow(color:.black.opacity(0.22),radius:5,x:2,y:3)

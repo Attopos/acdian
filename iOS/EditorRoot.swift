@@ -652,16 +652,11 @@ struct SidebarList: View {
         .safeAreaInset(edge:.top,spacing:0) {
             if sizeClass != .compact {
                 VStack(alignment:.leading,spacing:8) {
-                    HStack(alignment:.center,spacing:8) {
-                        Text(model.activeModule?.name ?? "ACdian")
-                            .font(.editorial(19,weight:.bold))
-                            .tracking(-0.3)
-                            .foregroundStyle(Color.ink)
-                            .lineLimit(1)
-                        Spacer(minLength:4)
-                        ACCollageCutout(kind:.flourish,height:14,shadow:false)
-                            .rotationEffect(.degrees(-4))
-                    }
+                    Text(model.activeModule?.name ?? "ACdian")
+                        .font(.editorial(19,weight:.bold))
+                        .tracking(-0.3)
+                        .foregroundStyle(Color.ink)
+                        .lineLimit(1)
                     Rectangle()
                         .fill(Color.ink.opacity(0.18))
                         .frame(height:1)

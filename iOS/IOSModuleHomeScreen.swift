@@ -292,11 +292,7 @@ struct IOSLauncherView: View {
                 }
                 .padding(.horizontal,14)
                 Spacer(minLength:0)
-                if isActive {
-                    ACCollageCutout(kind:.flourish,height:15,shadow:false)
-                        .rotationEffect(.degrees(-4))
-                        .padding(.trailing,12)
-                } else {
+                if !isActive {
                     ACCollageCutout(kind:.arrowScrap,height:15,shadow:false)
                         .opacity(0.75)
                         .padding(.trailing,12)
@@ -492,9 +488,10 @@ struct IOSLauncherView: View {
                         .font(.system(size:14,weight:.semibold))
                         .foregroundStyle(isActive ? Color.acPink : Color.ink.opacity(0.78))
                     Spacer(minLength:4)
-                    ACCollageCutout(kind:isActive ? .flourish : .arrowScrap,height:15,shadow:false)
-                        .rotationEffect(.degrees(isActive ? -4 : 0))
-                        .opacity(isActive ? 1 : 0.72)
+                    if !isActive {
+                        ACCollageCutout(kind:.arrowScrap,height:15,shadow:false)
+                            .opacity(0.72)
+                    }
                 }
                 VStack(alignment:.leading,spacing:2) {
                     Text(module.name)

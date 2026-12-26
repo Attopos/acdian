@@ -443,3 +443,8 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - 按克制减法原则清除全端 `+ LIBRARY // READING STACK`、`MODULES // FOLIO` 等装饰性 `//` 眉标与页脚，并去除左右侧边栏笨重的黑底 `INDEX`/`CONTENTS` 大块，只保留裸排衬线标题与细线；`ACPaperGatefoldModifier` 改为揉皱纸张展开（多向压缩回弹 + 动态多边形折面光影），避免硬板门扇观感。
 - 将全站尖刺 `collage-starburst.png` 替换为契合 ACdian Logo 丝滑曲线的流体玫红笔触 `collage-flourish.png`；全部玫红底按钮、进度徽章与深色化 `torn-strip-pink.png` 选中条由低对比黑字升级为深孔版玫红底（`ACPalette.accentFill`）配暖纸白反白字（`ACPalette.onAccent`，对比度 5.45–5.62:1）。
+
+## 2026-12-26 彻底去除角落装饰 + 真实三折 3D 手风琴折纸侧边栏
+
+- 角落小图形本身会破坏海报级大面积留白与克制感，故直接删除 `collage-flourish.png` 及全端引用。
+- 摒弃单面旋转与平面压缩，在 `DesignTokens.swift` 以精确 `CATransform3D` 透视投影实现 `ACAccordionPaperUnfold`：将侧边栏拆为三段铰接竖折面（`+θ / -θ / +θ` 山谷折痕，接缝误差 `0.0000pt`）并叠加实时折面受光阴影，在展开与收起动画中真正折起、展平，落稳后无缝交还原生 `BookScrollView`。

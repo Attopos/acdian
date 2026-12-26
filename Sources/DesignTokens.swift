@@ -1,4 +1,5 @@
 import SwiftUI
+import QuartzCore
 #if os(macOS)
 import AppKit
 #else
@@ -64,7 +65,6 @@ enum ACCollageKind: String {
     case monitors = "collage-monitors"
     case arrowScrap = "collage-arrow-scrap"
     case scissors = "collage-scissors"
-    case flourish = "collage-flourish"
     case tape = "collage-tape"
     case filmstrip = "collage-filmstrip"
     case handPoint = "collage-hand-point"
@@ -451,6 +451,166 @@ struct ACPaperTearFlashModifier: ViewModifier, Animatable {
                 .allowsHitTesting(false)
             }
         }
+    }
+}
+
+struct ACAccordionPaperUnfold<LiveContent: View, FoldContent: View>: View, Animatable {
+    var progress: CGFloat
+    let edge: HorizontalEdge
+    let bodyWidth: CGFloat
+    let tornOverhang: CGFloat
+    let height: CGFloat
+    @ViewBuilder let liveContent: () -> LiveContent
+    @ViewBuilder let foldContent: () -> FoldContent
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    private func foldMatrix(anchorX: CGFloat, anchorY: CGFloat, angle: CGFloat, translateX: CGFloat, depth: CGFloat) -> CATransform3D {
+        var t = CATransform3DIdentity
+        t = CATransform3DTranslate(t, translateX + anchorX, anchorY, 0)
+        var p = CATransform3DIdentity
+        p.m34 = -1.0 / depth
+        t = CATransform3DConcat(p, t)
+        t = CATransform3DConcat(CATransform3DMakeRotation(angle, 0, 1, 0), t)
+        t = CATransform3DConcat(CATransform3DMakeTranslation(-anchorX, -anchorY, 0), t)
+        return t
+    }
+
+    var body: some View {
+        let p = max(0, min(1, progress))
+        let totalW = bodyWidth + tornOverhang
+        let safeH = max(1, height)
+        if p >= 0.996 {
+            liveContent()
+                .frame(width: totalW, height: safeH, alignment: .topLeading)
+        } else if p <= 0.002 {
+            Color.clear
+                .frame(width: totalW, height: safeH)
+                .allowsHitTesting(false)
+        } else {
+            let s = bodyWidth / 3.0
+            let rad = CGFloat(1 - p) * (84.0 * .pi / 180.0)
+            let depth: CGFloat = 950.0
+            let seamX = (s * cos(rad)) / (1.0 + (s * sin(rad)) / depth)
+            let shade = Double(sin(rad))
+            let midY = safeH * 0.5
+            let opacity = min(1.0, Double(p) * 5.0)
+            let outerMargin = tornOverhang + 14
+
+            ZStack(alignment: .topLeading) {
+                if edge == .leading {
+                    stripView(srcX: 0, stripW: s, totalW: totalW, h: safeH)
+                        .overlay {
+                            LinearGradient(
+                                stops: [
+                                    .init(color: Color.black.opacity(shade * 0.06), location: 0),
+                                    .init(color: Color.black.opacity(shade * 0.40), location: 1)
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        }
+                        .overlay(alignment: .trailing) {
+                            Rectangle().fill(Color.black.opacity(shade * 0.28)).frame(width: 1)
+                        }
+                        .projectionEffect(ProjectionTransform(foldMatrix(anchorX: 0, anchorY: midY, angle: rad, translateX: 0, depth: depth)))
+
+                    stripView(srcX: s, stripW: s, totalW: totalW, h: safeH)
+                        .overlay {
+                            LinearGradient(
+                                stops: [
+                                    .init(color: Color.black.opacity(shade * 0.34), location: 0),
+                                    .init(color: Color.clear, location: 0.55),
+                                    .init(color: Color.white.opacity(shade * 0.16), location: 1)
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        }
+                        .overlay(alignment: .trailing) {
+                            Rectangle().fill(Color.white.opacity(shade * 0.26)).frame(width: 1)
+                        }
+                        .projectionEffect(ProjectionTransform(foldMatrix(anchorX: s, anchorY: midY, angle: -rad, translateX: 2 * seamX - s, depth: depth)))
+
+                    stripView(srcX: 2 * s, stripW: s + tornOverhang, totalW: totalW, h: safeH)
+                        .overlay {
+                            LinearGradient(
+                                stops: [
+                                    .init(color: Color.black.opacity(shade * 0.24), location: 0),
+                                    .init(color: Color.black.opacity(shade * 0.08), location: 0.65),
+                                    .init(color: Color.clear, location: 1)
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                            .padding(.trailing, outerMargin)
+                        }
+                        .projectionEffect(ProjectionTransform(foldMatrix(anchorX: 0, anchorY: midY, angle: rad, translateX: 2 * seamX, depth: depth)))
+                } else {
+                    stripView(srcX: tornOverhang + 2 * s, stripW: s, totalW: totalW, h: safeH)
+                        .overlay {
+                            LinearGradient(
+                                stops: [
+                                    .init(color: Color.black.opacity(shade * 0.40), location: 0),
+                                    .init(color: Color.black.opacity(shade * 0.06), location: 1)
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        }
+                        .overlay(alignment: .leading) {
+                            Rectangle().fill(Color.black.opacity(shade * 0.28)).frame(width: 1)
+                        }
+                        .projectionEffect(ProjectionTransform(foldMatrix(anchorX: s, anchorY: midY, angle: -rad, translateX: totalW - s, depth: depth)))
+
+                    stripView(srcX: tornOverhang + s, stripW: s, totalW: totalW, h: safeH)
+                        .overlay {
+                            LinearGradient(
+                                stops: [
+                                    .init(color: Color.white.opacity(shade * 0.16), location: 0),
+                                    .init(color: Color.clear, location: 0.45),
+                                    .init(color: Color.black.opacity(shade * 0.34), location: 1)
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        }
+                        .overlay(alignment: .leading) {
+                            Rectangle().fill(Color.white.opacity(shade * 0.26)).frame(width: 1)
+                        }
+                        .projectionEffect(ProjectionTransform(foldMatrix(anchorX: 0, anchorY: midY, angle: rad, translateX: totalW - 2 * seamX, depth: depth)))
+
+                    stripView(srcX: 0, stripW: s + tornOverhang, totalW: totalW, h: safeH)
+                        .overlay {
+                            LinearGradient(
+                                stops: [
+                                    .init(color: Color.clear, location: 0),
+                                    .init(color: Color.black.opacity(shade * 0.08), location: 0.35),
+                                    .init(color: Color.black.opacity(shade * 0.24), location: 1)
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                            .padding(.leading, outerMargin)
+                        }
+                        .projectionEffect(ProjectionTransform(foldMatrix(anchorX: s + tornOverhang, anchorY: midY, angle: -rad, translateX: totalW - 2 * seamX - (s + tornOverhang), depth: depth)))
+                }
+            }
+            .frame(width: totalW, height: safeH, alignment: .topLeading)
+            .opacity(opacity)
+            .allowsHitTesting(false)
+        }
+    }
+
+    private func stripView(srcX: CGFloat, stripW: CGFloat, totalW: CGFloat, h: CGFloat) -> some View {
+        foldContent()
+            .frame(width: totalW, height: h, alignment: .topLeading)
+            .offset(x: -srcX)
+            .frame(width: stripW, height: h, alignment: .topLeading)
+            .clipped()
     }
 }
 

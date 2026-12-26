@@ -2348,15 +2348,6 @@ private struct BookShelfVolume: View {
                             .transition(.opacity)
                     }
                 }
-                .overlay(alignment:.topTrailing) {
-                    if hovering {
-                        ACCollageCutout(kind:.flourish,height:22,shadow:false)
-                            .rotationEffect(.degrees(-6))
-                            .offset(x:10,y:-10)
-                            .allowsHitTesting(false)
-                            .transition(.scale(scale:0.75).combined(with:.opacity))
-                    }
-                }
                 .shadow(
                     color:.black.opacity(hovering ? 0.36 : 0.22),
                     radius:hovering ? 14 : 6,

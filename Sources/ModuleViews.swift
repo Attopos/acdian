@@ -209,10 +209,7 @@ struct ModuleTile: View {
                             .lineLimit(1)
                             .truncationMode(.tail)
                         Spacer(minLength:4)
-                        if isActive && !hovering {
-                            ACCollageCutout(kind:.flourish,height:15,shadow:false)
-                                .rotationEffect(.degrees(-4))
-                        } else if hovering {
+                        if hovering {
                             ACCollageCutout(kind:.arrowScrap,height:26,shadow:false)
                                 .rotationEffect(.degrees(-4))
                                 .transition(.scale(scale:0.8).combined(with:.opacity))
@@ -1475,6 +1472,9 @@ struct ModuleDrawerOverlay: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.colorScheme) private var colorScheme
     @State private var open = false
+    @State private var mounted = false
+    @State private var foldProgress: CGFloat = 0
+    @State private var foldToken = UUID()
     @State private var backFlapOpen = false
     @State private var hoverEdge = false
     @State private var hoverPanel = false
@@ -1490,6 +1490,114 @@ struct ModuleDrawerOverlay: View {
             h = h &* 16777619
         }
         return h
+    }
+
+    @ViewBuilder
+    private func drawerSheet(modules: [PageModule], panelW: CGFloat, interactive: Bool) -> some View {
+        let dark = colorScheme == .dark
+        ZStack(alignment:.trailing) {
+            if interactive {
+                ACTornVerticalEdgeView(flippedHorizontal:false,invertedY:true,castShadow:true)
+                    .frame(width:56)
+                    .opacity(0.60)
+                    .scaleEffect(x:backFlapOpen ? 1 : 0.72,anchor:.leading)
+                    .offset(x:backFlapOpen ? 7 : 0)
+                    .rotationEffect(.degrees(backFlapOpen ? 0.6 : 0),anchor:.leading)
+                    .animation(.spring(response:0.48,dampingFraction:0.76),value:backFlapOpen)
+            }
+
+            ZStack(alignment:.trailing) {
+                HStack(spacing:0) {
+                    PaperSurface()
+                        .frame(width:panelW - 14)
+                        .clipped()
+                    Color.clear
+                        .frame(width:44)
+                }
+                ACTornVerticalEdgeView(flippedHorizontal:false,invertedY:false,castShadow:false)
+                    .frame(width:56)
+            }
+            .compositingGroup()
+            .shadow(color:.black.opacity(dark ? 0.65 : 0.24),radius:14,x:6,y:0)
+
+            VStack(alignment:.leading,spacing:0) {
+                HStack(alignment:.center,spacing:8) {
+                    Text(model.localized("模块目录"))
+                        .font(.editorial(18,weight:.bold))
+                        .foregroundStyle(Color.ink)
+                    Spacer(minLength:4)
+                }
+                .padding(.leading,22)
+                .padding(.trailing,48)
+                .padding(.top,model.fullScreen ? 22 : TabStrip.height + 12)
+                .padding(.bottom,10)
+                .overlay(alignment:.bottom) {
+                    Rectangle()
+                        .fill(Color.ink.opacity(0.18))
+                        .frame(height:1)
+                        .padding(.leading,22)
+                        .padding(.trailing,48)
+                }
+
+                if interactive {
+                    BookScrollView(accent:Color.acPink,inset:10,trailing:38) {
+                        moduleRows(modules:modules,interactive:true)
+                    }
+                } else {
+                    moduleRows(modules:modules,interactive:false)
+                        .frame(maxHeight:.infinity,alignment:.top)
+                        .clipped()
+                }
+            }
+            .overlay(alignment:.leading) {
+                FolioSpineStitch()
+                    .frame(width:16)
+                    .padding(.vertical,24)
+                    .padding(.leading,3)
+                    .allowsHitTesting(false)
+            }
+        }
+        .frame(width:panelW + 30)
+        .frame(maxHeight:.infinity,alignment:.leading)
+    }
+
+    private func moduleRows(modules: [PageModule], interactive: Bool) -> some View {
+        VStack(alignment:.leading,spacing:6) {
+            ForEach(modules) { mod in
+                let isHover = interactive && hoveredID == mod.id
+                let isActive = model.activeModuleID == mod.id
+                FolioSlipNode(
+                    module:mod,
+                    seed:stableSeed(mod.id),
+                    rowHeight:40,
+                    active:isActive,
+                    hovered:isHover,
+                    animatedTear:interactive
+                ) {
+                    model.splitFocused = false
+                    model.showModuleHome(mod.id)
+                    closeImmediately()
+                }
+                .overlay {
+                    if interactive {
+                        RightClickCatcher {
+                            closeImmediately()
+                            editingModule = .edit(mod)
+                        }
+                    }
+                }
+                .onHover { inside in
+                    guard interactive else { return }
+                    withAnimation(ACPaperMotion.ticketTug) {
+                        hoveredID = inside ? mod.id : (hoveredID == mod.id ? nil : hoveredID)
+                    }
+                }
+                .zIndex(isActive ? 4 : (isHover ? 3 : 1))
+            }
+        }
+        .padding(.leading,20)
+        .padding(.trailing,32)
+        .padding(.vertical,12)
     }
 
     var body: some View {
@@ -1517,7 +1625,7 @@ struct ModuleDrawerOverlay: View {
                             hoverEdge = inside
                             syncHover()
                         }
-                    if open {
+                    if mounted {
                         LinearGradient(
                             stops:[
                                 .init(color:Color.black.opacity(colorScheme == .dark ? 0.56 : 0.18),location:0),
@@ -1529,133 +1637,55 @@ struct ModuleDrawerOverlay: View {
                         )
                         .frame(width:panelW + 130)
                         .frame(maxHeight:.infinity)
+                        .opacity(Double(foldProgress))
                         .ignoresSafeArea()
                         .allowsHitTesting(false)
-                        .transition(.opacity)
 
-                        let dark = colorScheme == .dark
-                        ZStack(alignment:.trailing) {
-                            ACTornVerticalEdgeView(flippedHorizontal:false,invertedY:true,castShadow:true)
-                                .frame(width:56)
-                                .opacity(0.60)
-                                .scaleEffect(x:backFlapOpen ? 1 : 0.72,anchor:.leading)
-                                .offset(x:backFlapOpen ? 7 : 0)
-                                .rotationEffect(.degrees(backFlapOpen ? 0.6 : 0),anchor:.leading)
-                                .animation(.spring(response:0.48,dampingFraction:0.76),value:backFlapOpen)
-                                .ignoresSafeArea()
-
-                            ZStack(alignment:.trailing) {
-                                HStack(spacing:0) {
-                                    PaperSurface()
-                                        .frame(width:panelW - 14)
-                                    Color.clear
-                                        .frame(width:44)
-                                }
-                                ACTornVerticalEdgeView(flippedHorizontal:false,invertedY:false,castShadow:false)
-                                    .frame(width:56)
-                            }
-                            .compositingGroup()
-                            .shadow(color:.black.opacity(dark ? 0.65 : 0.24),radius:14,x:6,y:0)
-                            .ignoresSafeArea()
-
-                            VStack(alignment:.leading,spacing:0) {
-                                HStack(alignment:.center,spacing:8) {
-                                    Text(model.localized("模块目录"))
-                                        .font(.editorial(18,weight:.bold))
-                                        .foregroundStyle(Color.ink)
-                                    Spacer(minLength:4)
-                                    ACCollageCutout(kind:.flourish,height:14,shadow:false)
-                                        .opacity(0.92)
-                                }
-                                .padding(.leading,22)
-                                .padding(.trailing,48)
-                                .padding(.top,model.fullScreen ? 22 : TabStrip.height + 12)
-                                .padding(.bottom,10)
-                                .overlay(alignment:.bottom) {
-                                    Rectangle()
-                                        .fill(Color.ink.opacity(0.18))
-                                        .frame(height:1)
-                                        .padding(.leading,22)
-                                        .padding(.trailing,48)
-                                }
-
-                                BookScrollView(accent:Color.acPink,inset:10,trailing:38) {
-                                    VStack(alignment:.leading,spacing:6) {
-                                        ForEach(modules) { mod in
-                                            let isHover = hoveredID == mod.id
-                                            let isActive = model.activeModuleID == mod.id
-                                            FolioSlipNode(
-                                                module:mod,
-                                                seed:stableSeed(mod.id),
-                                                rowHeight:40,
-                                                active:isActive,
-                                                hovered:isHover
-                                            ) {
-                                                model.splitFocused = false
-                                                model.showModuleHome(mod.id)
-                                                closeImmediately()
-                                            }
-                                            .overlay {
-                                                RightClickCatcher {
-                                                    closeImmediately()
-                                                    editingModule = .edit(mod)
-                                                }
-                                            }
-                                            .onHover { inside in
-                                                withAnimation(ACPaperMotion.ticketTug) {
-                                                    hoveredID = inside ? mod.id : (hoveredID == mod.id ? nil : hoveredID)
-                                                }
-                                            }
-                                            .zIndex(isActive ? 4 : (isHover ? 3 : 1))
-                                        }
-                                    }
-                                    .padding(.leading,20)
-                                    .padding(.trailing,32)
-                                    .padding(.vertical,12)
-                                }
-                            }
-                            .overlay(alignment:.leading) {
-                                FolioSpineStitch()
-                                    .frame(width:16)
-                                    .padding(.vertical,24)
-                                    .padding(.leading,3)
-                                    .allowsHitTesting(false)
-                            }
-                        }
-                        .frame(width:panelW + 30)
-                        .frame(maxHeight:.infinity,alignment:.leading)
+                        ACAccordionPaperUnfold(
+                            progress:foldProgress,
+                            edge:.leading,
+                            bodyWidth:panelW,
+                            tornOverhang:30,
+                            height:geo.size.height,
+                            liveContent:{ drawerSheet(modules:modules,panelW:panelW,interactive:true) },
+                            foldContent:{ drawerSheet(modules:modules,panelW:panelW,interactive:false) }
+                        )
+                        .frame(width:panelW + 30,height:geo.size.height,alignment:.leading)
                         .contentShape(Rectangle())
+                        .allowsHitTesting(open)
                         .onHover { inside in
                             hoverPanel = inside
                             syncHover()
                         }
-                        .transition(.asymmetric(
-                            insertion:.modifier(
-                                active:ACPaperGatefoldModifier(progress:0,edge:.leading,tornMargin:44),
-                                identity:ACPaperGatefoldModifier(progress:1,edge:.leading,tornMargin:44)
-                            ),
-                            removal:.modifier(
-                                active:ACPaperGatefoldModifier(progress:0,edge:.leading,tornMargin:44),
-                                identity:ACPaperGatefoldModifier(progress:1,edge:.leading,tornMargin:44)
-                            )
-                        ))
                     }
                 }
                 .frame(maxHeight:.infinity,alignment:.leading)
-                .animation(ACPaperMotion.flapUnfold,value:open)
                 .onChange(of:open) { _, isOpen in
+                    let token = UUID()
+                    foldToken = token
                     flapOpenWork?.cancel()
                     flapOpenWork = nil
                     if isOpen {
+                        mounted = true
                         backFlapOpen = false
                         let work = DispatchWorkItem {
-                            guard open else { return }
+                            guard foldToken == token, open else { return }
+                            withAnimation(.spring(response:0.56,dampingFraction:0.80,blendDuration:0.04)) {
+                                foldProgress = 1
+                            }
                             backFlapOpen = true
                         }
                         flapOpenWork = work
                         DispatchQueue.main.async(execute:work)
                     } else {
                         backFlapOpen = false
+                        withAnimation(.spring(response:0.36,dampingFraction:0.90,blendDuration:0.04)) {
+                            foldProgress = 0
+                        } completion: {
+                            if foldToken == token && !open {
+                                mounted = false
+                            }
+                        }
                     }
                 }
                 .onChange(of:model.activeOverlay != nil || model.editingStickers) { _, blocked in
@@ -1669,6 +1699,8 @@ struct ModuleDrawerOverlay: View {
                     flapOpenWork = nil
                     backFlapOpen = false
                     open = false
+                    mounted = false
+                    foldProgress = 0
                     hoverEdge = false
                     hoverPanel = false
                     hoveredID = nil
@@ -1682,9 +1714,7 @@ struct ModuleDrawerOverlay: View {
         if hoverEdge || hoverPanel {
             guard model.activeOverlay == nil && !model.editingStickers else { return }
             cancelClose()
-            if !open {
-                withAnimation(ACPaperMotion.flapUnfold) { open = true }
-            }
+            if !open { open = true }
         } else {
             scheduleClose()
         }
@@ -1701,11 +1731,9 @@ struct ModuleDrawerOverlay: View {
             guard !hoverEdge && !hoverPanel else { return }
             flapOpenWork?.cancel()
             flapOpenWork = nil
-            withAnimation(ACPaperMotion.flapUnfold) {
-                backFlapOpen = false
-                open = false
-                hoveredID = nil
-            }
+            backFlapOpen = false
+            open = false
+            hoveredID = nil
         }
         closeTask = task
         DispatchQueue.main.asyncAfter(deadline:.now() + 0.24,execute:task)
@@ -1717,11 +1745,9 @@ struct ModuleDrawerOverlay: View {
         flapOpenWork = nil
         hoverEdge = false
         hoverPanel = false
-        withAnimation(ACPaperMotion.flapUnfold) {
-            backFlapOpen = false
-            open = false
-            hoveredID = nil
-        }
+        backFlapOpen = false
+        open = false
+        hoveredID = nil
     }
 }
 
@@ -1751,6 +1777,7 @@ private struct FolioSlipNode: View {
     let rowHeight: CGFloat
     let active: Bool
     let hovered: Bool
+    var animatedTear: Bool = true
     let action: () -> Void
     @Environment(\.colorScheme) private var colorScheme
 
@@ -1779,7 +1806,7 @@ private struct FolioSlipNode: View {
                     .padding(.trailing,18)
                     .padding(.vertical,8)
                     .background {
-                        ACTornPaperBackground(fill:ACPalette.accentFill,stripStyle:.pink,seed:seed)
+                        ACTornPaperBackground(fill:ACPalette.accentFill,stripStyle:.pink,seed:seed,animatedTear:animatedTear)
                     }
                     .rotationEffect(.degrees(-1.1))
                     .offset(x:8)
@@ -1800,7 +1827,7 @@ private struct FolioSlipNode: View {
                     .padding(.trailing,16)
                     .padding(.vertical,7.5)
                     .background {
-                        ACTornPaperBackground(fill:Color.ink,stripStyle:dark ? .light : .dark,seed:seed ^ 0x22A1B307)
+                        ACTornPaperBackground(fill:Color.ink,stripStyle:dark ? .light : .dark,seed:seed ^ 0x22A1B307,animatedTear:animatedTear)
                     }
                     .rotationEffect(.degrees(0.6))
                     .offset(x:6)

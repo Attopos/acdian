@@ -2121,6 +2121,9 @@ struct OutlineSidebarOverlay: View {
     let title: String
     let height: CGFloat
     @State private var open = false
+    @State private var mounted = false
+    @State private var foldProgress: CGFloat = 0
+    @State private var foldToken = UUID()
     @State private var backFlapOpen = false
     @State private var hoverEdge = false
     @State private var hoverPanel = false
@@ -2128,7 +2131,45 @@ struct OutlineSidebarOverlay: View {
     @State private var closeTask: DispatchWorkItem?
     @State private var flapOpenWork: DispatchWorkItem?
 
+    @ViewBuilder
+    private func outlineSheet(outlineW: CGFloat, interactive: Bool) -> some View {
+        let dark = colorScheme == .dark
+        ZStack(alignment:.leading) {
+            if interactive {
+                ACTornVerticalEdgeView(flippedHorizontal:true,invertedY:true,castShadow:true)
+                    .frame(width:56)
+                    .opacity(0.60)
+                    .scaleEffect(x:backFlapOpen ? 1 : 0.72,anchor:.trailing)
+                    .offset(x:backFlapOpen ? -7 : 0)
+                    .rotationEffect(.degrees(backFlapOpen ? -0.6 : 0),anchor:.trailing)
+                    .animation(.spring(response:0.48,dampingFraction:0.76),value:backFlapOpen)
+            }
+
+            ZStack(alignment:.leading) {
+                HStack(spacing:0) {
+                    Color.clear
+                        .frame(width:44)
+                    PaperSurface()
+                        .frame(width:outlineW - 14)
+                        .clipped()
+                }
+                ACTornVerticalEdgeView(flippedHorizontal:true,invertedY:false,castShadow:false)
+                    .frame(width:56)
+            }
+            .compositingGroup()
+            .shadow(color:.black.opacity(dark ? 0.65 : 0.24),radius:14,x:-6,y:0)
+
+            OutlineSidebarPanel(model:model,chrome:model.chrome,title:title,hovered:$hovered,interactive:interactive)
+                .frame(width:outlineW)
+                .frame(maxHeight:.infinity)
+                .padding(.leading,30)
+        }
+        .frame(width:outlineW + 30)
+        .frame(maxHeight:.infinity)
+    }
+
     var body: some View {
+        let outlineW: CGFloat = ACLayout.drawerWidth + 24
         ZStack(alignment:.trailing) {
             Color.clear
                 .frame(width:ACLayout.edgeTriggerWidth,height:min(max(120,height - 80),720))
@@ -2149,7 +2190,7 @@ struct OutlineSidebarOverlay: View {
                     hoverEdge = inside
                     syncHover()
                 }
-            if open {
+            if mounted {
                 let dark = colorScheme == .dark
                 LinearGradient(
                     stops:[
@@ -2162,72 +2203,54 @@ struct OutlineSidebarOverlay: View {
                 )
                 .frame(width:390)
                 .frame(maxHeight:.infinity)
+                .opacity(Double(foldProgress))
                 .allowsHitTesting(false)
-                .transition(.opacity)
-                let outlineW: CGFloat = ACLayout.drawerWidth + 24
-                ZStack(alignment:.leading) {
-                    ACTornVerticalEdgeView(flippedHorizontal:true,invertedY:true,castShadow:true)
-                        .frame(width:56)
-                        .opacity(0.60)
-                        .scaleEffect(x:backFlapOpen ? 1 : 0.72,anchor:.trailing)
-                        .offset(x:backFlapOpen ? -7 : 0)
-                        .rotationEffect(.degrees(backFlapOpen ? -0.6 : 0),anchor:.trailing)
-                        .animation(.spring(response:0.48,dampingFraction:0.76),value:backFlapOpen)
-                        .ignoresSafeArea()
 
-                    ZStack(alignment:.leading) {
-                        HStack(spacing:0) {
-                            Color.clear
-                                .frame(width:44)
-                            PaperSurface()
-                                .frame(width:outlineW - 14)
-                        }
-                        ACTornVerticalEdgeView(flippedHorizontal:true,invertedY:false,castShadow:false)
-                            .frame(width:56)
-                    }
-                    .compositingGroup()
-                    .shadow(color:.black.opacity(dark ? 0.65 : 0.24),radius:14,x:-6,y:0)
-                    .ignoresSafeArea()
-
-                    OutlineSidebarPanel(model:model,chrome:model.chrome,title:title,hovered:$hovered)
-                        .frame(width:outlineW)
-                        .frame(maxHeight:.infinity)
-                        .padding(.leading,30)
-                }
-                .frame(width:outlineW + 30)
-                .frame(maxHeight:.infinity)
+                ACAccordionPaperUnfold(
+                    progress:foldProgress,
+                    edge:.trailing,
+                    bodyWidth:outlineW,
+                    tornOverhang:30,
+                    height:height,
+                    liveContent:{ outlineSheet(outlineW:outlineW,interactive:true) },
+                    foldContent:{ outlineSheet(outlineW:outlineW,interactive:false) }
+                )
+                .frame(width:outlineW + 30,height:height,alignment:.trailing)
                 .contentShape(Rectangle())
+                .allowsHitTesting(open)
                 .onHover { inside in
                     hoverPanel = inside
                     syncHover()
                 }
-                .transition(.asymmetric(
-                    insertion:.modifier(
-                        active:ACPaperGatefoldModifier(progress:0,edge:.trailing,tornMargin:44),
-                        identity:ACPaperGatefoldModifier(progress:1,edge:.trailing,tornMargin:44)
-                    ),
-                    removal:.modifier(
-                        active:ACPaperGatefoldModifier(progress:0,edge:.trailing,tornMargin:44),
-                        identity:ACPaperGatefoldModifier(progress:1,edge:.trailing,tornMargin:44)
-                    )
-                ))
             }
         }
         .frame(maxHeight:.infinity,alignment:.trailing)
-        .animation(ACPaperMotion.flapUnfold,value:open)
         .onChange(of:open) { _, isOpen in
+            let token = UUID()
+            foldToken = token
             flapOpenWork?.cancel()
             flapOpenWork = nil
             if isOpen {
+                mounted = true
                 backFlapOpen = false
                 let work = DispatchWorkItem {
-                    guard open else { return }
+                    guard foldToken == token, open else { return }
+                    withAnimation(.spring(response:0.56,dampingFraction:0.80,blendDuration:0.04)) {
+                        foldProgress = 1
+                    }
                     backFlapOpen = true
                 }
                 flapOpenWork = work
                 DispatchQueue.main.async(execute:work)
             } else {
                 backFlapOpen = false
+                withAnimation(.spring(response:0.36,dampingFraction:0.90,blendDuration:0.04)) {
+                    foldProgress = 0
+                } completion: {
+                    if foldToken == token && !open {
+                        mounted = false
+                    }
+                }
             }
         }
         .onChange(of:model.activeOverlay != nil || model.editingStickers) { _, blocked in
@@ -2241,6 +2264,8 @@ struct OutlineSidebarOverlay: View {
             flapOpenWork = nil
             backFlapOpen = false
             open = false
+            mounted = false
+            foldProgress = 0
             hoverEdge = false
             hoverPanel = false
             hovered = nil
@@ -2251,7 +2276,7 @@ struct OutlineSidebarOverlay: View {
         if hoverEdge || hoverPanel {
             guard model.activeOverlay == nil && !model.editingStickers else { return }
             cancelClose()
-            if !open { withAnimation(ACPaperMotion.flapUnfold) { open = true } }
+            if !open { open = true }
         } else {
             scheduleClose()
         }
@@ -2268,11 +2293,9 @@ struct OutlineSidebarOverlay: View {
             guard !hoverEdge && !hoverPanel else { return }
             flapOpenWork?.cancel()
             flapOpenWork = nil
-            withAnimation(ACPaperMotion.flapUnfold) {
-                backFlapOpen = false
-                open = false
-                hovered = nil
-            }
+            backFlapOpen = false
+            open = false
+            hovered = nil
         }
         closeTask = task
         DispatchQueue.main.asyncAfter(deadline:.now() + 0.24,execute:task)
@@ -2284,11 +2307,9 @@ struct OutlineSidebarOverlay: View {
         flapOpenWork = nil
         hoverEdge = false
         hoverPanel = false
-        withAnimation(ACPaperMotion.flapUnfold) {
-            backFlapOpen = false
-            open = false
-            hovered = nil
-        }
+        backFlapOpen = false
+        open = false
+        hovered = nil
     }
 }
 
@@ -2297,11 +2318,85 @@ private struct OutlineSidebarPanel: View {
     @ObservedObject var chrome: EditorChromeState
     let title: String
     @Binding var hovered: Int?
+    var interactive: Bool = true
     @Environment(\.colorScheme) private var colorScheme
     private struct Row { let index: Int; let title: String; let level: Int }
     private var rows: [Row] {
         [Row(index:-1,title:title.isEmpty ? model.localized("新建页面") : title,level:1)]
         + model.headings.enumerated().map { Row(index:$0.offset,title:$0.element.title,level:$0.element.level + 1) }
+    }
+
+    private func headingRows(dark: Bool, hoverFG: Color, hoverAccent: Color) -> some View {
+        VStack(alignment:.leading,spacing:4) {
+            ForEach(rows,id:\.index) { row in
+                let active = row.index == chrome.activeHeading
+                let isHover = interactive && hovered == row.index && !active
+                Button {
+                    model.anchor = row.index < 0 ? "#" : "#heading-index:\(row.index)"
+                    model.activeHeading = row.index
+                } label: {
+                    HStack(spacing:8) {
+                        if active {
+                            Text("■")
+                                .font(ACFont.tech(8))
+                                .foregroundStyle(ACPalette.onAccent)
+                        } else {
+                            Rectangle()
+                                .fill(isHover ? hoverAccent : Color.ink.opacity(0.32))
+                                .frame(width:row.level <= 2 ? 8 : 5,height:1.2)
+                        }
+                        Text(row.title)
+                            .font(.editorial(13.5,weight:active ? .bold : .regular))
+                            .foregroundStyle(active ? ACPalette.onAccent : (isHover ? hoverFG : Color.ink.opacity(0.84)))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Spacer(minLength:4)
+                    }
+                    .padding(.leading,12 + CGFloat(max(0,row.level - 2)) * 11)
+                    .padding(.trailing,active ? 16 : 12)
+                    .padding(.vertical,8)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+                    .background {
+                        if active {
+                            ACTornPaperBackground(
+                                fill:ACPalette.accentFill,
+                                stripStyle:.pink,
+                                seed:UInt32(0x8831A9E1 &+ max(0,row.index + 2) * 3571),
+                                tearRight:false,
+                                tearLeft:true,
+                                animatedTear:interactive
+                            )
+                            .rotationEffect(.degrees(-0.8))
+                        } else if isHover {
+                            ACTornPaperBackground(
+                                fill:Color.ink,
+                                stripStyle:dark ? .light : .dark,
+                                seed:UInt32(0x5519E3B7 &+ max(0,row.index + 2) * 2971),
+                                tearRight:false,
+                                tearLeft:true,
+                                animatedTear:interactive
+                            )
+                        }
+                    }
+                    .overlay(alignment:.bottom) {
+                        if !active && !isHover {
+                            Rectangle().fill(Color.faint).frame(height:0.75)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover {
+                    guard interactive else { return }
+                    hovered = $0 ? row.index : (hovered == row.index ? nil : hovered)
+                }
+                .zIndex(active ? 3 : (isHover ? 2 : 1))
+            }
+        }
+        .padding(.leading,18)
+        .padding(.trailing,16)
+        .padding(.top,10)
+        .padding(.bottom,18)
     }
 
     var body: some View {
@@ -2316,8 +2411,6 @@ private struct OutlineSidebarPanel: View {
                     .font(.editorial(18,weight:.bold))
                     .foregroundStyle(Color.ink)
                 Spacer(minLength:4)
-                ACCollageCutout(kind:.flourish,height:14,shadow:false)
-                    .opacity(0.92)
             }
             .padding(.leading,18)
             .padding(.trailing,16)
@@ -2330,72 +2423,14 @@ private struct OutlineSidebarPanel: View {
                     .padding(.leading,18)
                     .padding(.trailing,16)
             }
-            BookScrollView(accent:Color.acPink,inset:10,trailing:4) {
-                VStack(alignment:.leading,spacing:4) {
-                    ForEach(rows,id:\.index) { row in
-                        let active = row.index == chrome.activeHeading
-                        let isHover = hovered == row.index && !active
-                        Button {
-                            model.anchor = row.index < 0 ? "#" : "#heading-index:\(row.index)"
-                            model.activeHeading = row.index
-                        } label: {
-                            HStack(spacing:8) {
-                                if active {
-                                    Text("■")
-                                        .font(ACFont.tech(8))
-                                        .foregroundStyle(ACPalette.onAccent)
-                                } else {
-                                    Rectangle()
-                                        .fill(isHover ? hoverAccent : Color.ink.opacity(0.32))
-                                        .frame(width:row.level <= 2 ? 8 : 5,height:1.2)
-                                }
-                                Text(row.title)
-                                    .font(.editorial(13.5,weight:active ? .bold : .regular))
-                                    .foregroundStyle(active ? ACPalette.onAccent : (isHover ? hoverFG : Color.ink.opacity(0.84)))
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
-                                Spacer(minLength:4)
-                            }
-                            .padding(.leading,12 + CGFloat(max(0,row.level - 2)) * 11)
-                            .padding(.trailing,active ? 16 : 12)
-                            .padding(.vertical,8)
-                            .frame(maxWidth:.infinity,alignment:.leading)
-                            .background {
-                                if active {
-                                    ACTornPaperBackground(
-                                        fill:ACPalette.accentFill,
-                                        stripStyle:.pink,
-                                        seed:UInt32(0x8831A9E1 &+ max(0,row.index + 2) * 3571),
-                                        tearRight:false,
-                                        tearLeft:true
-                                    )
-                                    .rotationEffect(.degrees(-0.8))
-                                } else if isHover {
-                                    ACTornPaperBackground(
-                                        fill:Color.ink,
-                                        stripStyle:dark ? .light : .dark,
-                                        seed:UInt32(0x5519E3B7 &+ max(0,row.index + 2) * 2971),
-                                        tearRight:false,
-                                        tearLeft:true
-                                    )
-                                }
-                            }
-                            .overlay(alignment:.bottom) {
-                                if !active && !isHover {
-                                    Rectangle().fill(Color.faint).frame(height:0.75)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .onHover { hovered = $0 ? row.index : (hovered == row.index ? nil : hovered) }
-                        .zIndex(active ? 3 : (isHover ? 2 : 1))
-                    }
+            if interactive {
+                BookScrollView(accent:Color.acPink,inset:10,trailing:4) {
+                    headingRows(dark:dark,hoverFG:hoverFG,hoverAccent:hoverAccent)
                 }
-                .padding(.leading,18)
-                .padding(.trailing,16)
-                .padding(.top,10)
-                .padding(.bottom,18)
+            } else {
+                headingRows(dark:dark,hoverFG:hoverFG,hoverAccent:hoverAccent)
+                    .frame(maxHeight:.infinity,alignment:.top)
+                    .clipped()
             }
         }
     }
