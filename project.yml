@@ -44,6 +44,7 @@ targets:
       - path: Sources/DocumentKernel.swift
       - path: Sources/TieredSearchEngine.swift
       - path: Sources/AIService.swift
+      - path: Sources/ShareClipPipeline.swift
       - path: Sources/BlindBox.swift
       - path: Sources/AppModel.swift
       - path: iOS
@@ -99,6 +100,8 @@ targets:
           - CloudDocuments
         com.apple.developer.ubiquity-container-identifiers:
           - iCloud.com.acdian.reader
+        com.apple.security.application-groups:
+          - group.com.acdian.reader
     info:
       path: iOS/Generated/Info.plist
       properties:
@@ -106,6 +109,15 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
+        UIBackgroundModes:
+          - fetch
+          - processing
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.acdian.reader.clip-queue
+        CFBundleURLTypes:
+          - CFBundleURLName: com.acdian.reader
+            CFBundleURLSchemes:
+              - acdian
         NSMicrophoneUsageDescription: ACdian 需要使用麦克风来录制语音想法。
         NSSpeechRecognitionUsageDescription: ACdian 需要使用语音识别将你的想法实时转为文字。
         UILaunchScreen:
@@ -194,6 +206,8 @@ targets:
           - CloudDocuments
         com.apple.developer.ubiquity-container-identifiers:
           - iCloud.com.acdian.reader
+        com.apple.security.application-groups:
+          - group.com.acdian.reader
     info:
       path: ShareExtension/Generated/Info.plist
       properties:

@@ -4,15 +4,14 @@
 
 ## 现在
 
-Mac 和 iOS / iPadOS 版 **1.10.1**（已发布 patch `1.10.1`：Mac 本机已安装 `/Applications/ACdian.app`，iOS / iPadOS 已上传 TestFlight `1.10.1 Build 1`）。
-- **列表悬停克制重构**：移除首页/工作区/废纸篓/反链/已放置组件列表行的灰底色块、粉色偏置小方块与弹出式玫红 `↗` 块，改为无底色纯排印悬停（`1.5pt` 玫红细底线 + 图标轻染玫红 + 清晰黑墨字）。
-- **iOS & iPadOS 全面对标 macOS**：
-  - 恢复 iOS 编辑器暖衬线正文与海报标题一致性；将 `AISummaryOverlay` 跨端化并接入 iPhone/iPad 页面与模块 AI 总结；iPad 补齐 EPUB `双页 / 单页 / 滚动` 渲染模式切换、左缘抽纸目录/笔记侧栏、右缘抽纸大纲/JD/反链抽屉、书库拖放导入与书名重命名、工作区双栏分组、启动页续读票根与左侧单色分类栏。
-  - 统一全端 `44×44pt` 触控热区、零缝纸质设置分段条、极简纯图标顶/底栏、安静 `%` 进度与独立对抗审查定位的 9 项边界问题（iPad 搜索抢焦、语音 AI 反馈防复述、抽纸暗黑主题与底部安全区、书名重命名防丢失、跨 App 拖放安全沙盒等）。
+Mac 和 iOS / iPadOS 版 **1.10.1**（本机 Mac 已安装最新多通道分享剪藏 + 顶部 TL;DR 版；iOS / iPadOS 已通过含 App Group 的全量编译校验，TestFlight 待发新 Build）。
+- **端侧异步抓取 + 轻量顶部 TL;DR 管线**：新增跨端纯 Swift 引擎 `ShareClipPipeline.swift` 与 `AIScenario.shareTLDR`（默认 120 字硬上限、仅抓核心问题、低温 `0.2`、`max_tokens: 280`，自动路由轻量非推理快模型并在 DeepSeek 失败时自动回退 Gemini），输出直接落文章顶部 `> [!tldr] TL;DR` 块。
+- **微信与分享扩展真后台接力（Mac 休眠可用）**：`ACdianShare` 秒写 `wandering-wondering/` 占位页并通过 App Group `group.com.acdian.reader` + 后台 `URLSession`（附快完成 HTML 暂存防丢）静默唤醒 iOS 主 App 完成公众号正文清洗、并发下图与顶部 TL;DR；除 EPUB/PDF 书籍外，分享的 `.md` / `.txt` / 文本均自动生成顶部 TL;DR，并配 `BGProcessingTask` 与 Mac/iOS 前台多端接力兜底。
+- **全端统一分享/剪藏入口**：macOS 新增 `⇧⌘V` 快捷剪藏浮层（自动预填剪贴板 URL、选目标模块）、顶栏快捷按钮、窗口/Dock 拖放与 `acdian://clip?url=...`；iOS/iPadOS 同步接入 `IOSQuickClipSheet` 与 `acdian://clip`。
 
 ## 下一步
 
-- 在 iPhone / iPad TestFlight `1.10.1` 与 Mac 本机实测整套新视觉、抽纸动效与跨端一致性，按反馈继续微调。
+- 可直接发一版 TestFlight（`1.10.1 Build 2` 或 `1.10.2`）在 iPhone 上用微信分享实测后台静默抓取 + 顶部 `> [!tldr]` 体验。
 
 ## 注意
 

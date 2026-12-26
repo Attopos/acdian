@@ -1,3 +1,4 @@
+import BackgroundTasks
 import SwiftUI
 import UIKit
 
@@ -110,8 +111,269 @@ struct PaperSurface: View {
     }
 }
 
+final class ACdianAppDelegate: NSObject, UIApplicationDelegate, URLSessionDownloadDelegate {
+    private static let stagedHTMLDirectoryName = "staged-html"
+    private let stateLock = NSLock()
+    private var backgroundCompletionHandlers: [String: () -> Void] = [:]
+    private var activeBGSession: URLSession?
+    private var activeBGSessions: [String: URLSession] = [:]
+    private var pendingDownloads = 0
+    private var finishedSessionEvents: Set<String> = []
+
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: ShareClipConstants.bgTaskID, using: nil) { [weak self] task in
+            guard let processingTask = task as? BGProcessingTask else {
+                task.setTaskCompleted(success: false)
+                return
+            }
+            let doneLock = NSLock()
+            var completed = false
+            func completeOnce(_ success: Bool) {
+                doneLock.lock()
+                if completed {
+                    doneLock.unlock()
+                    return
+                }
+                completed = true
+                doneLock.unlock()
+                processingTask.setTaskCompleted(success: success)
+            }
+            let work = Task {
+                await self?.consumeStagedHTML()
+                if let root = ShareClipQueue.resolveDefaultVaultRoot() {
+                    await ShareClipQueue.shared.drainPending(in: root)
+                }
+                completeOnce(!Task.isCancelled)
+            }
+            processingTask.expirationHandler = {
+                work.cancel()
+                completeOnce(false)
+            }
+        }
+        consumeStagedHTMLInBackground()
+        return true
+    }
+
+    func application(
+        _ application: UIApplication,
+        handleEventsForBackgroundURLSession identifier: String,
+        completionHandler: @escaping () -> Void
+    ) {
+        stateLock.lock()
+        backgroundCompletionHandlers[identifier] = completionHandler
+        finishedSessionEvents.remove(identifier)
+        if activeBGSessions[identifier] == nil {
+            let config = URLSessionConfiguration.background(withIdentifier: identifier)
+            config.sharedContainerIdentifier = ShareClipConstants.appGroupID
+            config.sessionSendsLaunchEvents = true
+            let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+            activeBGSessions[identifier] = session
+            activeBGSession = session
+        }
+        pendingDownloads += 1
+        stateLock.unlock()
+        Task.detached(priority: .utility) { [weak self] in
+            defer { self?.finishOneWork(identifier: identifier) }
+            await self?.consumeStagedHTML()
+        }
+    }
+
+    func consumeStagedHTMLInBackground() {
+        Task.detached(priority: .utility) { [weak self] in
+            await self?.consumeStagedHTML()
+        }
+    }
+
+    func consumeStagedHTML() async {
+        guard let vaultRoot = ShareClipQueue.resolveDefaultVaultRoot() else { return }
+        guard let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: ShareClipConstants.appGroupID) else {
+            return
+        }
+        let fm = FileManager.default
+        let stagedDir = containerURL.appendingPathComponent(Self.stagedHTMLDirectoryName, isDirectory: true)
+        guard let entries = try? fm.contentsOfDirectory(
+            at: stagedDir,
+            includingPropertiesForKeys: [.isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return
+        }
+        for fileURL in entries where fileURL.pathExtension.lowercased() == "html" {
+            let taskID = fileURL.deletingPathExtension().lastPathComponent
+            guard !taskID.isEmpty else { continue }
+            let tempCopy = fm.temporaryDirectory
+                .appendingPathComponent("acdian-staged-clip-\(UUID().uuidString).html")
+            var claimed = false
+            var coordErr: NSError?
+            NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: fileURL, options: .forMoving, error: &coordErr) { target in
+                guard fm.fileExists(atPath: target.path) else { return }
+                do {
+                    try fm.moveItem(at: target, to: tempCopy)
+                    claimed = true
+                } catch {
+                }
+            }
+            guard claimed else { continue }
+            guard let taskInfo = ShareClipTaskLedger.pop(id: taskID) else {
+                try? fm.removeItem(at: tempCopy)
+                continue
+            }
+            if let updated = await ShareClipQueue.shared.processDownloadedHTML(
+                stagedHTMLURL: tempCopy,
+                response: nil,
+                task: taskInfo,
+                vaultRoot: vaultRoot
+            ) {
+                await MainActor.run {
+                    NotificationCenter.default.post(
+                        name: ShareClipConstants.vaultUpdatedNotification,
+                        object: nil,
+                        userInfo: ["oldPath": updated.oldPath, "newPath": updated.newPath]
+                    )
+                }
+            }
+            try? fm.removeItem(at: tempCopy)
+        }
+    }
+
+    private func removeStagedHTML(for taskID: String) {
+        guard !taskID.isEmpty,
+              !taskID.contains("/"),
+              !taskID.contains(".."),
+              let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: ShareClipConstants.appGroupID) else {
+            return
+        }
+        let stagedURL = containerURL
+            .appendingPathComponent(Self.stagedHTMLDirectoryName, isDirectory: true)
+            .appendingPathComponent("\(taskID).html")
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: stagedURL.path) else { return }
+        var coordErr: NSError?
+        NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: stagedURL, options: .forDeleting, error: &coordErr) { target in
+            try? fm.removeItem(at: target)
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didFinishDownloadingTo location: URL
+    ) {
+        let stagedCopy = FileManager.default.temporaryDirectory
+            .appendingPathComponent("acdian-bg-clip-\(UUID().uuidString).html")
+        do {
+            try FileManager.default.copyItem(at: location, to: stagedCopy)
+        } catch {
+            return
+        }
+        let taskID = downloadTask.taskDescription ?? ""
+        let taskInfo = ShareClipTaskLedger.pop(id: taskID)
+        guard let taskInfo else {
+            try? FileManager.default.removeItem(at: stagedCopy)
+            return
+        }
+        let sessionID = session.configuration.identifier ?? ShareClipConstants.backgroundSessionID
+        let response = downloadTask.response
+        stateLock.lock()
+        pendingDownloads += 1
+        stateLock.unlock()
+        Task { [weak self] in
+            defer { self?.finishOneWork(identifier: sessionID) }
+            if let updated = await ShareClipQueue.shared.processDownloadedHTML(
+                stagedHTMLURL: stagedCopy,
+                response: response,
+                task: taskInfo
+            ) {
+                await MainActor.run {
+                    NotificationCenter.default.post(
+                        name: ShareClipConstants.vaultUpdatedNotification,
+                        object: nil,
+                        userInfo: ["oldPath": updated.oldPath, "newPath": updated.newPath]
+                    )
+                }
+            }
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard error != nil else { return }
+        if let id = task.taskDescription, !id.isEmpty {
+            _ = ShareClipTaskLedger.pop(id: id)
+            removeStagedHTML(for: id)
+        }
+        flushReadyCompletionHandlers()
+    }
+
+    func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        let sessionID = session.configuration.identifier ?? ShareClipConstants.backgroundSessionID
+        stateLock.lock()
+        finishedSessionEvents.insert(sessionID)
+        stateLock.unlock()
+        flushReadyCompletionHandlers()
+    }
+
+    private func finishOneWork(identifier: String) {
+        stateLock.lock()
+        pendingDownloads = max(0, pendingDownloads - 1)
+        stateLock.unlock()
+        flushReadyCompletionHandlers()
+    }
+
+    private func flushReadyCompletionHandlers() {
+        stateLock.lock()
+        var readyHandlers: [() -> Void] = []
+        if pendingDownloads == 0 {
+            let readyIDs = Array(finishedSessionEvents)
+            for id in readyIDs {
+                finishedSessionEvents.remove(id)
+                if let handler = backgroundCompletionHandlers.removeValue(forKey: id) {
+                    readyHandlers.append(handler)
+                }
+            }
+        }
+        stateLock.unlock()
+        if !readyHandlers.isEmpty {
+            DispatchQueue.main.async {
+                for handler in readyHandlers {
+                    handler()
+                }
+            }
+        }
+    }
+
+    static func scheduleBackgroundClipIfNeeded(vaultRoot: URL?) {
+        guard let root = vaultRoot else { return }
+        DispatchQueue.global(qos: .utility).async {
+            guard ShareClipQueue.hasPendingItems(in: root) else { return }
+            let request = BGProcessingTaskRequest(identifier: ShareClipConstants.bgTaskID)
+            request.requiresNetworkConnectivity = true
+            request.requiresExternalPower = false
+            try? BGTaskScheduler.shared.submit(request)
+        }
+    }
+}
+
 @main struct ReaderApp: App {
-    var body: some Scene { WindowGroup { EditorRoot() } }
+    @UIApplicationDelegateAdaptor(ACdianAppDelegate.self) private var appDelegate
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some Scene {
+        WindowGroup {
+            EditorRoot()
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active {
+                        appDelegate.consumeStagedHTMLInBackground()
+                    } else if phase == .background {
+                        ACdianAppDelegate.scheduleBackgroundClipIfNeeded(
+                            vaultRoot: ShareClipQueue.resolveDefaultVaultRoot()
+                        )
+                    }
+                }
+        }
+    }
 }
 
 extension View {

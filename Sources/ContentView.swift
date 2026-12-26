@@ -539,6 +539,7 @@ struct ContentView: View {
         case .ai: return "ai"
         case .settings: return "settings"
         case .stickers: return "stickers"
+        case .clip: return "clip"
         case nil: return "none"
         }
     }
@@ -584,6 +585,7 @@ struct ContentView: View {
                 case .ai: AISummaryOverlay().transition(.opacity)
                 case .settings: EmptyView()
                 case .stickers: StickerLibraryOverlay().transition(.opacity)
+                case .clip: QuickClipOverlay().transition(.opacity)
                 case nil: EmptyView()
                 }
             }
@@ -646,6 +648,9 @@ struct ContentView: View {
             toastDismissTask?.cancel()
             toastDismissTask = nil
         }
+        .onDrop(of:[.url,.fileURL],isTargeted:nil) { providers in
+            handleWindowDrop(providers)
+        }
         .background(PaperSurface()).tint(model.accentColor)
         .environment(\.locale,model.language.locale)
         .frame(minWidth:680,minHeight:540)
@@ -671,9 +676,52 @@ struct ContentView: View {
         if trimmed == model.localized("未被引用的附件已移到垃圾桶") { return ("CLEANED", false) }
         if trimmed == model.localized("已复制 1 个项目") { return ("IMPORTED", false) }
         if trimmed == model.localized("页面已刷新") { return ("SYNCED", false) }
+        if trimmed == model.localized("已加入后台抓取") { return ("CLIPPING", false) }
+        if trimmed == model.localized("剪藏完成") { return ("CLIPPED", false) }
         if matchesStatusTemplate(trimmed,template:"已复制 %@ 个项目") { return ("IMPORTED", false) }
         if matchesStatusTemplate(trimmed,template:"正在从 iCloud 下载 %@…") { return ("ICLOUD", false) }
         return nil
+    }
+    private func handleWindowDrop(_ providers: [NSItemProvider]) -> Bool {
+        let dedicatedDropSurface = model.isShowingBookLibrary || model.showingStickerLibrary
+        let items = providers.filter { provider in
+            let isFile = provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+            let isURL = provider.hasItemConformingToTypeIdentifier(UTType.url.identifier)
+            if dedicatedDropSurface {
+                return isURL && !isFile
+            }
+            return isURL || isFile
+        }
+        guard !items.isEmpty else { return false }
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var urls: [URL] = []
+        for provider in items {
+            group.enter()
+            _ = provider.loadObject(ofClass:URL.self) { url, _ in
+                if let url {
+                    lock.lock()
+                    urls.append(url)
+                    lock.unlock()
+                }
+                group.leave()
+            }
+        }
+        group.notify(queue:.main) {
+            guard !urls.isEmpty else { return }
+            let filtered = urls.filter { url in
+                if let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" || scheme == "acdian" {
+                    return true
+                }
+                guard url.isFileURL else { return false }
+                let ext = url.pathExtension.lowercased()
+                return ext == "md" || ext == "markdown" || ext == "txt" || BookStore.bookExtensions.contains(ext) || !dedicatedDropSurface
+            }
+            if !filtered.isEmpty {
+                model.clipDroppedURLs(filtered)
+            }
+        }
+        return true
     }
     private func presentDispatchToastIfNeeded(for status: String) {
         guard let meta = resolveDispatchToast(for:status) else { return }
@@ -759,7 +807,7 @@ struct TabStrip: View {
         GeometryReader { geometry in
             let leading: CGFloat = !atWindowEdge || model.fullScreen ? 16 : 82
             let logoReserve: CGFloat = 108
-            let rightReserve: CGFloat = 124
+            let rightReserve: CGFloat = 156
             let count = CGFloat(model.tabs.count)
             let room = max(ChromeTab.minWidth,geometry.size.width - leading - logoReserve - 20 - rightReserve)
             let width = model.tabs.isEmpty ? 0 : min(ChromeTab.maxWidth,max(ChromeTab.minWidth,room / count))
@@ -799,6 +847,7 @@ struct TabStrip: View {
                 .frame(maxHeight:.infinity,alignment:.bottom)
                 Spacer(minLength:12)
                 HStack(spacing:5) {
+                    QuickClipButton().frame(width:28,height:28)
                     BlindBoxButton().frame(width:28,height:28)
                     StickerLibraryButton().frame(width:28,height:28)
                     SettingsButton().frame(width:28,height:28)
@@ -1224,6 +1273,25 @@ private struct TrashIndexRow: View {
             Divider()
             Button(model.localized("清空垃圾桶…"),role:.destructive) { model.confirmEmptyTrash() }
         }
+    }
+}
+
+struct QuickClipButton: View {
+    @EnvironmentObject var model: AppModel
+    @State private var hovering = false
+    var body: some View {
+        Button { model.showingClip.toggle() } label: {
+            Image(systemName:"tray.and.arrow.down")
+                .font(.system(size:13.5,weight:.semibold))
+                .foregroundStyle(model.showingClip ? Color.canvas : (hovering ? Color.acPink : Color.ink.opacity(0.76)))
+                .frame(width:28,height:28)
+                .background(model.showingClip ? Color.ink : .clear)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(ACStampPressStyle(depth:1.2))
+        .onHover { hovering = $0 }
+        .help(model.localized("快捷剪藏") + " ⇧⌘V")
+        .accessibilityLabel(model.localized("快捷剪藏"))
     }
 }
 

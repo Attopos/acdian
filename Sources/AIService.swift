@@ -216,6 +216,7 @@ enum AIServiceError: LocalizedError {
 enum AIScenario: String, CaseIterable, Identifiable, Codable {
     case comment
     case pageSummary
+    case shareTLDR
     case moduleOverview
     case voiceCapture
     case voiceTranscribe
@@ -226,6 +227,7 @@ enum AIScenario: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .comment: return "批注问答"
         case .pageSummary: return "页面摘要"
+        case .shareTLDR: return "分享速览"
         case .moduleOverview: return "模块导览"
         case .voiceCapture: return "语音整理"
         case .voiceTranscribe: return "语音转写"
@@ -236,6 +238,7 @@ enum AIScenario: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .comment: return "划词批注与文章上下文问答"
         case .pageSummary: return "单篇笔记核心主旨与要点提炼"
+        case .shareTLDR: return "微信与分享内容的极简顶部 TL;DR"
         case .moduleOverview: return "模块知识脉络与重点方向导览"
         case .voiceCapture: return "意图还原、ASR 纠错与自动写注"
         case .voiceTranscribe: return "原生音频转文字与口语清理"
@@ -246,6 +249,7 @@ enum AIScenario: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .comment: return 0.35
         case .pageSummary: return 0.3
+        case .shareTLDR: return 0.2
         case .moduleOverview: return 0.4
         case .voiceCapture: return 0.25
         case .voiceTranscribe: return 0.1
@@ -258,6 +262,13 @@ enum AIScenario: String, CaseIterable, Identifiable, Codable {
             return AIConfig.defaultCommentPrompt
         case .pageSummary:
             return "你是精炼的知识整理助手。请用中文输出高密度、结构清晰的内容提炼：先用一句话概括核心主旨，再用 3-6 条要点总结关键逻辑与结论。不要寒暄。"
+        case .shareTLDR:
+            return """
+            你是极简 TL;DR 提炼器。只抓这篇内容真正要回答的核心问题与关键结论，严格遵守：
+            1. 第一行：**核心结论**：用 1 句话（≤ 35 字）直击核心问题与结论，禁止「本文介绍了」「作者认为」等套话。
+            2. 下方 2–3 条短要点（`- ` 开头，每条 ≤ 25 字），只留最关键的论据、方法或反直觉点。
+            3. 全文硬上限 120 字（英文 ≤ 80 词）；绝不扩写、不客套、不加标题或代码块。跟随原文语言输出。
+            """
         case .moduleOverview:
             return "你是个人知识库（Mind Palace）整理助手。请根据该模块下的文件清单与片段，用中文提炼一份安静、高密度的模块导览：1) 这个模块的核心主题与知识脉络（2-3 句）；2) 当前沉淀的 3-5 个重点方向；3) 近期关注点。不要寒暄。"
         case .voiceCapture:
@@ -276,12 +287,19 @@ enum AIScenario: String, CaseIterable, Identifiable, Codable {
 }
 
 enum AIService {
-    static func complete(config: AIConfig, system: String, user: String, temperature: Double = 0.4) async throws -> String {
+    static func complete(
+        config: AIConfig,
+        system: String,
+        user: String,
+        temperature: Double = 0.4,
+        maxTokens: Int? = nil,
+        timeout: TimeInterval = 60
+    ) async throws -> String {
         let key = config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw AIServiceError.missingKey }
         guard let url = config.endpointURL else { throw AIServiceError.invalidURL }
         let model = config.model.trimmingCharacters(in: .whitespacesAndNewlines)
-        let body: [String:Any] = [
+        var body: [String:Any] = [
             "model": model.isEmpty ? AIConfig.defaultModel : model,
             "messages": [
                 ["role": "system", "content": system],
@@ -289,9 +307,12 @@ enum AIService {
             ],
             "temperature": temperature
         ]
+        if let maxTokens, maxTokens > 0 {
+            body["max_tokens"] = maxTokens
+        }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.timeoutInterval = 60
+        request.timeoutInterval = timeout
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
@@ -392,6 +413,180 @@ enum AIService {
         let cleaned = stripThinking(joined)
         guard !cleaned.isEmpty else { throw AIServiceError.emptyResponse }
         return cleaned
+    }
+
+    static func completeGemini(
+        apiKey: String,
+        model: String = defaultGeminiModel,
+        baseURL: String = defaultGeminiBaseURL,
+        system: String,
+        user: String,
+        temperature: Double = 0.2,
+        maxTokens: Int? = nil,
+        timeout: TimeInterval = 35
+    ) async throws -> String {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { throw AIServiceError.missingKey }
+        guard let url = geminiEndpointURL(baseURL: baseURL, model: model) else {
+            throw AIServiceError.invalidURL
+        }
+        var genConfig: [String:Any] = ["temperature": temperature]
+        if let maxTokens, maxTokens > 0 {
+            genConfig["maxOutputTokens"] = maxTokens
+        }
+        let body: [String:Any] = [
+            "systemInstruction": ["parts": [["text": system]]],
+            "contents": [["parts": [["text": user]]]],
+            "generationConfig": genConfig
+        ]
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = timeout
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let text = String(data: data, encoding: .utf8) ?? ""
+            throw AIServiceError.httpError(status, String(text.prefix(240)))
+        }
+        guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any],
+              let candidates = json["candidates"] as? [[String:Any]],
+              let content = candidates.first?["content"] as? [String:Any],
+              let parts = content["parts"] as? [[String:Any]] else {
+            let raw = String(data: data, encoding: .utf8) ?? ""
+            throw AIServiceError.httpError(status, String(raw.prefix(200)))
+        }
+        let joined = parts.compactMap { $0["text"] as? String }.joined()
+        let cleaned = stripThinking(joined)
+        guard !cleaned.isEmpty else { throw AIServiceError.emptyResponse }
+        return cleaned
+    }
+
+    static func lightweightTLDR(
+        vaultRoot: URL?,
+        customPrompt: String? = nil,
+        title: String,
+        body: String
+    ) async throws -> String? {
+        let compacted = compactTextForTLDR(body)
+        guard compacted.count >= 40 else { return nil }
+        let defaults = UserDefaults.standard
+        let resolvedPrompt: String = {
+            if let custom = customPrompt?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty {
+                return custom
+            }
+            if let saved = defaults.string(forKey: "aiPrompt.\(AIScenario.shareTLDR.rawValue)")?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !saved.isEmpty {
+                return saved
+            }
+            return AIScenario.shareTLDR.defaultPrompt
+        }()
+        let userPayload = title.isEmpty ? compacted : "标题：\(title)\n\n正文：\n\(compacted)"
+        let deepseekKey = AIKeychain.load(vaultRoot: vaultRoot).trimmingCharacters(in: .whitespacesAndNewlines)
+        let geminiKey = AIKeychain.load(named: "gemini-key", vaultRoot: vaultRoot).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !deepseekKey.isEmpty || !geminiKey.isEmpty else { return nil }
+
+        var rawOutput: String?
+        var lastError: Error?
+
+        if !deepseekKey.isEmpty {
+            let savedBase = defaults.string(forKey: "aiBaseURL") ?? AIConfig.defaultBaseURL
+            let savedModel = (defaults.string(forKey: "aiModel") ?? AIConfig.defaultModel).trimmingCharacters(in: .whitespacesAndNewlines)
+            let fastModel: String
+            if savedModel.isEmpty || savedModel.lowercased().contains("reasoner") || savedModel.lowercased().contains("r1") {
+                fastModel = "deepseek-chat"
+            } else {
+                fastModel = savedModel
+            }
+            let config = AIConfig(baseURL: savedBase, model: fastModel, apiKey: deepseekKey)
+            do {
+                rawOutput = try await complete(
+                    config: config,
+                    system: resolvedPrompt,
+                    user: userPayload,
+                    temperature: AIScenario.shareTLDR.temperature,
+                    maxTokens: 280,
+                    timeout: 30
+                )
+            } catch {
+                lastError = error
+            }
+        }
+        if rawOutput == nil, !geminiKey.isEmpty {
+            let savedBase = defaults.string(forKey: "geminiBaseURL") ?? defaultGeminiBaseURL
+            let savedModel = (defaults.string(forKey: "geminiModel") ?? defaultGeminiModel).trimmingCharacters(in: .whitespacesAndNewlines)
+            let lower = savedModel.lowercased()
+            let fastModel = (savedModel.isEmpty || lower.contains("pro") || lower.contains("hydrogen")) ? defaultGeminiModel : savedModel
+            do {
+                rawOutput = try await completeGemini(
+                    apiKey: geminiKey,
+                    model: fastModel,
+                    baseURL: savedBase,
+                    system: resolvedPrompt,
+                    user: userPayload,
+                    temperature: AIScenario.shareTLDR.temperature,
+                    maxTokens: 280,
+                    timeout: 30
+                )
+            } catch {
+                lastError = error
+            }
+        }
+        guard let output = rawOutput else {
+            if let lastError { throw lastError }
+            return nil
+        }
+        let formatted = sanitizeTLDROutput(output)
+        return formatted.isEmpty ? nil : formatted
+    }
+
+    static func compactTextForTLDR(_ raw: String) -> String {
+        var text = raw.replacingOccurrences(of: "\r\n", with: "\n")
+        if let regex = try? NSRegularExpression(pattern: #"!\[\[[^\]]+\]\]"#) {
+            text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
+        }
+        if let regex = try? NSRegularExpression(pattern: #"!\[[^\]]*\]\([^\)]+\)"#) {
+            text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
+        }
+        if let regex = try? NSRegularExpression(pattern: #"\n{3,}"#) {
+            text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "\n\n")
+        }
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.count <= 5500 { return text }
+        let head = String(text.prefix(4000))
+        let tail = String(text.suffix(1400))
+        return head + "\n\n…\n\n" + tail
+    }
+
+    static func sanitizeTLDROutput(_ raw: String) -> String {
+        var s = stripThinking(raw)
+        if s.hasPrefix("```") {
+            var lines = s.components(separatedBy: "\n")
+            if !lines.isEmpty { lines.removeFirst() }
+            if let last = lines.last, last.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+                lines.removeLast()
+            }
+            s = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        var lines = s.components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        lines = lines.map { line in
+            if line.hasPrefix(">") {
+                return line.dropFirst().trimmingCharacters(in: .whitespaces)
+            }
+            return line
+        }.filter { line in
+            let low = line.lowercased()
+            return !low.hasPrefix("[!tldr]") && !low.hasPrefix("[!abstract]") && low != "tl;dr" && low != "tldr" && low != "tl;dr:"
+        }
+        if lines.count > 6 {
+            lines = Array(lines.prefix(6))
+        }
+        return lines.joined(separator: "\n")
     }
 
     static func pingGemini(apiKey: String, model: String = defaultGeminiModel, baseURL: String = defaultGeminiBaseURL) async throws -> String {

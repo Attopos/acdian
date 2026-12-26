@@ -465,12 +465,21 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         "返回": ("Back", "Atrás"),
         "已链接": ("Linked", "Enlazadas"),
         "未链接": ("Unlinked", "Sin enlace"),
-        "无法预览": ("Unavailable", "Sin vista previa")
+        "无法预览": ("Unavailable", "Sin vista previa"),
+        "分享速览": ("Share TL;DR", "Resumen rápido"),
+        "微信与分享内容的极简顶部 TL;DR": ("Concise top TL;DR for shared articles and notes", "TL;DR breve para artículos y notas compartidas"),
+        "快捷剪藏": ("Quick Clip", "Recorte rápido"),
+        "粘贴链接或文本": ("Paste URL or text", "Pegar enlace o texto"),
+        "粘贴链接或笔记…": ("Paste URL or note…", "Pegar enlace o nota…"),
+        "粘贴": ("Paste", "Pegar"),
+        "剪藏": ("Clip", "Recortar"),
+        "已加入后台抓取": ("Queued for background clip", "En cola en segundo plano"),
+        "剪藏完成": ("Clipped & summarized", "Recortado y resumido")
     ]
 }
 
 enum AppStatus {
-    case ready, readingPages, openedPages(Int), refreshed, trashed, restored, trashEmptied, trashPartlyEmptied, attachmentsCleaned, imported(Int), opening(String), downloading(String), saving, saveFailed, saved(Date), path(String)
+    case ready, readingPages, openedPages(Int), refreshed, trashed, restored, trashEmptied, trashPartlyEmptied, attachmentsCleaned, imported(Int), opening(String), downloading(String), saving, saveFailed, saved(Date), clipping, clipped, path(String)
     func localized(_ language: AppLanguage) -> String {
         switch self {
         case .ready: return language.localized("就绪")
@@ -488,6 +497,8 @@ enum AppStatus {
         case .saving: return language.localized("正在保存…")
         case .saveFailed: return language.localized("无法自动保存")
         case .saved(let date): return language.localized("已保存 · %@",arguments:[language.time(date)])
+        case .clipping: return language.localized("已加入后台抓取")
+        case .clipped: return language.localized("剪藏完成")
         case .path(let path): return path
         }
     }

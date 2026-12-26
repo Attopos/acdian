@@ -463,3 +463,8 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - 首页、工作区、废纸篓、反链与组件列表行彻底弃用灰底盒、图标玫红偏置方块和右侧弹出 `↗` 块，统一为无背景色纯排印悬停（`1.5pt` 玫红细底线 + 轻染图标 + 清晰墨字），视觉更贴近印刷索引目录。
 - 全面补齐 iOS/iPadOS 与 macOS 的功能和样式差距：`AISummaryOverlay` 跨端上移至 iPhone/iPad，iOS WebView 恢复暖衬线正文，iPad 补齐 EPUB 渲染模式切换、抽纸式目录/笔记/大纲/JD/反链抽屉、工作区双栏分组与书库拖放重命名，全端统一 `44×44pt` 触控热区、纯图标栏与多语言语音/分享扩展，发布 `1.10.1` patch（Mac 安装 + TestFlight Build 1）。
+
+## 2026-12-26 跨端统一分享/剪藏入口 + 端侧后台微信抓取与轻量顶部 TL;DR
+
+- 放弃依赖 Mac 开机或外部服务器，改为纯端侧 `ShareClipPipeline.swift`：iOS `ACdianShare` 秒写 `clip_status/tldr_status: pending` 占位页，并通过 App Group `group.com.acdian.reader` + 后台 `URLSession`（兼顾快完成暂存与 `BGProcessingTask`）静默唤醒主 App 完成公众号正文清洗、并发下图与原地重命名，多端前台自动接力兜底。
+- 新增独立轻量场景 `AIScenario.shareTLDR`（`max_tokens: 280`、低温 `0.2`、硬限 120 字直击核心问题、自动避开重推理模型并支持 DeepSeek→Gemini 自动回退），除 EPUB/PDF 书籍外所有分享进来的文章/笔记/文本均自动在顶部生成 `> [!tldr] TL;DR`；Mac 侧补齐 `⇧⌘V` 剪藏浮层、顶栏入口、窗口/Dock 拖放与 `acdian://clip` URL Scheme，与 iOS/iPadOS 汇入同一条管线。

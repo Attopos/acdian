@@ -9,11 +9,15 @@ import AppKit
     }
     var body: some Scene {
         WindowGroup("ACdian") {
-            ContentView().environmentObject(model).onAppear { delegate.model = model; DispatchQueue.main.async { delegate.configureWindow() } }
+            ContentView()
+                .environmentObject(model)
+                .onAppear { delegate.model = model; DispatchQueue.main.async { delegate.configureWindow() } }
+                .onOpenURL { url in model.handleIncomingAppURL(url) }
         }.defaultSize(width:1260,height:840).windowStyle(.hiddenTitleBar).commands {
             CommandGroup(replacing:.newItem) {
                 Button(model.localized("新建页面")) { model.newPageFromEditor() }.keyboardShortcut("n")
                 Button(model.localized("跳转到页面…")) { model.showingSearch = false; model.showingJump = true }.keyboardShortcut("o")
+                Button(model.localized("快捷剪藏")) { model.showingClip.toggle() }.keyboardShortcut("v",modifiers:[.command,.shift])
             }
             let inSplit = model.splitFocused && model.splitEntry != nil && model.selected != nil
             let focusedEntry = inSplit ? model.splitEntry : model.selected
@@ -73,11 +77,34 @@ import AppKit
     }
 }
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    weak var model: AppModel?
+    weak var model: AppModel? {
+        didSet { flushPendingOpenURLs() }
+    }
+    private var pendingOpenURLs: [URL] = []
     private var closePending = false
     private var closeApproved = false
     private var terminationPending = false
     private var lastWindowCloseApproved = false
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        guard model != nil else {
+            pendingOpenURLs.append(contentsOf: urls)
+            return
+        }
+        routeIncomingURLs(urls)
+    }
+    private func flushPendingOpenURLs() {
+        guard model != nil, !pendingOpenURLs.isEmpty else { return }
+        let queued = pendingOpenURLs
+        pendingOpenURLs.removeAll()
+        routeIncomingURLs(queued)
+    }
+    private func routeIncomingURLs(_ urls: [URL]) {
+        guard let model else { return }
+        for url in urls {
+            model.handleIncomingAppURL(url)
+        }
+    }
     func applicationDidFinishLaunching(_ notification: Notification) {
         DispatchQueue.main.asyncAfter(deadline:.now() + 0.4) { [weak self] in
             let host = LiveEditorHost.shared

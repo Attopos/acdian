@@ -27,6 +27,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>NSDesktopFolderUsageDescription</key><string>ACdian accesses your existing local pages and saves your edits.</string>
 <key>NSDocumentsFolderUsageDescription</key><string>ACdian accesses your existing local pages and saves your edits.</string>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>com.acdian.reader</string><key>CFBundleURLSchemes</key><array><string>acdian</string></array></dict></array>
 </dict></plist>
 PLIST
 if [[ -n "${ACDIAN_BUNDLE_ID:-}" ]]; then

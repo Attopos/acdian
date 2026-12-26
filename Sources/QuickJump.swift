@@ -1,13 +1,15 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 
 struct PaletteKeyHandler: NSViewRepresentable {
     var isActive: Bool = true
-    let onDown: () -> Void
-    let onUp: () -> Void
+    let onDown: (() -> Void)?
+    let onUp: (() -> Void)?
     let onReturn: () -> Void
     let onEscape: () -> Void
     var onTab: (() -> Void)? = nil
+    var submitOnPlainReturnOnly: Bool = false
 
     func makeNSView(context: Context) -> Probe {
         let view = Probe()
@@ -29,6 +31,7 @@ struct PaletteKeyHandler: NSViewRepresentable {
         view.onReturn = onReturn
         view.onEscape = onEscape
         view.onTab = onTab
+        view.submitOnPlainReturnOnly = submitOnPlainReturnOnly
         view.setActive(isActive)
     }
 
@@ -38,6 +41,7 @@ struct PaletteKeyHandler: NSViewRepresentable {
         var onReturn: (() -> Void)?
         var onEscape: (() -> Void)?
         var onTab: (() -> Void)?
+        var submitOnPlainReturnOnly = false
         private var active = true
         private var monitor: Any?
 
@@ -61,12 +65,22 @@ struct PaletteKeyHandler: NSViewRepresentable {
                 guard mods.isEmpty else { return event }
                 switch event.keyCode {
                 case 125:
-                    self.onDown?()
-                    return nil
+                    if let onDown = self.onDown {
+                        onDown()
+                        return nil
+                    }
+                    return event
                 case 126:
-                    self.onUp?()
-                    return nil
+                    if let onUp = self.onUp {
+                        onUp()
+                        return nil
+                    }
+                    return event
                 case 36, 76:
+                    if self.submitOnPlainReturnOnly,
+                       !event.modifierFlags.intersection([.shift,.option]).isEmpty {
+                        return event
+                    }
                     self.onReturn?()
                     return nil
                 case 53:
@@ -1026,5 +1040,183 @@ private struct SearchHitRow: View, Equatable {
         }
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
+    }
+}
+
+struct QuickClipOverlay: View {
+    @EnvironmentObject var model: AppModel
+    @State private var input = ""
+    @State private var targetFolder = ShareClipConstants.inboxFolder
+    @State private var dropTargeted = false
+    @FocusState private var focused: Bool
+
+    private var trimmedInput: String {
+        input.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var targetOptions: [(folder: String, title: String)] {
+        let writable = model.presentModules.filter { $0.kind == .pages && !$0.readOnly && !$0.hidden }
+        var list: [(folder: String, title: String)] = []
+        if let inbox = writable.first(where: { $0.folder == ShareClipConstants.inboxFolder }) {
+            list.append((inbox.folder, inbox.name))
+        } else {
+            list.append((ShareClipConstants.inboxFolder, ShareClipConstants.inboxFolder))
+        }
+        for mod in writable where mod.folder != ShareClipConstants.inboxFolder {
+            list.append((mod.folder, mod.name))
+        }
+        return list
+    }
+
+    var body: some View {
+        let hasInput = !trimmedInput.isEmpty
+        PaletteOverlay(width: 580, showPaperclip: true, onClose: close) {
+            VStack(spacing: 0) {
+                HStack(alignment: .center, spacing: 10) {
+                    ACCropMark(size: 9, opacity: 0.55)
+                    Image(systemName: "tray.and.arrow.down")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(dropTargeted ? Color.acPink : Color.ink.opacity(0.65))
+                    TextField(model.localized("粘贴链接或文本"), text: $input, axis: .vertical)
+                        .textFieldStyle(.plain)
+                        .font(.editorial(16, weight: .medium))
+                        .foregroundStyle(Color.ink)
+                        .lineLimit(1...5)
+                        .focused($focused)
+                        .accessibilityLabel(model.localized("快捷剪藏"))
+                        .onSubmit { submit() }
+                        .onExitCommand { close() }
+                    Button(action: submit) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.down.to.line")
+                                .font(.system(size: 11, weight: .bold))
+                            Image(systemName: "return")
+                                .font(.system(size: 10, weight: .bold))
+                        }
+                        .foregroundStyle(hasInput ? ACPalette.onAccent : Color.ink.opacity(0.38))
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background {
+                            if hasInput {
+                                ZStack {
+                                    ACChamferedShape(chamfer: 6).fill(ACPalette.accentFill)
+                                    ACWornInkOverlay(seed: 0x38D4B219, opacity: 0.10)
+                                        .clipShape(ACChamferedShape(chamfer: 6))
+                                }
+                            } else {
+                                Rectangle().fill(Color.wash)
+                            }
+                        }
+                        .background {
+                            if hasInput {
+                                ACChamferedShape(chamfer: 6)
+                                    .fill(Color.ink)
+                                    .offset(x: 2, y: 2)
+                            }
+                        }
+                        .overlay {
+                            if !hasInput {
+                                Rectangle().strokeBorder(Color.ink.opacity(0.20), lineWidth: 1)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ACStampPressStyle(depth: 1.5))
+                    .disabled(!hasInput)
+                    .help(model.localized("快捷剪藏"))
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
+
+                Rectangle().fill(Color.ink).frame(height: 1.5)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 5) {
+                        ForEach(targetOptions, id: \.folder) { option in
+                            ScopeChip(title: option.title, on: targetFolder == option.folder) {
+                                targetFolder = option.folder
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
+                }
+            }
+            .overlay {
+                if dropTargeted {
+                    Rectangle()
+                        .strokeBorder(ACPalette.accentFill, lineWidth: 2)
+                        .allowsHitTesting(false)
+                }
+            }
+            .onDrop(of: [.url, .fileURL], isTargeted: $dropTargeted) { providers in
+                handleDrop(providers)
+            }
+        }
+        .onAppear {
+            prefillFromPasteboard()
+            DispatchQueue.main.async { focused = true }
+        }
+        .background(PaletteKeyHandler(
+            isActive: model.showingClip,
+            onDown: nil,
+            onUp: nil,
+            onReturn: { submit() },
+            onEscape: { close() },
+            submitOnPlainReturnOnly: true
+        ).allowsHitTesting(false))
+    }
+
+    private func prefillFromPasteboard() {
+        guard input.isEmpty,
+              let raw = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty,
+              !raw.contains(where: { $0.isWhitespace || $0.isNewline }),
+              let url = URL(string: raw),
+              let scheme = url.scheme?.lowercased(),
+              (scheme == "http" || scheme == "https"),
+              let host = url.host, !host.isEmpty else { return }
+        input = raw
+    }
+
+    private func submit() {
+        let value = trimmedInput
+        guard !value.isEmpty else { return }
+        let folder = targetFolder
+        close()
+        model.clipInput(value, folder: folder)
+    }
+
+    private func close() {
+        model.showingClip = false
+    }
+
+    private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
+        let items = providers.filter {
+            $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) ||
+            $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+        }
+        guard !items.isEmpty else { return false }
+        let folder = targetFolder
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var urls: [URL] = []
+        for provider in items {
+            group.enter()
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                if let url {
+                    lock.lock()
+                    urls.append(url)
+                    lock.unlock()
+                }
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) {
+            guard !urls.isEmpty else { return }
+            close()
+            model.clipDroppedURLs(urls, folder: folder)
+        }
+        return true
     }
 }

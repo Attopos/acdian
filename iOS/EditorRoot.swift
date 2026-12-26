@@ -113,7 +113,7 @@ private struct ACdianLaunchMark: View {
 
     func openIncomingURL(_ url: URL) {
         if let model, model.index != nil {
-            model.importIncomingURL(url)
+            model.handleIncomingAppURL(url)
         } else {
             pendingURLs.append(url)
             if let model {
@@ -133,7 +133,7 @@ private struct ACdianLaunchMark: View {
             let urls = pendingURLs
             pendingURLs.removeAll()
             for url in urls {
-                model.importIncomingURL(url)
+                model.handleIncomingAppURL(url)
             }
             return
         }
@@ -147,7 +147,7 @@ private struct ACdianLaunchMark: View {
                     self.pendingURLs.removeAll()
                     self.drainTask = nil
                     for url in urls {
-                        model.importIncomingURL(url)
+                        model.handleIncomingAppURL(url)
                     }
                     return
                 }
@@ -205,7 +205,7 @@ private struct ACdianLaunchMark: View {
 }
 
 enum EditorSheet: Identifiable {
-    case rename(VaultEntry), move(VaultEntry), module(PageModule?), settings, blindBox, templates
+    case rename(VaultEntry), move(VaultEntry), module(PageModule?), settings, blindBox, templates, quickClip
     var id: String {
         switch self {
         case .rename(let entry): return "rename:" + entry.id
@@ -214,6 +214,7 @@ enum EditorSheet: Identifiable {
         case .settings: return "settings"
         case .blindBox: return "blindBox"
         case .templates: return "templates"
+        case .quickClip: return "quickClip"
         }
     }
 }
@@ -318,6 +319,10 @@ struct EditorWorkspace: View {
             case .templates:
                 TemplatePickerSheet(model:model) { sheet = nil }
                     .presentationDetents([.medium,.large])
+            case .quickClip:
+                IOSQuickClipSheet(model:model) { sheet = nil }
+                    .presentationDetents([.medium,.large])
+                    .presentationDragIndicator(.visible)
             }
         }
         .photosPicker(isPresented:$showingPhotos,selection:$photos,matching:.images)
@@ -350,6 +355,11 @@ struct EditorWorkspace: View {
                 searching = true
                 if !q.isEmpty { model.query = q }
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for:ShareClipConstants.vaultUpdatedNotification)) { note in
+            let oldPath = note.userInfo?["oldPath"] as? String ?? ""
+            let newPath = note.userInfo?["newPath"] as? String ?? oldPath
+            model.handleShareClipUpdated(oldPath:oldPath,newPath:newPath)
         }
         .alert(
             activeAlert?.title ?? "",
@@ -870,48 +880,55 @@ private struct SidebarFooterModifier: ViewModifier {
                                 compactColumn = .detail
                             } label: {
                                 ACHandIcon(kind:.library,size:17,active:model.isShowingBookLibrary)
-                                    .frame(width:44,height:44)
+                                    .frame(maxWidth:.infinity,minHeight:44)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(ACStampPressStyle(depth:1.2,haptic:.light))
                             .accessibilityLabel(model.localized("书库"))
                             .accessibilityIdentifier("bookLibrary")
-                            .frame(maxWidth:.infinity)
                         }
 
                         Button { sheet = .blindBox } label: {
                             ACHandIcon(kind:.blindBox,size:17)
-                                .frame(width:44,height:44)
+                                .frame(maxWidth:.infinity,minHeight:44)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(ACStampPressStyle(depth:1.2,haptic:.light))
                         .accessibilityLabel(model.localized("旧笔记盲盒"))
                         .accessibilityIdentifier("blindBox")
-                        .frame(maxWidth:.infinity)
+
+                        Button { sheet = .quickClip } label: {
+                            Image(systemName:"tray.and.arrow.down")
+                                .font(.system(size:15,weight:.medium))
+                                .foregroundStyle(Color.ink.opacity(0.78))
+                                .frame(maxWidth:.infinity,minHeight:44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(ACStampPressStyle(depth:1.2,haptic:.light))
+                        .accessibilityLabel(model.localized("快捷剪藏"))
+                        .accessibilityIdentifier("quickClip")
 
                         Button { model.showTrash(); compactColumn = .detail } label: {
                             Image(systemName:"trash")
                                 .font(.system(size:15,weight:.medium))
                                 .foregroundStyle(model.showingTrash ? Color.acPink : Color.ink.opacity(0.78))
-                                .frame(width:44,height:44)
+                                .frame(maxWidth:.infinity,minHeight:44)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(ACStampPressStyle(depth:1.2,haptic:.light))
                         .accessibilityLabel(model.localized("垃圾桶"))
                         .accessibilityIdentifier("Trash")
-                        .frame(maxWidth:.infinity)
 
                         Button { sheet = .settings } label: {
                             ACHandIcon(kind:.settings,size:17)
-                                .frame(width:44,height:44)
+                                .frame(maxWidth:.infinity,minHeight:44)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(ACStampPressStyle(depth:1.2,haptic:.light))
                         .accessibilityLabel(model.localized("设置"))
                         .accessibilityIdentifier("Settings")
-                        .frame(maxWidth:.infinity)
                     }
-                    .padding(.horizontal,10)
+                    .padding(.horizontal,4)
                     .padding(.vertical,4)
                 }
                 .background(PaperSurface())
@@ -1022,6 +1039,16 @@ private struct IOSCompactWorkspace: View {
                         .accessibilityIdentifier("blindBox")
                     }
                     ToolbarItemGroup(placement:.topBarTrailing) {
+                        Button { sheet = .quickClip } label: {
+                            Image(systemName:"tray.and.arrow.down")
+                                .font(.system(size:16,weight:.medium))
+                                .foregroundStyle(Color.ink)
+                                .frame(width:44,height:44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                        .accessibilityLabel(model.localized("快捷剪藏"))
+                        .accessibilityIdentifier("quickClip")
                         Button { model.showTrash() } label: {
                             Image(systemName:"trash")
                                 .font(.system(size:16,weight:.medium))
@@ -1954,6 +1981,194 @@ struct TrashList: View {
                 }
             }
         }
+    }
+}
+
+struct IOSQuickClipSheet: View {
+    @ObservedObject var model: AppModel
+    let close: () -> Void
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var inputText = ""
+    @State private var targetFolder = ShareClipConstants.inboxFolder
+    @State private var clipboardHasURL = false
+    @State private var clipboardHasContent = false
+    @FocusState private var inputFocused: Bool
+
+    private var moduleChoices: [(folder: String, title: String)] {
+        let writable = model.presentModules.filter { $0.kind == .pages && !$0.readOnly && !$0.hidden }
+        var result: [(folder: String, title: String)] = []
+        if let inbox = writable.first(where: { $0.folder == ShareClipConstants.inboxFolder }) {
+            result.append((inbox.folder, inbox.name))
+        } else {
+            result.append((ShareClipConstants.inboxFolder, ShareClipConstants.inboxFolder))
+        }
+        for module in writable where module.folder != ShareClipConstants.inboxFolder {
+            result.append((module.folder, module.name))
+        }
+        return result
+    }
+
+    private var trimmedInput: String {
+        inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                PaperSurface()
+                VStack(spacing: 0) {
+                    ACPrintSheetHeader(code: "", title: model.localized("快捷剪藏"), onClose: close)
+
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 14) {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(moduleChoices, id: \.folder) { item in
+                                        let selected = targetFolder == item.folder
+                                        Button {
+                                            targetFolder = item.folder
+                                        } label: {
+                                            Text(item.title)
+                                                .font(.editorial(13, weight: selected ? .bold : .medium))
+                                                .foregroundStyle(selected ? ACPalette.onAccent : Color.ink)
+                                                .lineLimit(1)
+                                                .padding(.horizontal, 12)
+                                                .frame(height: 34)
+                                                .background(selected ? ACPalette.accentFill : Color.canvas)
+                                                .overlay(
+                                                    Rectangle().strokeBorder(
+                                                        selected ? Color.ink : Color.ink.opacity(0.32),
+                                                        lineWidth: selected ? 1.3 : 1.0
+                                                    )
+                                                )
+                                                .frame(minHeight: 44)
+                                                .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(ACStampPressStyle(depth: 1.2, haptic: .light))
+                                    }
+                                }
+                                .padding(.horizontal, 18)
+                            }
+
+                            TextField(
+                                "",
+                                text: $inputText,
+                                prompt: Text(model.localized("粘贴链接或笔记…")).foregroundColor(Color.ink.opacity(0.32)),
+                                axis: .vertical
+                            )
+                            .lineLimit(4...8)
+                            .font(.editorial(15.5, weight: .regular))
+                            .foregroundStyle(Color.ink)
+                            .focused($inputFocused)
+                            .padding(12)
+                            .background(Color.canvas)
+                            .overlay(Rectangle().strokeBorder(Color.ink, lineWidth: 1.3))
+                            .padding(.horizontal, 18)
+                            .accessibilityIdentifier("quickClipField")
+
+                            HStack(spacing: 12) {
+                                Button {
+                                    pasteFromClipboard()
+                                } label: {
+                                    Image(systemName: clipboardHasURL ? "link" : "doc.on.clipboard")
+                                        .font(.system(size: 16, weight: .bold))
+                                        .foregroundStyle(clipboardHasURL ? Color.acPink : Color.ink)
+                                        .frame(width: 44, height: 44)
+                                        .background(Color.canvas)
+                                        .overlay(Rectangle().strokeBorder(clipboardHasURL ? Color.acPink : Color.ink.opacity(0.48), lineWidth: 1.3))
+                                        .background {
+                                            Rectangle()
+                                                .fill(Color.ink)
+                                                .offset(x: 2, y: 2)
+                                        }
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(ACStampPressStyle(depth: 1.5, haptic: .light))
+                                .disabled(!clipboardHasContent)
+                                .opacity(clipboardHasContent ? 1 : 0.4)
+                                .accessibilityLabel(model.localized("粘贴"))
+                                .accessibilityIdentifier("quickClipPaste")
+
+                                Button {
+                                    submit()
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "tray.and.arrow.down")
+                                            .font(.system(size: 14, weight: .bold))
+                                        Text(model.localized("剪藏"))
+                                            .font(ACFont.tech(12, weight: .bold))
+                                            .tracking(1.1)
+                                    }
+                                    .foregroundStyle(ACPalette.onAccent)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 44)
+                                    .background {
+                                        ZStack {
+                                            ACChamferedShape(chamfer: 8).fill(ACPalette.accentFill)
+                                            ACWornInkOverlay(seed: 0x7E4B29D1, opacity: 0.10)
+                                                .clipShape(ACChamferedShape(chamfer: 8))
+                                        }
+                                    }
+                                    .overlay(ACChamferedShape(chamfer: 8).stroke(Color.ink, lineWidth: 1.2))
+                                    .background {
+                                        ACChamferedShape(chamfer: 8)
+                                            .fill(Color.ink)
+                                            .offset(x: 2.5, y: 2.5)
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(ACStampPressStyle(depth: 2, haptic: .medium))
+                                .disabled(trimmedInput.isEmpty)
+                                .opacity(trimmedInput.isEmpty ? 0.45 : 1)
+                                .accessibilityIdentifier("quickClipSubmit")
+                            }
+                            .padding(.horizontal, 18)
+                        }
+                        .padding(.top, 14)
+                        .padding(.bottom, 18)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                }
+            }
+            .toolbar(.hidden, for: .navigationBar)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button(model.localized("完成")) {
+                        inputFocused = false
+                    }
+                    .font(ACFont.tech(12, weight: .bold))
+                    .foregroundStyle(Color.acPink)
+                }
+            }
+        }
+        .onAppear {
+            refreshClipboardState()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                refreshClipboardState()
+            }
+        }
+    }
+
+    private func refreshClipboardState() {
+        clipboardHasURL = UIPasteboard.general.hasURLs
+        clipboardHasContent = UIPasteboard.general.hasURLs || UIPasteboard.general.hasStrings
+    }
+
+    private func pasteFromClipboard() {
+        if let url = UIPasteboard.general.url?.absoluteString, !url.isEmpty {
+            inputText = url
+        } else if let str = UIPasteboard.general.string, !str.isEmpty {
+            inputText = str
+        }
+    }
+
+    private func submit() {
+        guard !trimmedInput.isEmpty else { return }
+        model.clipInput(trimmedInput, folder: targetFolder)
+        close()
     }
 }
 

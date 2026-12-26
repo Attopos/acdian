@@ -47,12 +47,12 @@ final class ShareViewController: UIViewController {
                     self?.viewModel.phase = .succeeded
                 }
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
-                try? await Task.sleep(nanoseconds: 820_000_000)
+                try? await Task.sleep(nanoseconds: 520_000_000)
                 guard !Task.isCancelled else { return }
-                withAnimation(.easeIn(duration: 0.2)) {
+                withAnimation(.easeIn(duration: 0.18)) {
                     self?.viewModel.dismissing = true
                 }
-                try? await Task.sleep(nanoseconds: 210_000_000)
+                try? await Task.sleep(nanoseconds: 180_000_000)
                 guard !Task.isCancelled else { return }
                 self?.extensionContext?.completeRequest(returningItems: nil)
             } catch is CancellationError {
@@ -496,8 +496,62 @@ private enum DataImportOutcome {
     case ignored
 }
 
+private struct ShareTaskRecord: Codable {
+    let id: String
+    let relativePath: String
+    let urlString: String
+    let createdAt: Date
+}
+
+private final class ShareBGDownloadDelegate: NSObject, URLSessionDownloadDelegate {
+    static let shared = ShareBGDownloadDelegate()
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didFinishDownloadingTo location: URL
+    ) {
+        guard let taskID = downloadTask.taskDescription,
+              !taskID.isEmpty,
+              !taskID.contains("/"),
+              !taskID.contains("..") else {
+            return
+        }
+        if let http = downloadTask.response as? HTTPURLResponse,
+           !(200..<400).contains(http.statusCode) {
+            return
+        }
+        guard let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: ShareImporter.appGroupIdentifier) else {
+            return
+        }
+        let fm = FileManager.default
+        let stagedDir = containerURL.appendingPathComponent(ShareImporter.stagedHTMLDirectoryName, isDirectory: true)
+        try? fm.createDirectory(at: stagedDir, withIntermediateDirectories: true)
+        let tempURL = stagedDir.appendingPathComponent(".\(taskID)-\(UUID().uuidString).tmp")
+        let destURL = stagedDir.appendingPathComponent("\(taskID).html")
+        do {
+            try fm.copyItem(at: location, to: tempURL)
+            var coordErr: NSError?
+            NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: destURL, options: .forReplacing, error: &coordErr) { target in
+                try? fm.removeItem(at: target)
+                try? fm.moveItem(at: tempURL, to: target)
+            }
+            if fm.fileExists(atPath: tempURL.path) {
+                try? fm.removeItem(at: tempURL)
+            }
+        } catch {
+            try? fm.removeItem(at: tempURL)
+        }
+    }
+}
+
 private enum ShareImporter {
     private static let containerIdentifier = "iCloud.com.acdian.reader"
+    fileprivate static let appGroupIdentifier = "group.com.acdian.reader"
+    fileprivate static let stagedHTMLDirectoryName = "staged-html"
+    private static let backgroundSessionIdentifier = "com.acdian.reader.share-clip"
+    private static let ledgerFileName = "share-clip-tasks.json"
+    private static let chromeUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"
     private static let epubTypeIdentifier = "org.idpf.epub-container"
     private static let markdownTypeIdentifier = "net.daringfireball.markdown"
     private static let maxTextBytes = 512 * 1024
@@ -506,6 +560,14 @@ private enum ShareImporter {
     private static let markdownExtensions: Set<String> = ["md", "markdown", "txt"]
     private static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "heic", "heif", "webp", "gif", "tiff", "bmp"]
     private static let nonStandardImageExtensions: Set<String> = ["pic_hd", "pic"]
+    private static let ledgerLock = NSLock()
+    private static let backgroundSession: URLSession = {
+        let config = URLSessionConfiguration.background(withIdentifier: backgroundSessionIdentifier)
+        config.sharedContainerIdentifier = appGroupIdentifier
+        config.sessionSendsLaunchEvents = true
+        config.isDiscretionary = false
+        return URLSession(configuration: config, delegate: ShareBGDownloadDelegate.shared, delegateQueue: nil)
+    }()
 
     private static func cappedText(_ raw: String) -> String {
         if raw.utf8.count <= maxTextBytes { return raw }
@@ -576,7 +638,8 @@ private enum ShareImporter {
                             provider: provider,
                             typeIdentifier: markdownTypeIdentifier,
                             toDirectory: inboxURL,
-                            forcedExtension: "md"
+                            forcedExtension: "md",
+                            tagPendingTLDR: true
                         )
                         savedCount += 1
                     } else if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
@@ -663,12 +726,33 @@ private enum ShareImporter {
                 urls: collectedURLs,
                 embeddedImages: embeddedImages
             )
-            let body = bodyParts.joined(separator: "\n\n") + "\n"
-            guard let data = body.data(using: .utf8) else {
-                throw ShareImportError.invalidPayload
+
+            if let firstWebURL = collectedURLs.first(where: { isWebURL($0) }) {
+                let frontmatter = [
+                    "---",
+                    "source: \(yamlScalar(firstWebURL.absoluteString))",
+                    "date: \(todayString())",
+                    "clip_status: pending",
+                    "tldr_status: pending",
+                    "---"
+                ].joined(separator: "\n")
+                let body = frontmatter + "\n\n" + bodyParts.joined(separator: "\n\n") + "\n"
+                guard let data = body.data(using: .utf8) else {
+                    throw ShareImportError.invalidPayload
+                }
+                let destURL = try coordinatedWriteUnique(data: data, toDirectory: inboxURL, stem: noteTitle, ext: "md")
+                let relativePath = "wandering-wondering/\(destURL.lastPathComponent)"
+                enqueueBackgroundDownload(for: firstWebURL, relativePath: relativePath)
+                savedCount += 1
+            } else {
+                let rawBody = bodyParts.joined(separator: "\n\n") + "\n"
+                let finalBody = injectPendingTLDRIfEligible(rawBody)
+                guard let data = finalBody.data(using: .utf8) else {
+                    throw ShareImportError.invalidPayload
+                }
+                _ = try coordinatedWriteUnique(data: data, toDirectory: inboxURL, stem: noteTitle, ext: "md")
+                savedCount += 1
             }
-            _ = try coordinatedWriteUnique(data: data, toDirectory: inboxURL, stem: noteTitle, ext: "md")
-            savedCount += 1
         } else if !embeddedImages.isEmpty {
             savedCount += embeddedImages.count
         }
@@ -740,7 +824,7 @@ private enum ShareImporter {
             _ = try coordinatedCopyUnique(from: staged.stagedURL, toDirectory: booksURL, stem: stem, ext: resolvedExt)
             savedCount += 1
         } else if markdownExtensions.contains(resolvedExt) {
-            _ = try coordinatedCopyUnique(from: staged.stagedURL, toDirectory: inboxURL, stem: stem, ext: "md")
+            _ = try importMarkdownFile(from: staged.stagedURL, toDirectory: inboxURL, stem: stem)
             savedCount += 1
         } else if imageExtensions.contains(resolvedExt) || nonStandardImageExtensions.contains(resolvedExt) || staged.detectedImageExt != nil {
             let finalExt = staged.detectedImageExt ?? (imageExtensions.contains(resolvedExt) ? resolvedExt : "jpg")
@@ -756,7 +840,8 @@ private enum ShareImporter {
         provider: NSItemProvider,
         typeIdentifier: String,
         toDirectory directory: URL,
-        forcedExtension: String?
+        forcedExtension: String?,
+        tagPendingTLDR: Bool = false
     ) async throws {
         let suggestedName = provider.suggestedName
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
@@ -772,7 +857,11 @@ private enum ShareImporter {
                 do {
                     let rawStem = nonEmptyStem(suggested: suggestedName, fallbackURL: tempURL)
                     let ext = forcedExtension ?? tempURL.pathExtension.lowercased()
-                    _ = try coordinatedCopyUnique(from: tempURL, toDirectory: directory, stem: rawStem, ext: ext)
+                    if tagPendingTLDR {
+                        _ = try importMarkdownFile(from: tempURL, toDirectory: directory, stem: rawStem)
+                    } else {
+                        _ = try coordinatedCopyUnique(from: tempURL, toDirectory: directory, stem: rawStem, ext: ext)
+                    }
                     continuation.resume()
                 } catch {
                     continuation.resume(throwing: error)
@@ -805,7 +894,7 @@ private enum ShareImporter {
                         _ = try coordinatedCopyUnique(from: tempURL, toDirectory: booksURL, stem: stem, ext: ext)
                         continuation.resume(returning: .savedFile)
                     } else if markdownExtensions.contains(ext) {
-                        _ = try coordinatedCopyUnique(from: tempURL, toDirectory: inboxURL, stem: stem, ext: "md")
+                        _ = try importMarkdownFile(from: tempURL, toDirectory: inboxURL, stem: stem)
                         continuation.resume(returning: .savedFile)
                     } else if imageExtensions.contains(ext) || nonStandardImageExtensions.contains(ext) || detectedImageExtension(from: tempURL, data: nil) != nil {
                         let finalExt = normalizedImageExtension(for: tempURL, data: nil)
@@ -1246,6 +1335,135 @@ private enum ShareImporter {
     private static func isWebURLString(_ text: String) -> Bool {
         guard let url = URL(string: text) else { return false }
         return isWebURL(url)
+    }
+
+    private static func enqueueBackgroundDownload(for url: URL, relativePath: String) {
+        var request = URLRequest(url: url)
+        request.setValue(chromeUserAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("zh-CN,zh;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
+        request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        let taskID = UUID().uuidString
+        let downloadTask = backgroundSession.downloadTask(with: request)
+        downloadTask.taskDescription = taskID
+        saveTaskRecord(
+            ShareTaskRecord(
+                id: taskID,
+                relativePath: relativePath,
+                urlString: url.absoluteString,
+                createdAt: Date()
+            )
+        )
+        downloadTask.resume()
+    }
+
+    private static func saveTaskRecord(_ record: ShareTaskRecord) {
+        ledgerLock.lock()
+        defer { ledgerLock.unlock() }
+        guard let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier) else {
+            return
+        }
+        let ledgerURL = containerURL.appendingPathComponent(ledgerFileName)
+        var coordErr: NSError?
+        NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: ledgerURL, options: .forMerging, error: &coordErr) { target in
+            var map: [String: ShareTaskRecord] = [:]
+            if let existingData = try? Data(contentsOf: target),
+               let decoded = try? JSONDecoder().decode([String: ShareTaskRecord].self, from: existingData) {
+                map = decoded
+            }
+            map[record.id] = record
+            let cutoff = Date().addingTimeInterval(-86400 * 3)
+            map = map.filter { $0.value.createdAt >= cutoff }
+            if let encoded = try? JSONEncoder().encode(map) {
+                try? encoded.write(to: target, options: .atomic)
+            }
+        }
+    }
+
+    private static func importMarkdownFile(from sourceURL: URL, toDirectory directory: URL, stem: String) throws -> URL {
+        let size = (try? sourceURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        if size <= maxTextBytes,
+           let data = try? Data(contentsOf: sourceURL),
+           let rawText = String(data: data, encoding: .utf8) {
+            let tagged = injectPendingTLDRIfEligible(rawText)
+            if let outData = tagged.data(using: .utf8) {
+                return try coordinatedWriteUnique(data: outData, toDirectory: directory, stem: stem, ext: "md")
+            }
+        }
+        return try coordinatedCopyUnique(from: sourceURL, toDirectory: directory, stem: stem, ext: "md")
+    }
+
+    private static func injectPendingTLDRIfEligible(_ rawText: String) -> String {
+        let normalized = rawText.replacingOccurrences(of: "\r\n", with: "\n")
+        if normalized.hasPrefix("---\n") {
+            let lines = normalized.components(separatedBy: "\n")
+            var closeIndex: Int?
+            for i in 1..<min(lines.count, 60) {
+                if lines[i].trimmingCharacters(in: .whitespaces) == "---" {
+                    closeIndex = i
+                    break
+                }
+            }
+            if let close = closeIndex {
+                var headerLines = Array(lines[1..<close])
+                let body = lines.dropFirst(close + 1).joined(separator: "\n")
+                guard isBodyEligibleForTLDR(body) else { return rawText }
+                var hasDate = false
+                var tldrIndex: Int?
+                for idx in headerLines.indices {
+                    let trimmedLine = headerLines[idx]
+                    guard !trimmedLine.hasPrefix(" "), !trimmedLine.hasPrefix("\t"),
+                          let colon = trimmedLine.firstIndex(of: ":") else { continue }
+                    let key = trimmedLine[..<colon].trimmingCharacters(in: .whitespaces)
+                    if key == "date" { hasDate = true }
+                    if key == "tldr_status" { tldrIndex = idx }
+                }
+                if !hasDate {
+                    headerLines.append("date: \(todayString())")
+                }
+                if let tldrIndex {
+                    headerLines[tldrIndex] = "tldr_status: pending"
+                } else {
+                    headerLines.append("tldr_status: pending")
+                }
+                return "---\n" + headerLines.joined(separator: "\n") + "\n---\n" + body
+            }
+        }
+        guard isBodyEligibleForTLDR(normalized) else { return rawText }
+        let trimmedBody = normalized.trimmingCharacters(in: .newlines)
+        return "---\ndate: \(todayString())\ntldr_status: pending\n---\n\n" + trimmedBody + "\n"
+    }
+
+    private static func isBodyEligibleForTLDR(_ body: String) -> Bool {
+        if body.lowercased().contains("> [!tldr]") {
+            return false
+        }
+        let stripped = body.replacingOccurrences(of: #"!\[\[[^\]]+\]\]"#, with: "", options: .regularExpression)
+        var nonWhitespaceCount = 0
+        for scalar in stripped.unicodeScalars {
+            if !CharacterSet.whitespacesAndNewlines.contains(scalar) {
+                nonWhitespaceCount += 1
+                if nonWhitespaceCount >= 40 {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private static func yamlScalar(_ value: String) -> String {
+        let singleLine = value.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        if singleLine.contains(": ") || singleLine.hasPrefix("#") || singleLine.hasPrefix("[") || singleLine.hasPrefix("{") || singleLine.contains("\"") {
+            let escaped = singleLine.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+            return "\"\(escaped)\""
+        }
+        return singleLine
+    }
+
+    private static func todayString() -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: Date())
     }
 
     private static func timestampString() -> String {

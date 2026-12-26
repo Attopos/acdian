@@ -882,7 +882,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @Published var widePage: Bool = UserDefaults.standard.bool(forKey: "widePage") {
         didSet { preferences.set(widePage, forKey: "widePage") }
     }
-    enum ActiveOverlay: Equatable { case jump, search, ai, settings, stickers }
+    enum ActiveOverlay: Equatable { case jump, search, ai, settings, stickers, clip }
     @Published var showBacklinks: Bool = UserDefaults.standard.bool(forKey:"showBacklinks") {
         didSet { preferences.set(showBacklinks,forKey:"showBacklinks") }
     }
@@ -910,6 +910,264 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     var showingSearch: Bool {
         get { activeOverlay == .search }
         set { if newValue { activeOverlay = .search } else if activeOverlay == .search { activeOverlay = nil } }
+    }
+    var showingClip: Bool {
+        get { activeOverlay == .clip }
+        set { if newValue { activeOverlay = .clip } else if activeOverlay == .clip { activeOverlay = nil } }
+    }
+    private var shareClipDrainTask: Task<Void, Never>?
+    private var shareClipDrainPending = false
+    private var recentIncomingURLs: [String: Date] = [:]
+
+    private func shouldHandleIncomingURL(_ url: URL) -> Bool {
+        let now = Date()
+        recentIncomingURLs = recentIncomingURLs.filter { now.timeIntervalSince($0.value) < 2.0 }
+        let key = url.isFileURL ? url.standardizedFileURL.resolvingSymlinksInPath().path : url.absoluteString
+        if let last = recentIncomingURLs[key], now.timeIntervalSince(last) < 2.0 {
+            return false
+        }
+        recentIncomingURLs[key] = now
+        return true
+    }
+
+    func drainShareClipsIfNeeded(root: URL) {
+        guard shareClipDrainTask == nil else { return }
+        shareClipDrainPending = false
+        weak var owner = self
+        shareClipDrainTask = Task {
+            await ShareClipQueue.shared.drainPending(in: root) { oldPath, newPath in
+                Task { @MainActor in
+                    owner?.handleShareClipUpdated(oldPath: oldPath, newPath: newPath)
+                }
+            }
+            await MainActor.run {
+                guard let owner else { return }
+                owner.shareClipDrainTask = nil
+                if owner.shareClipDrainPending, let currentRoot = owner.index?.root ?? owner.pageStorageRoot {
+                    owner.shareClipDrainPending = false
+                    owner.drainShareClipsIfNeeded(root: currentRoot)
+                }
+            }
+        }
+    }
+
+    func handleShareClipUpdated(oldPath: String, newPath: String) {
+        guard let root = index?.root else { return }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let refreshed = try? VaultIndex(root: root) else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.index?.root == root else { return }
+                let wasSelected = self.selected?.relativePath == oldPath || self.selected?.relativePath == newPath
+                if oldPath != newPath {
+                    self.remapTabs(from: oldPath, to: newPath)
+                    self.searchMoved(from: oldPath, to: newPath)
+                }
+                for tab in self.tabs where tab.path == newPath {
+                    self.tabMemory[tab.id]?.text = nil
+                }
+                self.index = refreshed
+                self.rebuildSearch()
+                let updatedEntry = refreshed.files.first(where: { $0.relativePath == newPath })
+                if wasSelected, let updatedEntry {
+                    self.withEditorSnapshot({
+                        guard self.index?.root == root,
+                              self.selected?.relativePath == oldPath || self.selected?.relativePath == newPath else {
+                            return
+                        }
+                        if !self.dirty {
+                            self.open(updatedEntry, skipConfirmation: true, fromDisk: true)
+                        } else {
+                            if oldPath != newPath {
+                                self.selected = updatedEntry
+                                self.remapTabs(from: oldPath, to: newPath)
+                            }
+                            self.scheduleAutosave()
+                        }
+                    }, onFailure: {
+                        guard self.index?.root == root else { return }
+                        if oldPath != newPath, self.selected?.relativePath == oldPath {
+                            self.selected = updatedEntry
+                            self.remapTabs(from: oldPath, to: newPath)
+                        }
+                    })
+                }
+                self.statusValue = .clipped
+            }
+        }
+    }
+
+    func clipInput(_ raw: String, folder: String = ShareClipConstants.inboxFolder) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let root = vaultRoot ?? ShareClipQueue.resolveDefaultVaultRoot() else { return }
+        let targetFolder = ShareClipQueue.resolveSafeFolder(folder, vaultRoot: root)
+        guard !isReadOnly(targetFolder) else { return }
+        let isSingleURL: Bool = {
+            guard !trimmed.contains(where: { $0.isWhitespace || $0.isNewline }),
+                  let u = URL(string: trimmed),
+                  let scheme = u.scheme?.lowercased(),
+                  (scheme == "http" || scheme == "https"),
+                  let host = u.host, !host.isEmpty else { return false }
+            return true
+        }()
+        let needsAsyncDrain: Bool = {
+            if isSingleURL { return true }
+            let body = ShareFrontmatter.parse(trimmed).body.trimmingCharacters(in: .whitespacesAndNewlines)
+            return !body.lowercased().contains("> [!tldr]") && AIService.compactTextForTLDR(body).count >= 40
+        }()
+        statusValue = needsAsyncDrain ? .clipping : .clipped
+        Task { [weak self] in
+            let createdPath: String?
+            if isSingleURL {
+                createdPath = await ShareClipQueue.shared.enqueueURL(trimmed, folder: targetFolder, vaultRoot: root)
+            } else {
+                createdPath = await ShareClipQueue.shared.enqueueText(trimmed, folder: targetFolder, vaultRoot: root)
+            }
+            guard createdPath != nil else { return }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.refreshSilently(force: true)
+                if needsAsyncDrain {
+                    if self.shareClipDrainTask != nil { self.shareClipDrainPending = true }
+                    self.drainShareClipsIfNeeded(root: root)
+                }
+            }
+        }
+    }
+
+    func routeIncomingDroppedURLs(_ urls: [URL], folder: String = ShareClipConstants.inboxFolder) {
+        var remaining: [URL] = []
+        for url in urls {
+            if url.scheme?.lowercased() == "acdian" {
+                handleIncomingAppURL(url)
+            } else if shouldHandleIncomingURL(url) {
+                remaining.append(url)
+            }
+        }
+        guard !remaining.isEmpty else { return }
+        clipDroppedURLs(remaining, folder: folder)
+    }
+
+    func clipDroppedURLs(_ urls: [URL], folder: String = ShareClipConstants.inboxFolder) {
+        guard !urls.isEmpty else { return }
+        var webURLs: [URL] = []
+        var bookURLs: [URL] = []
+        var textFileURLs: [URL] = []
+        var otherFileURLs: [URL] = []
+        for url in urls {
+            let scheme = url.scheme?.lowercased() ?? ""
+            if scheme == "acdian" {
+                handleIncomingAppURL(url)
+            } else if scheme == "http" || scheme == "https" {
+                webURLs.append(url)
+            } else if url.isFileURL {
+                let ext = url.pathExtension.lowercased()
+                if BookStore.bookExtensions.contains(ext) {
+                    bookURLs.append(url)
+                } else if ext == "md" || ext == "markdown" || ext == "txt" {
+                    textFileURLs.append(url)
+                } else {
+                    otherFileURLs.append(url)
+                }
+            }
+        }
+        if !bookURLs.isEmpty {
+            #if os(macOS)
+            importBooksToLibrary(urls: bookURLs)
+            #else
+            importBooksToLibraryAsync(urls: bookURLs)
+            #endif
+        }
+        if !otherFileURLs.isEmpty {
+            if acceptsAttachments {
+                _ = insertAttachments(otherFileURLs)
+            } else {
+                for fileURL in otherFileURLs {
+                    importIncomingURL(fileURL)
+                }
+            }
+        }
+        guard !webURLs.isEmpty || !textFileURLs.isEmpty,
+              let root = vaultRoot ?? ShareClipQueue.resolveDefaultVaultRoot() else { return }
+        let targetFolder = ShareClipQueue.resolveSafeFolder(folder, vaultRoot: root)
+        guard !isReadOnly(targetFolder) else { return }
+        statusValue = .clipping
+        Task { [weak self] in
+            var createdAny = false
+            var needsDrain = false
+            for webURL in webURLs {
+                if await ShareClipQueue.shared.enqueueURL(webURL.absoluteString, folder: targetFolder, vaultRoot: root) != nil {
+                    createdAny = true
+                    needsDrain = true
+                }
+            }
+            for fileURL in textFileURLs {
+                let readResult: (content: String, title: String)? = await Task.detached(priority: .userInitiated) {
+                    let accessed = fileURL.startAccessingSecurityScopedResource()
+                    defer { if accessed { fileURL.stopAccessingSecurityScopedResource() } }
+                    let coordinator = NSFileCoordinator(filePresenter: nil)
+                    var coordError: NSError?
+                    var readData: Data?
+                    coordinator.coordinate(readingItemAt: fileURL, options: [], error: &coordError) { readableURL in
+                        readData = try? Data(contentsOf: readableURL)
+                    }
+                    guard let data = readData else { return nil }
+                    let content = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
+                    let stem = Self.sanitizedIncomingStem(from: fileURL)
+                    Self.cleanupInboxCopyIfNeeded(fileURL)
+                    return (content, stem)
+                }.value
+                if let item = readResult,
+                   await ShareClipQueue.shared.enqueueText(item.content, title: item.title, folder: targetFolder, vaultRoot: root) != nil {
+                    createdAny = true
+                    let body = ShareFrontmatter.parse(item.content).body.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !body.lowercased().contains("> [!tldr]") && AIService.compactTextForTLDR(body).count >= 40 {
+                        needsDrain = true
+                    }
+                }
+            }
+            guard createdAny else { return }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.refreshSilently(force: true)
+                if needsDrain {
+                    if self.shareClipDrainTask != nil { self.shareClipDrainPending = true }
+                    self.drainShareClipsIfNeeded(root: root)
+                } else {
+                    self.statusValue = .clipped
+                }
+            }
+        }
+    }
+
+    func handleIncomingAppURL(_ url: URL) {
+        guard shouldHandleIncomingURL(url) else { return }
+        let scheme = url.scheme?.lowercased() ?? ""
+        if scheme == "acdian" {
+            let host = url.host?.lowercased() ?? ""
+            let path = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+            guard host == "clip" || path == "clip" else { return }
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let rawFolder = items.first(where: { $0.name == "folder" })?.value ?? ""
+            let targetFolder: String
+            if let root = vaultRoot ?? ShareClipQueue.resolveDefaultVaultRoot() {
+                targetFolder = ShareClipQueue.resolveSafeFolder(rawFolder, vaultRoot: root)
+            } else {
+                targetFolder = ShareClipConstants.inboxFolder
+            }
+            if let urlValue = items.first(where: { $0.name == "url" })?.value?.trimmingCharacters(in: .whitespacesAndNewlines), !urlValue.isEmpty {
+                clipInput(urlValue, folder: targetFolder)
+            } else if let textValue = items.first(where: { $0.name == "text" })?.value?.trimmingCharacters(in: .whitespacesAndNewlines), !textValue.isEmpty {
+                clipInput(textValue, folder: targetFolder)
+            }
+        } else if url.isFileURL {
+            #if os(iOS)
+            importIncomingURL(url)
+            #else
+            clipDroppedURLs([url])
+            #endif
+        } else if scheme == "http" || scheme == "https" {
+            clipDroppedURLs([url])
+        }
     }
     @Published var stickerLibraryRevision = 0
     @Published var bookLibraryRevision = 0
@@ -1089,6 +1347,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                     }
                     self.restoringSession = true
                     self.index = newIndex
+                    self.drainShareClipsIfNeeded(root: url)
                     if preservedEntry == nil {
                         self.selected = nil; self.text = ""; self.setOriginalBaseline(stripped:"",raw:""); self.clearDraftState(); self.editorDocumentID = UUID()
                     }
@@ -1886,6 +2145,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 self.index = refreshed
                 self.bookLibraryRevision += 1
                 self.rebuildSearch()
+                self.drainShareClipsIfNeeded(root: root)
             }
         }
     }
@@ -1893,7 +2153,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         guard ensurePageStorage(), let root = index?.root else { return }
         let request = UUID(); loadID = request; loading = true
         DispatchQueue.global(qos:.userInitiated).async {
-            do { let refreshed = try VaultIndex(root:root); DispatchQueue.main.async { guard self.loadID == request else { return }; self.index = refreshed; self.bookLibraryRevision += 1; self.rebuildSearch(); self.loading = false; self.statusValue = .refreshed; self.refreshTrash() } }
+            do { let refreshed = try VaultIndex(root:root); DispatchQueue.main.async { guard self.loadID == request else { return }; self.index = refreshed; self.bookLibraryRevision += 1; self.rebuildSearch(); self.loading = false; self.statusValue = .refreshed; self.refreshTrash(); self.drainShareClipsIfNeeded(root: root) } }
             catch { DispatchQueue.main.async { guard self.loadID == request else { return }; self.loading = false; self.error = self.localizedError(error) } }
         }
     }
