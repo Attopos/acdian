@@ -399,46 +399,7 @@ struct EditorWorkspace: View {
             DocumentKernel.shared.notifyAppBackgroundOrTerminate(root: model.index?.root)
         }
         .overlay(alignment:.bottomLeading) {
-            if sniffedIOSClipboard, model.activeOverlay == nil, sheet == nil, !BlindBoxOverlayState.shared.isOpen {
-                HStack(spacing:8) {
-                    PasteButton(payloadType:URL.self) { urls in
-                        iosSniffTask?.cancel()
-                        sniffedIOSClipboard = false
-                        if let first = urls.first {
-                            model.clipInput(first.absoluteString,folder:model.defaultClipTargetFolder)
-                        }
-                    }
-                    .labelStyle(.titleAndIcon)
-                    .buttonBorderShape(.roundedRectangle(radius:2))
-                    .tint(ACPalette.accentFill)
-                    Button {
-                        iosSniffTask?.cancel()
-                        sniffedIOSClipboard = false
-                    } label: {
-                        Image(systemName:"xmark")
-                            .font(.system(size:11,weight:.bold))
-                            .foregroundStyle(Color.ink.opacity(0.65))
-                            .frame(width:44,height:44)
-                            .contentShape(Rectangle())
-                    }
-                    .padding(-8)
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(model.localized("取消"))
-                }
-                .padding(.vertical,6)
-                .padding(.leading,10)
-                .padding(.trailing,6)
-                .background(PaperSurface().clipped())
-                .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
-                .background {
-                    Rectangle()
-                        .fill(Color.ink)
-                        .offset(x:3,y:3)
-                }
-                .padding(.leading,16)
-                .padding(.bottom,22)
-                .transition(.opacity.combined(with:.move(edge:.bottom)))
-            }
+            iosClipboardBanner
         }
         .animation(ACPaperMotion.stampPress,value:sniffedIOSClipboard)
         .overlay {
@@ -455,24 +416,62 @@ struct EditorWorkspace: View {
         }
         .animation(.easeOut(duration:0.22),value:model.activeOverlay == .ai)
     }
+    @ViewBuilder
+    private var iosClipboardBanner: some View {
+        if sniffedIOSClipboard, model.activeOverlay == nil, sheet == nil {
+            HStack(spacing:8) {
+                PasteButton(payloadType:URL.self) { urls in
+                    iosSniffTask?.cancel()
+                    sniffedIOSClipboard = false
+                    if let first = urls.first {
+                        model.clipInput(first.absoluteString,folder:model.defaultClipTargetFolder)
+                    }
+                }
+                .labelStyle(.titleAndIcon)
+                .buttonBorderShape(.roundedRectangle(radius:2))
+                .tint(ACPalette.accentFill)
+                Button {
+                    iosSniffTask?.cancel()
+                    sniffedIOSClipboard = false
+                } label: {
+                    Image(systemName:"xmark")
+                        .font(.system(size:11,weight:.bold))
+                        .foregroundStyle(Color.ink.opacity(0.65))
+                        .frame(width:44,height:44)
+                        .contentShape(Rectangle())
+                }
+                .padding(-8)
+                .buttonStyle(.plain)
+                .accessibilityLabel(model.localized("取消"))
+            }
+            .padding(.vertical,6)
+            .padding(.leading,10)
+            .padding(.trailing,6)
+            .background(PaperSurface().clipped())
+            .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
+            .background {
+                Rectangle()
+                    .fill(Color.ink)
+                    .offset(x:3,y:3)
+            }
+            .padding(.leading,16)
+            .padding(.bottom,22)
+            .transition(.opacity.combined(with:.move(edge:.bottom)))
+        }
+    }
+
     private func checkIOSClipboardForURL() {
         let pb = UIPasteboard.general
         let count = pb.changeCount
         guard count != lastIOSPasteChangeCount else { return }
         lastIOSPasteChangeCount = count
-        guard model.activeOverlay == nil, sheet == nil else { return }
-        pb.detectPatterns(for:[.probableWebURL]) { result in
-            if case .success(let patterns) = result, patterns.contains(.probableWebURL) {
-                Task { @MainActor in
-                    iosSniffTask?.cancel()
-                    sniffedIOSClipboard = true
-                    iosSniffTask = Task { @MainActor in
-                        try? await Task.sleep(nanoseconds:6_500_000_000)
-                        guard !Task.isCancelled else { return }
-                        sniffedIOSClipboard = false
-                    }
-                }
-            }
+        guard model.activeOverlay == nil, sheet == nil, pb.hasURLs else { return }
+        iosSniffTask?.cancel()
+        sniffedIOSClipboard = true
+        iosSniffTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds:6_500_000_000)
+            guard !Task.isCancelled else { return }
+            sniffedIOSClipboard = false
         }
     }
 
@@ -2057,9 +2056,6 @@ struct TrashList: View {
 struct IOSQuickClipSheet: View {
     @ObservedObject var model: AppModel
     let close: () -> Void
-    @State private var sniffedIOSClipboard = false
-    @State private var lastIOSPasteChangeCount = -1
-    @State private var iosSniffTask: Task<Void, Never>?
     @Environment(\.scenePhase) private var scenePhase
     @State private var inputText = ""
     @State private var targetFolder = ShareClipConstants.inboxFolder
