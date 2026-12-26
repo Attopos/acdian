@@ -264,10 +264,10 @@ enum AIScenario: String, CaseIterable, Identifiable, Codable {
             return "你是精炼的知识整理助手。请用中文输出高密度、结构清晰的内容提炼：先用一句话概括核心主旨，再用 3-6 条要点总结关键逻辑与结论。不要寒暄。"
         case .shareTLDR:
             return """
-            你是极简 TL;DR 提炼器。只抓这篇内容真正要回答的核心问题与关键结论，严格遵守：
-            1. 第一行：**核心结论**：用 1 句话（≤ 35 字）直击核心问题与结论，禁止「本文介绍了」「作者认为」等套话。
-            2. 下方 2–3 条短要点（`- ` 开头，每条 ≤ 25 字），只留最关键的论据、方法或反直觉点。
-            3. 全文硬上限 120 字（英文 ≤ 80 词）；绝不扩写、不客套、不加标题或代码块。跟随原文语言输出。
+            你是高密度 TL;DR 提炼器。既要抓核心问题，也要讲清关键过程与因果机制，严禁写成长篇大论或空洞口号：
+            1. 第一行：**核心问题与结论**：1 句话（≤ 45 字）点明文章在回答什么核心问题及最终判断，禁止「本文介绍了」「作者认为」等套话。
+            2. 下方 3–4 条要点（`- ` 开头，每条 35–55 字）：按「动因/前提 → 关键机制或演变过程 → 结果/转折」写清中间是怎么发生或如何推导的，保留具体关键事实或数据，不要只丢结论词。
+            3. 总字数严格控制在 180–260 字（英文 110–170 词）；绝不寒暄、不加标题或代码块。跟随原文语言输出。
             """
         case .moduleOverview:
             return "你是个人知识库（Mind Palace）整理助手。请根据该模块下的文件清单与片段，用中文提炼一份安静、高密度的模块导览：1) 这个模块的核心主题与知识脉络（2-3 句）；2) 当前沉淀的 3-5 个重点方向；3) 近期关注点。不要寒暄。"
@@ -508,7 +508,7 @@ enum AIService {
                     system: resolvedPrompt,
                     user: userPayload,
                     temperature: AIScenario.shareTLDR.temperature,
-                    maxTokens: 280,
+                    maxTokens: 520,
                     timeout: 30
                 )
             } catch {
@@ -528,7 +528,7 @@ enum AIService {
                     system: resolvedPrompt,
                     user: userPayload,
                     temperature: AIScenario.shareTLDR.temperature,
-                    maxTokens: 280,
+                    maxTokens: 520,
                     timeout: 30
                 )
             } catch {
@@ -555,9 +555,9 @@ enum AIService {
             text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "\n\n")
         }
         text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.count <= 5500 { return text }
-        let head = String(text.prefix(4000))
-        let tail = String(text.suffix(1400))
+        if text.count <= 8500 { return text }
+        let head = String(text.prefix(6200))
+        let tail = String(text.suffix(2200))
         return head + "\n\n…\n\n" + tail
     }
 
@@ -583,8 +583,8 @@ enum AIService {
             let low = line.lowercased()
             return !low.hasPrefix("[!tldr]") && !low.hasPrefix("[!abstract]") && low != "tl;dr" && low != "tldr" && low != "tl;dr:"
         }
-        if lines.count > 6 {
-            lines = Array(lines.prefix(6))
+        if lines.count > 10 {
+            lines = Array(lines.prefix(10))
         }
         return lines.joined(separator: "\n")
     }
