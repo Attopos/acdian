@@ -56,7 +56,7 @@ struct BacklinksDrawer: View {
 
             if result.linked.isEmpty && result.unlinked.isEmpty {
                 VStack(spacing:14) {
-                    ACCollageCutout(kind:.handsLink,height:74,animateEntry:true)
+                    ACSignalArtwork(kind:.hands,height:94)
                     Text(model.localized("暂无其他页面链接到本页"))
                         .font(.editorial(12.5,weight:.regular))
                         .foregroundStyle(Color.ink.opacity(0.52))

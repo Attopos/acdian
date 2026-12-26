@@ -90,12 +90,10 @@ struct LauncherView: View {
         BookScrollView(accent:Color.acPink,inset:18,trailing:6) {
             VStack(alignment:.leading,spacing:28) {
                 VStack(alignment:.leading,spacing:14) {
-                    HStack(alignment:.lastTextBaseline,spacing:14) {
-                        Text(model.localized("模块"))
-                            .font(.editorial(48,weight:.bold))
-                            .tracking(-1.4)
-                            .foregroundStyle(Color.ink)
+                    HStack(alignment:.bottom,spacing:14) {
+                        ACPosterTitle(text:"ACdian",size:48)
                         Spacer()
+                        ACSpriteLoopView(kind:.leap,height:82,fps:5.5)
                     }
                     ACDoubleRule()
                 }
@@ -486,10 +484,7 @@ struct ModuleHomeView: View {
                 VStack(alignment:.leading,spacing:24) {
                     VStack(alignment:.leading,spacing:14) {
                         HStack(alignment:.bottom,spacing:16) {
-                            Text(activeSub ?? activeTop ?? module.name)
-                                .font(.editorial(44,weight:.bold))
-                                .tracking(-1.2)
-                                .foregroundStyle(Color.ink)
+                            ACPosterTitle(text:activeSub ?? activeTop ?? module.name,size:44)
                             Spacer(minLength:12)
                             if activeTop == nil, let resume = model.lastReadPage(in:module) {
                                 ContinueReadingRow(title:AppModel.editableName(resume)) { model.open(resume) }
@@ -1157,10 +1152,7 @@ struct AttachmentsView: View {
             VStack(alignment:.leading,spacing:22) {
                 VStack(alignment:.leading,spacing:14) {
                     HStack(alignment:.lastTextBaseline,spacing:14) {
-                        Text(module.name)
-                            .font(.editorial(44,weight:.bold))
-                            .tracking(-1.2)
-                            .foregroundStyle(Color.ink)
+                        ACPosterTitle(text:module.name,size:40)
                         Spacer()
                         ACKnockoutStamp(
                             text:ByteCountFormatter.string(fromByteCount:totalBytes,countStyle:.file).uppercased(),
@@ -1215,7 +1207,7 @@ struct AttachmentsView: View {
                 .padding(.top,4)
                 if shown.isEmpty {
                     VStack(spacing:14) {
-                        ACCollageCutout(kind:.filmstrip,height:96)
+                        ACSignalArtwork(kind:.stack,height:108)
                         Text(model.localized("没有找到匹配的文件"))
                             .font(ACFont.tech(11.5,weight:.medium))
                             .foregroundStyle(Color.ink.opacity(0.52))
@@ -1523,7 +1515,8 @@ struct ModuleDrawerOverlay: View {
             VStack(alignment:.leading,spacing:0) {
                 HStack(alignment:.center,spacing:8) {
                     Text(model.localized("模块目录"))
-                        .font(.editorial(18,weight:.bold))
+                        .font(.poster(20,weight:.heavy))
+                        .tracking(-0.7)
                         .foregroundStyle(Color.ink)
                     Spacer(minLength:4)
                 }

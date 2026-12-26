@@ -71,9 +71,14 @@ private struct ACdianLaunchMark: View {
                     let phase = context.date.timeIntervalSince(startDate).truncatingRemainder(dividingBy:cycle) / cycle
                     let drawEnd: CGFloat = phase < 0.56 ? ease(phase / 0.56) : 1
                     let drawStart: CGFloat = phase > 0.72 ? ease((phase - 0.72) / 0.28) : 0
+                    let echoShift = CGFloat(sin(phase * .pi * 2)) * 2.4
                     ZStack {
                         ACdianLogoStrokeShape()
                             .stroke(Color.ink.opacity(0.11),style:style)
+                        ACdianLogoStrokeShape()
+                            .trim(from:drawStart,to:drawEnd)
+                            .stroke(Color.acPink.opacity(0.32),style:style)
+                            .offset(x:-2.2 + echoShift * 0.4,y:1.0)
                         ACdianLogoStrokeShape()
                             .trim(from:drawStart,to:drawEnd)
                             .stroke(Color.ink,style:style)
@@ -88,6 +93,9 @@ private struct ACdianLaunchMark: View {
 
                 ACBrushUnderlineView(height:7,animatedDraw:true,seed:0xAC1D2026)
                     .frame(width:116)
+
+                ACSpriteLoopView(kind:.leap,height:54,fps:6.0)
+                    .padding(.top,4)
             }
         }
     }
@@ -653,8 +661,8 @@ struct SidebarList: View {
             if sizeClass != .compact {
                 VStack(alignment:.leading,spacing:8) {
                     Text(model.activeModule?.name ?? "ACdian")
-                        .font(.editorial(19,weight:.bold))
-                        .tracking(-0.3)
+                        .font(.poster(20,weight:.heavy))
+                        .tracking(-0.7)
                         .foregroundStyle(Color.ink)
                         .lineLimit(1)
                     Rectangle()
@@ -1816,11 +1824,7 @@ struct TrashList: View {
                 if model.trashEntries.isEmpty {
                     VStack(spacing:14) {
                         Spacer()
-                        ZStack {
-                            ACWildCrossMark(color:Color.ink.opacity(0.24),seed:0x4E81B93D,lineWidth:1.5)
-                                .frame(width:124,height:124)
-                            ACCollageCutout(kind:.crumpled,height:112,animateEntry:true)
-                        }
+                        ACSpriteLoopView(kind:.birds,height:112,fps:5.0)
                         HStack(spacing:6) {
                             ACCropMark(size:8,opacity:0.50)
                             Text("EMPTY")

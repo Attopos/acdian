@@ -39,10 +39,7 @@ struct WorkspaceView: View {
                     VStack(alignment:.leading,spacing:24) {
                         VStack(alignment:.leading,spacing:14) {
                             HStack(alignment:.bottom,spacing:16) {
-                                Text(activeDomain ?? doc.title)
-                                    .font(.editorial(44,weight:.bold))
-                                    .tracking(-1.2)
-                                    .foregroundStyle(Color.ink)
+                                ACPosterTitle(text:activeDomain ?? doc.title,size:44)
                                 Spacer(minLength:12)
                                 if activeDomain == nil, let mod = model.activeModule, let resume = model.lastReadPage(in:mod) {
                                     ContinueReadingRow(title:AppModel.editableName(resume)) { model.open(resume) }
@@ -153,7 +150,7 @@ struct WorkspaceView: View {
             }
         } else {
             VStack(spacing:14) {
-                ACCollageCutout(kind:.loupe,height:84,animateEntry:true)
+                ACSignalArtwork(kind:.portal,height:92)
                 ACKnockoutStamp(text:"WORKSPACE ERROR",accent:true,size:10)
                 Text(model.localized("无法读取这个组件。"))
                     .font(.editorial(14.5,weight:.medium))

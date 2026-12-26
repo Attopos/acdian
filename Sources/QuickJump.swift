@@ -211,7 +211,7 @@ struct QuickJumpView: View {
                         }
                         if all.isEmpty {
                             VStack(spacing:12) {
-                                ACCollageCutout(kind:.key,height:86,animateEntry:true)
+                                ACSignalArtwork(kind:.portal,height:96)
                                 Text(model.localized("没有找到匹配的文件"))
                                     .font(ACFont.tech(11.5,weight:.medium))
                                     .foregroundStyle(Color.ink.opacity(0.52))
@@ -583,7 +583,7 @@ struct VaultSearchView: View {
                                 if hits.isEmpty {
                                     if aiResults.isEmpty && !aiLoading && aiError == nil && aiSearchedQuery != text {
                                         VStack(spacing:12) {
-                                            ACSpotIllustration(kind:.archiveCrane,height:88)
+                                            ACSpriteLoopView(kind:.leap,height:112,fps:5.0)
                                             HStack(spacing:7) {
                                                 ACCropMark(size:8,opacity:0.45)
                                                 Text(model.localized("没有找到匹配的文件"))
@@ -652,7 +652,7 @@ struct VaultSearchView: View {
                 } else {
                     Rectangle().fill(Color.ink).frame(height:1.5)
                     VStack(spacing:10) {
-                        ACSpotIllustration(kind:.archiveCrane,height:88)
+                        ACSpriteLoopView(kind:.leap,height:112,fps:5.0)
                         HStack(spacing:7) {
                             ACCropMark(size:8,opacity:0.45)
                             Text(model.localized("输入关键词搜索"))
@@ -779,7 +779,7 @@ struct VaultSearchView: View {
             )
             if aiLoading {
                 HStack(spacing:12) {
-                    ACCollageCutout(kind:.bustAI,height:34,shadow:false,animateEntry:true)
+                    ACSpriteLoopView(kind:.eye,height:48,fps:6.5)
                     VStack(alignment:.leading,spacing:3) {
                         ACPressSpinner(label:"AI",size:12)
                         Text(model.localized("正在结合上下文检索…"))
@@ -797,7 +797,7 @@ struct VaultSearchView: View {
             } else if aiResults.isEmpty {
                 if hits.isEmpty {
                     VStack(spacing:10) {
-                        ACSpotIllustration(kind:.archiveCrane,height:88)
+                        ACSpriteLoopView(kind:.leap,height:112,fps:5.0)
                         HStack(spacing:7) {
                             ACCropMark(size:8,opacity:0.45)
                             Text(model.localized("AI 未找到足够相关的笔记"))

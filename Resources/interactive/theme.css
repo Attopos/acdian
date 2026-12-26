@@ -1,20 +1,20 @@
 :root, :root[data-theme="dark"] {
   color-scheme: dark;
-  --acd-bg: #0e0e0f;
-  --acd-panel: #161618;
+  --acd-bg: #151114;
+  --acd-panel: #1d171b;
   --acd-ink: #efe9dc;
   --acd-text: #e2dcd0;
   --acd-muted: #938e84;
   --acd-border: rgba(239, 233, 220, 0.26);
   --acd-grid: rgba(239, 233, 220, 0.10);
   --acd-shadow: rgba(0, 0, 0, 0.82);
-  --acd-accent: #ff3385;
-  --acd-accent-strong: #ff5ca0;
-  --acd-accent-soft: rgba(255, 51, 133, 0.20);
+  --acd-accent: #ff3b8a;
+  --acd-accent-strong: #ff63a4;
+  --acd-accent-soft: rgba(255, 59, 138, 0.20);
   --acd-blue: #8cb4e8;
   --acd-green: #7bc4a0;
   --acd-amber: #e8b468;
-  --acd-red: #ff3385;
+  --acd-red: #ff3b8a;
   --acd-serif: ui-serif, "New York", "Noto Serif SC", "Source Han Serif SC", "Songti SC", Georgia, serif;
   --acd-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", sans-serif;
   --acd-mono: "SFMono-Regular", "SF Mono", Menlo, monospace;
@@ -29,13 +29,13 @@
   --acd-border: rgba(17, 16, 16, 0.42);
   --acd-grid: rgba(17, 16, 16, 0.10);
   --acd-shadow: rgba(17, 16, 16, 0.80);
-  --acd-accent: #e01e6d;
-  --acd-accent-strong: #b81557;
-  --acd-accent-soft: rgba(224, 30, 109, 0.16);
+  --acd-accent: #d81b68;
+  --acd-accent-strong: #b21454;
+  --acd-accent-soft: rgba(216, 27, 104, 0.16);
   --acd-blue: #2f5fa8;
   --acd-green: #257350;
   --acd-amber: #a86814;
-  --acd-red: #e01e6d;
+  --acd-red: #d81b68;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: transparent; }
@@ -46,7 +46,7 @@ button { font: 600 12px/1.4 var(--acd-mono); letter-spacing: .04em; color: var(-
 button:hover { border-color: var(--acd-accent); }
 button:active { transform: translate(1.5px, 1.5px); box-shadow: 0.5px 0.5px 0 var(--acd-shadow); }
 button.primary, button[aria-pressed="true"] { background: var(--acd-accent); border-color: var(--acd-accent); color: #111010; font-weight: 700; }
-:root[data-theme="light"] button.primary, :root[data-theme="light"] button[aria-pressed="true"] { color: #efe9dc; }
+:root[data-theme="light"] button.primary, :root[data-theme="light"] button[aria-pressed="true"] { color: #fdfaf4; }
 input[type="range"], input[type="checkbox"], input[type="radio"] { accent-color: var(--acd-accent); }
 input[type="number"], input[type="text"], select { font: inherit; color: var(--acd-ink); background: var(--acd-panel); border: 1.5px solid var(--acd-border); border-radius: 0; padding: 3px 8px; }
 input[type="number"]:focus, input[type="text"]:focus, select:focus { outline: none; border-color: var(--acd-accent); }

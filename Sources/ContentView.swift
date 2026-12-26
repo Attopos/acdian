@@ -17,16 +17,16 @@ extension Color {
         light:NSColor(red:ACPalette.railLight.0,green:ACPalette.railLight.1,blue:ACPalette.railLight.2,alpha:1)
     )
     static let faint = adaptive(
-        dark:NSColor(red:0.937,green:0.914,blue:0.863,alpha:0.14),
-        light:NSColor(red:0.067,green:0.063,blue:0.063,alpha:0.16)
+        dark:NSColor(red:ACPalette.inkDark.0,green:ACPalette.inkDark.1,blue:ACPalette.inkDark.2,alpha:0.14),
+        light:NSColor(red:ACPalette.inkLight.0,green:ACPalette.inkLight.1,blue:ACPalette.inkLight.2,alpha:0.16)
     )
     static let ink = adaptive(
         dark:NSColor(red:ACPalette.inkDark.0,green:ACPalette.inkDark.1,blue:ACPalette.inkDark.2,alpha:1),
         light:NSColor(red:ACPalette.inkLight.0,green:ACPalette.inkLight.1,blue:ACPalette.inkLight.2,alpha:1)
     )
     static let wash = adaptive(
-        dark:NSColor(red:0.937,green:0.914,blue:0.863,alpha:0.075),
-        light:NSColor(red:0.067,green:0.063,blue:0.063,alpha:0.065)
+        dark:NSColor(red:ACPalette.inkDark.0,green:ACPalette.inkDark.1,blue:ACPalette.inkDark.2,alpha:0.075),
+        light:NSColor(red:ACPalette.inkLight.0,green:ACPalette.inkLight.1,blue:ACPalette.inkLight.2,alpha:0.065)
     )
 }
 private struct EditorialFontKey: Hashable {
@@ -68,7 +68,7 @@ struct PaperSurface: View {
             if let tile = ACPrintAssets.paperTile(dark: dark) {
                 Image(nsImage: tile)
                     .resizable(resizingMode: .tile)
-                    .opacity(dark ? 0.84 : 0.96)
+                    .opacity(dark ? 0.56 : 0.44)
             }
             if dark {
                 RadialGradient(
@@ -1045,10 +1045,7 @@ struct TrashView: View {
         VStack(alignment:.leading,spacing:0) {
             VStack(alignment:.leading,spacing:12) {
                 HStack(alignment:.bottom,spacing:16) {
-                    Text(model.localized("垃圾桶"))
-                        .font(.editorial(40,weight:.bold))
-                        .tracking(-1.0)
-                        .foregroundStyle(Color.ink)
+                    ACPosterTitle(text:model.localized("垃圾桶"),size:40)
                     if !model.trashEntries.isEmpty {
                         Text(model.localized("保留 15 天").uppercased())
                             .font(ACFont.tech(10,weight:.medium))
@@ -1096,7 +1093,7 @@ struct TrashView: View {
 
             if model.trashEntries.isEmpty {
                 VStack(spacing:18) {
-                    ACCollageCutout(kind:.crumpled,height:118,animateEntry:true)
+                    ACSpriteLoopView(kind:.birds,height:118,fps:5.0)
                     HStack(spacing:8) {
                         ACWildCrossMark(color:Color.ink.opacity(0.45),seed:0x22B1E704,lineWidth:1.3)
                             .frame(width:12,height:12)
@@ -1413,8 +1410,7 @@ struct SettingsPanel: View {
                 Spacer(minLength:8)
 
                 VStack(spacing:6) {
-                    ACCollageCutout(kind:.pressGears,height:64,animateEntry:true)
-                        .rotationEffect(.degrees(-4))
+                    ACSignalArtwork(kind:.wave,height:64)
                     HStack(spacing:6) {
                         ACCropMark(size:8,opacity:0.48)
                         Spacer()
@@ -1437,12 +1433,8 @@ struct SettingsPanel: View {
             Rectangle().fill(Color.ink).frame(width:1.5)
 
             VStack(spacing:0) {
-                HStack(spacing:8) {
-                    ACCropMark(size:8,opacity:0.48)
-                    Text(section.code)
-                        .font(ACFont.tech(10,weight:.bold))
-                        .tracking(1.3)
-                        .foregroundStyle(Color.ink.opacity(0.62))
+                HStack(alignment:.center,spacing:10) {
+                    ACPosterTitle(text:model.localized(section.label),size:26)
                     Spacer()
                     if showCloseButton {
                         Button(action:onClose) {
@@ -2408,7 +2400,8 @@ private struct OutlineSidebarPanel: View {
         VStack(alignment:.leading,spacing:0) {
             HStack(alignment:.center,spacing:8) {
                 Text(model.localized("文章目录"))
-                    .font(.editorial(18,weight:.bold))
+                    .font(.poster(20,weight:.heavy))
+                    .tracking(-0.7)
                     .foregroundStyle(Color.ink)
                 Spacer(minLength:4)
             }

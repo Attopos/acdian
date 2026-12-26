@@ -134,8 +134,27 @@ private struct IOSWorkspaceContent: View {
                 selectedDomain = nil
             }
         } else {
-            ReaderEmptyState(icon: "square.grid.2x2", message: localized("无法读取这个组件。"), collage: .monitors, code: "ERROR")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ZStack {
+                PaperSurface()
+                VStack(spacing: 14) {
+                    ACSignalArtwork(kind: .portal, height: 88)
+                    HStack(spacing: 6) {
+                        ACCropMark(size: 8, opacity: 0.52)
+                        Text("ERROR")
+                            .font(ACFont.tech(10, weight: .bold))
+                            .tracking(1.3)
+                            .foregroundStyle(Color.ink.opacity(0.54))
+                        ACCropMark(size: 8, opacity: 0.52)
+                    }
+                    Text(localized("无法读取这个组件。"))
+                        .font(.poster(16, weight: .heavy))
+                        .tracking(-0.4)
+                        .foregroundStyle(Color.ink.opacity(0.78))
+                        .multilineTextAlignment(.center)
+                }
+                .padding(32)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -154,10 +173,7 @@ private struct IOSWorkspaceContent: View {
 
     private func header(_ doc: WorkspaceDocument, activeDomain: String?, compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 11) {
-            Text(activeDomain ?? doc.title)
-                .font(.editorial(compact ? 32 : 38, weight: .bold))
-                .tracking(-0.8)
-                .foregroundStyle(Color.ink)
+            ACPosterTitle(text: activeDomain ?? doc.title, size: compact ? 30 : 36)
             ACDoubleRule()
         }
     }

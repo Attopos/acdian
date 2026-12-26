@@ -6,7 +6,7 @@ html.light {
   --border: rgba(17, 16, 16, 0.16);
   --text: #1c1a19;
   --muted: #66615a;
-  --pink: #e01e6d;
+  --pink: #d81b68;
   --text-strong: #111010;
   --text-soft: #312e2c;
   --subtle: #66615a;
@@ -18,7 +18,7 @@ html.light {
   --em-text: #2a2624;
   --caret: var(--pink);
   --accent-text: var(--pink);
-  --accent-hover: #b81557;
+  --accent-hover: #b21454;
   --link-line: color-mix(in srgb, var(--pink) 52%, transparent);
   --code-text: #292624;
   --code-soft: rgba(17, 16, 16, 0.065);
@@ -106,4 +106,5 @@ html.light .properties, html.light .properties dt, html.light .properties dd { c
 
 html.light .cm-comment-meta { color: var(--muted); }
 html.light .cm-comment-input { background: var(--background); }
-html.light .cm-comment-badge.active { background: var(--pink); border-color: var(--pink); color: #efe9dc; }
+html.light .cm-comment-badge.active { background: var(--pink); border-color: var(--pink); color: #fdfaf4; }
+html.light .cm-editor .cm-live-tag:hover { color: #fdfaf4; }

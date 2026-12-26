@@ -117,10 +117,7 @@ struct CardIndexView: View {
             VStack(alignment:.leading,spacing:14*zoom) {
                 VStack(alignment:.leading,spacing:10*zoom) {
                     HStack(alignment:.lastTextBaseline,spacing:10*zoom) {
-                        Text(title)
-                            .font(.editorial(38*zoom,weight:.bold))
-                            .tracking(-1.0)
-                            .foregroundStyle(Color.ink)
+                        ACPosterTitle(text:title,size:38*zoom)
                         Spacer()
                         HStack(spacing:0) {
                             Button { setColumns(perRow - 1) } label: {
@@ -190,7 +187,7 @@ struct CardIndexView: View {
                         .padding(.bottom,24*zoom)
                         if shown.isEmpty {
                             VStack(spacing:14) {
-                                ACCollageCutout(kind:.nibPen,height:96,animateEntry:true)
+                                ACSpriteLoopView(kind:.pages,height:104,fps:5.0)
                                 HStack(spacing:8) {
                                     ACCropMark(size:8,opacity:0.45)
                                     Text(model.localized(needle.isEmpty && current == Self.starred ? "还没有收藏。点卡片右上角的星标收藏。" : "没有找到匹配的文件"))
@@ -339,10 +336,7 @@ struct ComponentMarketView: View {
             VStack(alignment:.leading,spacing:26) {
                 VStack(alignment:.leading,spacing:14) {
                     HStack(alignment:.lastTextBaseline,spacing:14) {
-                        Text(model.localized("组件"))
-                            .font(.editorial(42,weight:.bold))
-                            .tracking(-1.2)
-                            .foregroundStyle(Color.ink)
+                        ACPosterTitle(text:model.localized("组件"),size:38)
                         Spacer()
                     }
                     ACDoubleRule()

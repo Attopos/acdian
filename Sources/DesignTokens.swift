@@ -35,20 +35,36 @@ enum ACPaperMotion {
 }
 
 enum ACPalette {
-    static let magentaLight: (Double, Double, Double) = (0.878, 0.118, 0.427)
-    static let magentaDark: (Double, Double, Double) = (1.000, 0.200, 0.522)
+    static let magentaLight: (Double, Double, Double) = (0.847, 0.106, 0.408)
+    static let magentaDark: (Double, Double, Double) = (1.000, 0.231, 0.541)
     static let canvasLight: (Double, Double, Double) = (0.937, 0.914, 0.863)
-    static let canvasDark: (Double, Double, Double) = (0.055, 0.055, 0.059)
+    static let canvasDark: (Double, Double, Double) = (0.082, 0.067, 0.078)
     static let railLight: (Double, Double, Double) = (0.898, 0.871, 0.816)
-    static let railDark: (Double, Double, Double) = (0.086, 0.086, 0.094)
-    static let inkLight: (Double, Double, Double) = (0.067, 0.063, 0.063)
+    static let railDark: (Double, Double, Double) = (0.114, 0.092, 0.106)
+    static let inkLight: (Double, Double, Double) = (0.078, 0.071, 0.067)
     static let inkDark: (Double, Double, Double) = (0.937, 0.914, 0.863)
-    static let magentaHexLight = "#e01e6d"
-    static let magentaHexDark = "#ff3385"
-    static let pureCarbon = Color(red: 0.067, green: 0.063, blue: 0.063)
+    static let magentaHexLight = "#d81b68"
+    static let magentaHexDark = "#ff3b8a"
+    static let canvasHexLight = "#efe9dc"
+    static let canvasHexDark = "#151114"
+    static let pureCarbon = Color(red: 0.078, green: 0.071, blue: 0.067)
     static let rawCotton = Color(red: 0.937, green: 0.914, blue: 0.863)
     static let onAccent = Color(red: 0.992, green: 0.980, blue: 0.957)
     static let accentFill = Color(red: 0.808, green: 0.106, blue: 0.388)
+}
+
+enum ACSpriteAnimationKind: String {
+    case leap = "anim-leap"
+    case eye = "anim-eye"
+    case pages = "anim-pages"
+    case birds = "anim-birds"
+}
+
+enum ACSignalKind: String {
+    case hands = "signal-hands"
+    case portal = "signal-portal"
+    case stack = "signal-stack"
+    case wave = "signal-wave"
 }
 
 enum ACSpotKind: String {
@@ -136,6 +152,17 @@ enum ACPrintAssets {
         return loadImage(name, ext: "png", pointSize: NSSize(width: 105, height: 38.25))
     }
 
+    static func animFrame(_ kind: ACSpriteAnimationKind, index: Int, dark: Bool) -> NSImage? {
+        let clamped = ((index % 4) + 4) % 4 + 1
+        let suffix = dark ? "dark" : "light"
+        return loadImage("\(kind.rawValue)-\(clamped)-\(suffix)", ext: "png")
+    }
+
+    static func signalImage(_ kind: ACSignalKind, dark: Bool) -> NSImage? {
+        let suffix = dark ? "dark" : "light"
+        return loadImage("\(kind.rawValue)-\(suffix)", ext: "png")
+    }
+
     private static func loadImage(_ name: String, ext: String, pointSize: NSSize? = nil) -> NSImage? {
         let key = "\(name).\(ext)"
         lock.lock()
@@ -190,6 +217,17 @@ enum ACPrintAssets {
     static func stampRect(dark: Bool, accent: Bool) -> UIImage? {
         let name = accent ? "stamp-rect-pink" : (dark ? "stamp-rect-dark" : "stamp-rect-light")
         return loadImage(name, ext: "png", scale: 4)
+    }
+
+    static func animFrame(_ kind: ACSpriteAnimationKind, index: Int, dark: Bool) -> UIImage? {
+        let clamped = ((index % 4) + 4) % 4 + 1
+        let suffix = dark ? "dark" : "light"
+        return loadImage("\(kind.rawValue)-\(clamped)-\(suffix)", ext: "png", scale: 2)
+    }
+
+    static func signalImage(_ kind: ACSignalKind, dark: Bool) -> UIImage? {
+        let suffix = dark ? "dark" : "light"
+        return loadImage("\(kind.rawValue)-\(suffix)", ext: "png", scale: 2)
     }
 
     private static func loadImage(_ name: String, ext: String, scale: CGFloat? = nil) -> UIImage? {
@@ -705,29 +743,18 @@ struct ACPaperGatefoldModifier: ViewModifier, Animatable {
 struct ACSpotIllustration: View {
     let kind: ACSpotKind
     var height: CGFloat = 104
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let dark = colorScheme == .dark
-        #if os(macOS)
-        if let img = ACPrintAssets.spotImage(kind, dark: dark) {
-            Image(nsImage: img)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(height: height)
-                .shadow(color: .black.opacity(dark ? 0.45 : 0.22), radius: 6, x: 2, y: 4)
+        switch kind {
+        case .emptyPage:
+            ACSpriteLoopView(kind: .pages, height: height, fps: 5.0)
+        case .emptyLibrary:
+            ACSignalArtwork(kind: .stack, height: height)
+        case .blindBox:
+            ACSpriteLoopView(kind: .birds, height: height, fps: 5.5)
+        case .archiveCrane:
+            ACSpriteLoopView(kind: .leap, height: height, fps: 5.5)
         }
-        #else
-        if let img = ACPrintAssets.spotImage(kind, dark: dark) {
-            Image(uiImage: img)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(height: height)
-                .shadow(color: .black.opacity(dark ? 0.42 : 0.20), radius: 5, x: 1.5, y: 3)
-        }
-        #endif
     }
 }
 
@@ -1412,8 +1439,8 @@ struct ACHandEmptyPageView: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 12) {
-                ACSpotIllustration(kind: .emptyPage, height: 108)
+            VStack(alignment: .leading, spacing: 14) {
+                ACSpriteLoopView(kind: .pages, height: 118, fps: 5.0)
                     .rotationEffect(.degrees(hovered ? -2 : 0))
                     .offset(y: hovered ? -3 : 0)
                 HStack(spacing: 6) {
@@ -1518,8 +1545,8 @@ struct ACDispatchToastView: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            ACCollageCutout(kind: .megaphone, height: 24, shadow: false)
-                .rotationEffect(.degrees(stamped ? -4 : -14))
+            ACSpriteLoopView(kind: .birds, height: 34, fps: 6.0)
+                .rotationEffect(.degrees(stamped ? -3 : -12))
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
                     ACCropMark(size: 6, color: Color.ink, opacity: 0.55)
@@ -1617,5 +1644,303 @@ struct ACPrintSheetHeader: View {
             ACBrushUnderlineView(height: 6, animatedDraw: true, seed: 0x4B82E19A)
                 .padding(.top, 2)
         }
+    }
+}
+
+extension Font {
+    static func poster(_ size: CGFloat, weight: Font.Weight = .heavy) -> Font {
+        .system(size: size, weight: weight, design: .default)
+    }
+}
+
+struct ACPosterTitle: View {
+    let text: String
+    var size: CGFloat = 44
+    var weight: Font.Weight = .heavy
+    var color: Color = Color.ink
+    var onDarkSurface: Bool? = nil
+    var animateOverprint: Bool = true
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var echoOffset: CGFloat = 0
+    @State private var echoOpacity: Double = 0
+    @State private var showEcho: Bool = false
+    @State private var echoToken = UUID()
+
+    private var accentColor: Color {
+        let dark = onDarkSurface ?? (colorScheme == .dark)
+        let rgb = dark ? ACPalette.magentaDark : ACPalette.magentaLight
+        return Color(red: rgb.0, green: rgb.1, blue: rgb.2)
+    }
+
+    var body: some View {
+        let lineLead = max(-1.5, -size * 0.02)
+        ZStack(alignment: .leading) {
+            if showEcho {
+                Text(text)
+                    .font(.poster(size, weight: weight))
+                    .tracking(-size * 0.044)
+                    .lineSpacing(lineLead)
+                    .foregroundStyle(accentColor)
+                    .opacity(echoOpacity * 0.36)
+                    .offset(x: -echoOffset * 1.4, y: echoOffset * 0.35)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                Text(text)
+                    .font(.poster(size, weight: weight))
+                    .tracking(-size * 0.044)
+                    .lineSpacing(lineLead)
+                    .foregroundStyle(accentColor)
+                    .opacity(echoOpacity * 0.64)
+                    .offset(x: -echoOffset * 0.7, y: echoOffset * 0.18)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            Text(text)
+                .font(.poster(size, weight: weight))
+                .tracking(-size * 0.044)
+                .lineSpacing(lineLead)
+                .foregroundStyle(color)
+        }
+        .onAppear { triggerOverprint() }
+        .onChange(of: text) { _, _ in triggerOverprint() }
+    }
+
+    private func triggerOverprint() {
+        guard animateOverprint, !reduceMotion else {
+            showEcho = false
+            return
+        }
+        let token = UUID()
+        echoToken = token
+        showEcho = true
+        echoOffset = 8.0
+        echoOpacity = 1
+        DispatchQueue.main.async {
+            withAnimation(.spring(response: 0.44, dampingFraction: 0.78)) {
+                echoOffset = 0
+                echoOpacity = 0
+            } completion: {
+                if echoToken == token { showEcho = false }
+            }
+        }
+    }
+}
+
+struct ACSpriteLoopView: View {
+    let kind: ACSpriteAnimationKind
+    var height: CGFloat = 112
+    var fps: Double = 5.5
+    var paused: Bool = false
+    var onDarkSurface: Bool? = nil
+    var echoOnHover: Bool = true
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovering = false
+    @State private var isVisible = false
+    @State private var settle: CGFloat = 0
+    @State private var showEcho = false
+    @State private var echoToken = UUID()
+
+    var body: some View {
+        let dark = onDarkSurface ?? (colorScheme == .dark)
+        let rate = max(1.0, fps)
+        let interval = 1.0 / rate
+        let active = !paused && !reduceMotion && isVisible
+        let shift = settle * 7.0 + (hovering ? 3.5 : 0)
+        let echoOp = Double(min(1, settle * 0.45 + (hovering ? 0.28 : 0)))
+        let renderEcho = showEcho || (echoOnHover && hovering && !reduceMotion)
+        Group {
+            if active {
+                TimelineView(.periodic(from: .distantPast, by: interval)) { context in
+                    let idx = Int(floor(context.date.timeIntervalSinceReferenceDate * rate)) & 3
+                    spriteComposite(index: idx, dark: dark, renderEcho: renderEcho, echoOp: echoOp, shift: shift)
+                }
+            } else {
+                spriteComposite(index: 0, dark: dark, renderEcho: renderEcho, echoOp: echoOp, shift: shift)
+            }
+        }
+        .frame(height: height)
+        .onHover { inside in
+            guard echoOnHover, !reduceMotion else { return }
+            withAnimation(ACPaperMotion.ticketTug) { hovering = inside }
+        }
+        .onAppear {
+            isVisible = true
+            guard !reduceMotion else {
+                settle = 0
+                showEcho = false
+                return
+            }
+            let token = UUID()
+            echoToken = token
+            showEcho = true
+            settle = 1
+            DispatchQueue.main.async {
+                withAnimation(.spring(response: 0.44, dampingFraction: 0.78)) {
+                    settle = 0
+                } completion: {
+                    if echoToken == token { showEcho = false }
+                }
+            }
+        }
+        .onDisappear {
+            isVisible = false
+            hovering = false
+        }
+    }
+
+    @ViewBuilder
+    private func spriteComposite(index: Int, dark: Bool, renderEcho: Bool, echoOp: Double, shift: CGFloat) -> some View {
+        ZStack {
+            if renderEcho {
+                frameView(index: index, dark: dark)
+                    .opacity(echoOp)
+                    .offset(x: -shift, y: shift * 0.25)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            frameView(index: index, dark: dark)
+        }
+    }
+
+    @ViewBuilder
+    private func frameView(index: Int, dark: Bool) -> some View {
+        #if os(macOS)
+        if let img = ACPrintAssets.animFrame(kind, index: index, dark: dark) {
+            Image(nsImage: img)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(height: height)
+        }
+        #else
+        if let img = ACPrintAssets.animFrame(kind, index: index, dark: dark) {
+            Image(uiImage: img)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(height: height)
+        }
+        #endif
+    }
+}
+
+struct ACSignalArtwork: View {
+    let kind: ACSignalKind
+    var height: CGFloat = 104
+    var onDarkSurface: Bool? = nil
+    var animateEntry: Bool = true
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var settle: CGFloat = 0
+    @State private var showEcho = false
+    @State private var echoToken = UUID()
+
+    var body: some View {
+        let dark = onDarkSurface ?? (colorScheme == .dark)
+        ZStack {
+            if showEcho {
+                artImage(dark: dark)
+                    .opacity(Double(settle * 0.42))
+                    .offset(x: -settle * 7, y: settle * 2)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            artImage(dark: dark)
+                .scaleEffect(!animateEntry || reduceMotion ? 1 : (1 - settle * 0.06))
+                .opacity(!animateEntry || reduceMotion ? 1 : Double(1 - settle * 0.35))
+        }
+        .frame(height: height)
+        .onAppear {
+            guard animateEntry, !reduceMotion else {
+                settle = 0
+                showEcho = false
+                return
+            }
+            let token = UUID()
+            echoToken = token
+            showEcho = true
+            settle = 1
+            DispatchQueue.main.async {
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
+                    settle = 0
+                } completion: {
+                    if echoToken == token { showEcho = false }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func artImage(dark: Bool) -> some View {
+        #if os(macOS)
+        if let img = ACPrintAssets.signalImage(kind, dark: dark) {
+            Image(nsImage: img)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(height: height)
+        }
+        #else
+        if let img = ACPrintAssets.signalImage(kind, dark: dark) {
+            Image(uiImage: img)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(height: height)
+        }
+        #endif
+    }
+}
+
+struct ACMisregisterOverprintModifier<T: Equatable>: ViewModifier {
+    let trigger: T
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var offset: CGFloat = 0
+    @State private var echoAlpha: Double = 0
+    @State private var showEcho = false
+    @State private var echoToken = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                if showEcho {
+                    content
+                        .colorMultiply(Color.acPink)
+                        .opacity(echoAlpha * 0.36)
+                        .offset(x: -offset * 1.35, y: offset * 0.32)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .onAppear { pulse() }
+            .onChange(of: trigger) { _, _ in pulse() }
+    }
+
+    private func pulse() {
+        guard !reduceMotion else {
+            showEcho = false
+            return
+        }
+        let token = UUID()
+        echoToken = token
+        showEcho = true
+        offset = 8.5
+        echoAlpha = 1
+        DispatchQueue.main.async {
+            withAnimation(.spring(response: 0.40, dampingFraction: 0.80)) {
+                offset = 0
+                echoAlpha = 0
+            } completion: {
+                if echoToken == token { showEcho = false }
+            }
+        }
+    }
+}
+
+extension View {
+    func acOverprintSettle<T: Equatable>(trigger: T) -> some View {
+        modifier(ACMisregisterOverprintModifier(trigger: trigger))
     }
 }

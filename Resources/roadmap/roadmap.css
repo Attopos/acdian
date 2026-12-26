@@ -1,8 +1,8 @@
 :root, :root[data-theme="dark"] {
-  --rm-bg: #0e0e0f;
-  --rm-card: #161618;
-  --rm-card-hover: #1e1e21;
-  --rm-float: #161618;
+  --rm-bg: #151114;
+  --rm-card: #1d171b;
+  --rm-card-hover: #251e23;
+  --rm-float: #1d171b;
   --rm-stroke: rgba(239, 233, 220, 0.24);
   --rm-stroke-strong: rgba(239, 233, 220, 0.62);
   --rm-line: rgba(239, 233, 220, 0.28);
@@ -12,15 +12,15 @@
   --rm-muted: #938e84;
   --rm-faint: rgba(239, 233, 220, 0.08);
   --rm-hair: rgba(239, 233, 220, 0.16);
-  --rm-accent: #ff3385;
-  --rm-accent-ink: #ff5ca0;
-  --rm-accent-soft: rgba(255, 51, 133, 0.20);
+  --rm-accent: #ff3b8a;
+  --rm-accent-ink: #ff63a4;
+  --rm-accent-soft: rgba(255, 59, 138, 0.20);
   --rm-shadow: 3px 3px 0 rgba(0, 0, 0, 0.85), 0 0 0 1.5px rgba(239, 233, 220, 0.34);
   --rm-hard-shadow: rgba(0, 0, 0, 0.85);
   --rm-tint-a: .07;
   --rm-card-shadow: none;
   --rm-dot: rgba(239, 233, 220, 0.10);
-  --rm-sky: #8cb4e8; --rm-plum: #b592e6; --rm-amber: #e8b468; --rm-teal: #6ac4b8; --rm-rose: #e69282; --rm-graphite: #938e84; --rm-black: #efe9dc; --rm-pink: #ff3385;
+  --rm-sky: #8cb4e8; --rm-plum: #b592e6; --rm-amber: #e8b468; --rm-teal: #6ac4b8; --rm-rose: #e69282; --rm-graphite: #938e84; --rm-black: #efe9dc; --rm-pink: #ff3b8a;
 }
 :root[data-theme="light"] {
   --rm-bg: #efe9dc;
@@ -36,15 +36,15 @@
   --rm-muted: #66615a;
   --rm-faint: rgba(17, 16, 16, 0.065);
   --rm-hair: rgba(17, 16, 16, 0.16);
-  --rm-accent: #e01e6d;
-  --rm-accent-ink: #b81557;
-  --rm-accent-soft: rgba(224, 30, 109, 0.16);
+  --rm-accent: #d81b68;
+  --rm-accent-ink: #b21454;
+  --rm-accent-soft: rgba(216, 27, 104, 0.16);
   --rm-shadow: 3px 3px 0 rgba(17, 16, 16, 0.82), 0 0 0 1.5px #111010;
   --rm-hard-shadow: rgba(17, 16, 16, 0.82);
   --rm-tint-a: .055;
   --rm-card-shadow: none;
   --rm-dot: rgba(17, 16, 16, 0.12);
-  --rm-sky: #2f5fa8; --rm-plum: #6c4399; --rm-amber: #a86814; --rm-teal: #1b786d; --rm-rose: #b84b37; --rm-graphite: #66615a; --rm-black: #111010; --rm-pink: #e01e6d;
+  --rm-sky: #2f5fa8; --rm-plum: #6c4399; --rm-amber: #a86814; --rm-teal: #1b786d; --rm-rose: #b84b37; --rm-graphite: #66615a; --rm-black: #111010; --rm-pink: #d81b68;
 }
 html, body { height: 100%; background: var(--rm-bg); overflow: hidden; }
 body { padding: 0; color: var(--rm-text); font: 13px/1.5 var(--acd-font); -webkit-font-smoothing: antialiased; font-kerning: normal; line-break: strict; -webkit-user-select: none; user-select: none; cursor: default; overscroll-behavior: none; }
@@ -163,7 +163,7 @@ svg text { font-family: var(--acd-font); }
 .segment { display: grid; grid-template-columns: repeat(3, 1fr); height: 32px; padding: 2px; border: 1px solid var(--rm-stroke); border-radius: 0; background: var(--rm-faint); }
 #app .segment button { display: flex; align-items: center; justify-content: center; gap: 7px; border-radius: 0; color: var(--rm-muted); font-family: var(--acd-mono); font-size: 11.5px; font-weight: 600; transition: background .15s ease-out, color .15s ease-out; }
 #app .segment button[aria-pressed="true"] { color: var(--rm-ink); background: var(--rm-card); box-shadow: 0 0 0 1px var(--rm-stroke-strong); }
-:root[data-theme="dark"] #app .segment button[aria-pressed="true"] { background: #26262b; }
+:root[data-theme="dark"] #app .segment button[aria-pressed="true"] { background: #2c2429; }
 #popover .segment { margin-bottom: 0; }
 #panel .crumb { display: flex; align-items: center; gap: 7px; color: var(--rm-muted); font-family: var(--acd-mono); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 #panel .crumb svg { width: 15px; height: 15px; }
@@ -206,7 +206,7 @@ svg text { font-family: var(--acd-font); }
 #panel .page.missing { color: var(--rm-muted); }
 #panel .hint { color: var(--rm-muted); font-size: 12.5px; line-height: 1.65; text-wrap: pretty; }
 
-#lightbox { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; padding: 40px; background: rgba(10, 10, 11, 0.90); cursor: zoom-out; animation: fade .16s ease-out; }
+#lightbox { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; padding: 40px; background: rgba(21, 17, 20, 0.90); cursor: zoom-out; animation: fade .16s ease-out; }
 #lightbox img { max-width: 100%; max-height: 100%; border: 1.5px solid #efe9dc; border-radius: 0; background: var(--rm-float); box-shadow: 6px 6px 0 #000000; }
 #lightbox .nav { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); color: #efe9dc; font-family: var(--acd-mono); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 @keyframes fade { from { opacity: 0; } }
@@ -233,7 +233,7 @@ svg text { font-family: var(--acd-font); }
 #app #popover .actions button:hover { background: var(--rm-faint); border-color: var(--rm-stroke); color: var(--rm-ink); }
 #app #popover .actions .danger:hover { color: var(--rm-accent); }
 #app #popover .actions .primary { color: #111010; background: var(--rm-accent); border-color: var(--rm-accent); font-weight: 700; }
-:root[data-theme="light"] #app #popover .actions .primary { color: #efe9dc; }
+:root[data-theme="light"] #app #popover .actions .primary { color: #fdfaf4; }
 #popover label { display: block; margin: 0 0 6px; color: var(--rm-muted); font-family: var(--acd-mono); font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 #drawer { position: absolute; left: 16px; top: 64px; width: 240px; max-height: calc(100% - 140px); overflow-y: auto; padding: 10px 8px; z-index: 3; border-radius: 0; }
 #drawer h5 { margin: 2px 8px 6px; color: var(--rm-muted); font-family: var(--acd-mono); font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }

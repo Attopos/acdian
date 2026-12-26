@@ -448,3 +448,8 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - 角落小图形本身会破坏海报级大面积留白与克制感，故直接删除 `collage-flourish.png` 及全端引用。
 - 摒弃单面旋转与平面压缩，在 `DesignTokens.swift` 以精确 `CATransform3D` 透视投影实现 `ACAccordionPaperUnfold`：将侧边栏拆为三段铰接竖折面（`+θ / -θ / +θ` 山谷折痕，接缝误差 `0.0000pt`）并叠加实时折面受光阴影，在展开与收起动画中真正折起、展平，落稳后无缝交还原生 `BookScrollView`。
+
+## 2026-12-26 Signal AI × 巴塞罗那孔版海报体系（暖李炭暗色 + 4×4 手绘沸腾线关键帧动画）
+
+- Dark Mode 放弃偏黄褐咖啡黑（会与冷调玫红打架）与死黑，改为微带 320° 李子暖调的深炭纸 `#151114`（浮层 `#1D171B`）搭配高亮孔版玫红 `#FF3B8A` 与生棉暖白墨 `#EFE9DC`（对比度 14.8:1），重调 `paper-dark.jpg` 粗粝噪点并全端同步 CSS、EPUB、Share Extension 与 LaunchBackground。
+- 由 Nano Banana 批量绘制 4 套 4 帧手绘沸腾线序列动画（跳跃人影、神秘之眼、翻页书、飞鸟方印，共 32 张双模式 PNG）及 4 幅双色丝网剪影（8 张），经共享联合边界框零抖动绿幕抠像并按双色分离成碳黑/暖白两套墨版，以 `ACSpriteLoopView`（5–6.5 FPS，离屏/静态/Reduce Motion 自动零唤醒）、`ACSignalArtwork` 与紧字距海报标题 `ACPosterTitle`（瞬态孔版错位套印回落，落稳后卸载残影层）全面植入 macOS、iOS 与 iPadOS。

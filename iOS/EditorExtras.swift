@@ -402,10 +402,7 @@ struct AttachmentsGrid: View {
                 VStack(alignment:.leading,spacing:10) {
                     if sizeClass != .compact {
                         HStack(alignment:.firstTextBaseline,spacing:10) {
-                            Text(module.name)
-                                .font(.editorial(32,weight:.bold))
-                                .tracking(-0.8)
-                                .foregroundStyle(Color.ink)
+                            ACPosterTitle(text:module.name,size:30)
                             ACKnockoutStamp(text:sizeText,accent:false,size:9.5)
                                 .fixedSize()
                             Spacer(minLength:4)
@@ -414,7 +411,7 @@ struct AttachmentsGrid: View {
                             }
                         }
                     } else {
-                        HStack(spacing:8) {
+                        HStack(alignment:.center,spacing:8) {
                             ACKnockoutStamp(text:sizeText,accent:false,size:9.5)
                                 .fixedSize()
                             Spacer(minLength:4)
@@ -470,7 +467,7 @@ struct AttachmentsGrid: View {
                 if shown.isEmpty {
                     VStack(spacing:12) {
                         Spacer()
-                        ACCollageCutout(kind:.filmstrip,height:96,animateEntry:true)
+                        ACSignalArtwork(kind:.stack,height:96)
                         HStack(spacing:6) {
                             ACCropMark(size:8,opacity:0.48)
                             Text("NO ATTACHMENTS")
@@ -640,7 +637,7 @@ struct OutlineList: View {
                 if model.headings.isEmpty {
                     VStack(spacing:12) {
                         Spacer()
-                        ACCollageCutout(kind:.key,height:84,animateEntry:true)
+                        ACSignalArtwork(kind:.portal,height:84)
                         HStack(spacing:6) {
                             ACCropMark(size:8,opacity:0.48)
                             Text("NO HEADINGS")
@@ -854,6 +851,13 @@ struct SettingsSheet: View {
                                 .padding(.horizontal,14)
                                 .padding(.vertical,12)
                             }
+
+                            HStack {
+                                Spacer()
+                                ACSignalArtwork(kind:.wave,height:54)
+                                Spacer()
+                            }
+                            .padding(.top,6)
                         }
                         .padding(16)
                         .padding(.bottom,24)
@@ -872,7 +876,8 @@ struct SettingsSheet: View {
         VStack(alignment:.leading,spacing:8) {
             HStack(spacing:8) {
                 Text(title)
-                    .font(.editorial(13,weight:.bold))
+                    .font(.poster(15,weight:.heavy))
+                    .tracking(-0.3)
                     .foregroundStyle(Color.ink)
                 Rectangle()
                     .fill(Color.ink.opacity(0.18))
@@ -961,10 +966,11 @@ private struct IOSAIProviderDetailView: View {
                     HStack(spacing:12) {
                         AIProviderLogo(provider:provider,size:28)
                         Text(provider.name)
-                            .font(.editorial(24,weight:.bold))
+                            .font(.poster(24,weight:.heavy))
+                            .tracking(-0.5)
                             .foregroundStyle(Color.ink)
                         Spacer()
-                        ACCollageCutout(kind:.bustAI,height:54,shadow:false)
+                        ACSpriteLoopView(kind:.eye,height:68,fps:5.0)
                     }
                     ACDoubleRule()
 

@@ -263,24 +263,24 @@ private struct ShareOverlayView: View {
 
     private var paperColor: Color {
         scheme == .dark
-            ? Color(red: 0.055, green: 0.055, blue: 0.059)
+            ? Color(red: 0.082, green: 0.067, blue: 0.078)
             : Color(red: 0.937, green: 0.914, blue: 0.863)
     }
 
     private var inkColor: Color {
         scheme == .dark
             ? Color(red: 0.937, green: 0.914, blue: 0.863)
-            : Color(red: 0.067, green: 0.063, blue: 0.063)
+            : Color(red: 0.078, green: 0.071, blue: 0.067)
     }
 
     private var pureCarbon: Color {
-        Color(red: 0.067, green: 0.063, blue: 0.063)
+        Color(red: 0.078, green: 0.071, blue: 0.067)
     }
 
     private var magenta: Color {
         scheme == .dark
-            ? Color(red: 1.000, green: 0.200, blue: 0.522)
-            : Color(red: 0.878, green: 0.118, blue: 0.427)
+            ? Color(red: 1.000, green: 0.231, blue: 0.541)
+            : Color(red: 0.847, green: 0.106, blue: 0.408)
     }
 
     var body: some View {

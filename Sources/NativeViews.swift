@@ -612,7 +612,7 @@ struct ImagePane: View {
                 .animation(ACPaperMotion.sheetTurn,value:zoom)
             } else if loadDone {
                 VStack(spacing:14) {
-                    ACCollageCutout(kind:.loupe,height:96,animateEntry:true)
+                    ACSignalArtwork(kind:.portal,height:96)
                     ACKnockoutStamp(text:"PREVIEW UNAVAILABLE",accent:true,size:10)
                     Text(model.localized("无法预览图片"))
                         .font(.editorial(15,weight:.bold))

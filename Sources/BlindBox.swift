@@ -178,21 +178,20 @@ struct BlindBoxCardView: View {
     }
 
     private var cardBackFace: some View {
-        GeometryReader { geo in
-            ZStack {
-                PaperSurface()
-                Rectangle()
-                    .strokeBorder(Color.ink.opacity(0.24),lineWidth:1)
-                    .padding(10)
-                ACCollageCutout(kind:.cardBack,height:max(190,min(340,geo.size.height - 56)),shadow:false)
-            }
-            .overlay(alignment:.topLeading) { ACCropMark(size:9,opacity:0.55).padding(16) }
-            .overlay(alignment:.topTrailing) { ACCropMark(size:9,opacity:0.55).padding(16) }
-            .overlay(alignment:.bottomLeading) { ACCropMark(size:9,opacity:0.55).padding(16) }
-            .overlay(alignment:.bottomTrailing) { ACCropMark(size:9,opacity:0.55).padding(16) }
-            .clipShape(Rectangle())
-            .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
+        ZStack {
+            PaperSurface()
+            Rectangle()
+                .strokeBorder(Color.ink.opacity(0.24),lineWidth:1)
+                .padding(10)
+            ACSpriteLoopView(kind:.birds,height:142,fps:6.0,paused:!isFlipping)
         }
+        .frame(maxWidth:.infinity,maxHeight:.infinity)
+        .overlay(alignment:.topLeading) { ACCropMark(size:9,opacity:0.55).padding(16) }
+        .overlay(alignment:.topTrailing) { ACCropMark(size:9,opacity:0.55).padding(16) }
+        .overlay(alignment:.bottomLeading) { ACCropMark(size:9,opacity:0.55).padding(16) }
+        .overlay(alignment:.bottomTrailing) { ACCropMark(size:9,opacity:0.55).padding(16) }
+        .clipShape(Rectangle())
+        .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
         .rotation3DEffect(.degrees(180),axis:(x:0,y:1,z:0))
         .allowsHitTesting(false)
     }
@@ -265,8 +264,12 @@ struct BlindBoxCardView: View {
             }
 
             if loading && card == nil {
-                VStack(spacing:12) {
-                    ACPressSpinner(label:"DRAWING SPECIMEN")
+                VStack(spacing:14) {
+                    ACSpriteLoopView(kind:.eye,height:82,fps:6.0)
+                    Text("DRAWING SPECIMEN")
+                        .font(ACFont.tech(10,weight:.bold))
+                        .tracking(1.4)
+                        .foregroundStyle(Color.ink.opacity(0.62))
                 }
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
             } else if let card {
@@ -280,8 +283,8 @@ struct BlindBoxCardView: View {
                                 .lineLimit(1)
                         }
                         Text(card.title)
-                            .font(.editorial(20,weight:.bold))
-                            .tracking(-0.4)
+                            .font(.poster(20,weight:.heavy))
+                            .tracking(-0.6)
                             .foregroundStyle(Color.ink)
                             .fixedSize(horizontal:false,vertical:true)
                         Rectangle()
@@ -518,8 +521,12 @@ struct BlindBoxCardView: View {
             }
 
             if loading && card == nil {
-                VStack(spacing:12) {
-                    ACPressSpinner(label:"DRAWING SPECIMEN")
+                VStack(spacing:14) {
+                    ACSpriteLoopView(kind:.eye,height:82,fps:6.0)
+                    Text("DRAWING SPECIMEN")
+                        .font(ACFont.tech(10,weight:.bold))
+                        .tracking(1.4)
+                        .foregroundStyle(Color.ink.opacity(0.62))
                 }
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
             } else if let card {

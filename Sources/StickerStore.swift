@@ -1397,7 +1397,8 @@ struct StickerLibraryOverlay: View {
                         ACCollageCutout(kind:.stampPad,height:34,shadow:false)
                             .rotationEffect(.degrees(-5))
                         Text(model.localized("贴纸库"))
-                            .font(.editorial(19,weight:.bold))
+                            .font(.poster(16,weight:.heavy))
+                            .tracking(-0.4)
                             .foregroundStyle(Color.canvas)
                         if let pageTarget {
                             Text("· \(AppModel.editableName(pageTarget))")
@@ -1464,7 +1465,7 @@ struct StickerLibraryOverlay: View {
                 if let root {
                     if files.isEmpty {
                         VStack(spacing:14) {
-                            ACCollageCutout(kind:.scissors,height:112)
+                            ACSpriteLoopView(kind:.leap,height:104,fps:5.0)
                             Text(model.localized("把透明 PNG、胶片照或印章拖到这里"))
                                 .font(.editorial(14.5))
                                 .foregroundStyle(Color.ink.opacity(0.75))

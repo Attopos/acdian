@@ -651,7 +651,7 @@ struct AISummaryOverlay: View {
                 VStack(alignment:.leading,spacing:12) {
                     if model.aiSummaryLoading {
                         VStack(spacing:14) {
-                            ACCollageCutout(kind:.bustAI,height:106,animateEntry:true)
+                            ACSpriteLoopView(kind:.eye,height:112,fps:6.0)
                             ACPressSpinner(label:model.localized("正在生成摘要"))
                         }
                         .frame(maxWidth:.infinity)

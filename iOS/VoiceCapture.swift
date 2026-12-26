@@ -651,8 +651,7 @@ struct VoiceCaptureOverlay: View {
     private var dictaphoneSlip: some View {
         VStack(alignment:.leading,spacing:0) {
             HStack(spacing:10) {
-                ACCollageCutout(kind:.cassette,height:34,shadow:false)
-                    .rotationEffect(.degrees(-2))
+                ACSignalArtwork(kind:.wave,height:32)
                 VStack(alignment:.leading,spacing:3) {
                     HStack(spacing:6) {
                         Rectangle()
@@ -673,6 +672,9 @@ struct VoiceCaptureOverlay: View {
                         .foregroundStyle(Color.ink.opacity(0.50))
                 }
                 Spacer(minLength:4)
+                if vc.isRecording {
+                    ACSpriteLoopView(kind:.birds,height:34,fps:6.5)
+                }
                 ACCropMark(size:8,opacity:0.55)
             }
             .padding(.horizontal,14)
@@ -739,7 +741,7 @@ struct VoiceCaptureOverlay: View {
             .padding(.horizontal,14)
             .padding(.vertical,8)
         }
-        .frame(width:vc.transcript.isEmpty ? 248 : 302)
+        .frame(width:vc.transcript.isEmpty ? 268 : 308)
         .background {
             ZStack {
                 PaperSurface()

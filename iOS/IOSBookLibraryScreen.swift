@@ -127,10 +127,7 @@ struct IOSBookLibraryScreen: View {
                             }
 
                             VStack(alignment:.leading,spacing:10) {
-                                Text(model.localized("书库"))
-                                    .font(.editorial(34,weight:.bold))
-                                    .tracking(-0.9)
-                                    .foregroundStyle(Color.ink)
+                                ACPosterTitle(text:model.localized("书库"),size:38)
                                 ACDoubleRule()
                             }
                             .padding(.bottom,22)
@@ -179,7 +176,7 @@ struct IOSBookLibraryScreen: View {
                                 .padding(.top,44)
                             } else if filtered.isEmpty && !isImporting {
                                 VStack(spacing:12) {
-                                    ACCollageCutout(kind:.loupe,height:84,animateEntry:true)
+                                    ACSignalArtwork(kind:.stack,height:94)
                                     HStack(spacing:6) {
                                         ACCropMark(size:8,opacity:0.48)
                                         Text("NO MATCHING VOLUMES")
@@ -521,7 +518,7 @@ private struct IOSBookShelfRow: View {
                                                 .truncationMode(.tail)
                                         }
                                         if pct > 0 {
-                                            ACKnockoutStamp(text:"\(pct)%",accent:true,size:8.5)
+                                            ACKnockoutStamp(text:"\(pct)%",accent:false,size:8.5)
                                                 .fixedSize()
                                         }
                                     }
@@ -727,7 +724,7 @@ private struct IOSBookImportingCover: View {
                             .frame(width:coverW,height:coverH)
                             .overlay {
                                 VStack(spacing:8) {
-                                    ACPressSpinner(size:16)
+                                    ACSpriteLoopView(kind:.pages,height:58,fps:6.0)
                                     Text("IMPORTING")
                                         .font(ACFont.tech(8.5,weight:.bold))
                                         .tracking(1.0)

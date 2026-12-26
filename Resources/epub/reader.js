@@ -243,7 +243,7 @@
     r.setProperty('--ac-heading', p.heading || '#486B83');
     r.setProperty('--ac-muted', p.muted || '#8A7B68');
     r.setProperty('--ac-faint', p.faint || 'rgba(54,47,41,0.12)');
-    r.setProperty('--ac-accent', p.accent || '#d93b86');
+    r.setProperty('--ac-accent', p.accent || '#d81b68');
     r.setProperty('--ac-font', p.font || '"Songti SC", Georgia, serif');
     r.setProperty('--ac-latin-font', p.latinFont || p.font || '"Songti SC", Georgia, serif');
     r.setProperty('--ac-font-size', (p.fontSize || 18) + 'px');

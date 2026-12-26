@@ -1,12 +1,12 @@
 :root {
   color-scheme: dark;
-  --background: #0e0e0f;
-  --surface: #161618;
-  --raised: #1e1e21;
+  --background: #151114;
+  --surface: #1d171b;
+  --raised: #251e23;
   --border: rgba(239, 233, 220, 0.14);
   --text: #e2dcd0;
   --muted: #938e84;
-  --pink: #ff3385;
+  --pink: #ff3b8a;
   --pink-soft: color-mix(in srgb, var(--pink) 16%, transparent);
   --text-strong: #efe9dc;
   --text-soft: #d5cfc3;
@@ -19,11 +19,11 @@
   --em-text: #efe9dc;
   --caret: var(--pink);
   --accent-text: var(--pink);
-  --accent-hover: #ff5ca0;
+  --accent-hover: #ff63a4;
   --link-line: color-mix(in srgb, var(--pink) 52%, transparent);
   --code-text: #e2dcd0;
   --code-soft: rgba(239, 233, 220, 0.08);
-  --code-bg: #161618;
+  --code-bg: #1d171b;
   --code-block-text: #ded8cc;
   --quote-text: #c2bcb0;
   --mark-bg: color-mix(in srgb, var(--pink) 28%, transparent);
@@ -43,13 +43,13 @@
   --th-text: #efe9dc;
   --th-bg: transparent;
   --row-alt: transparent;
-  --tooltip-bg: #1a1a1d;
+  --tooltip-bg: #211b1f;
   --divider-line: rgba(239, 233, 220, 0.18);
-  --menu-bg: #17171a;
+  --menu-bg: #1e181c;
   --menu-border: rgba(239, 233, 220, 0.34);
   --menu-text: #efe9dc;
   --menu-shadow: rgba(0, 0, 0, 0.82);
-  --popover-bg: #161618;
+  --popover-bg: #1d171b;
   --popover-border: rgba(239, 233, 220, 0.34);
   --popover-shadow: rgba(0, 0, 0, 0.82);
   --hover-bg: rgba(239, 233, 220, 0.08);
@@ -57,7 +57,7 @@
   --pressed-bg: color-mix(in srgb, var(--pink) 22%, transparent);
   --pressed-text: var(--pink);
   --toolbar-icon: #efe9dc;
-  --comment-card: #161618;
+  --comment-card: #1d171b;
   --comment-border: rgba(239, 233, 220, 0.24);
   --comment-shadow: rgba(0, 0, 0, 0.56);
   --comment-active-shadow: rgba(0, 0, 0, 0.85);
@@ -70,6 +70,7 @@
   --comment-mark-active: color-mix(in srgb, var(--pink) 24%, transparent);
   --comment-mark-active-line: var(--pink);
   --code-font: "SFMono-Regular", "SF Mono", Menlo, Consolas, monospace;
+  --poster-font: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", sans-serif;
   --editorial-font: ui-serif, "New York", "Noto Serif SC", "Source Han Serif SC", "Songti SC", Georgia, "PingFang SC", serif;
   font-family: var(--editorial-font);
   -webkit-font-smoothing: antialiased;
@@ -91,8 +92,8 @@ body { margin: 0; color: var(--text); background: transparent; font-size: var(--
 .markdown-body > h1:first-child { margin-top: 2px; }
 .markdown-body > :last-child { margin-bottom: 0; }
 h1, h2, h3, h4, h5, h6 { color: var(--text-strong); font-weight: 650; line-height: 1.35; letter-spacing: -.01em; scroll-margin-top: 72px; }
-h1, h2, h3 { font-family: var(--editorial-font); }
-h1 { font-size: 1.95em; font-weight: 700; margin: 1.4em 0 .45em; letter-spacing: -.03em; }
+h2, h3 { font-family: var(--editorial-font); }
+h1, .markdown-body h1 { font-family: var(--poster-font); font-size: 1.95em; font-weight: 800; line-height: 1.15; margin: 1.4em 0 .45em; letter-spacing: -.04em; }
 h2 { font-size: 1.44em; margin: 1.7em 0 .5em; letter-spacing: -.02em; }
 h3 { font-size: 1.18em; margin: 1.25em 0 .4em; }
 h4 { font-size: 1.1em; margin: .73em 0 .3em; }

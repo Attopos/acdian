@@ -1736,7 +1736,7 @@ struct BookLibraryPage: View {
                     if let root {
                         if filteredBooks.isEmpty && !books.isEmpty {
                             VStack(spacing:14) {
-                                ACCollageCutout(kind:.loupe,height:86,animateEntry:true)
+                                ACSignalArtwork(kind:.stack,height:100)
                                 ACKnockoutStamp(text:"NO MATCH",accent:false,size:9.5)
                                 Text(model.localized("没有匹配的书籍"))
                                     .font(.editorial(14,weight:.medium))
@@ -1791,7 +1791,7 @@ struct BookLibraryPage: View {
                         .strokeBorder(Color.acPink,style:StrokeStyle(lineWidth:2,dash:[8,6]))
                         .padding(16)
                     VStack(spacing:14) {
-                        ACCollageCutout(kind:.bookplate,height:84,animateEntry:true)
+                        ACSpriteLoopView(kind:.pages,height:96,fps:6.0)
                         ACKnockoutStamp(text:"DROP EPUB / PDF",accent:true,size:10.5)
                         Text(model.localized("放一本书"))
                             .font(.editorial(13,weight:.medium))
@@ -1843,10 +1843,7 @@ struct BookLibraryPage: View {
     private func headerBar(accent: Color) -> some View {
         VStack(alignment:.leading,spacing:14) {
             HStack(alignment:.bottom,spacing:16) {
-                Text(model.localized("书库"))
-                    .font(.editorial(44,weight:.bold))
-                    .tracking(-1.2)
-                    .foregroundStyle(Color.ink)
+                ACPosterTitle(text:model.localized("书库"),size:46)
                 Spacer(minLength:12)
                 AddBookTicketButton(helpText:model.localized("放一本书")) {
                     model.pickBooksForLibrary()
@@ -2147,7 +2144,7 @@ private struct AddBookSlot: View {
                         if hovering {
                             ACKnockoutStamp(text:"++",accent:true,size:14)
                         } else {
-                            ACSpotIllustration(kind:.emptyLibrary,height:96)
+                            ACSpriteLoopView(kind:.pages,height:82,fps:4.5)
                                 .padding(.horizontal,8)
                         }
                         VStack(spacing:3) {
@@ -2234,7 +2231,7 @@ private struct BookShelfCaption: View {
                             .truncationMode(.tail)
                     }
                     if pct > 0 {
-                        ACKnockoutStamp(text:"\(pct)%",accent:true,size:8.5)
+                        ACKnockoutStamp(text:"\(pct)%",accent:false,size:8.5)
                             .fixedSize()
                     }
                 }

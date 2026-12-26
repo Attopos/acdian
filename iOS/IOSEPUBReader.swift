@@ -1612,7 +1612,7 @@ struct IOSEPUBReaderScreen: View {
     }
 
     private var accentHex: String {
-        model.accentHex(dark:scheme == .dark)
+        currentPalette.dark ? ACPalette.magentaHexDark : ACPalette.magentaHexLight
     }
 
     private var localeID: String { model.language.rawValue }
@@ -1811,7 +1811,7 @@ struct IOSEPUBReaderScreen: View {
                 ZStack {
                     PaperSurface()
                     VStack(spacing:14) {
-                        ACCollageCutout(kind:.bookplate,height:100,animateEntry:true)
+                        ACSignalArtwork(kind:.stack,height:96)
                         Text(loadError)
                             .font(.editorial(13.5))
                             .foregroundStyle(Color.ink.opacity(0.68))
@@ -2390,7 +2390,7 @@ struct IOSEPUBReaderScreen: View {
                     if highlights.isEmpty {
                         VStack(spacing:12) {
                             Spacer()
-                            ACCollageCutout(kind:.stampPad,height:88,animateEntry:true)
+                            ACSpriteLoopView(kind:.eye,height:88,fps:4.5)
                             HStack(spacing:6) {
                                 ACCropMark(size:8,opacity:0.48)
                                 Text("NO ANNOTATIONS")
@@ -2537,7 +2537,7 @@ struct IOSEPUBReaderScreen: View {
                     if searchQuery.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
                         VStack(spacing:12) {
                             Spacer()
-                            ACCollageCutout(kind:.loupe,height:82,animateEntry:true)
+                            ACSignalArtwork(kind:.portal,height:84)
                             HStack(spacing:6) {
                                 ACCropMark(size:7,opacity:0.48)
                                 Text("IN-FOLIO SEARCH")
@@ -2554,7 +2554,7 @@ struct IOSEPUBReaderScreen: View {
                     } else if searchHits.isEmpty && !isSearching {
                         VStack(spacing:12) {
                             Spacer()
-                            ACCollageCutout(kind:.loupe,height:82,animateEntry:true)
+                            ACSignalArtwork(kind:.portal,height:84)
                             HStack(spacing:6) {
                                 ACCropMark(size:7,opacity:0.48)
                                 Text("NO MATCHING PASSAGES")

@@ -18,16 +18,16 @@ extension Color {
         light:UIColor(red:ACPalette.railLight.0,green:ACPalette.railLight.1,blue:ACPalette.railLight.2,alpha:1)
     )
     static let faint = adaptive(
-        dark:UIColor(red:0.937,green:0.914,blue:0.863,alpha:0.14),
-        light:UIColor(red:0.067,green:0.063,blue:0.063,alpha:0.16)
+        dark:UIColor(red:ACPalette.inkDark.0,green:ACPalette.inkDark.1,blue:ACPalette.inkDark.2,alpha:0.14),
+        light:UIColor(red:ACPalette.inkLight.0,green:ACPalette.inkLight.1,blue:ACPalette.inkLight.2,alpha:0.16)
     )
     static let ink = adaptive(
         dark:UIColor(red:ACPalette.inkDark.0,green:ACPalette.inkDark.1,blue:ACPalette.inkDark.2,alpha:1),
         light:UIColor(red:ACPalette.inkLight.0,green:ACPalette.inkLight.1,blue:ACPalette.inkLight.2,alpha:1)
     )
     static let wash = adaptive(
-        dark:UIColor(red:0.937,green:0.914,blue:0.863,alpha:0.075),
-        light:UIColor(red:0.067,green:0.063,blue:0.063,alpha:0.065)
+        dark:UIColor(red:ACPalette.inkDark.0,green:ACPalette.inkDark.1,blue:ACPalette.inkDark.2,alpha:0.075),
+        light:UIColor(red:ACPalette.inkLight.0,green:ACPalette.inkLight.1,blue:ACPalette.inkLight.2,alpha:0.065)
     )
 }
 
@@ -81,7 +81,7 @@ struct PaperSurface: View {
             if let tile = ACPrintAssets.paperTile(dark:dark) {
                 Image(uiImage:tile)
                     .resizable(resizingMode:.tile)
-                    .opacity(dark ? 0.76 : 0.86)
+                    .opacity(dark ? 0.56 : 0.44)
             }
             if dark {
                 RadialGradient(
@@ -160,8 +160,9 @@ struct ReaderEmptyState: View {
                     ACCropMark(size:8,opacity:0.52)
                 }
                 Text(message)
-                    .font(.editorial(14,weight:.medium))
-                    .foregroundStyle(Color.ink.opacity(0.72))
+                    .font(.poster(16,weight:.heavy))
+                    .tracking(-0.4)
+                    .foregroundStyle(Color.ink.opacity(0.78))
                     .multilineTextAlignment(.center)
             }
             .padding(32)

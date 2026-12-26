@@ -1,6 +1,7 @@
-:root { --editorial-font:-apple-system,"SF Pro Text","PingFang SC","Hiragino Sans GB",sans-serif; font-synthesis-weight:none; }
+:root { --poster-font:-apple-system,BlinkMacSystemFont,"Helvetica Neue","PingFang SC",sans-serif; --editorial-font:-apple-system,"SF Pro Text","PingFang SC","Hiragino Sans GB",sans-serif; font-synthesis-weight:none; }
 html,body { width:100%; max-width:100%; overflow-x:hidden!important; -webkit-text-size-adjust:100%; touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
-.cm-page-title, .cm-heading, .cm-heading-1, .cm-heading-2, .cm-heading-3, .cm-comment-h, .callout-title, h1, h2, h3, h4, h5, h6 { font-weight:600!important; }
+.cm-heading:not(.cm-heading-1), .cm-heading-2, .cm-heading-3, .cm-comment-h, .callout-title, h2, h3, h4, h5, h6 { font-weight:600!important; }
+.cm-page-title, .cm-heading-1, h1 { font-weight:800!important; }
 .cm-editor, .cm-editor .cm-scroller { width:100%!important; max-width:100%!important; overflow-x:hidden!important; }
 .cm-editor .cm-content { width:100%!important; max-width:100%!important; box-sizing:border-box!important; overflow-wrap:break-word; word-wrap:break-word; }
 .cm-editor .cm-line:not(.cm-code-line,.cm-table-row) { max-width:100%!important; overflow-wrap:break-word; word-wrap:break-word; }
@@ -23,7 +24,7 @@ html,body { width:100%; max-width:100%; overflow-x:hidden!important; -webkit-tex
 }
 @media (max-width:640px) {
   .cm-editor, .cm-editor .cm-scroller { line-height:1.72; }
-  .cm-editor .cm-page-title { --page-side:22px; padding-top:12px; font-size:1.65em; max-width:100%!important; box-sizing:border-box!important; }
+  .cm-editor .cm-page-title { --page-side:22px; padding-top:12px; font-size:1.65em; line-height:1.08; max-width:100%!important; box-sizing:border-box!important; }
   .cm-editor .cm-content { padding:8px 22px 96px!important; }
   .cm-editor .cm-date-stamp { right:16px; top:10px; width:62px; height:62px; }
   .cm-editor .cm-page-title.has-stamp { padding-right:92px; min-height:76px; }

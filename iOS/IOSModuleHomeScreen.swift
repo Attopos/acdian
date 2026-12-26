@@ -249,10 +249,11 @@ struct IOSLauncherView: View {
 
     private func launcherMasthead(count: Int, isCompact: Bool) -> some View {
         VStack(alignment:.leading,spacing:isCompact ? 9 : 12) {
-            Text(model.localized("模块"))
-                .font(.editorial(34,weight:.bold))
-                .tracking(-0.9)
-                .foregroundStyle(Color.ink)
+            HStack(alignment:.center,spacing:12) {
+                ACPosterTitle(text:"ACdian",size:38)
+                Spacer(minLength:8)
+                ACSpriteLoopView(kind:.leap,height:58,fps:5.5)
+            }
             ACDoubleRule()
         }
     }
@@ -895,6 +896,7 @@ struct IOSModuleHomeView: View {
         let activeSub = activeTop.flatMap { top in
             selectedSub.flatMap { sub in groups.first { $0.name == top }?.children.contains { $0.name == sub } == true ? sub : nil }
         }
+        let activeFilter = "\(activeTop ?? "")|\(activeSub ?? "")"
         let visible = sorted.filter { page in
             guard let activeTop else { return true }
             let parts = pageParts(page,prefix:prefix)
@@ -919,10 +921,7 @@ struct IOSModuleHomeView: View {
                 ScrollView {
                     VStack(alignment:.leading,spacing:22) {
                         VStack(alignment:.leading,spacing:11) {
-                            Text(activeSub ?? activeTop ?? module.name)
-                                .font(.editorial(36,weight:.bold))
-                                .foregroundStyle(Color.ink)
-                                .tracking(-0.8)
+                            ACPosterTitle(text:activeSub ?? activeTop ?? module.name,size:36)
                             ACDoubleRule()
                             if activeTop == nil, let resume = model.lastReadPage(in:module) {
                                 let ticketW = min(colWidth,320)
@@ -1426,7 +1425,7 @@ struct IOSBacklinksDrawer: View {
                 if result.linked.isEmpty && result.unlinked.isEmpty {
                     VStack(spacing:12) {
                         Spacer()
-                        ACCollageCutout(kind:.handsLink,height:82,animateEntry:true)
+                        ACSignalArtwork(kind:.hands,height:88)
                         HStack(spacing:6) {
                             ACCropMark(size:7,opacity:0.48)
                             Text("NO BACKLINKS")

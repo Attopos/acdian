@@ -811,12 +811,12 @@ enum EPUBThemeMode: String, CaseIterable, Codable, Identifiable {
             return ("#EFE3CE","#362F29","#1F1B17","#8A7B68","rgba(54,47,41,0.12)",false)
         case .auto:
             return systemDark
-                ? ("#0E0E0F","#EFE9DC","#EFE9DC","#989389","rgba(239,233,220,0.12)",true)
-                : ("#EFE9DC","#111010","#111010","#70695F","rgba(17,16,16,0.11)",false)
+                ? (ACPalette.canvasHexDark,"#EFE9DC","#EFE9DC","#989389","rgba(239,233,220,0.12)",true)
+                : (ACPalette.canvasHexLight,"#111010","#111010","#70695F","rgba(17,16,16,0.11)",false)
         case .white:
             return ("#FFFFFF","#111010","#111010","#6E6D6A","rgba(0,0,0,0.09)",false)
         case .night:
-            return ("#0E0E0F","#E2DDD2","#EFE9DC","#86827A","rgba(239,233,220,0.10)",true)
+            return (ACPalette.canvasHexDark,"#E2DDD2","#EFE9DC","#86827A","rgba(239,233,220,0.10)",true)
         }
     }
 }
@@ -1762,7 +1762,7 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
     var bookRoot: URL?
     var prefs = EPUBPreferences()
     var systemDark = false
-    var accentHex = "#d93b86"
+    var accentHex = ACPalette.magentaHexLight
     var bookTitle = ""
     var uiLabels: [String:String] = [:]
     var initialFraction: Double = 0
@@ -2298,11 +2298,9 @@ struct BookOpeningShimmer: View {
             PaperSurface()
                 .opacity(palette == nil ? 1 : (isDark ? 0.34 : 0.42))
             VStack(spacing:16) {
-                ACCollageCutout(kind:.bookplate,height:120,shadow:true,animateEntry:true)
+                ACSpriteLoopView(kind:.pages,height:124,fps:5.5,onDarkSurface:isDark)
                 if !bookTitle.isEmpty {
-                    Text(bookTitle)
-                        .font(.editorial(21,weight:.bold))
-                        .foregroundStyle(inkColor)
+                    ACPosterTitle(text:bookTitle,size:22,color:inkColor,onDarkSurface:isDark)
                         .multilineTextAlignment(.center)
                         .lineLimit(3)
                         .padding(.horizontal,8)
@@ -3362,8 +3360,7 @@ struct EPUBPane: View {
     private static let inkOnPink = ACPalette.onAccent
 
     private var accentHex: String {
-        let ns = NSColor(model.accentColor).usingColorSpace(.sRGB) ?? NSColor(red:0.85,green:0.23,blue:0.53,alpha:1)
-        return String(format:"#%02x%02x%02x",Int(ns.redComponent * 255),Int(ns.greenComponent * 255),Int(ns.blueComponent * 255))
+        currentPalette.dark ? ACPalette.magentaHexDark : ACPalette.magentaHexLight
     }
 
     private var readerBackground: Color {
@@ -3549,7 +3546,7 @@ struct EPUBPane: View {
                 .animation(ACPaperMotion.flapUnfold,value:activePanel)
             } else if let loadError {
                 VStack(spacing:16) {
-                    ACCollageCutout(kind:.bookplate,height:104,animateEntry:true)
+                    ACSignalArtwork(kind:.stack,height:104)
                     ACKnockoutStamp(text:"LOAD ERROR",accent:true,size:10.5)
                     Text(loadError)
                         .font(ACFont.tech(11.5))
@@ -3809,7 +3806,7 @@ struct EPUBPane: View {
                 Rectangle().fill(Color.ink.opacity(0.28)).frame(height:1)
                 if searchHits.isEmpty && !isSearching {
                     VStack(spacing:10) {
-                        ACCollageCutout(kind:.loupe,height:76,animateEntry:true)
+                        ACSignalArtwork(kind:.portal,height:84)
                         Text(model.localized("未找到匹配内容"))
                             .font(ACFont.tech(11,weight:.medium))
                             .tracking(0.6)
@@ -4574,7 +4571,7 @@ struct EPUBPane: View {
 
             if highlights.isEmpty {
                 VStack(spacing:14) {
-                    ACCollageCutout(kind:.stampPad,height:92,animateEntry:true)
+                    ACSpriteLoopView(kind:.eye,height:92,fps:4.5)
                     ACKnockoutStamp(text:"NO ANNOTATIONS YET",accent:false,size:9.5)
                     Text(model.localized("暂无高亮"))
                         .font(.editorial(12.5,weight:.regular))
