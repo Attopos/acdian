@@ -177,15 +177,6 @@ private struct BacklinkCard: View {
                     .layoutPriority(1)
                     .help(model.localized("转为双向链接"))
                     .accessibilityLabel(model.localized("链接"))
-                } else if hovering {
-                    Text("↗")
-                        .font(ACFont.tech(10,weight:.bold))
-                        .foregroundStyle(ACPalette.onAccent)
-                        .padding(.horizontal,4.5)
-                        .padding(.vertical,1)
-                        .background(ACPalette.accentFill)
-                        .fixedSize()
-                        .layoutPriority(1)
                 }
             }
             if !folder.isEmpty {

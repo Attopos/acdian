@@ -151,34 +151,33 @@ struct IOSLauncherView: View {
                         } else {
                             launcherMasthead(count:shown.count,isCompact:false)
 
+                            if let target = resumeTarget {
+                                compactResumeStrip(target)
+                                    .frame(maxWidth:400,alignment:.leading)
+                                    .padding(.trailing,3)
+                                    .padding(.bottom,3)
+                            }
+
                             LazyVGrid(columns:columns,alignment:.leading,spacing:14) {
                                 ForEach(shown) { module in
                                     regularModuleCard(module:module)
                                 }
 
                                 Button { sheet = .module(nil) } label: {
-                                    HStack(spacing:0) {
-                                        ACHandIcon(kind:.plus,size:17)
-                                            .frame(width:52)
-                                            .frame(maxHeight:.infinity)
-                                        ACPerforation(axis:.vertical,color:Color.ink,opacity:0.26)
-                                            .padding(.vertical,8)
-                                        Text(model.localized("新建模块"))
-                                            .font(.editorial(16,weight:.semibold))
-                                            .foregroundStyle(Color.ink.opacity(0.66))
-                                            .padding(.horizontal,14)
-                                        Spacer(minLength:0)
-                                    }
-                                    .frame(height:78)
-                                    .frame(maxWidth:.infinity,alignment:.leading)
-                                    .background(Color.canvas.opacity(0.55))
-                                    .overlay(
-                                        Rectangle()
-                                            .strokeBorder(Color.ink.opacity(0.32),style:StrokeStyle(lineWidth:1.2,dash:[4,4]))
-                                    )
-                                    .contentShape(Rectangle())
+                                    Image(systemName:"plus")
+                                        .font(.system(size:20,weight:.medium))
+                                        .foregroundStyle(Color.ink.opacity(0.45))
+                                        .frame(height:78)
+                                        .frame(maxWidth:.infinity)
+                                        .background(Color.clear)
+                                        .overlay(
+                                            Rectangle()
+                                                .strokeBorder(Color.ink.opacity(0.30),style:StrokeStyle(lineWidth:1.2,dash:[4,4]))
+                                        )
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(ACStampPressStyle(depth:1.5))
+                                .accessibilityLabel(model.localized("新建模块"))
                                 .accessibilityIdentifier("newModule")
                             }
 
@@ -208,8 +207,8 @@ struct IOSLauncherView: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .animation(.spring(response:0.32,dampingFraction:0.88),value:isSearching)
-        .task(id:"\(sizeClass == .compact)|\(model.bookLibraryRevision)|\(model.indexGeneration)|\(model.selected?.id ?? "")") {
-            guard sizeClass == .compact, model.selected == nil else { return }
+        .task(id:"\(model.bookLibraryRevision)|\(model.indexGeneration)|\(model.selected?.id ?? "")") {
+            guard model.selected == nil else { return }
             await refreshResumeTarget()
         }
         .task(id:"\(isSearching)|\(model.query)|\(model.indexGeneration)|\(model.searchedPageCount)") {
@@ -328,11 +327,15 @@ struct IOSLauncherView: View {
             }
 
             if !knowledge.isEmpty {
-                compactModuleGroup(knowledge)
+                compactModuleGroup(knowledge,includeAddTile:utility.isEmpty)
             }
 
             if !utility.isEmpty {
-                compactModuleGroup(utility)
+                compactModuleGroup(utility,includeAddTile:true)
+            }
+
+            if knowledge.isEmpty && utility.isEmpty {
+                compactModuleGroup([],includeAddTile:true)
             }
 
             if !hidden.isEmpty {
@@ -480,7 +483,7 @@ struct IOSLauncherView: View {
         .accessibilityIdentifier("module-" + module.folder)
     }
 
-    private func compactModuleGroup(_ modules: [PageModule]) -> some View {
+    private func compactModuleGroup(_ modules: [PageModule], includeAddTile: Bool = false) -> some View {
         let gridColumns = [
             GridItem(.flexible(),spacing:10,alignment:.top),
             GridItem(.flexible(),spacing:10,alignment:.top)
@@ -519,6 +522,23 @@ struct IOSLauncherView: View {
                 .opacity(module.hidden ? 0.45 : 1)
                 .contextMenu { moduleContextMenu(module) }
                 .accessibilityIdentifier("module-" + module.folder)
+            }
+            if includeAddTile {
+                Button { sheet = .module(nil) } label: {
+                    Image(systemName:"plus")
+                        .font(.system(size:20,weight:.medium))
+                        .foregroundStyle(Color.ink.opacity(0.45))
+                        .frame(maxWidth:.infinity,minHeight:78,maxHeight:78)
+                        .background(Color.clear)
+                        .overlay(
+                            Rectangle()
+                                .strokeBorder(Color.ink.opacity(0.30),style:StrokeStyle(lineWidth:1.2,dash:[4,4]))
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(ACStampPressStyle(depth:1.5))
+                .accessibilityLabel(model.localized("新建模块"))
+                .accessibilityIdentifier("newModule")
             }
         }
     }
@@ -640,7 +660,7 @@ struct IOSLauncherView: View {
                 }
             }
             .padding(.horizontal,12)
-            .padding(.vertical,9)
+            .frame(minHeight:44)
             .background(Color.canvas)
             .overlay(
                 Rectangle()
@@ -648,10 +668,17 @@ struct IOSLauncherView: View {
             )
 
             if isSearching {
-                Button(model.localized("取消")) { closeSearch() }
-                    .font(ACFont.tech(12,weight:.bold))
-                    .foregroundStyle(Color.acPink)
-                    .buttonStyle(ACStampPressStyle(depth:1.5))
+                Button { closeSearch() } label: {
+                    Image(systemName:"xmark")
+                        .font(.system(size:13,weight:.bold))
+                        .foregroundStyle(Color.ink)
+                        .frame(width:44,height:44)
+                        .background(Color.canvas)
+                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1.2))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(ACStampPressStyle(depth:1.5))
+                .accessibilityLabel(model.localized("取消"))
             }
         }
     }
@@ -946,29 +973,32 @@ struct IOSModuleHomeView: View {
                         }
 
                         if visible.isEmpty {
-                            ACSpotIllustration(kind:.emptyPage,height:96)
-                                .frame(maxWidth:.infinity)
-                                .padding(.top,40)
+                            if !module.readOnly {
+                                ACHandEmptyPageView { model.newPageFromEditor() }
+                                    .frame(maxWidth:.infinity)
+                                    .padding(.top,28)
+                                    .accessibilityLabel(model.localized("新建页面"))
+                            } else {
+                                ACSpotIllustration(kind:.emptyPage,height:96)
+                                    .frame(maxWidth:.infinity)
+                                    .padding(.top,28)
+                            }
                         } else {
                             let sections = buildSections(visible,prefix:prefix,activeTop:activeTop,activeSub:activeSub)
                             VStack(alignment:.leading,spacing:26) {
                                 ForEach(sections) { section in
                                     VStack(alignment:.leading,spacing:4) {
                                         if let heading = section.heading {
-                                            if section.id == "__root__" {
-                                                sectionHeader(heading:heading,count:section.pages.count)
-                                            } else {
-                                                Button {
-                                                    withAnimation(ACMotion.silk) {
-                                                        if activeTop == nil { selectedTop = heading; selectedSub = nil }
-                                                        else { selectedSub = heading }
-                                                    }
-                                                } label: {
-                                                    sectionHeader(heading:heading,count:section.pages.count)
-                                                        .contentShape(Rectangle())
+                                            Button {
+                                                withAnimation(ACMotion.silk) {
+                                                    if activeTop == nil { selectedTop = heading; selectedSub = nil }
+                                                    else { selectedSub = heading }
                                                 }
-                                                .buttonStyle(.plain)
+                                            } label: {
+                                                sectionHeader(heading:heading,count:section.pages.count)
+                                                    .contentShape(Rectangle())
                                             }
+                                            .buttonStyle(.plain)
                                         }
 
                                         let twoCol = !isCompact && colWidth >= 560 && isCompactGrid(section.pages.map { AppModel.editableName($0) })
@@ -1012,26 +1042,48 @@ struct IOSModuleHomeView: View {
                 }
 
                 if showRail {
+                    let singleParent = groups.count == 1
                     ScrollView(.vertical,showsIndicators:false) {
-                        VStack(alignment:.leading,spacing:10) {
-                            railButton(title:model.localized("全部"),count:sorted.count,active:activeTop == nil,accent:accent,indent:false) {
+                        VStack(alignment:.leading,spacing:3) {
+                            IOSSubtagRailRow(label:model.localized("全部"),active:activeTop == nil,indented:false,accent:accent) {
                                 withAnimation(ACMotion.silk) { selectedTop = nil; selectedSub = nil }
                             }
                             ForEach(groups) { grp in
-                                railButton(title:grp.name,count:grp.count,active:activeTop == grp.name && activeSub == nil,accent:accent,indent:false) {
+                                let isTopActive = activeTop == grp.name && activeSub == nil
+                                let isExpanded = (activeTop == grp.name || singleParent) && !grp.children.isEmpty
+                                IOSSubtagRailRow(label:grp.name,active:isTopActive,indented:false,accent:accent) {
                                     withAnimation(ACMotion.silk) {
                                         if activeTop == grp.name && activeSub == nil { selectedTop = nil }
                                         else { selectedTop = grp.name; selectedSub = nil }
                                     }
                                 }
-                                if activeTop == grp.name {
-                                    ForEach(grp.children) { child in
-                                        railButton(title:child.name,count:child.count,active:activeSub == child.name,accent:accent,indent:true) {
-                                            withAnimation(ACMotion.silk) {
-                                                selectedSub = activeSub == child.name ? nil : child.name
+                                if isExpanded {
+                                    VStack(alignment:.leading,spacing:2) {
+                                        ForEach(grp.children) { child in
+                                            let isSubActive = activeTop == grp.name && activeSub == child.name
+                                            IOSSubtagRailRow(label:child.name,active:isSubActive,indented:true,accent:accent) {
+                                                withAnimation(ACMotion.silk) {
+                                                    if isSubActive {
+                                                        selectedTop = grp.name
+                                                        selectedSub = nil
+                                                    } else {
+                                                        selectedTop = grp.name
+                                                        selectedSub = child.name
+                                                    }
+                                                }
                                             }
                                         }
                                     }
+                                    .padding(.leading,14)
+                                    .padding(.vertical,3)
+                                    .overlay(alignment:.leading) {
+                                        Rectangle()
+                                            .fill(accent.opacity(0.26))
+                                            .frame(width:1)
+                                            .padding(.leading,4)
+                                            .padding(.vertical,6)
+                                    }
+                                    .transition(.opacity.combined(with:.move(edge:.top)))
                                 }
                             }
                         }
@@ -1087,30 +1139,6 @@ struct IOSModuleHomeView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(ACStampPressStyle(depth:1.5,haptic:nil))
-    }
-
-    private func stableSeed(_ text: String) -> UInt32 {
-        iosStableSeed(text)
-    }
-
-    private func railButton(title: String, count: Int, active: Bool, accent: Color, indent: Bool, action: @escaping () -> Void) -> some View {
-        Button(action:action) {
-            Text(title)
-                .font(.editorial(indent ? 12 : 13,weight:.medium))
-                .foregroundStyle(active ? ACPalette.onAccent : Color.ink.opacity(0.76))
-                .lineLimit(2)
-                .multilineTextAlignment(.leading)
-                .padding(.horizontal,10)
-                .padding(.vertical,5.5)
-                .background {
-                    if active {
-                        ACTornPaperBackground(fill:ACPalette.accentFill,stripStyle:.pink,seed:stableSeed(title),animatedTear:false)
-                    }
-                }
-                .padding(.leading,indent ? 12 : 0)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 
     private func modulePageRow(_ page: VaultEntry, accent: Color) -> some View {
@@ -1178,13 +1206,16 @@ struct IOSModuleHomeView: View {
                 rootPages.append(page)
             }
         }
+        if order.isEmpty || (order.count == 1 && rootPages.isEmpty) {
+            return [PageSection(id:"flat",heading:nil,pages:pages)]
+        }
         var res: [PageSection] = []
         if !rootPages.isEmpty {
-            res.append(PageSection(id:"__root__",heading:order.isEmpty ? nil : model.localized("综合"),pages:rootPages))
+            res.append(PageSection(id:"root",heading:nil,pages:rootPages))
         }
         for key in order {
             if let list = buckets[key] {
-                res.append(PageSection(id:key,heading:key,pages:list))
+                res.append(PageSection(id:"s:" + key,heading:key,pages:list))
             }
         }
         return res
@@ -1192,8 +1223,68 @@ struct IOSModuleHomeView: View {
 
     private func isCompactGrid(_ titles: [String]) -> Bool {
         guard titles.count >= 4 else { return false }
-        let maxLen = titles.map(\.count).max() ?? 0
-        return maxLen <= 22
+        let shortCount = titles.filter { $0.count <= 14 }.count
+        return Double(shortCount) / Double(titles.count) >= 0.7
+    }
+}
+
+private struct IOSSubtagRailRow: View {
+    let label: String
+    let active: Bool
+    let indented: Bool
+    let accent: Color
+    let action: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var labelParts: (primary: String, secondary: String?) {
+        guard let range = label.range(of:" · ") else { return (label, nil) }
+        let first = String(label[..<range.lowerBound]).trimmingCharacters(in:.whitespaces)
+        let second = String(label[range.upperBound...]).trimmingCharacters(in:.whitespaces)
+        guard !first.isEmpty, !second.isEmpty else { return (label, nil) }
+        return (first, second)
+    }
+
+    var body: some View {
+        let parts = labelParts
+        let dark = colorScheme == .dark
+        let activeFG = dark ? ACPalette.pureCarbon : ACPalette.rawCotton
+        Button {
+            UISelectionFeedbackGenerator().selectionChanged()
+            action()
+        } label: {
+            HStack(alignment:.center,spacing:7) {
+                Rectangle()
+                    .fill(accent)
+                    .frame(width:5,height:5)
+                    .opacity(active ? 1 : 0)
+                VStack(alignment:.leading,spacing:1.5) {
+                    Text(parts.primary)
+                        .font(.editorial(indented ? 12.5 : 13.5,weight:active ? .bold : .regular))
+                        .foregroundStyle(active ? activeFG : Color.ink.opacity(indented ? 0.68 : 0.78))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    if let secondary = parts.secondary {
+                        Text(secondary)
+                            .font(.editorial(indented ? 10.5 : 11.5,weight:.regular))
+                            .foregroundStyle(active ? activeFG.opacity(0.72) : Color.ink.opacity(0.48))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength:4)
+            }
+            .padding(.horizontal,10)
+            .padding(.vertical,indented ? 5.5 : 6.5)
+            .background {
+                if active {
+                    ACTornPaperBackground(fill:Color.ink,stripStyle:dark ? .light : .dark,seed:iosStableSeed(label),animatedTear:false)
+                }
+            }
+            .animation(ACMotion.gentle,value:active)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -1318,11 +1409,12 @@ struct IOSBacklinksDrawer: View {
     @ObservedObject var model: AppModel
     let path: String
     let close: () -> Void
-    @State private var showUnlinked = false
+    @State private var showUnlinked = true
 
     var body: some View {
         let result = model.backlinks(for:path)
-        let accent = model.accentColor
+        let linkedTitle = model.localized("已链接")
+        let unlinkedTitle = model.localized("未链接")
         ZStack {
             PaperSurface()
             VStack(spacing:0) {
@@ -1342,17 +1434,19 @@ struct IOSBacklinksDrawer: View {
                                 VStack(alignment:.leading,spacing:10) {
                                     VStack(alignment:.leading,spacing:6) {
                                         HStack(spacing:6) {
-                                            ACCropMark(size:7,opacity:0.55)
-                                            Text(model.localized("已链接提及").uppercased())
-                                                .font(ACFont.tech(10,weight:.bold))
-                                                .tracking(1.0)
+                                            Image(systemName:"link")
+                                                .font(.system(size:10,weight:.bold))
+                                                .foregroundStyle(Color.acPink)
+                                            Text(linkedTitle)
+                                                .font(ACFont.tech(10.5,weight:.bold))
+                                                .tracking(0.8)
                                                 .foregroundStyle(Color.ink.opacity(0.76))
                                             Spacer()
                                         }
-                                        Rectangle().fill(Color.ink.opacity(0.55)).frame(height:1)
+                                        Rectangle().fill(Color.ink.opacity(0.45)).frame(height:1)
                                     }
                                     ForEach(result.linked) { item in
-                                        backlinkCard(item:item,accent:accent,linkAction:nil)
+                                        IOSBacklinkCard(model:model,item:item,linkAction:nil)
                                     }
                                 }
                             }
@@ -1368,17 +1462,19 @@ struct IOSBacklinksDrawer: View {
                                     } label: {
                                         VStack(alignment:.leading,spacing:6) {
                                             HStack(spacing:6) {
-                                                ACCropMark(size:7,opacity:0.55)
                                                 Image(systemName:showUnlinked ? "chevron.down" : "chevron.right")
-                                                    .font(.system(size:9.5,weight:.bold))
-                                                    .foregroundStyle(Color.acPink)
-                                                Text(model.localized("未链接提及").uppercased())
-                                                    .font(ACFont.tech(10,weight:.bold))
-                                                    .tracking(1.0)
+                                                    .font(.system(size:9,weight:.bold))
+                                                    .foregroundStyle(Color.ink.opacity(0.55))
+                                                Image(systemName:"link.badge.plus")
+                                                    .font(.system(size:10,weight:.bold))
+                                                    .foregroundStyle(Color.ink.opacity(0.65))
+                                                Text(unlinkedTitle)
+                                                    .font(ACFont.tech(10.5,weight:.bold))
+                                                    .tracking(0.8)
                                                     .foregroundStyle(Color.ink.opacity(0.76))
                                                 Spacer()
                                             }
-                                            Rectangle().fill(Color.ink.opacity(0.40)).frame(height:1)
+                                            Rectangle().fill(Color.ink.opacity(0.38)).frame(height:1)
                                         }
                                         .contentShape(Rectangle())
                                     }
@@ -1386,7 +1482,7 @@ struct IOSBacklinksDrawer: View {
 
                                     if showUnlinked {
                                         ForEach(result.unlinked) { item in
-                                            backlinkCard(item:item,accent:accent) {
+                                            IOSBacklinkCard(model:model,item:item) {
                                                 model.linkUnlinkedMention(item,to:path)
                                             }
                                         }
@@ -1400,12 +1496,19 @@ struct IOSBacklinksDrawer: View {
             }
         }
     }
+}
 
-    private func backlinkCard(item: AppModel.BacklinkItem, accent: Color, linkAction: (() -> Void)?) -> some View {
+private struct IOSBacklinkCard: View {
+    @ObservedObject var model: AppModel
+    let item: AppModel.BacklinkItem
+    let linkAction: (() -> Void)?
+    @State private var justLinked = false
+
+    var body: some View {
         VStack(alignment:.leading,spacing:6) {
             HStack(spacing:6) {
                 Button {
-                    model.openHit(item.entry,text:item.matchText)
+                    model.openHit(item.entry,text:item.jumpText,offset:item.rangeLocation)
                 } label: {
                     HStack(spacing:7) {
                         Rectangle()
@@ -1416,38 +1519,47 @@ struct IOSBacklinksDrawer: View {
                             .foregroundStyle(Color.ink)
                             .lineLimit(1)
                     }
+                    .frame(maxWidth:.infinity,alignment:.leading)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
 
-                Spacer(minLength:4)
-
                 if let linkAction {
-                    Button(action:linkAction) {
-                        Text(model.localized("链接"))
-                            .font(ACFont.tech(10,weight:.bold))
-                            .tracking(0.6)
-                            .foregroundStyle(ACPalette.onAccent)
-                            .padding(.horizontal,9)
-                            .padding(.vertical,4)
-                            .background {
-                                ZStack {
-                                    ACPalette.accentFill
-                                    ACWornInkOverlay(seed:0x42A1B97F,opacity:0.10)
-                                }
+                    Button {
+                        guard !justLinked else { return }
+                        UIImpactFeedbackGenerator(style:.light).impactOccurred()
+                        withAnimation(ACPaperMotion.stampPress) { justLinked = true }
+                        DispatchQueue.main.asyncAfter(deadline:.now() + 0.34) {
+                            linkAction()
+                        }
+                        DispatchQueue.main.asyncAfter(deadline:.now() + 0.65) {
+                            justLinked = false
+                        }
+                    } label: {
+                        Group {
+                            if justLinked {
+                                ACBrushCheckView(size:14,animated:true)
+                            } else {
+                                Image(systemName:"link")
+                                    .font(.system(size:12,weight:.bold))
+                                    .foregroundStyle(ACPalette.onAccent)
                             }
-                            .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1))
-                            .background {
-                                Rectangle()
-                                    .fill(Color.ink)
-                                    .offset(x:2,y:2)
-                            }
+                        }
+                        .frame(width:30,height:28)
+                        .background(justLinked ? Color.canvas : ACPalette.accentFill)
+                        .overlay(Rectangle().strokeBorder(justLinked ? Color.acPink : Color.clear,lineWidth:1.2))
+                        .frame(width:44,height:44)
+                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                    .buttonStyle(ACStampPressStyle(depth:1.5,haptic:nil))
+                    .fixedSize()
+                    .layoutPriority(1)
+                    .accessibilityLabel(model.localized("转为双向链接"))
                 }
             }
             if !item.snippet.isEmpty {
                 Button {
-                    model.openHit(item.entry,text:item.matchText)
+                    model.openHit(item.entry,text:item.jumpText,offset:item.rangeLocation)
                 } label: {
                     Text(item.snippet)
                         .font(.editorial(12))
@@ -1460,7 +1572,10 @@ struct IOSBacklinksDrawer: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(11)
+        .padding(.leading,11)
+        .padding(.trailing,linkAction != nil ? 4 : 11)
+        .padding(.top,linkAction != nil ? 4 : 11)
+        .padding(.bottom,(linkAction != nil && item.snippet.isEmpty) ? 4 : 11)
         .background(Color.canvas)
         .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.30),lineWidth:1.1))
     }

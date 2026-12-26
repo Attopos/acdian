@@ -281,7 +281,7 @@ struct EditorWorkspace: View {
                 NavigationSplitView(columnVisibility:$columns,preferredCompactColumn:$compactColumn) {
                     SidebarList(model:model,sheet:$sheet,searching:$searching,compactColumn:$compactColumn)
                         .navigationSplitViewColumnWidth(min:210,ideal:236,max:268)
-                } detail: { DetailPane(model:model,sheet:$sheet,showingPhotos:$showingPhotos,showingFiles:$showingFiles,showingOutline:$showingOutline,pdfFindSignal:$pdfFindSignal) }
+                } detail: { DetailPane(model:model,sheet:$sheet,searching:$searching,showingPhotos:$showingPhotos,showingFiles:$showingFiles,showingOutline:$showingOutline,pdfFindSignal:$pdfFindSignal) }
                 .onChange(of:model.selected?.id) { _,id in
                     if id != nil { compactColumn = .detail }
                 }
@@ -386,6 +386,15 @@ struct EditorWorkspace: View {
             VoiceCaptureOverlay(model:model,services:services,compactColumn:$compactColumn)
                 .ignoresSafeArea(.keyboard,edges:.bottom)
         }
+        .overlay {
+            if model.activeOverlay == .ai {
+                AISummaryOverlay()
+                    .environmentObject(model)
+                    .transition(.opacity)
+                    .zIndex(90)
+            }
+        }
+        .animation(.easeOut(duration:0.22),value:model.activeOverlay == .ai)
     }
     private func dismissActiveAlert() {
         if let ask = services.confirmation {
@@ -400,6 +409,7 @@ struct EditorWorkspace: View {
             Button(model.localized("新建页面")) { model.newPageFromEditor() }.keyboardShortcut("n")
             Button(model.localized("保存页面")) { model.saveFromEditor() }.keyboardShortcut("s")
             Button(model.localized("关闭标签页")) { model.closeCurrentTab() }.keyboardShortcut("w")
+            Button(model.localized("跳转到页面…")) { columns = .all; searching = true }.keyboardShortcut("o")
             Button(model.localized("在页面中查找")) {
                 if activeWorkspaceFile != nil { model.findInPage(replace:false) }
                 else if !model.showingTrash, model.selected?.ext == "md" { EditorHost.shared.presentFind(replace:false) }
@@ -409,7 +419,9 @@ struct EditorWorkspace: View {
             Button(model.localized("搜索全部页面")) { columns = .all; searching = true }.keyboardShortcut("f",modifiers:[.command,.shift])
             Button(model.localized("插入附件…")) { model.importAttachment() }.keyboardShortcut("i",modifiers:[.command,.shift])
             Button(model.localized("显示或隐藏目录")) {
-                if !model.showingTrash, model.selected?.ext == "md" { showingOutline.toggle() }
+                if !model.showingTrash, model.selected?.ext == "md" {
+                    withAnimation(ACPaperMotion.sheetPull) { showingOutline.toggle() }
+                }
             }.keyboardShortcut("l",modifiers:[.command,.shift])
             Button(model.localized("刷新页面")) { model.refresh() }.keyboardShortcut("r")
             Button(model.localized("所有页面")) { model.goHome() }.keyboardShortcut("a",modifiers:[.command,.shift])
@@ -847,97 +859,61 @@ private struct SidebarFooterModifier: ViewModifier {
     func body(content: Content) -> some View {
         if enabled {
             content.safeAreaInset(edge:.bottom,spacing:0) {
-                VStack(alignment:.leading,spacing:0) {
+                VStack(spacing:0) {
                     ACDoubleRule()
                         .padding(.horizontal,14)
-                        .padding(.bottom,8)
 
-                    HStack(spacing:8) {
-                        Button { sheet = .blindBox } label: {
-                            HStack(spacing:5) {
-                                ACHandIcon(kind:.blindBox,size:15)
-                                Text(model.localized("旧笔记盲盒"))
-                                    .font(ACFont.tech(10,weight:.bold))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.75)
-                            }
-                            .foregroundStyle(Color.ink)
-                            .frame(maxWidth:.infinity)
-                            .padding(.horizontal,6)
-                            .padding(.vertical,7)
-                            .background(Color.canvas)
-                            .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1.1))
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
-                        .accessibilityIdentifier("blindBox")
-
+                    HStack(spacing:0) {
                         if model.booksModule != nil {
                             Button {
                                 model.openBookLibrary()
                                 compactColumn = .detail
                             } label: {
-                                HStack(spacing:6) {
-                                    ACHandIcon(kind:.library,size:15,active:model.isShowingBookLibrary)
-                                    Text(model.localized("书库"))
-                                        .font(ACFont.tech(10.5,weight:.bold))
-                                        .lineLimit(1)
-                                }
-                                .foregroundStyle(model.isShowingBookLibrary ? Color.acPink : Color.ink)
-                                .frame(maxWidth:.infinity)
-                                .padding(.vertical,7)
-                                .background(Color.canvas)
-                                .overlay(Rectangle().strokeBorder(model.isShowingBookLibrary ? Color.acPink : Color.ink.opacity(0.32),lineWidth:1.1))
-                                .contentShape(Rectangle())
+                                ACHandIcon(kind:.library,size:17,active:model.isShowingBookLibrary)
+                                    .frame(width:44,height:44)
+                                    .contentShape(Rectangle())
                             }
-                            .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                            .buttonStyle(ACStampPressStyle(depth:1.2,haptic:.light))
+                            .accessibilityLabel(model.localized("书库"))
+                            .accessibilityIdentifier("bookLibrary")
+                            .frame(maxWidth:.infinity)
                         }
-                    }
-                    .padding(.horizontal,14)
-                    .padding(.bottom,6)
 
-                    Rectangle()
-                        .fill(Color.ink.opacity(0.16))
-                        .frame(height:0.8)
-                        .padding(.horizontal,14)
+                        Button { sheet = .blindBox } label: {
+                            ACHandIcon(kind:.blindBox,size:17)
+                                .frame(width:44,height:44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(ACStampPressStyle(depth:1.2,haptic:.light))
+                        .accessibilityLabel(model.localized("旧笔记盲盒"))
+                        .accessibilityIdentifier("blindBox")
+                        .frame(maxWidth:.infinity)
 
-                    Button { model.showTrash(); compactColumn = .detail } label: {
-                        HStack(spacing:9) {
+                        Button { model.showTrash(); compactColumn = .detail } label: {
                             Image(systemName:"trash")
-                                .font(.system(size:13,weight:.medium))
-                                .foregroundStyle(model.showingTrash ? Color.acPink : Color.ink.opacity(0.75))
-                                .frame(width:17,alignment:.center)
-                            Text(model.localized("垃圾桶"))
-                                .font(.editorial(13.5,weight:model.showingTrash ? .bold : .medium))
-                                .foregroundStyle(model.showingTrash ? Color.acPink : Color.ink)
-                            Spacer()
+                                .font(.system(size:15,weight:.medium))
+                                .foregroundStyle(model.showingTrash ? Color.acPink : Color.ink.opacity(0.78))
+                                .frame(width:44,height:44)
+                                .contentShape(Rectangle())
                         }
-                        .frame(maxWidth:.infinity,alignment:.leading)
-                        .padding(.horizontal,16)
-                        .padding(.vertical,9)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
-                    .accessibilityIdentifier("Trash")
+                        .buttonStyle(ACStampPressStyle(depth:1.2,haptic:.light))
+                        .accessibilityLabel(model.localized("垃圾桶"))
+                        .accessibilityIdentifier("Trash")
+                        .frame(maxWidth:.infinity)
 
-                    Button { sheet = .settings } label: {
-                        HStack(spacing:9) {
-                            ACHandIcon(kind:.settings,size:16)
-                            Text(model.localized("设置"))
-                                .font(.editorial(13.5,weight:.medium))
-                                .foregroundStyle(Color.ink)
-                            Spacer()
+                        Button { sheet = .settings } label: {
+                            ACHandIcon(kind:.settings,size:17)
+                                .frame(width:44,height:44)
+                                .contentShape(Rectangle())
                         }
-                        .frame(maxWidth:.infinity,alignment:.leading)
-                        .padding(.horizontal,16)
-                        .padding(.vertical,9)
-                        .contentShape(Rectangle())
+                        .buttonStyle(ACStampPressStyle(depth:1.2,haptic:.light))
+                        .accessibilityLabel(model.localized("设置"))
+                        .accessibilityIdentifier("Settings")
+                        .frame(maxWidth:.infinity)
                     }
-                    .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
-                    .accessibilityIdentifier("Settings")
+                    .padding(.horizontal,10)
+                    .padding(.vertical,4)
                 }
-                .padding(.top,4)
-                .padding(.bottom,8)
                 .background(PaperSurface())
             }
         } else {
@@ -1025,28 +1001,45 @@ private struct IOSCompactWorkspace: View {
             IOSLauncherView(model:model,sheet:$sheet,searching:$searching)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement:.topBarLeading) {
+                    ToolbarItemGroup(placement:.topBarLeading) {
+                        if model.booksModule != nil {
+                            Button { model.openBookLibrary() } label: {
+                                ACHandIcon(kind:.library,size:19)
+                                    .frame(width:44,height:44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                            .accessibilityLabel(model.localized("书库"))
+                            .accessibilityIdentifier("bookLibrary")
+                        }
                         Button { sheet = .blindBox } label: {
                             ACHandIcon(kind:.blindBox,size:19)
-                                .frame(width:30,height:30)
+                                .frame(width:44,height:44)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                        .accessibilityLabel(model.localized("旧笔记盲盒"))
                         .accessibilityIdentifier("blindBox")
                     }
-                    ToolbarItem(placement:.topBarTrailing) {
-                        Menu {
-                            Button { model.newPageFromEditor() } label: { Label(model.localized("新建页面"),systemImage:"square.and.pencil") }
-                            Divider()
-                            Button { sheet = .settings } label: { Label(model.localized("设置"),systemImage:"gearshape") }
-                            Button { model.showTrash() } label: { Label(model.localized("垃圾桶"),systemImage:"trash") }
-                        } label: {
-                            ACHandIcon(kind:.settings,size:18)
-                                .frame(width:30,height:30)
-                                .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.45),lineWidth:1.2))
+                    ToolbarItemGroup(placement:.topBarTrailing) {
+                        Button { model.showTrash() } label: {
+                            Image(systemName:"trash")
+                                .font(.system(size:16,weight:.medium))
+                                .foregroundStyle(Color.ink)
+                                .frame(width:44,height:44)
                                 .contentShape(Rectangle())
                         }
-                        .accessibilityIdentifier("homeMenu")
+                        .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                        .accessibilityLabel(model.localized("垃圾桶"))
+                        .accessibilityIdentifier("Trash")
+                        Button { sheet = .settings } label: {
+                            ACHandIcon(kind:.settings,size:19)
+                                .frame(width:44,height:44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                        .accessibilityLabel(model.localized("设置"))
+                        .accessibilityIdentifier("Settings")
                     }
                 }
                 .navigationDestination(for:CompactRoute.self) { route in
@@ -1058,6 +1051,7 @@ private struct IOSCompactWorkspace: View {
                         DetailBody(
                             model:model,
                             sheet:$sheet,
+                            searching:$searching,
                             showingPhotos:$showingPhotos,
                             showingFiles:$showingFiles,
                             showingOutline:$showingOutline,
@@ -1067,7 +1061,7 @@ private struct IOSCompactWorkspace: View {
                         .background(isEPUB ? epubDestinationBackground(scheme:colorScheme) : Color.canvas)
                     case .trash:
                         TrashList(model:model)
-                            .navigationTitle(model.localized("垃圾桶"))
+                            .navigationTitle("")
                             .navigationBarTitleDisplayMode(.inline)
                     }
                 }
@@ -1151,8 +1145,16 @@ private struct IOSCompactWorkspace: View {
                 }
             }
             .toolbar {
-                if module.kind == .pages && !module.readOnly {
-                    ToolbarItem(placement:.topBarTrailing) {
+                ToolbarItemGroup(placement:.topBarTrailing) {
+                    if model.aiKeyConfigured, module.kind == .pages {
+                        Button { model.summarizeActiveModule() } label: {
+                            Image(systemName:"sparkles")
+                                .foregroundStyle(model.activeOverlay == .ai ? Color.acPink : Color.primary)
+                        }
+                        .accessibilityLabel(model.localized("AI 总结当前模块"))
+                        .accessibilityIdentifier("aiSummarizeModule")
+                    }
+                    if module.kind == .pages && !module.readOnly {
                         Button { model.newPageFromEditor() } label: { Image(systemName:"square.and.pencil") }
                             .accessibilityIdentifier("newPage")
                     }
@@ -1167,6 +1169,7 @@ private struct IOSCompactWorkspace: View {
 struct DetailPane: View {
     @ObservedObject var model: AppModel
     @Binding var sheet: EditorSheet?
+    @Binding var searching: Bool
     @Binding var showingPhotos: Bool
     @Binding var showingFiles: Bool
     @Binding var showingOutline: Bool
@@ -1176,6 +1179,7 @@ struct DetailPane: View {
             DetailBody(
                 model:model,
                 sheet:$sheet,
+                searching:$searching,
                 showingPhotos:$showingPhotos,
                 showingFiles:$showingFiles,
                 showingOutline:$showingOutline,
@@ -1307,6 +1311,7 @@ private struct ImageMenuOverlay: View {
 struct DetailBody: View {
     @ObservedObject var model: AppModel
     @Binding var sheet: EditorSheet?
+    @Binding var searching: Bool
     @Binding var showingPhotos: Bool
     @Binding var showingFiles: Bool
     @Binding var showingOutline: Bool
@@ -1400,12 +1405,12 @@ struct DetailBody: View {
                                         model.refresh()
                                         refDrawerKey = "JD"
                                         if sizeClass == .compact { model.showBacklinks = false }
-                                        withAnimation(.easeOut(duration:0.18)) { showRefDrawer = true }
+                                        withAnimation(ACPaperMotion.sheetPull) { showRefDrawer = true }
                                     }
                                 } else {
                                     if !refs.contains(where: { $0.key == refDrawerKey }), let first = refs.first { refDrawerKey = first.key }
                                     if sizeClass == .compact && !showRefDrawer { model.showBacklinks = false }
-                                    withAnimation(.easeOut(duration:0.18)) { showRefDrawer.toggle() }
+                                    withAnimation(ACPaperMotion.sheetPull) { showRefDrawer.toggle() }
                                 }
                             } label: {
                                 Image(systemName:"doc.text.magnifyingglass")
@@ -1416,7 +1421,7 @@ struct DetailBody: View {
                         let blCount = model.linkedBacklinkCount(for:selected.relativePath)
                         Button {
                             if sizeClass == .compact && !model.showBacklinks { showRefDrawer = false }
-                            withAnimation(.easeOut(duration:0.18)) { model.showBacklinks.toggle() }
+                            withAnimation(ACPaperMotion.sheetPull) { model.showBacklinks.toggle() }
                         } label: {
                             HStack(spacing:3) {
                                 Image(systemName:"arrow.turn.up.left")
@@ -1427,10 +1432,30 @@ struct DetailBody: View {
                             .foregroundStyle(model.showBacklinks ? Color.acPink : Color.primary)
                         }
                         .accessibilityIdentifier("backlinks")
+                        if model.aiKeyConfigured {
+                            Button {
+                                EditorHost.shared.dismissKeyboard()
+                                model.summarizeCurrentPage()
+                            } label: {
+                                Image(systemName:"sparkles")
+                                    .foregroundStyle(model.activeOverlay == .ai ? Color.acPink : Color.primary)
+                            }
+                            .accessibilityLabel(model.localized("AI 总结当前页"))
+                            .accessibilityIdentifier("aiSummarizePage")
+                        }
                         Button { EditorHost.shared.presentFind(replace:false) } label: { Image(systemName:"magnifyingglass") }
                             .accessibilityIdentifier("findInPage")
-                        Button { showingOutline.toggle() } label: { Image(systemName:"list.bullet.indent") }.accessibilityIdentifier("outline")
-                            .popover(isPresented:$showingOutline) { OutlineList(model:model) { showingOutline = false } }
+                        Button {
+                            withAnimation(ACPaperMotion.sheetPull) { showingOutline.toggle() }
+                        } label: {
+                            Image(systemName:"list.bullet.indent")
+                                .foregroundStyle(showingOutline ? Color.acPink : Color.primary)
+                        }
+                        .accessibilityIdentifier("outline")
+                        .popover(isPresented:Binding(get:{ sizeClass == .compact && showingOutline },set:{ showingOutline = $0 })) {
+                            OutlineList(model:model) { showingOutline = false }
+                                .frame(minWidth:296,minHeight:360)
+                        }
                         if hasRoadmapPlace(for:selected) {
                             Button { model.showInRoadmap(selected) } label: { Image(systemName:"point.3.connected.trianglepath.dotted") }.accessibilityLabel(model.localized("在路线图中的位置"))
                         }
@@ -1452,6 +1477,15 @@ struct DetailBody: View {
                         Button { pdfFindSignal += 1 } label: { Image(systemName:"magnifyingglass") }
                     }
                 }
+            } else if !model.showingTrash, let module = model.activeModule, module.kind == .pages, model.aiKeyConfigured {
+                ToolbarItem(placement:.topBarTrailing) {
+                    Button { model.summarizeActiveModule() } label: {
+                        Image(systemName:"sparkles")
+                            .foregroundStyle(model.activeOverlay == .ai ? Color.acPink : Color.primary)
+                    }
+                    .accessibilityLabel(model.localized("AI 总结当前模块"))
+                    .accessibilityIdentifier("aiSummarizeModule")
+                }
             }
         }
         .sheet(item:activeDetailSheet) { active in
@@ -1472,6 +1506,7 @@ struct DetailBody: View {
         }
         .onChange(of:model.selected?.id) { _,_ in
             if !isTeachingPad { pencilActive = false }
+            if showingOutline { showingOutline = false }
             let currentRefs = refs
             if currentRefs.isEmpty { showRefDrawer = false }
             else if !currentRefs.contains(where: { $0.key == refDrawerKey }), let first = currentRefs.first { refDrawerKey = first.key }
@@ -1511,21 +1546,95 @@ struct DetailBody: View {
                     }
                     .frame(maxWidth:.infinity,maxHeight:.infinity)
                     if sizeClass != .compact, caps.contains(.referenceDrawer), showRefDrawer, !refs.isEmpty {
-                        Rectangle().fill(Color.faint).frame(width:1)
-                        JDReferenceDrawer(items:refs,selectedKey:$refDrawerKey,close:{ withAnimation(.easeOut(duration:0.18)) { showRefDrawer = false } }) { target in
+                        JDReferenceDrawer(items:refs,selectedKey:$refDrawerKey,close:{ withAnimation(ACPaperMotion.sheetPull) { showRefDrawer = false } }) { target in
                             model.open(target)
                         }
                         .environmentObject(model)
                         .frame(width:340)
+                        .overlay(alignment:.leading) {
+                            Rectangle().fill(Color.ink).frame(width:1.5)
+                        }
+                        .transition(.asymmetric(
+                            insertion:.modifier(
+                                active:ACPaperGatefoldModifier(progress:0,edge:.trailing,slideWidth:340),
+                                identity:ACPaperGatefoldModifier(progress:1,edge:.trailing,slideWidth:340)
+                            ),
+                            removal:.modifier(
+                                active:ACPaperGatefoldModifier(progress:0,edge:.trailing,slideWidth:340),
+                                identity:ACPaperGatefoldModifier(progress:1,edge:.trailing,slideWidth:340)
+                            )
+                        ))
                     }
                     if sizeClass != .compact, caps.contains(.backlinks), model.showBacklinks {
-                        Rectangle().fill(Color.faint).frame(width:1)
                         IOSBacklinksDrawer(model:model,path:file.relativePath,close:{
-                            withAnimation(.easeOut(duration:0.18)) { model.showBacklinks = false }
+                            withAnimation(ACPaperMotion.sheetPull) { model.showBacklinks = false }
                         })
-                        .frame(width:310)
+                        .frame(width:340)
+                        .overlay(alignment:.leading) {
+                            Rectangle().fill(Color.ink).frame(width:1.5)
+                        }
+                        .transition(.asymmetric(
+                            insertion:.modifier(
+                                active:ACPaperGatefoldModifier(progress:0,edge:.trailing,slideWidth:340),
+                                identity:ACPaperGatefoldModifier(progress:1,edge:.trailing,slideWidth:340)
+                            ),
+                            removal:.modifier(
+                                active:ACPaperGatefoldModifier(progress:0,edge:.trailing,slideWidth:340),
+                                identity:ACPaperGatefoldModifier(progress:1,edge:.trailing,slideWidth:340)
+                            )
+                        ))
                     }
                 }
+                .animation(ACPaperMotion.sheetPull,value:showRefDrawer)
+                .animation(ACPaperMotion.sheetPull,value:model.showBacklinks)
+                .overlay(alignment:.trailing) {
+                    ZStack(alignment:.trailing) {
+                        if sizeClass != .compact, showingOutline {
+                            Color.black.opacity(colorScheme == .dark ? 0.42 : 0.16)
+                                .ignoresSafeArea()
+                                .onTapGesture {
+                                    withAnimation(ACPaperMotion.sheetPull) { showingOutline = false }
+                                }
+                                .transition(.opacity)
+
+                            ZStack(alignment:.leading) {
+                                ZStack(alignment:.leading) {
+                                    HStack(spacing:0) {
+                                        Color.clear.frame(width:44)
+                                        PaperSurface()
+                                            .frame(width:266)
+                                            .clipped()
+                                    }
+                                    ACTornVerticalEdgeView(flippedHorizontal:true,invertedY:false,castShadow:false)
+                                        .frame(width:56)
+                                }
+                                .compositingGroup()
+                                .shadow(color:.black.opacity(colorScheme == .dark ? 0.58 : 0.22),radius:14,x:-6,y:0)
+                                .ignoresSafeArea(edges:.bottom)
+
+                                OutlineList(model:model,embedPaper:false) {
+                                    withAnimation(ACPaperMotion.sheetPull) { showingOutline = false }
+                                }
+                                .frame(width:280)
+                                .frame(maxHeight:.infinity)
+                                .padding(.leading,30)
+                            }
+                            .frame(width:310)
+                            .frame(maxHeight:.infinity)
+                            .transition(.asymmetric(
+                                insertion:.modifier(
+                                    active:ACPaperGatefoldModifier(progress:0,edge:.trailing,tornMargin:30,slideWidth:280),
+                                    identity:ACPaperGatefoldModifier(progress:1,edge:.trailing,tornMargin:30,slideWidth:280)
+                                ),
+                                removal:.modifier(
+                                    active:ACPaperGatefoldModifier(progress:0,edge:.trailing,tornMargin:30,slideWidth:280),
+                                    identity:ACPaperGatefoldModifier(progress:1,edge:.trailing,tornMargin:30,slideWidth:280)
+                                )
+                            ))
+                        }
+                    }
+                }
+                .animation(ACPaperMotion.sheetPull,value:showingOutline)
             } else {
                 DocumentKernel.shared.primaryView(for: file, model: model, pdfFindSignal: pdfFindSignal)
             }
@@ -1543,7 +1652,7 @@ struct DetailBody: View {
             }
         }
         else if let module = model.activeModule { IOSModuleHomeView(model:model,module:module,sheet:$sheet).id(module.id) }
-        else { IOSLauncherView(model:model,sheet:$sheet) }
+        else { IOSLauncherView(model:model,sheet:$sheet,searching:sizeClass == .compact ? $searching : nil) }
     }
 }
 
@@ -1572,17 +1681,19 @@ struct TabStrip: View {
                             .truncationMode(.tail)
                         Button { model.closeTab(tab.id) } label: {
                             Image(systemName:"xmark")
-                                .font(.system(size:9,weight:.bold))
-                                .frame(width:18,height:18)
+                                .font(.system(size:10,weight:.bold))
+                                .frame(width:44,height:44)
                                 .foregroundStyle(Color.ink.opacity(active ? 0.72 : 0.45))
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
+                        .accessibilityLabel(model.localized("关闭标签页"))
                     }
                     .foregroundStyle(active ? Color.ink : Color.ink.opacity(0.58))
-                    .padding(.horizontal,13)
-                    .padding(.bottom,3)
-                    .frame(height:36)
+                    .padding(.leading,13)
+                    .padding(.trailing,2)
+                    .padding(.bottom,2)
+                    .frame(height:44)
                     .background {
                         if active {
                             ZStack(alignment:.top) {
@@ -1638,7 +1749,7 @@ struct FormatBar: View {
                 HStack(spacing:2) {
                     ForEach(actions,id:\.0) { action,symbol in
                         Button { EditorHost.shared.format(action) } label: {
-                            Image(systemName:symbol).font(.system(size:14.5,weight:.semibold)).frame(width:36,height:32)
+                            Image(systemName:symbol).font(.system(size:15,weight:.semibold)).frame(width:44,height:44)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
@@ -1648,9 +1759,9 @@ struct FormatBar: View {
                 }
             }
             ACPerforation(axis:.vertical,color:Color.ink,opacity:0.32)
-                .frame(height:20)
+                .frame(height:22)
             Button { EditorHost.shared.dismissKeyboard() } label: {
-                Image(systemName:"keyboard.chevron.compact.down").font(.system(size:15,weight:.medium)).frame(width:34,height:32)
+                Image(systemName:"keyboard.chevron.compact.down").font(.system(size:15,weight:.medium)).frame(width:44,height:44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
@@ -1754,36 +1865,32 @@ struct TrashList: View {
                     HStack {
                         Spacer()
                         Button { model.confirmEmptyTrash() } label: {
-                            HStack(spacing:6) {
-                                Image(systemName:"trash")
-                                    .font(.system(size:10.5,weight:.bold))
-                                Text(model.localized("清空垃圾桶"))
-                                    .font(ACFont.tech(10.5,weight:.bold))
-                                    .tracking(0.6)
-                            }
-                            .foregroundStyle(ACPalette.onAccent)
-                            .padding(.horizontal,11)
-                            .padding(.vertical,6.5)
-                            .background {
-                                ZStack {
-                                    ACChamferedShape(chamfer:7).fill(ACPalette.accentFill)
-                                    ACWornInkOverlay(seed:0x9B31C2E4,opacity:0.10)
-                                        .clipShape(ACChamferedShape(chamfer:7))
+                            Image(systemName:"trash.slash")
+                                .font(.system(size:14,weight:.bold))
+                                .foregroundStyle(ACPalette.onAccent)
+                                .frame(width:44,height:44)
+                                .background {
+                                    ZStack {
+                                        ACChamferedShape(chamfer:8).fill(ACPalette.accentFill)
+                                        ACWornInkOverlay(seed:0x9B31C2E4,opacity:0.10)
+                                            .clipShape(ACChamferedShape(chamfer:8))
+                                    }
                                 }
-                            }
-                            .overlay(ACChamferedShape(chamfer:7).stroke(Color.ink,lineWidth:1.1))
-                            .background {
-                                ACChamferedShape(chamfer:7)
-                                    .fill(Color.ink)
-                                    .offset(x:2.5,y:2.5)
-                            }
+                                .overlay(ACChamferedShape(chamfer:8).stroke(Color.ink,lineWidth:1.1))
+                                .background {
+                                    ACChamferedShape(chamfer:8)
+                                        .fill(Color.ink)
+                                        .offset(x:2.5,y:2.5)
+                                }
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.medium))
+                        .accessibilityLabel(model.localized("清空垃圾桶"))
                         .accessibilityIdentifier("emptyTrash")
                     }
                     .padding(.horizontal,16)
-                    .padding(.top,12)
-                    .padding(.bottom,8)
+                    .padding(.top,10)
+                    .padding(.bottom,6)
                 }
 
                 if model.trashEntries.isEmpty {
@@ -1811,9 +1918,9 @@ struct TrashList: View {
                             ACDateStamp(text:"\(days)d",accent:false,compact:true)
                             Button { model.restoreFromTrash(entry) } label: {
                                 Image(systemName:"arrow.uturn.backward")
-                                    .font(.system(size:12.5,weight:.bold))
+                                    .font(.system(size:13,weight:.bold))
                                     .foregroundStyle(Color.ink)
-                                    .frame(width:32,height:32)
+                                    .frame(width:36,height:36)
                                     .background(Color.canvas)
                                     .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.45),lineWidth:1.2))
                                     .background {
@@ -1821,9 +1928,12 @@ struct TrashList: View {
                                             .fill(Color.acPink)
                                             .offset(x:2,y:2)
                                     }
+                                    .frame(width:44,height:44)
                                     .contentShape(Rectangle())
                             }
+                            .padding(-4)
                             .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                            .accessibilityLabel(model.localized("恢复"))
                             .accessibilityIdentifier("restore-" + entry.name)
                         }
                         .padding(12)
@@ -1975,7 +2085,9 @@ struct DraftTitleField: View {
     @FocusState private var focused: Bool
     var body: some View {
         TextField("",text:$model.draftTitle,prompt:Text(model.localized("新建页面")).foregroundColor(Color.primary.opacity(0.25)))
-            .font(.editorial(model.fontSize * 2,weight:.bold)).foregroundStyle(Color.ink)
+            .font(.poster(model.fontSize * 2,weight:.heavy))
+            .tracking(-model.fontSize * 0.09)
+            .foregroundStyle(Color.ink)
             .focused($focused).submitLabel(.next)
             .accessibilityIdentifier("draftTitle")
             .onSubmit { focused = false; model.editorFocus?() }
@@ -2005,46 +2117,56 @@ struct SplitPanes: View {
                 let fraction = dragFraction ?? model.splitFraction
                 let divider = max(minPane,min(usable - minPane,usable * fraction))
                 let primaryWidth = max(0,model.splitOnLeft ? usable - divider : divider)
-                HStack(spacing:0) {
-                    VStack(spacing:0) {
-                        if model.isDraft { DraftTitleField(model:model) }
-                        EditorWebView(model:model)
+                let handleCenterX = divider + 7
+                ZStack(alignment:.leading) {
+                    HStack(spacing:0) {
+                        VStack(spacing:0) {
+                            if model.isDraft { DraftTitleField(model:model) }
+                            EditorWebView(model:model)
+                        }
+                        .environment(\.layoutDirection,.leftToRight)
+                        .frame(width:primaryWidth)
+                        handleVisual
+                        splitPane.environment(\.layoutDirection,.leftToRight)
                     }
-                    .environment(\.layoutDirection,.leftToRight)
-                    .frame(width:primaryWidth)
-                    handle(width:usable,divider:divider)
-                    splitPane.environment(\.layoutDirection,.leftToRight)
+                    .environment(\.layoutDirection,model.splitOnLeft ? .rightToLeft : .leftToRight)
+
+                    Color.clear
+                        .frame(width:44)
+                        .frame(maxHeight:.infinity)
+                        .contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance:2,coordinateSpace:.global).onChanged { drag in
+                            guard usable > 0 else { return }
+                            let origin = dragStart ?? divider; dragStart = origin
+                            dragFraction = min(max((origin + drag.translation.width) / usable,0.2),0.8)
+                        }.onEnded { _ in
+                            if let final = dragFraction { model.splitFraction = final }
+                            dragStart = nil
+                            dragFraction = nil
+                        })
+                        .onTapGesture(count:2) {
+                            dragFraction = nil
+                            model.splitFraction = 0.5
+                        }
+                        .offset(x:handleCenterX - 22)
+                        .accessibilityIdentifier("splitDivider")
                 }
-                .environment(\.layoutDirection,model.splitOnLeft ? .rightToLeft : .leftToRight)
             }
         }
     }
-    private func handle(width: CGFloat, divider: CGFloat) -> some View {
+    private var handleVisual: some View {
         ZStack {
             ACPerforation(axis:.vertical,color:Color.ink,opacity:0.42)
             ACCropMark(size:8,color:Color.acPink,opacity:0.85)
                 .padding(.vertical,6)
                 .background(Color.canvas)
         }
-        .frame(width:14).frame(maxHeight:.infinity).contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance:2,coordinateSpace:.global).onChanged { drag in
-            guard width > 0 else { return }
-            let origin = dragStart ?? divider; dragStart = origin
-            dragFraction = min(max((origin + drag.translation.width) / width,0.2),0.8)
-        }.onEnded { _ in
-            if let final = dragFraction { model.splitFraction = final }
-            dragStart = nil
-            dragFraction = nil
-        })
-        .onTapGesture(count:2) {
-            dragFraction = nil
-            model.splitFraction = 0.5
-        }
-        .accessibilityIdentifier("splitDivider")
+        .frame(width:14).frame(maxHeight:.infinity)
+        .allowsHitTesting(false)
     }
     private var splitPane: some View {
         VStack(spacing:0) {
-            HStack(spacing:10) {
+            HStack(spacing:8) {
                 ACCropMark(size:7,opacity:0.48)
                 Text((split.name as NSString).deletingPathExtension)
                     .font(.editorial(13,weight:.bold))
@@ -2053,24 +2175,28 @@ struct SplitPanes: View {
                 Spacer()
                 Button { model.swapSplitSides() } label: {
                     ACHandIcon(kind:.swap,size:15)
-                        .frame(width:28,height:26)
+                        .frame(width:44,height:44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                .accessibilityLabel(model.localized("左右互换"))
                 .accessibilityIdentifier("swapSplit")
                 Button { model.closeSplit() } label: {
                     Image(systemName:"xmark")
                         .font(.system(size:11,weight:.bold))
                         .foregroundStyle(Color.ink.opacity(0.75))
-                        .frame(width:26,height:26)
+                        .frame(width:28,height:28)
                         .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.28),lineWidth:1))
+                        .frame(width:44,height:44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                .accessibilityLabel(model.localized("关闭分屏"))
                 .accessibilityIdentifier("closeSplit")
             }
-            .padding(.horizontal,12)
-            .padding(.vertical,6)
+            .padding(.leading,12)
+            .padding(.trailing,4)
+            .frame(height:44)
             .background(Color.rail)
             .overlay(alignment:.bottom) {
                 Rectangle().fill(Color.ink.opacity(0.24)).frame(height:1)

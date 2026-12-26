@@ -2,6 +2,8 @@ import Foundation
 import SwiftUI
 #if os(macOS)
 import AppKit
+#else
+import UIKit
 #endif
 
 enum AIKeychain {
@@ -602,7 +604,6 @@ struct AIProviderLogo: View {
     }
 }
 
-#if os(macOS)
 struct AISummaryOverlay: View {
     @EnvironmentObject var model: AppModel
     @State private var copied = false
@@ -610,6 +611,7 @@ struct AISummaryOverlay: View {
     var body: some View {
         let rawTitle = model.aiSummaryTitle?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
         let displayTitle = rawTitle.isEmpty ? model.localized("页面摘要") : rawTitle
+        #if os(macOS)
         PaletteOverlay(width:620,showPaperclip:true,onClose:{ model.dismissAISummary() }) {
             HStack(alignment:.center,spacing:8) {
                 Image(systemName:"sparkles")
@@ -705,6 +707,130 @@ struct AISummaryOverlay: View {
             .frame(maxHeight:460)
             .fixedSize(horizontal:false,vertical:true)
         }
+        #else
+        GeometryReader { geo in
+            let cardWidth = min(560, max(240, geo.size.width - 28))
+            let maxCardHeight = min(540, max(120, geo.size.height - 32))
+            ZStack {
+                Color.black.opacity(0.32)
+                    .ignoresSafeArea()
+                    .onTapGesture { model.dismissAISummary() }
+
+                VStack(alignment:.leading,spacing:0) {
+                    HStack(alignment:.center,spacing:10) {
+                        Image(systemName:"sparkles")
+                            .font(.system(size:13,weight:.bold))
+                            .foregroundStyle(Color.acPink)
+                        Text(displayTitle)
+                            .font(.editorial(16,weight:.bold))
+                            .foregroundStyle(Color.ink)
+                            .lineLimit(1)
+                        Spacer(minLength:4)
+                        if !model.aiSummaryBody.isEmpty {
+                            Button {
+                                UIPasteboard.general.string = model.aiSummaryBody
+                                withAnimation(ACPaperMotion.stampPress) { copied = true }
+                                DispatchQueue.main.asyncAfter(deadline:.now() + 1.5) {
+                                    withAnimation(ACMotion.gentle) { copied = false }
+                                }
+                            } label: {
+                                Group {
+                                    if copied {
+                                        ACBrushCheckView(size:13,animated:true)
+                                    } else {
+                                        Image(systemName:"doc.on.doc")
+                                            .font(.system(size:11,weight:.bold))
+                                            .foregroundStyle(Color.ink)
+                                    }
+                                }
+                                .frame(width:28,height:28)
+                                .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1))
+                                .frame(width:44,height:44)
+                                .contentShape(Rectangle())
+                            }
+                            .padding(-8)
+                            .buttonStyle(ACStampPressStyle(depth:1.5))
+                            .accessibilityLabel(model.localized(copied ? "已复制" : "复制"))
+                        }
+                        Button { model.dismissAISummary() } label: {
+                            Image(systemName:"xmark")
+                                .font(.system(size:11,weight:.bold))
+                                .foregroundStyle(Color.ink)
+                                .frame(width:28,height:28)
+                                .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1))
+                                .frame(width:44,height:44)
+                                .contentShape(Rectangle())
+                        }
+                        .padding(-8)
+                        .buttonStyle(ACStampPressStyle(depth:1.5))
+                        .keyboardShortcut(.escape,modifiers:[])
+                        .accessibilityLabel(model.localized("收起"))
+                    }
+                    .padding(.horizontal,18)
+                    .padding(.top,14)
+                    .padding(.bottom,10)
+                    .onAppear {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),to:nil,from:nil,for:nil)
+                    }
+
+                    ACDoubleRule()
+                        .padding(.horizontal,18)
+
+                    ViewThatFits(in:.vertical) {
+                        iosSummaryContent
+                        ScrollView(.vertical,showsIndicators:true) {
+                            iosSummaryContent
+                        }
+                    }
+                    .frame(maxHeight:max(140, maxCardHeight - 62))
+                }
+                .frame(width:cardWidth)
+                .background(PaperSurface().clipped())
+                .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
+                .background {
+                    Rectangle()
+                        .fill(Color.ink)
+                        .offset(x:4,y:4)
+                }
+            }
+            .frame(maxWidth:.infinity,maxHeight:.infinity)
+        }
+        #endif
     }
+
+    #if !os(macOS)
+    private var iosSummaryContent: some View {
+        VStack(alignment:.leading,spacing:12) {
+            if model.aiSummaryLoading {
+                ACSpriteLoopView(kind:.eye,height:108,fps:6.0)
+                    .frame(maxWidth:.infinity)
+                    .padding(.vertical,24)
+            } else if let error = model.aiSummaryError {
+                Text(error)
+                    .font(.system(size:13.5,weight:.medium))
+                    .foregroundStyle(Color.acPink)
+                    .textSelection(.enabled)
+                    .padding(.leading,12)
+                    .overlay(alignment:.leading) {
+                        Rectangle().fill(Color.acPink).frame(width:2.5)
+                    }
+            } else if let attributed = try? AttributedString(markdown:model.aiSummaryBody,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) {
+                Text(attributed)
+                    .font(.editorial(15))
+                    .lineSpacing(6)
+                    .foregroundStyle(Color.ink)
+                    .textSelection(.enabled)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+            } else {
+                Text(model.aiSummaryBody)
+                    .font(.editorial(15))
+                    .lineSpacing(6)
+                    .foregroundStyle(Color.ink)
+                    .textSelection(.enabled)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+            }
+        }
+        .padding(18)
+    }
+    #endif
 }
-#endif

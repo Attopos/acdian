@@ -157,14 +157,63 @@ struct EditableCardIndex: View {
                 let shown: [Card] = !needle.isEmpty ? cards.filter { $0.foldedName.contains(needle) || (foldedNotes[$0.id] ?? "").contains(needle) }
                     : current == Self.all ? cards : current == Self.starred ? instance.saved.compactMap { byKey[$0] } : cards.filter { $0.group == current }
                 let perRow = min(max(instance.columns,2),6)
+                let headerTitle = model.activeModule?.name ?? (file.name as NSString).deletingPathExtension
                 VStack(spacing:12) {
+                    VStack(alignment:.leading,spacing:10) {
+                        HStack(alignment:.center,spacing:10) {
+                            ACPosterTitle(text:headerTitle,size:30)
+                                .lineLimit(1)
+                            Spacer(minLength:8)
+                            HStack(spacing:0) {
+                                Button {
+                                    change { $0.columns = $1 }(max(2,perRow - 1))
+                                } label: {
+                                    Image(systemName:"minus")
+                                        .font(.system(size:12,weight:.bold))
+                                        .frame(width:44,height:44)
+                                        .contentShape(Rectangle())
+                                }
+                                .disabled(perRow <= 2)
+                                .opacity(perRow <= 2 ? 0.35 : 1)
+                                Rectangle().fill(Color.ink.opacity(0.28)).frame(width:1,height:24)
+                                HStack(spacing:4) {
+                                    Image(systemName:"square.grid.3x3")
+                                        .font(.system(size:11,weight:.semibold))
+                                    Text(model.language.number(perRow))
+                                        .font(ACFont.tech(11.5,weight:.bold))
+                                        .monospacedDigit()
+                                }
+                                .frame(minWidth:46,minHeight:44)
+                                Rectangle().fill(Color.ink.opacity(0.28)).frame(width:1,height:24)
+                                Button {
+                                    change { $0.columns = $1 }(min(6,perRow + 1))
+                                } label: {
+                                    Image(systemName:"plus")
+                                        .font(.system(size:12,weight:.bold))
+                                        .frame(width:44,height:44)
+                                        .contentShape(Rectangle())
+                                }
+                                .disabled(perRow >= 6)
+                                .opacity(perRow >= 6 ? 0.35 : 1)
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Color.ink)
+                            .background(Color.canvas)
+                            .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.85),lineWidth:1.2))
+                            .accessibilityIdentifier("cardColumns")
+                        }
+                        ACDoubleRule()
+                    }
+                    .padding(.horizontal,16)
+                    .padding(.top,12)
+
                     HStack(spacing:10) {
                         Picker("",selection:Binding(get:{ current },set:{ group = $0 })) {
                             ForEach(cardGroups,id:\.self) { Text($0 == Self.all ? model.localized("全部") : $0 == Self.starred ? "★" : $0).tag($0) }
                         }
                         .pickerStyle(.menu)
-                        .padding(.horizontal,8)
-                        .frame(height:36)
+                        .padding(.horizontal,10)
+                        .frame(minHeight:44)
                         .background(Color.canvas)
                         .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.36),lineWidth:1.2))
                         .accessibilityIdentifier("cardGroup")
@@ -177,23 +226,12 @@ struct EditableCardIndex: View {
                                 .textFieldStyle(.plain)
                         }
                         .padding(.horizontal,10)
-                        .frame(maxWidth:260)
-                        .frame(height:36)
+                        .frame(maxWidth:.infinity)
+                        .frame(height:44)
                         .background(Color.canvas)
                         .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.36),lineWidth:1.2))
-
-                        Spacer(minLength:4)
-
-                        Stepper(model.language.number(perRow),value:Binding(get:{ perRow },set:{ change { $0.columns = $1 }(min(max($0,2),6)) }),in:2...6)
-                            .font(ACFont.tech(11,weight:.bold))
-                            .fixedSize()
-                            .accessibilityIdentifier("cardColumns")
                     }
                     .padding(.horizontal,16)
-                    .padding(.top,12)
-
-                    ACDoubleRule()
-                        .padding(.horizontal,16)
 
                     ScrollView {
                         LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:12,alignment:.top),count:perRow),spacing:12) {
@@ -207,24 +245,22 @@ struct EditableCardIndex: View {
                                                 .foregroundStyle(saved ? Color.acPink : Color.ink)
                                                 .lineLimit(2)
                                                 .minimumScaleFactor(0.72)
-                                                .padding(.trailing,24)
+                                                .padding(.trailing,28)
                                             Text(notes[card.id] ?? "")
                                                 .font(.editorial(12))
                                                 .foregroundStyle(Color.ink.opacity(0.62))
                                                 .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
                                         }
                                         .padding(12)
-                                        .padding(.top,saved ? 2 : 0)
+                                        .padding(.top,2)
                                         .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
                                         .aspectRatio(1,contentMode:.fit)
                                         .background(Color.canvas)
                                         .overlay(Rectangle().strokeBorder(saved ? Color.ink : Color.ink.opacity(0.32),lineWidth:saved ? 1.4 : 1.1))
                                         .overlay(alignment:.top) {
-                                            if saved {
-                                                Rectangle()
-                                                    .fill(Color.acPink)
-                                                    .frame(height:3)
-                                            }
+                                            Rectangle()
+                                                .fill(saved ? Color.acPink : Color.ink)
+                                                .frame(height:2)
                                         }
                                         .overlay(alignment:.bottomTrailing) {
                                             ACDogEarCorner(size:11,curled:saved,accentFlip:true)
@@ -244,10 +280,11 @@ struct EditableCardIndex: View {
                                         Image(systemName:saved ? "star.fill" : "star")
                                             .font(.system(size:13,weight:.bold))
                                             .foregroundStyle(saved ? Color.acPink : Color.ink.opacity(0.45))
-                                            .frame(width:34,height:34)
+                                            .frame(width:44,height:44)
                                             .contentShape(Rectangle())
                                     }
                                     .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
+                                    .accessibilityLabel(model.localized(saved ? "取消收藏" : "收藏"))
                                     .accessibilityIdentifier("star-" + card.name)
                                 }
                             }
@@ -263,7 +300,8 @@ struct EditableCardIndex: View {
                         }
                     }
                 }
-                .navigationTitle((file.name as NSString).deletingPathExtension)
+                .navigationTitle("")
+                .navigationBarTitleDisplayMode(.inline)
                 .task(id:"\(instance.source)-\(model.indexGeneration)") {
                     let files = model.index?.files ?? []
                     let built = await Task.detached(priority:.userInitiated) {
@@ -449,11 +487,31 @@ struct AttachmentsGrid: View {
                     ScrollView {
                         LazyVGrid(columns:[GridItem(.adaptive(minimum:145,maximum:200),spacing:14)],spacing:16) {
                             ForEach(shown) { file in
+                                let unused = counted && model.allPagesSearched && usage[file.relativePath] == nil && !Self.isProtectedSubfolder(file.relativePath) && !stickerFiles.contains(file.relativePath)
                                 Button { model.open(file) } label: {
                                     VStack(alignment:.leading,spacing:6) {
                                         Thumbnail(file:file)
                                             .frame(height:118)
                                             .frame(maxWidth:.infinity)
+                                            .overlay {
+                                                if MediaKinds.videos.contains(file.ext) {
+                                                    Image(systemName:"play.fill")
+                                                        .font(.system(size:12,weight:.bold))
+                                                        .foregroundStyle(Color.canvas)
+                                                        .frame(width:28,height:28)
+                                                        .background(Color.ink)
+                                                        .overlay(Rectangle().strokeBorder(Color.acPink,lineWidth:1.5))
+                                                }
+                                            }
+                                            .overlay(alignment:.topTrailing) {
+                                                if unused {
+                                                    Circle()
+                                                        .fill(Color.acPink)
+                                                        .frame(width:6,height:6)
+                                                        .overlay(Circle().strokeBorder(Color.canvas,lineWidth:1))
+                                                        .padding(7)
+                                                }
+                                            }
                                             .clipped()
                                             .background(Color.canvas)
                                             .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.2))
@@ -521,14 +579,15 @@ struct AttachmentsGrid: View {
     private func cleanUnusedButton(count: Int) -> some View {
         Button { confirmingClean = true } label: {
             HStack(spacing:5) {
-                Image(systemName:"trash").font(.system(size:10,weight:.bold))
-                Text("\(model.localized("清除未使用")) (\(count))")
-                    .font(ACFont.tech(10,weight:.bold))
+                Image(systemName:"trash").font(.system(size:11.5,weight:.bold))
+                Text("\(count)")
+                    .font(ACFont.tech(11.5,weight:.bold))
+                    .monospacedDigit()
                     .lineLimit(1)
             }
             .foregroundStyle(ACPalette.onAccent)
-            .padding(.horizontal,10)
-            .padding(.vertical,6)
+            .padding(.horizontal,13)
+            .frame(minHeight:44)
             .background {
                 ZStack {
                     ACChamferedShape(chamfer:7).fill(ACPalette.accentFill)
@@ -542,8 +601,10 @@ struct AttachmentsGrid: View {
                     .fill(Color.ink)
                     .offset(x:2.5,y:2.5)
             }
+            .contentShape(Rectangle())
         }
         .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.medium))
+        .accessibilityLabel(model.localized("清除未使用"))
         .fixedSize()
     }
 }
@@ -591,17 +652,45 @@ private struct Thumbnail: View {
 }
 
 struct OutlineList: View {
+    private struct Row: Identifiable {
+        let index: Int
+        let title: String
+        let level: Int
+        var id: Int { index }
+    }
     @ObservedObject var model: AppModel
     @ObservedObject var chrome: EditorChromeState
+    let embedPaper: Bool
     let done: () -> Void
-    init(model: AppModel, done: @escaping () -> Void) { self.model = model; self.chrome = model.chrome; self.done = done }
+    init(model: AppModel, embedPaper: Bool = true, done: @escaping () -> Void) {
+        self.model = model
+        self.chrome = model.chrome
+        self.embedPaper = embedPaper
+        self.done = done
+    }
+    private var pageTitle: String {
+        if model.isDraft {
+            return model.draftTitle.trimmingCharacters(in:.whitespacesAndNewlines)
+        }
+        guard let entry = model.selected else { return "" }
+        return AppModel.editableName(entry).trimmingCharacters(in:.whitespacesAndNewlines)
+    }
+    private var rows: [Row] {
+        guard !model.headings.isEmpty else { return [] }
+        let title = pageTitle
+        if !title.isEmpty {
+            return [Row(index:-1,title:title,level:1)]
+                + model.headings.enumerated().map { Row(index:$0.offset,title:$0.element.title,level:$0.element.level + 1) }
+        }
+        return model.headings.enumerated().map { Row(index:$0.offset,title:$0.element.title,level:$0.element.level) }
+    }
     var body: some View {
         ZStack {
-            PaperSurface()
+            if embedPaper { PaperSurface() }
             VStack(spacing:0) {
                 ACPrintSheetHeader(code:"",title:model.localized("文章目录"),collage:.tape,onClose:done)
 
-                if model.headings.isEmpty {
+                if rows.isEmpty {
                     VStack(spacing:12) {
                         Spacer()
                         ACSignalArtwork(kind:.portal,height:84)
@@ -611,30 +700,30 @@ struct OutlineList: View {
                 } else {
                     ScrollView {
                         VStack(alignment:.leading,spacing:5) {
-                            ForEach(Array(model.headings.enumerated()),id:\.offset) { index, heading in
-                                let active = index == chrome.activeHeading
+                            ForEach(rows) { row in
+                                let active = row.index == chrome.activeHeading
                                 Button {
-                                    model.anchor = "#heading-index:\(index)"
-                                    model.activeHeading = index
+                                    model.anchor = row.index < 0 ? "#" : "#heading-index:\(row.index)"
+                                    model.activeHeading = row.index
                                     done()
                                 } label: {
                                     HStack(spacing:8) {
                                         Rectangle()
                                             .fill(active ? ACPalette.onAccent : Color.ink.opacity(0.32))
-                                            .frame(width:heading.level <= 2 ? 8 : 5,height:active ? 2 : 1.2)
-                                        Text(heading.title)
+                                            .frame(width:row.level <= 2 ? 8 : 5,height:active ? 2 : 1.2)
+                                        Text(row.title)
                                             .font(.editorial(14,weight:active ? .bold : .regular))
                                             .foregroundStyle(active ? ACPalette.onAccent : Color.ink.opacity(0.86))
                                             .lineLimit(2)
                                             .multilineTextAlignment(.leading)
                                         Spacer(minLength:4)
                                     }
-                                    .padding(.leading,CGFloat(max(0,heading.level - 1)) * 14 + 10)
+                                    .padding(.leading,CGFloat(max(0,row.level - 1)) * 12 + 10)
                                     .padding(.trailing,10)
-                                    .padding(.vertical,8)
+                                    .frame(minHeight:44)
                                     .background {
                                         if active {
-                                            ACTornPaperBackground(fill:ACPalette.accentFill,stripStyle:.pink,seed:extrasStableSeed(heading.title),animatedTear:false)
+                                            ACTornPaperBackground(fill:ACPalette.accentFill,stripStyle:.pink,seed:extrasStableSeed(row.title),animatedTear:false)
                                         }
                                     }
                                     .contentShape(Rectangle())
@@ -648,7 +737,6 @@ struct OutlineList: View {
                 }
             }
         }
-        .frame(minWidth:296,minHeight:360)
     }
 }
 
@@ -702,12 +790,14 @@ private struct IOSBrandMark: View {
 
 private struct IOSSettingsSubHeader<Trailing: View>: View {
     let title: String
+    let backLabel: String
     var providerLogo: AIProviderKind? = nil
     let onBack: () -> Void
     @ViewBuilder let trailing: () -> Trailing
 
-    init(title: String, providerLogo: AIProviderKind? = nil, onBack: @escaping () -> Void, @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }) {
+    init(title: String, backLabel: String, providerLogo: AIProviderKind? = nil, onBack: @escaping () -> Void, @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }) {
         self.title = title
+        self.backLabel = backLabel
         self.providerLogo = providerLogo
         self.onBack = onBack
         self.trailing = trailing
@@ -727,7 +817,7 @@ private struct IOSSettingsSubHeader<Trailing: View>: View {
                 }
                 .padding(-8)
                 .buttonStyle(ACStampPressStyle(depth:1.2,haptic:.light))
-                .accessibilityLabel("Back")
+                .accessibilityLabel(backLabel)
 
                 if let providerLogo {
                     AIProviderLogo(provider:providerLogo,size:22)
@@ -776,67 +866,98 @@ struct SettingsSheet: View {
                             settingsSection(title:model.localized("通用")) {
                                 VStack(spacing:0) {
                                     HStack {
-                                        settingsLabel(model.localized("外观"),systemImage:"circle.lefthalf.filled")
+                                        Text(model.localized("外观"))
+                                            .font(.editorial(14.5,weight:.semibold))
+                                            .foregroundStyle(Color.ink)
                                         Spacer()
-                                        HStack(spacing:4) {
-                                            ForEach(AppAppearance.allCases) { option in
+                                        HStack(spacing:0) {
+                                            ForEach(Array(AppAppearance.allCases.enumerated()),id:\.element.id) { idx, option in
                                                 let selected = model.appearance == option
+                                                if idx > 0 {
+                                                    Rectangle().fill(Color.ink.opacity(0.28)).frame(width:1,height:22)
+                                                }
                                                 Button {
                                                     withAnimation(.easeInOut(duration:0.18)) { model.appearance = option }
                                                 } label: {
                                                     Image(systemName:option.icon)
                                                         .font(.system(size:13,weight:selected ? .bold : .medium))
                                                         .foregroundStyle(selected ? Color.canvas : Color.ink.opacity(0.68))
-                                                        .frame(width:34,height:30)
-                                                        .background(selected ? Color.ink : Color.canvas)
+                                                        .frame(minWidth:44,minHeight:44)
+                                                        .background {
+                                                            if selected {
+                                                                ZStack {
+                                                                    Color.ink
+                                                                    ACWornInkOverlay(seed:0x41B2991D,opacity:0.12)
+                                                                }
+                                                            }
+                                                        }
                                                         .overlay(alignment:.bottom) {
                                                             if selected { Rectangle().fill(Color.acPink).frame(height:2) }
                                                         }
-                                                        .overlay(Rectangle().strokeBorder(selected ? Color.ink : Color.ink.opacity(0.28),lineWidth:1.1))
                                                         .contentShape(Rectangle())
                                                 }
                                                 .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
                                                 .accessibilityLabel(model.localized(option.title))
+                                                .accessibilityAddTraits(selected ? .isSelected : [])
                                             }
                                         }
+                                        .background(Color.canvas)
+                                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.35),lineWidth:1.2))
                                     }
                                     .padding(.horizontal,14)
-                                    .padding(.vertical,11)
+                                    .padding(.vertical,10)
 
                                     Rectangle().fill(Color.ink.opacity(0.14)).frame(height:0.8).padding(.horizontal,14)
 
                                     HStack {
-                                        settingsLabel(model.localized("语言"),systemImage:"globe")
+                                        Text(model.localized("语言"))
+                                            .font(.editorial(14.5,weight:.semibold))
+                                            .foregroundStyle(Color.ink)
                                         Spacer()
-                                        HStack(spacing:4) {
-                                            ForEach(Self.languageButtons,id:\.0) { lang, shortLabel in
-                                                let selected = model.language == lang
+                                        HStack(spacing:0) {
+                                            ForEach(Array(Self.languageButtons.enumerated()),id:\.element.0.id) { idx, item in
+                                                let selected = model.language == item.0
+                                                if idx > 0 {
+                                                    Rectangle().fill(Color.ink.opacity(0.28)).frame(width:1,height:22)
+                                                }
                                                 Button {
-                                                    withAnimation(.easeInOut(duration:0.18)) { model.language = lang }
+                                                    withAnimation(.easeInOut(duration:0.18)) { model.language = item.0 }
                                                 } label: {
-                                                    Text(shortLabel)
-                                                        .font(ACFont.tech(11,weight:selected ? .bold : .medium))
+                                                    Text(item.1)
+                                                        .font(ACFont.tech(11.5,weight:selected ? .bold : .medium))
                                                         .foregroundStyle(selected ? Color.canvas : Color.ink.opacity(0.68))
-                                                        .frame(width:38,height:30)
-                                                        .background(selected ? Color.ink : Color.canvas)
+                                                        .frame(minWidth:44,minHeight:44)
+                                                        .padding(.horizontal,6)
+                                                        .background {
+                                                            if selected {
+                                                                ZStack {
+                                                                    Color.ink
+                                                                    ACWornInkOverlay(seed:0x41B2991D,opacity:0.12)
+                                                                }
+                                                            }
+                                                        }
                                                         .overlay(alignment:.bottom) {
                                                             if selected { Rectangle().fill(Color.acPink).frame(height:2) }
                                                         }
-                                                        .overlay(Rectangle().strokeBorder(selected ? Color.ink : Color.ink.opacity(0.28),lineWidth:1.1))
                                                         .contentShape(Rectangle())
                                                 }
                                                 .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
-                                                .accessibilityLabel(lang.name)
+                                                .accessibilityLabel(item.0.name)
+                                                .accessibilityAddTraits(selected ? .isSelected : [])
                                             }
                                         }
+                                        .background(Color.canvas)
+                                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.35),lineWidth:1.2))
                                     }
                                     .padding(.horizontal,14)
-                                    .padding(.vertical,11)
+                                    .padding(.vertical,10)
 
                                     Rectangle().fill(Color.ink.opacity(0.14)).frame(height:0.8).padding(.horizontal,14)
 
                                     HStack {
-                                        settingsLabel(model.localized("图标"),systemImage:"app.badge")
+                                        Text(model.localized("图标"))
+                                            .font(.editorial(14.5,weight:.semibold))
+                                            .foregroundStyle(Color.ink)
                                         Spacer()
                                         HStack(spacing:10) {
                                             ForEach(AppIconStyle.allCases) { style in
@@ -845,8 +966,8 @@ struct SettingsSheet: View {
                                                     icon = style
                                                     UIApplication.shared.setAlternateIconName(style == .black ? "AppIconBlack" : nil)
                                                 } label: {
-                                                    IOSBrandMark(size:24,style:style)
-                                                        .padding(2.5)
+                                                    IOSBrandMark(size:26,style:style)
+                                                        .padding(3)
                                                         .background(Color.canvas)
                                                         .overlay(Rectangle().strokeBorder(selected ? Color.acPink : Color.ink.opacity(0.32),lineWidth:selected ? 1.6 : 1))
                                                         .background {
@@ -856,6 +977,8 @@ struct SettingsSheet: View {
                                                                     .offset(x:2,y:2)
                                                             }
                                                         }
+                                                        .frame(minWidth:44,minHeight:44)
+                                                        .contentShape(Rectangle())
                                                 }
                                                 .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
                                                 .accessibilityLabel(model.localized(style.title))
@@ -863,7 +986,7 @@ struct SettingsSheet: View {
                                         }
                                     }
                                     .padding(.horizontal,14)
-                                    .padding(.vertical,11)
+                                    .padding(.vertical,8)
                                 }
                             }
 
@@ -960,6 +1083,9 @@ struct SettingsSheet: View {
     }
 
     @ViewBuilder private func providerLink(_ provider: AIProviderKind, key: Binding<String>) -> some View {
+        let rawModel = provider == .deepseek ? model.aiModel : model.geminiModel
+        let trimmedModel = rawModel.trimmingCharacters(in:.whitespacesAndNewlines)
+        let activeModel = trimmedModel.isEmpty ? (provider == .deepseek ? AIConfig.defaultModel : AIService.defaultGeminiModel) : trimmedModel
         NavigationLink {
             IOSAIProviderDetailView(model:model,provider:provider,apiKey:key)
         } label: {
@@ -968,7 +1094,11 @@ struct SettingsSheet: View {
                 Text(provider.name)
                     .font(.editorial(14.5,weight:.semibold))
                     .foregroundStyle(Color.ink)
-                Spacer()
+                Spacer(minLength:8)
+                Text(activeModel)
+                    .font(ACFont.tech(11,weight:.medium))
+                    .foregroundStyle(Color.ink.opacity(0.58))
+                    .lineLimit(1)
                 if !key.wrappedValue.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
                     ACBrushCheckView(size:15,animated:false)
                 }
@@ -1021,7 +1151,7 @@ private struct IOSAIProviderDetailView: View {
         ZStack {
             PaperSurface()
             VStack(spacing:0) {
-                IOSSettingsSubHeader(title:provider.name,providerLogo:provider,onBack:{ dismiss() })
+                IOSSettingsSubHeader(title:provider.name,backLabel:model.localized("返回"),providerLogo:provider,onBack:{ dismiss() })
 
                 ScrollView {
                     VStack(alignment:.leading,spacing:20) {
@@ -1154,20 +1284,15 @@ private struct IOSAIProviderDetailView: View {
                                         .background(Color.canvas)
                                         .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.30),lineWidth:1.1))
                                 }
-                                VStack(alignment:.leading,spacing:5) {
-                                    Text(model.localized("模型"))
-                                        .font(ACFont.tech(10,weight:.bold))
-                                        .foregroundStyle(Color.ink.opacity(0.62))
-                                    TextField(defaultModel,text:modelBinding)
-                                        .font(ACFont.tech(12.5))
-                                        .foregroundStyle(Color.ink)
-                                        .autocorrectionDisabled()
-                                        .textInputAutocapitalization(.never)
-                                        .padding(.horizontal,10)
-                                        .padding(.vertical,9)
-                                        .background(Color.canvas)
-                                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.30),lineWidth:1.1))
-                                }
+                                TextField("\(model.localized("自定义…")) (\(defaultModel))",text:modelBinding)
+                                    .font(ACFont.tech(12.5))
+                                    .foregroundStyle(Color.ink)
+                                    .autocorrectionDisabled()
+                                    .textInputAutocapitalization(.never)
+                                    .padding(.horizontal,10)
+                                    .padding(.vertical,9)
+                                    .background(Color.canvas)
+                                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.30),lineWidth:1.1))
                             }
                             .padding(12)
                             .background(Color.canvas)
@@ -1228,7 +1353,7 @@ private struct IOSScenarioPromptEditorView: View {
         ZStack {
             PaperSurface()
             VStack(spacing:0) {
-                IOSSettingsSubHeader(title:model.localized(scenario.title),onBack:{ dismiss() }) {
+                IOSSettingsSubHeader(title:model.localized(scenario.title),backLabel:model.localized("返回"),onBack:{ dismiss() }) {
                     if model.isCustomPrompt(for:scenario) {
                         Button(model.localized("恢复默认")) {
                             model.resetPrompt(for:scenario)

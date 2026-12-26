@@ -989,41 +989,34 @@ struct EditorialIndexRow: View {
     @State private var hovered = false
 
     var body: some View {
+        let lit = hovered && enabled
         Button(action:onOpen) {
             HStack(spacing:10) {
-                ACHandIcon(kind:.pageDoc,size:14.5,lineWidth:1.5,active:hovered && enabled,hovered:hovered && enabled)
+                ACHandIcon(kind:.pageDoc,size:14.5,lineWidth:1.5,active:false,hovered:false,strokeColor:lit ? Color.acPink : nil)
                     .frame(width:16,alignment:.center)
                 Text(title)
-                    .font(.editorial(15,weight:hovered ? .semibold : .regular))
-                    .foregroundStyle(hovered ? Color.ink : Color.ink.opacity(0.88))
+                    .font(.editorial(15,weight:.regular))
+                    .foregroundStyle(lit ? Color.ink : Color.ink.opacity(0.84))
                     .lineLimit(1)
                     .truncationMode(.tail)
                 if let byline, !byline.isEmpty {
                     Text("· \(byline)")
                         .font(ACFont.tech(10.5))
-                        .foregroundStyle(Color.ink.opacity(hovered ? 0.68 : 0.44))
+                        .foregroundStyle(Color.ink.opacity(lit ? 0.68 : 0.44))
                         .lineLimit(1)
                         .fixedSize()
                 }
                 Spacer(minLength:8)
-                if hovered && enabled {
-                    Text("↗")
-                        .font(ACFont.tech(10.5,weight:.bold))
-                        .foregroundStyle(ACPalette.onAccent)
-                        .frame(width:20,height:18)
-                        .background(ACPalette.accentFill)
-                        .transition(.opacity.combined(with:.scale(scale:0.88)))
-                }
             }
             .padding(.vertical,9)
             .padding(.horizontal,4)
-            .background(hovered && enabled ? Color.wash : .clear)
+            .background(Color.clear)
             .overlay(alignment:.bottom) {
                 Rectangle()
-                    .fill(hovered && enabled ? Color.ink.opacity(0.45) : Color.faint)
-                    .frame(height:0.75)
+                    .fill(lit ? Color.acPink : Color.faint)
+                    .frame(height:lit ? 1.5 : 0.75)
             }
-            .animation(ACMotion.gentle,value:hovered)
+            .animation(ACMotion.gentle,value:lit)
             .frame(maxWidth:.infinity,alignment:.leading)
             .contentShape(Rectangle())
         }

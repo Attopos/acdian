@@ -62,7 +62,7 @@ import AppKit
                 Button(model.localized("后退")) { model.goBack() }.keyboardShortcut("[").disabled(model.backHistory.isEmpty)
                 Button(model.localized("前进")) { model.goForward() }.keyboardShortcut("]").disabled(model.forwardHistory.isEmpty)
             }
-            CommandGroup(replacing:.appInfo) { Button(model.localized("关于 ACdian")) { NSApp.orderFrontStandardAboutPanel(options:[.applicationName:"ACdian",.applicationVersion:(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.10.0"),.credits:NSAttributedString(string:model.localized("本地 Markdown 阅读器"))]) } }
+            CommandGroup(replacing:.appInfo) { Button(model.localized("关于 ACdian")) { NSApp.orderFrontStandardAboutPanel(options:[.applicationName:"ACdian",.applicationVersion:(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.10.1"),.credits:NSAttributedString(string:model.localized("本地 Markdown 阅读器"))]) } }
         }
         Settings {
             SettingsPanel(onClose:{ NSApp.keyWindow?.close() },showCloseButton:false)

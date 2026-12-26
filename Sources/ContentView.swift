@@ -1118,20 +1118,13 @@ private struct TrashFolderGlyph: View {
     var size: CGFloat = 17
 
     var body: some View {
-        ZStack {
-            Rectangle()
-                .fill(Color.acPink)
-                .frame(width:size * 0.62,height:size * 0.50)
-                .opacity(active ? 0.90 : 0.30)
-                .offset(x:active ? 3 : 1.5,y:active ? 3 : 1.5)
-            TrashFolderShape()
-                .stroke(
-                    active ? Color.ink : Color.ink.opacity(0.84),
-                    style:StrokeStyle(lineWidth:1.6,lineCap:.round,lineJoin:.round)
-                )
-        }
-        .frame(width:size,height:size)
-        .animation(ACPaperMotion.ticketTug,value:active)
+        TrashFolderShape()
+            .stroke(
+                active ? Color.acPink : Color.ink.opacity(0.76),
+                style:StrokeStyle(lineWidth:1.6,lineCap:.round,lineJoin:.round)
+            )
+            .frame(width:size,height:size)
+            .animation(ACPaperMotion.ticketTug,value:active)
     }
 }
 
@@ -1165,12 +1158,13 @@ private struct TrashIndexRow: View {
     }
 
     var body: some View {
+        let lit = hovered || restoring
         HStack(spacing:14) {
             Group {
                 if entry.isDirectory {
-                    TrashFolderGlyph(active:hovered || restoring,size:18)
+                    TrashFolderGlyph(active:lit,size:18)
                 } else {
-                    ACHandIcon(kind:.pageDoc,size:17,lineWidth:1.55,active:hovered || restoring,hovered:hovered)
+                    ACHandIcon(kind:.pageDoc,size:17,lineWidth:1.55,active:false,hovered:false,strokeColor:lit ? Color.acPink : nil)
                 }
             }
             .frame(width:26,height:26)
@@ -1178,11 +1172,11 @@ private struct TrashIndexRow: View {
             VStack(alignment:.leading,spacing:4) {
                 Text(entry.name)
                     .font(.editorial(15.5,weight:.semibold))
-                    .foregroundStyle(Color.ink)
+                    .foregroundStyle(lit ? Color.ink : Color.ink.opacity(0.86))
                     .lineLimit(1)
                 Text("\(entry.originalRelativePath)  ·  \(model.trashDaysRemaining(entry))d")
                     .font(ACFont.tech(10.5,weight:.regular))
-                    .foregroundStyle(Color.ink.opacity(0.55))
+                    .foregroundStyle(Color.ink.opacity(lit ? 0.68 : 0.52))
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -1214,15 +1208,13 @@ private struct TrashIndexRow: View {
         }
         .padding(.horizontal,12)
         .padding(.vertical,13)
-        .background(hovered || restoring ? Color.wash : Color.clear)
-        .overlay(alignment:.leading) {
-            if hovered || restoring {
-                Rectangle().fill(Color.acPink).frame(width:3)
-            }
-        }
+        .background(Color.clear)
         .overlay(alignment:.bottom) {
-            Rectangle().fill(Color.faint).frame(height:0.75)
+            Rectangle()
+                .fill(lit ? Color.acPink : Color.faint)
+                .frame(height:lit ? 1.5 : 0.75)
         }
+        .animation(ACMotion.gentle,value:lit)
         .offset(x:exiting ? 44 : 0)
         .opacity(exiting ? 0 : 1)
         .contentShape(Rectangle())

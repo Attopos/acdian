@@ -47,6 +47,12 @@ private struct IOSWorkspaceContent: View {
 
     private typealias EntryItem = WorkspaceEntryItem
 
+    private struct ItemSection: Identifiable {
+        let id: String
+        let heading: String?
+        let items: [EntryItem]
+    }
+
     var body: some View {
         if let doc = document {
             let needle = showFindBar ? AppModel.searchFold(query.trimmingCharacters(in: .whitespaces)) : ""
@@ -76,10 +82,39 @@ private struct IOSWorkspaceContent: View {
                         if items.isEmpty {
                             emptyState
                         } else {
-                            LazyVStack(alignment: .leading, spacing: 0) {
-                                ForEach(items) { item in
-                                    IOSWorkspaceIndexRow(title: item.title, isCompact: compact, enabled: !(item.page ?? "").isEmpty) {
-                                        if let page = item.page, !page.isEmpty { openPath(page) }
+                            let sections = buildSections(items, activeDomain: activeDomain)
+                            VStack(alignment: .leading, spacing: compact ? 22 : 28) {
+                                ForEach(sections) { section in
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        if let heading = section.heading {
+                                            sectionHeader(title: heading)
+                                                .padding(.bottom, 2)
+                                        }
+                                        let twoCol = !compact && colWidth >= 560 && isCompactGrid(section.items.map(\.title))
+                                        if twoCol {
+                                            LazyVGrid(
+                                                columns: [
+                                                    GridItem(.flexible(), spacing: 28, alignment: .leading),
+                                                    GridItem(.flexible(), spacing: 28, alignment: .leading)
+                                                ],
+                                                alignment: .leading,
+                                                spacing: 0
+                                            ) {
+                                                ForEach(section.items) { item in
+                                                    IOSWorkspaceIndexRow(title: item.title, isCompact: compact, enabled: !(item.page ?? "").isEmpty) {
+                                                        if let page = item.page, !page.isEmpty { openPath(page) }
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            LazyVStack(alignment: .leading, spacing: 0) {
+                                                ForEach(section.items) { item in
+                                                    IOSWorkspaceIndexRow(title: item.title, isCompact: compact, enabled: !(item.page ?? "").isEmpty) {
+                                                        if let page = item.page, !page.isEmpty { openPath(page) }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -87,7 +122,7 @@ private struct IOSWorkspaceContent: View {
                     }
                     .frame(width: colWidth, alignment: .leading)
                     .padding(.leading, textLeft)
-                    .padding(.top, (compact ? 18 : 34) + (showFindBar ? 54 : 0))
+                    .padding(.top, (compact ? 18 : 34) + (showFindBar ? 58 : 0))
                     .padding(.bottom, 96)
                     .frame(width: vw, alignment: .topLeading)
                     .frame(minHeight: vh, alignment: .topLeading)
@@ -230,6 +265,64 @@ private struct IOSWorkspaceContent: View {
         return result
     }
 
+    private func buildSections(_ items: [EntryItem], activeDomain: String?) -> [ItemSection] {
+        if activeDomain != nil {
+            return [ItemSection(id: "flat", heading: nil, items: items)]
+        }
+        var order: [String] = []
+        var buckets: [String: [EntryItem]] = [:]
+        var rootItems: [EntryItem] = []
+        for item in items {
+            if !item.domain.isEmpty {
+                if buckets[item.domain] == nil { order.append(item.domain) }
+                buckets[item.domain, default: []].append(item)
+            } else {
+                rootItems.append(item)
+            }
+        }
+        if order.isEmpty || (order.count == 1 && rootItems.isEmpty) {
+            return [ItemSection(id: "flat", heading: nil, items: items)]
+        }
+        var result: [ItemSection] = []
+        if !rootItems.isEmpty {
+            result.append(ItemSection(id: "root", heading: nil, items: rootItems))
+        }
+        for key in order {
+            if let list = buckets[key] {
+                result.append(ItemSection(id: "s:" + key, heading: key, items: list))
+            }
+        }
+        return result
+    }
+
+    private func isCompactGrid(_ titles: [String]) -> Bool {
+        guard titles.count >= 4 else { return false }
+        let shortCount = titles.filter { $0.count <= 14 }.count
+        return Double(shortCount) / Double(titles.count) >= 0.7
+    }
+
+    private func sectionHeader(title: String) -> some View {
+        Button {
+            UISelectionFeedbackGenerator().selectionChanged()
+            withAnimation(ACMotion.silk) { selectedDomain = title }
+        } label: {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(alignment: .center, spacing: 8) {
+                    ACCropMark(size: 7.5, opacity: 0.50)
+                    Text(title)
+                        .font(.editorial(14.5, weight: .bold))
+                        .foregroundStyle(Color.ink)
+                    Spacer(minLength: 6)
+                }
+                Rectangle()
+                    .fill(Color.ink.opacity(0.75))
+                    .frame(height: 1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     private func findBar(matchCount: Int, hasQuery: Bool, compact: Bool) -> some View {
         HStack(spacing: 8) {
             ACCropMark(size: 7, opacity: 0.55)
@@ -244,7 +337,14 @@ private struct IOSWorkspaceContent: View {
                 .frame(maxWidth: compact ? .infinity : 200)
                 .submitLabel(.search)
             if hasQuery {
-                ACKnockoutStamp(text: "\(matchCount)", accent: matchCount == 0, size: 9.5)
+                Text("\(matchCount)")
+                    .font(ACFont.tech(10.5, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(matchCount == 0 ? ACPalette.onAccent : Color.ink.opacity(0.76))
+                    .padding(.horizontal, 6)
+                    .frame(height: 18)
+                    .background(matchCount == 0 ? ACPalette.accentFill : Color.wash)
+                    .overlay(Rectangle().strokeBorder(matchCount == 0 ? ACPalette.accentFill : Color.ink.opacity(0.24), lineWidth: 1))
             }
             Button { closeFindBar() } label: {
                 Image(systemName: "xmark")
@@ -252,14 +352,16 @@ private struct IOSWorkspaceContent: View {
                     .foregroundStyle(Color.ink)
                     .frame(width: 28, height: 28)
                     .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.28), lineWidth: 1))
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(ACStampPressStyle(depth: 1.5, haptic: .light))
+            .accessibilityLabel(localized("收起"))
             .keyboardShortcut(.escape, modifiers: [])
         }
         .padding(.leading, 12)
-        .padding(.trailing, 6)
-        .frame(height: 40)
+        .padding(.trailing, 0)
+        .frame(height: 44)
         .background(Color.canvas)
         .overlay(Rectangle().strokeBorder(Color.ink, lineWidth: 1.5))
         .background {

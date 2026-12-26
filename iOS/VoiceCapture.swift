@@ -442,6 +442,9 @@ private final class VoiceAudioWriter: @unchecked Sendable {
         guard !source.isEmpty else { shakeReject(); return }
         let config = model.aiConfig
         guard config.isReady else { triggerTransient(.failed,shake:true); return }
+        let systemPrompt = model.isCustomPrompt(for:.voiceCapture)
+            ? model.prompt(for:.voiceCapture)
+            : Self.noteFeedbackPrompt(language:model.language)
         resetTask?.cancel()
         analyzeInFlight = true
         feedback = .busy
@@ -455,12 +458,12 @@ private final class VoiceAudioWriter: @unchecked Sendable {
                 endBG()
             }
             do {
-                let res = try await AIService.complete(config:config,system:Self.prompt,user:source)
+                let res = try await AIService.complete(config:config,system:systemPrompt,user:source,temperature:AIScenario.voiceCapture.temperature)
                 let (_, feedbackText) = Self.parse(res,fallback:source)
                 guard !feedbackText.isEmpty else {
                     self?.triggerTransient(.failed,shake:true); return
                 }
-                let fb = "> [!idea] DeepSeek 反馈\n" + feedbackText.components(separatedBy:"\n").map { $0.isEmpty ? ">" : "> \($0)" }.joined(separator:"\n")
+                let fb = "> [!idea] AI\n" + feedbackText.components(separatedBy:"\n").map { $0.isEmpty ? ">" : "> \($0)" }.joined(separator:"\n")
                 let cur = model.index?.files.first { $0.relativePath == entry.relativePath } ?? entry
                 let root = model.index?.root
                 let latestDisk = (try? VaultFileIO.readMarkdown(at:cur.url,allowedRoot:root)) ?? model.text
@@ -528,20 +531,30 @@ private final class VoiceAudioWriter: @unchecked Sendable {
         try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
     }
 
-    private static let prompt = """
-    你是私人思考反馈助手。严禁输出思考过程、寒暄或复述原文，严格按以下两段输出：
-    TITLE: <6到18字精炼标题，无标点与斜杠>
-    ---FEEDBACK---
-    <80到180字高密度反馈：先用1句话提炼核心要点，再指出潜在盲点或延伸视角，并给1-2个具体追问或下一步>
-    """
+    private static func noteFeedbackPrompt(language: AppLanguage) -> String {
+        switch language {
+        case .english:
+            return "You are a sharp thinking partner. Read the note and return 2 to 4 concise, concrete Markdown bullet annotations that challenge assumptions, surface a blind spot, or suggest a next thought. Output only the bullets."
+        case .spanish:
+            return "Eres un compañero de pensamiento preciso. Lee la nota y devuelve de 2 a 4 viñetas Markdown breves y concretas que cuestionen supuestos, revelen puntos ciegos o sugieran el siguiente paso. Devuelve solo las viñetas."
+        case .simplifiedChinese:
+            return "你是一位敏锐的思考搭档。阅读笔记后，直接输出 2～4 条简短具体的 Markdown 要点，用来补充盲区、质疑前提或推进下一步思考。只输出要点，不要复述原文。"
+        }
+    }
 
     private static func parse(_ raw: String, fallback: String) -> (String, String) {
         let s = raw.replacingOccurrences(of:"\r\n",with:"\n").trimmingCharacters(in:.whitespacesAndNewlines)
-        var title = "", feedback = s
-        if let fr = s.range(of:"---FEEDBACK---") {
-            title = s[..<fr.lowerBound].components(separatedBy:"\n").first { $0.uppercased().contains("TITLE:") }?
+        var title = ""
+        var feedback = s
+        let notesPattern = #"---\s*(?:NOTES|FEEDBACK)\s*---"#
+        let bodyPattern = #"---\s*BODY\s*---"#
+        if let nr = s.range(of:notesPattern,options:[.regularExpression,.caseInsensitive]) {
+            let head = s[..<nr.lowerBound]
+            title = head.components(separatedBy:"\n").first { $0.uppercased().contains("TITLE:") }?
                 .replacingOccurrences(of:"TITLE:",with:"",options:.caseInsensitive).trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
-            feedback = String(s[fr.upperBound...]).trimmingCharacters(in:.whitespacesAndNewlines)
+            feedback = String(s[nr.upperBound...]).trimmingCharacters(in:.whitespacesAndNewlines)
+        } else if s.range(of:bodyPattern,options:[.regularExpression,.caseInsensitive]) != nil {
+            feedback = ""
         } else {
             let lines = s.components(separatedBy:"\n")
             if let first = lines.first, first.uppercased().hasPrefix("TITLE:") {

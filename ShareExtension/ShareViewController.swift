@@ -63,7 +63,7 @@ final class ShareViewController: UIViewController {
                 if let shareError = error as? ShareImportError {
                     message = shareError.conciseMessage
                 } else {
-                    message = "保存失败"
+                    message = ShareImportError.invalidPayload.conciseMessage
                 }
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
                     self?.viewModel.errorMessage = message
@@ -320,8 +320,8 @@ private struct ShareOverlayView: View {
             : Color(red: 0.078, green: 0.071, blue: 0.067)
     }
 
-    private var pureCarbon: Color {
-        Color(red: 0.078, green: 0.071, blue: 0.067)
+    private var onAccent: Color {
+        Color(red: 0.992, green: 0.980, blue: 0.957)
     }
 
     private var magenta: Color {
@@ -435,8 +435,8 @@ private struct ShareOverlayView: View {
                 Button(action: onDismissError) {
                     Image(systemName: "xmark")
                         .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(pureCarbon)
-                        .frame(width: 30, height: 30)
+                        .foregroundStyle(onAccent)
+                        .frame(width: 32, height: 32)
                         .background(magenta)
                         .overlay(Rectangle().strokeBorder(inkColor, lineWidth: 1.2))
                         .background {
@@ -444,7 +444,10 @@ private struct ShareOverlayView: View {
                                 .fill(inkColor)
                                 .offset(x: 2, y: 2)
                         }
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
+                .padding(-6)
                 .buttonStyle(.plain)
             }
             .frame(maxWidth: .infinity)
@@ -461,11 +464,28 @@ private enum ShareImportError: Error {
     case partialFailure
 
     var conciseMessage: String {
-        switch self {
-        case .vaultUnavailable: return "iCloud 不可用"
-        case .timedOut: return "保存超时"
-        case .partialFailure: return "部分内容保存失败"
-        case .nothingToImport, .invalidPayload: return "保存失败"
+        let lang = Locale.preferredLanguages.first?.lowercased() ?? ""
+        if lang.hasPrefix("zh") {
+            switch self {
+            case .vaultUnavailable: return "iCloud 不可用"
+            case .timedOut: return "保存超时"
+            case .partialFailure: return "部分内容保存失败"
+            case .nothingToImport, .invalidPayload: return "保存失败"
+            }
+        } else if lang.hasPrefix("es") {
+            switch self {
+            case .vaultUnavailable: return "iCloud no disponible"
+            case .timedOut: return "Tiempo agotado"
+            case .partialFailure: return "Guardado parcial"
+            case .nothingToImport, .invalidPayload: return "Error al guardar"
+            }
+        } else {
+            switch self {
+            case .vaultUnavailable: return "iCloud unavailable"
+            case .timedOut: return "Save timed out"
+            case .partialFailure: return "Some items failed"
+            case .nothingToImport, .invalidPayload: return "Save failed"
+            }
         }
     }
 }

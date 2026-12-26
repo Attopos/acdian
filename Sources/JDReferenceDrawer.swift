@@ -329,7 +329,7 @@ struct JDReferenceDrawer: View {
     private var iosDrawerBody: some View {
         VStack(alignment:.leading,spacing:0) {
             VStack(alignment:.leading,spacing:0) {
-                HStack(alignment:.center,spacing:8) {
+                HStack(alignment:.center,spacing:10) {
                     Text(activeItem.map { model.localized($0.title) } ?? "JD")
                         .font(.editorial(14,weight:.bold))
                         .foregroundStyle(Color.canvas)
@@ -345,8 +345,10 @@ struct JDReferenceDrawer: View {
                                 .frame(width:28,height:28)
                                 .background(isEditing ? ACPalette.accentFill : Color.clear)
                                 .overlay(Rectangle().strokeBorder(isEditing ? ACPalette.accentFill : Color.canvas.opacity(0.32),lineWidth:1))
+                                .frame(width:44,height:44)
                                 .contentShape(Rectangle())
                         }
+                        .padding(-8)
                         .buttonStyle(ACStampPressStyle(depth:1.5))
                         .help(model.localized(isEditing ? "完成编辑" : "编辑"))
                     }
@@ -357,8 +359,10 @@ struct JDReferenceDrawer: View {
                                 .foregroundStyle(Color.canvas)
                                 .frame(width:28,height:28)
                                 .overlay(Rectangle().strokeBorder(Color.canvas.opacity(0.32),lineWidth:1))
+                                .frame(width:44,height:44)
                                 .contentShape(Rectangle())
                         }
+                        .padding(-8)
                         .buttonStyle(ACStampPressStyle(depth:1.5))
                         .help(model.localized("在编辑器中打开"))
                     }
@@ -368,8 +372,10 @@ struct JDReferenceDrawer: View {
                             .foregroundStyle(Color.canvas)
                             .frame(width:28,height:28)
                             .overlay(Rectangle().strokeBorder(Color.canvas.opacity(0.32),lineWidth:1))
+                            .frame(width:44,height:44)
                             .contentShape(Rectangle())
                     }
+                    .padding(-8)
                     .buttonStyle(ACStampPressStyle(depth:1.5))
                     .help(model.localized("收起"))
                 }

@@ -1199,6 +1199,7 @@ struct ACHandIcon: View {
     var active: Bool = false
     var hovered: Bool = false
     var inverted: Bool = false
+    var strokeColor: Color? = nil
 
     var body: some View {
         ZStack {
@@ -1209,7 +1210,7 @@ struct ACHandIcon: View {
                 .offset(x: active || hovered ? 3 : 0, y: active || hovered ? 3 : 0)
             ACHandShape(kind: kind)
                 .stroke(
-                    inverted ? Color.canvas : (active || hovered ? Color.ink : Color.ink.opacity(0.76)),
+                    strokeColor ?? (inverted ? Color.canvas : (active || hovered ? Color.ink : Color.ink.opacity(0.76))),
                     style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
                 )
         }
@@ -1369,8 +1370,10 @@ struct ACPrintSheetHeader: View {
                             .foregroundStyle(Color.ink)
                             .frame(width: 28, height: 28)
                             .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32), lineWidth: 1))
+                            .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
+                    .padding(-8)
                     .buttonStyle(ACStampPressStyle(depth: 1.2))
                     .accessibilityLabel("Close")
                     .accessibilityIdentifier("sheetClose")

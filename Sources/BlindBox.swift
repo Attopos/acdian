@@ -473,8 +473,10 @@ struct BlindBoxCardView: View {
                             .foregroundStyle(Color.canvas.opacity(0.84))
                             .frame(width:28,height:28)
                             .overlay(Rectangle().strokeBorder(Color.canvas.opacity(0.32),lineWidth:1))
+                            .frame(width:44,height:44)
                             .contentShape(Rectangle())
                     }
+                    .padding(-8)
                     .buttonStyle(ACStampPressStyle(depth:1.5))
                 }
                 .padding(.horizontal,16)
@@ -514,11 +516,14 @@ struct BlindBoxCardView: View {
                         shuffle(card:card,direction:1)
                     } label: {
                         ACHandIcon(kind:.swap,size:15,lineWidth:1.6)
-                            .frame(width:38,height:34)
+                            .frame(width:40,height:34)
                             .background(Color.canvas)
                             .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
+                            .frame(width:44,height:44)
                             .contentShape(Rectangle())
                     }
+                    .padding(.horizontal,-2)
+                    .padding(.vertical,-5)
                     .buttonStyle(ACStampPressStyle(depth:1.8))
                     .disabled(!canShuffle)
                     .opacity(card.totalCandidates > 1 ? 1 : 0.38)
@@ -548,8 +553,11 @@ struct BlindBoxCardView: View {
                                     .fill(Color.ink)
                                     .offset(x:2.5,y:2.5)
                             }
+                            .frame(width:44,height:44)
                             .contentShape(Rectangle())
                     }
+                    .padding(.horizontal,-1)
+                    .padding(.vertical,-5)
                     .buttonStyle(ACStampPressStyle(depth:1.8))
                     .help(model.localized("打开这篇"))
                     .accessibilityLabel(model.localized("打开这篇"))

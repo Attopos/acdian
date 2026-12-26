@@ -5,10 +5,12 @@ import UniformTypeIdentifiers
 private enum BookShelfSlot: Identifiable {
     case importing
     case book(BookItem)
+    case add
     var id: String {
         switch self {
         case .importing: return "__importing__"
         case .book(let item): return item.id
+        case .add: return "__add__"
         }
     }
 }
@@ -25,6 +27,9 @@ struct IOSBookLibraryScreen: View {
     @State private var isImporting = false
     @State private var showingSearch = false
     @State private var pullTriggered = false
+    @State private var dropTargeted = false
+    @State private var renamingBook: BookItem?
+    @State private var renameDraft = ""
     @FocusState private var searchFocused: Bool
 
     private var filtered: [BookItem] {
@@ -40,6 +45,10 @@ struct IOSBookLibraryScreen: View {
         var slots: [BookShelfSlot] = []
         if isImporting { slots.append(.importing) }
         slots.append(contentsOf:filtered.map { .book($0) })
+        let isFiltering = !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+        if !books.isEmpty && !isFiltering {
+            slots.append(.add)
+        }
         let step = max(1,cols)
         var result: [[BookShelfSlot]] = []
         var idx = 0
@@ -172,7 +181,12 @@ struct IOSBookLibraryScreen: View {
                                             cols:cols,
                                             progressByBookID:progressByBookID,
                                             accent:model.accentColor,
-                                            model:model
+                                            model:model,
+                                            onAdd:{ importing = true },
+                                            onRename:{ book in
+                                                renameDraft = book.title
+                                                renamingBook = book
+                                            }
                                         )
                                     }
                                 }
@@ -189,8 +203,43 @@ struct IOSBookLibraryScreen: View {
                 .scrollDismissesKeyboard(.interactively)
             }
         }
+        .overlay {
+            if dropTargeted {
+                ZStack {
+                    Color.canvas.opacity(0.76)
+                    Rectangle()
+                        .strokeBorder(Color.acPink,style:StrokeStyle(lineWidth:2,dash:[8,6]))
+                        .padding(16)
+                    VStack(spacing:12) {
+                        ACSpriteLoopView(kind:.pages,height:88,fps:6.0)
+                        Image(systemName:"plus")
+                            .font(.system(size:18,weight:.bold))
+                            .foregroundStyle(Color.acPink)
+                    }
+                    .padding(.horizontal,32)
+                    .padding(.vertical,24)
+                    .background(PaperSurface().clipped())
+                    .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.8))
+                    .overlay(alignment:.topLeading) { ACCropMark(size:9,opacity:0.65).padding(8) }
+                    .overlay(alignment:.topTrailing) { ACCropMark(size:9,opacity:0.65).padding(8) }
+                    .overlay(alignment:.bottomLeading) { ACCropMark(size:9,opacity:0.65).padding(8) }
+                    .overlay(alignment:.bottomTrailing) { ACCropMark(size:9,opacity:0.65).padding(8) }
+                    .background {
+                        Rectangle()
+                            .fill(Color.ink)
+                            .offset(x:4,y:4)
+                    }
+                }
+                .transition(.opacity)
+                .allowsHitTesting(false)
+            }
+        }
+        .animation(ACPaperMotion.flapUnfold,value:dropTargeted)
+        .onDrop(of:[.fileURL,.epub,.pdf],isTargeted:$dropTargeted) { providers in
+            handleDrop(providers)
+        }
         .animation(.spring(response:0.32,dampingFraction:0.88),value:showingSearch)
-        .navigationTitle(model.localized("书库"))
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement:.topBarTrailing) {
@@ -201,7 +250,31 @@ struct IOSBookLibraryScreen: View {
                         ACHandIcon(kind:.plus,size:17)
                     }
                     .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                    .accessibilityLabel(model.localized("导入电子书"))
                 }
+            }
+        }
+        .alert(
+            model.localized("重命名"),
+            isPresented:Binding(
+                get:{ renamingBook != nil },
+                set:{ if !$0 { renamingBook = nil } }
+            ),
+            presenting:renamingBook
+        ) { book in
+            TextField("",text:$renameDraft)
+            Button(model.localized("取消"),role:.cancel) {
+                renamingBook = nil
+            }
+            Button(model.localized("保存")) {
+                if let root = model.index?.root {
+                    let trimmed = renameDraft.trimmingCharacters(in:.whitespacesAndNewlines)
+                    if !trimmed.isEmpty && trimmed != book.title {
+                        BookStore.setCustomTitle(trimmed,for:book.bookID,root:root)
+                        model.bookLibraryRevision += 1
+                    }
+                }
+                renamingBook = nil
             }
         }
         .sheet(isPresented:$importing) {
@@ -254,12 +327,102 @@ struct IOSBookLibraryScreen: View {
             )
 
             if showingSearch {
-                Button(model.localized("取消")) { closeSearch() }
-                    .font(ACFont.tech(12,weight:.bold))
-                    .foregroundStyle(Color.acPink)
-                    .buttonStyle(ACStampPressStyle(depth:1.5))
+                Button { closeSearch() } label: {
+                    Image(systemName:"xmark")
+                        .font(.system(size:13,weight:.bold))
+                        .foregroundStyle(Color.ink)
+                        .frame(width:32,height:32)
+                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1.2))
+                        .frame(width:44,height:44)
+                        .contentShape(Rectangle())
+                }
+                .padding(-6)
+                .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                .accessibilityLabel(model.localized("取消"))
             }
         }
+    }
+
+    private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
+        let supportedTypes: [UTType] = [.epub, .pdf, .fileURL]
+        let matching = providers.filter { provider in
+            supportedTypes.contains { provider.hasItemConformingToTypeIdentifier($0.identifier) }
+        }
+        guard !matching.isEmpty else { return false }
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var urls: [URL] = []
+        var tempFiles: [URL] = []
+
+        for provider in matching {
+            if let fileType = [UTType.epub, UTType.pdf].first(where: { provider.hasItemConformingToTypeIdentifier($0.identifier) }) {
+                group.enter()
+                provider.loadFileRepresentation(forTypeIdentifier:fileType.identifier) { tempURL, _ in
+                    if let tempURL {
+                        let ext = tempURL.pathExtension.isEmpty ? (fileType == .pdf ? "pdf" : "epub") : tempURL.pathExtension.lowercased()
+                        let rawBase = tempURL.deletingPathExtension().lastPathComponent.trimmingCharacters(in:.whitespacesAndNewlines)
+                        let baseName = (rawBase.isEmpty || rawBase == ".") ? "book" : rawBase
+                        let stageDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+                        let stagedURL = stageDir.appendingPathComponent("\(baseName).\(ext)")
+                        do {
+                            try FileManager.default.createDirectory(at:stageDir,withIntermediateDirectories:true)
+                            try FileManager.default.copyItem(at:tempURL,to:stagedURL)
+                            lock.lock()
+                            urls.append(stagedURL)
+                            tempFiles.append(stageDir)
+                            lock.unlock()
+                        } catch {
+                        }
+                    }
+                    group.leave()
+                }
+            } else if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                group.enter()
+                _ = provider.loadObject(ofClass:URL.self) { url, _ in
+                    if let url, url.isFileURL, BookStore.bookExtensions.contains(url.pathExtension.lowercased()) {
+                        let scoped = url.startAccessingSecurityScopedResource()
+                        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                        let ext = url.pathExtension.lowercased()
+                        let rawBase = url.deletingPathExtension().lastPathComponent.trimmingCharacters(in:.whitespacesAndNewlines)
+                        let baseName = (rawBase.isEmpty || rawBase == ".") ? "book" : rawBase
+                        let stageDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+                        let stagedURL = stageDir.appendingPathComponent("\(baseName).\(ext)")
+                        do {
+                            try FileManager.default.createDirectory(at:stageDir,withIntermediateDirectories:true)
+                            try FileManager.default.copyItem(at:url,to:stagedURL)
+                            lock.lock()
+                            urls.append(stagedURL)
+                            tempFiles.append(stageDir)
+                            lock.unlock()
+                        } catch {
+                        }
+                    }
+                    group.leave()
+                }
+            }
+        }
+
+        group.notify(queue:.main) {
+            let cleanup = {
+                for dir in tempFiles {
+                    try? FileManager.default.removeItem(at:dir)
+                }
+            }
+            guard !urls.isEmpty else {
+                cleanup()
+                return
+            }
+            withAnimation(.spring(response:0.32,dampingFraction:0.84)) {
+                isImporting = true
+            }
+            model.importBooksToLibraryAsync(urls:urls) { _ in
+                cleanup()
+                withAnimation(.spring(response:0.34,dampingFraction:0.84)) {
+                    isImporting = false
+                }
+            }
+        }
+        return true
     }
 
     private func openSearch() {
@@ -431,6 +594,8 @@ private struct IOSBookShelfRow: View {
     let progressByBookID: [String: Int]
     let accent: Color
     @ObservedObject var model: AppModel
+    let onAdd: () -> Void
+    let onRename: (BookItem) -> Void
 
     var body: some View {
         VStack(alignment:.leading,spacing:0) {
@@ -449,11 +614,17 @@ private struct IOSBookShelfRow: View {
                                 book:book,
                                 progressPercent:pct,
                                 accent:accent,
-                                model:model
+                                model:model,
+                                onRename:{ onRename(book) }
                             )
                             .frame(maxWidth:.infinity)
                             .transition(.scale(scale:0.9).combined(with:.opacity))
                             .id(slots[idx].id)
+                        case .add:
+                            IOSAddBookSlot(accessibilityLabel:model.localized("导入电子书"),action:onAdd)
+                                .frame(maxWidth:.infinity)
+                                .transition(.scale(scale:0.9).combined(with:.opacity))
+                                .id(slots[idx].id)
                         }
                     } else {
                         Color.clear
@@ -495,13 +666,20 @@ private struct IOSBookShelfRow: View {
                                                 .truncationMode(.tail)
                                         }
                                         if pct > 0 {
-                                            ACKnockoutStamp(text:"\(pct)%",accent:false,size:8.5)
+                                            Text("\(pct)%")
+                                                .font(ACFont.tech(9.5,weight:.semibold))
+                                                .monospacedDigit()
+                                                .foregroundStyle(Color.ink.opacity(0.48))
                                                 .fixedSize()
                                         }
                                     }
                                 }
                             }
                             .frame(maxWidth:.infinity,alignment:.leading)
+                        case .add:
+                            Color.clear
+                                .frame(maxWidth:.infinity)
+                                .frame(height:1)
                         }
                     } else {
                         Color.clear
@@ -515,18 +693,63 @@ private struct IOSBookShelfRow: View {
     }
 }
 
+private struct IOSAddBookSlot: View {
+    let accessibilityLabel: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action:action) {
+            Color.clear
+                .aspectRatio(0.70,contentMode:.fit)
+                .overlay {
+                    GeometryReader { geo in
+                        let pageBlockW: CGFloat = 5
+                        let coverW = max(1,geo.size.width - pageBlockW)
+                        let coverH = geo.size.height
+                        HStack(alignment:.bottom,spacing:0) {
+                            ZStack(alignment:.leading) {
+                                Color.canvas.opacity(0.38)
+                                IOSBookSpineGroove(width:7)
+                                    .opacity(0.32)
+                                Image(systemName:"plus")
+                                    .font(.system(size:20,weight:.semibold))
+                                    .foregroundStyle(Color.ink.opacity(0.55))
+                                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                            }
+                            .frame(width:coverW,height:coverH)
+                            .overlay {
+                                Rectangle()
+                                    .strokeBorder(Color.ink.opacity(0.42),style:StrokeStyle(lineWidth:1.25,dash:[5,4]))
+                            }
+                            Rectangle()
+                                .fill(Color.ink.opacity(0.16))
+                                .frame(width:pageBlockW,height:max(1,coverH - 5))
+                                .padding(.bottom,1.5)
+                        }
+                        .frame(width:geo.size.width,height:coverH,alignment:.bottomLeading)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(IOSBookSpinePressStyle(depth:1.5,haptic:.light))
+        .accessibilityLabel(accessibilityLabel)
+    }
+}
+
 private struct IOSBookCoverTile: View {
     let book: BookItem
     let progressPercent: Int
     let accent: Color
     @ObservedObject var model: AppModel
+    let onRename: () -> Void
     @State private var cover: (bookID: String, image: UIImage)?
 
-    init(book: BookItem, progressPercent: Int, accent: Color, model: AppModel) {
+    init(book: BookItem, progressPercent: Int, accent: Color, model: AppModel, onRename: @escaping () -> Void) {
         self.book = book
         self.progressPercent = progressPercent
         self.accent = accent
         self.model = model
+        self.onRename = onRename
         if let hit = BookCovers.cached(for:book.bookID,fallbackRelativePath:book.relativePath) {
             _cover = State(initialValue:(book.id, hit))
         } else {
@@ -620,6 +843,9 @@ private struct IOSBookCoverTile: View {
         .contextMenu {
             Button { model.openBook(book.relativePath) } label: {
                 Label(model.localized("打开"),systemImage:"book")
+            }
+            Button(action:onRename) {
+                Label(model.localized("重命名"),systemImage:"pencil")
             }
             if book.ext == "epub" {
                 Button {

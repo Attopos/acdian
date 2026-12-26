@@ -451,10 +451,9 @@ private struct PlacedComponentRow: View {
             Button { model.open(item.file) } label: {
                 Image(systemName:"arrow.up.right")
                     .font(.system(size:11,weight:.bold))
-                    .foregroundStyle(hovering ? ACPalette.onAccent : Color.ink)
+                    .foregroundStyle(hovering ? Color.canvas : Color.ink)
                     .frame(width:26,height:26)
-                    .background(hovering ? ACPalette.accentFill : Color.clear)
-                    .overlay(Rectangle().strokeBorder(hovering ? ACPalette.accentFill : Color.ink.opacity(0.65),lineWidth:1.2))
+                    .overlay(Rectangle().strokeBorder(hovering ? Color.canvas.opacity(0.45) : Color.ink.opacity(0.45),lineWidth:1.1))
                     .contentShape(Rectangle())
             }
             .buttonStyle(ACStampPressStyle(depth:1.2))
