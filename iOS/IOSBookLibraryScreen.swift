@@ -75,41 +75,18 @@ struct IOSBookLibraryScreen: View {
                                 let y = max(0,geo.frame(in:.named("bookLibraryScroll")).minY)
                                 let p = min(1,max(0,(y - 6) / 48))
                                 let ready = p > 0.9
-                                HStack(spacing:8) {
-                                    ACCropMark(size:8,color:ready ? ACPalette.onAccent : Color.ink,opacity:ready ? 0.90 : 0.48)
+                                VStack(spacing:6) {
                                     Image(systemName:"magnifyingglass")
-                                        .font(.system(size:13,weight:.bold))
-                                        .foregroundStyle(ready ? ACPalette.onAccent : Color.acPink)
-                                    Text(model.localized("搜索书名或作者…"))
-                                        .font(ACFont.tech(12,weight:.bold))
-                                        .tracking(0.6)
-                                        .foregroundStyle(ready ? ACPalette.onAccent : Color.ink.opacity(0.76))
-                                    Spacer(minLength:0)
+                                        .font(.system(size:16,weight:.semibold))
+                                        .foregroundStyle(ready ? Color.acPink : Color.ink.opacity(0.68))
+                                        .scaleEffect(0.84 + p * 0.22)
+                                    ACBrushUnderlineView(height:5,animatedDraw:false,seed:0x3C71E2A9)
+                                        .frame(width:88)
+                                        .scaleEffect(x:max(0.08,p),y:1,anchor:.center)
                                 }
-                                .padding(.horizontal,13)
-                                .padding(.vertical,10)
-                                .background {
-                                    if ready {
-                                        ACTornPaperBackground(fill:ACPalette.accentFill,stripStyle:.pink,seed:0x3C71E2A9,animatedTear:false)
-                                    } else {
-                                        ZStack {
-                                            Color.canvas
-                                            ACWornInkOverlay(seed:0x3C71E2A9,opacity:0.08)
-                                        }
-                                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.42),lineWidth:1.2))
-                                    }
-                                }
-                                .overlay(alignment:.bottom) {
-                                    ACBrushUnderlineView(height:5.5,animatedDraw:false,seed:0x3C71E2A9)
-                                        .scaleEffect(x:max(0.06,p),y:1,anchor:.leading)
-                                        .opacity(ready ? 0 : 0.95)
-                                        .padding(.horizontal,6)
-                                        .padding(.bottom,1)
-                                }
-                                .clipShape(ACPaperTearClipShape(progress:max(0.06,p),seed:0x3C71E2A9))
-                                .padding(.horizontal,20)
+                                .frame(maxWidth:.infinity)
                                 .opacity(Double(min(1,p * 1.4)))
-                                .offset(y:-48)
+                                .offset(y:-32)
                                 .allowsHitTesting(false)
                                 .onChange(of:y > 54) { _, crossed in
                                     if crossed && !pullTriggered {
@@ -138,7 +115,7 @@ struct IOSBookLibraryScreen: View {
                             .padding(.bottom,22)
 
                             if loading && books.isEmpty && !isImporting {
-                                ACPressSpinner(label:model.localized("加载中"),size:16)
+                                ACSpriteLoopView(kind:.pages,height:84,fps:5.5)
                                     .frame(maxWidth:.infinity)
                                     .padding(.top,72)
                             } else if books.isEmpty && !isImporting {
@@ -207,27 +184,10 @@ struct IOSBookLibraryScreen: View {
             if dropTargeted {
                 ZStack {
                     Color.canvas.opacity(0.76)
-                    Rectangle()
-                        .strokeBorder(Color.acPink,style:StrokeStyle(lineWidth:2,dash:[8,6]))
-                        .padding(16)
+                        .ignoresSafeArea()
                     VStack(spacing:12) {
-                        ACSpriteLoopView(kind:.pages,height:88,fps:6.0)
-                        Image(systemName:"plus")
-                            .font(.system(size:18,weight:.bold))
-                            .foregroundStyle(Color.acPink)
-                    }
-                    .padding(.horizontal,32)
-                    .padding(.vertical,24)
-                    .background(PaperSurface().clipped())
-                    .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.8))
-                    .overlay(alignment:.topLeading) { ACCropMark(size:9,opacity:0.65).padding(8) }
-                    .overlay(alignment:.topTrailing) { ACCropMark(size:9,opacity:0.65).padding(8) }
-                    .overlay(alignment:.bottomLeading) { ACCropMark(size:9,opacity:0.65).padding(8) }
-                    .overlay(alignment:.bottomTrailing) { ACCropMark(size:9,opacity:0.65).padding(8) }
-                    .background {
-                        Rectangle()
-                            .fill(Color.ink)
-                            .offset(x:4,y:4)
+                        ACSpriteLoopView(kind:.pages,height:112,fps:6.0)
+                        ACHandIcon(kind:.plus,size:22,strokeColor:.acPink)
                     }
                 }
                 .transition(.opacity)
@@ -604,7 +564,7 @@ private struct IOSBookShelfRow: View {
                     if idx < slots.count {
                         switch slots[idx] {
                         case .importing:
-                            IOSBookImportingCover(accent:accent)
+                            IOSBookImportingCover()
                                 .frame(maxWidth:.infinity)
                                 .transition(.scale(scale:0.9).combined(with:.opacity))
                                 .id(slots[idx].id)
@@ -645,10 +605,9 @@ private struct IOSBookShelfRow: View {
                     if idx < slots.count {
                         switch slots[idx] {
                         case .importing:
-                            Rectangle()
-                                .fill(Color.ink.opacity(0.16))
-                                .frame(height:10)
-                                .frame(maxWidth:.infinity,alignment:.leading)
+                            Color.clear
+                                .frame(maxWidth:.infinity)
+                                .frame(height:1)
                         case .book(let book):
                             let pct = progressByBookID[book.bookID] ?? 0
                             VStack(alignment:.leading,spacing:4) {
@@ -910,38 +869,12 @@ private struct IOSBookCoverTile: View {
 }
 
 private struct IOSBookImportingCover: View {
-    let accent: Color
-    @State private var pulse = false
-
     var body: some View {
         Color.clear
             .aspectRatio(0.70,contentMode:.fit)
-            .overlay {
-                GeometryReader { geo in
-                    let pageBlockW: CGFloat = 5
-                    let coverW = max(1,geo.size.width - pageBlockW)
-                    let coverH = geo.size.height
-                    HStack(alignment:.bottom,spacing:0) {
-                        Rectangle()
-                            .fill(Color.canvas.opacity(0.6))
-                            .frame(width:coverW,height:coverH)
-                            .overlay {
-                                ACSpriteLoopView(kind:.pages,height:58,fps:6.0)
-                            }
-                            .overlay {
-                                ACWildChalkFrame(color:pulse ? Color.acPink : Color.ink.opacity(0.38),seed:0x7B2E19A4,lineWidth:1.2,overshoot:3)
-                            }
-                        Rectangle()
-                            .fill(Color.ink.opacity(0.16))
-                            .frame(width:pageBlockW,height:max(1,coverH - 5))
-                            .padding(.bottom,1.5)
-                    }
-                }
-            }
-            .onAppear {
-                withAnimation(.easeInOut(duration:0.85).repeatForever(autoreverses:true)) {
-                    pulse = true
-                }
+            .overlay(alignment:.bottom) {
+                ACSpriteLoopView(kind:.pages,height:68,fps:6.0)
+                    .padding(.bottom,6)
             }
     }
 }

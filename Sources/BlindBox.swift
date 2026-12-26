@@ -400,7 +400,7 @@ struct BlindBoxCardView: View {
                 }
                 .overlay(alignment:.topTrailing) {
                     if dragReady && !isFlipping {
-                        ACKnockoutStamp(text:"⇄",accent:true,size:9.5)
+                        ACHandIcon(kind:.swap,size:22,strokeColor:.acPink)
                             .padding(.top,56)
                             .padding(.trailing,14)
                             .transition(.scale(scale:0.9).combined(with:.opacity))

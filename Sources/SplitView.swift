@@ -45,7 +45,7 @@ struct SplitPane: View {
     let entry: VaultEntry
     var body: some View { content.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color.clear) }
     @ViewBuilder private var content: some View {
-        if model.splitLoading { ACPressSpinner() }
+        if model.splitLoading { ACSpriteLoopView(kind:.pages,height:88,fps:5.5) }
         else { DocumentKernel.shared.splitView(for: entry, model: model) }
     }
 }

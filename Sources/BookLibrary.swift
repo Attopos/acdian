@@ -1729,9 +1729,6 @@ struct BookLibraryPage: View {
                             ACSignalArtwork(kind:.stack,height:100)
                                 .frame(maxWidth:.infinity)
                                 .padding(.vertical,56)
-                                .background(Color.canvas)
-                                .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
-                                .padding(.vertical,32)
                         } else {
                             let rows = shelfRows(from:filteredBooks,perRow:perRow)
                             let needExtraAddRow = searchText.isEmpty && !rows.isEmpty && (rows.last?.count ?? 0) >= perRow
@@ -1771,28 +1768,10 @@ struct BookLibraryPage: View {
         .overlay {
             if dropTargeted {
                 ZStack {
-                    Color.canvas.opacity(0.76)
-                    Rectangle()
-                        .strokeBorder(Color.acPink,style:StrokeStyle(lineWidth:2,dash:[8,6]))
-                        .padding(16)
-                    VStack(spacing:12) {
-                        ACSpriteLoopView(kind:.pages,height:96,fps:6.0)
-                        Image(systemName:"plus")
-                            .font(.system(size:18,weight:.bold))
-                            .foregroundStyle(Color.acPink)
-                    }
-                    .padding(.horizontal,36)
-                    .padding(.vertical,28)
-                    .background(PaperSurface().clipped())
-                    .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.8))
-                    .overlay(alignment:.topLeading) { ACCropMark(size:9,opacity:0.65).padding(8) }
-                    .overlay(alignment:.topTrailing) { ACCropMark(size:9,opacity:0.65).padding(8) }
-                    .overlay(alignment:.bottomLeading) { ACCropMark(size:9,opacity:0.65).padding(8) }
-                    .overlay(alignment:.bottomTrailing) { ACCropMark(size:9,opacity:0.65).padding(8) }
-                    .background {
-                        Rectangle()
-                            .fill(Color.ink)
-                            .offset(x:5,y:5)
+                    Color.canvas.opacity(0.84)
+                    VStack(spacing:14) {
+                        ACSpriteLoopView(kind:.pages,height:132,fps:6.5,echoOnHover:false)
+                        ACHandIcon(kind:.plus,size:22,strokeColor:.acPink)
                     }
                 }
                 .transition(.opacity)
@@ -2096,7 +2075,6 @@ private struct BookPageBlockEdge: View {
 
 private struct AddBookSlot: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.colorScheme) private var colorScheme
     let accent: Color
     let action: () -> Void
     @State private var hovering = false
@@ -2105,23 +2083,15 @@ private struct AddBookSlot: View {
         Button(action:action) {
             HStack(alignment:.bottom,spacing:0) {
                 ZStack(alignment:.leading) {
-                    if hovering {
-                        ZStack {
-                            Color.ink
-                            ACWornInkOverlay(seed:0x41B9E205,opacity:0.12)
-                        }
-                    } else {
-                        Color.canvas.opacity(0.35)
-                    }
+                    Color.canvas.opacity(0.35)
                     BookSpineGroove(width:8)
-                        .opacity(hovering ? 0.55 : 0.35)
+                        .opacity(hovering ? 0.45 : 0.30)
                     VStack(spacing:10) {
                         ACSpriteLoopView(
                             kind:.pages,
                             height:82,
                             fps:4.8,
-                            paused:!hovering,
-                            onDarkSurface:hovering ? (colorScheme != .dark) : nil
+                            paused:!hovering
                         )
                         .padding(.horizontal,8)
                         Image(systemName:"plus")

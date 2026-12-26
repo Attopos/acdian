@@ -220,7 +220,7 @@ function createTooltip(view) {
     const nextSignature=view.state.facet(editorLanguage)+'|'+menu.query+'|'+menu.options.map(option=>option.id).join(',');
     if(signature!==nextSignature){
       signature=nextSignature;list.replaceChildren();
-      if(!menu.options.length){const empty=document.createElement('div');empty.className='cm-slash-empty';empty.textContent=strings.menuEmpty;list.append(empty);}
+      if(!menu.options.length){const empty=document.createElement('div');empty.className='cm-slash-empty';empty.textContent='—';list.append(empty);}
       for(const [index,command] of menu.options.entries()){
         const option=document.createElement('button');option.type='button';option.tabIndex=-1;option.className='cm-slash-option';option.dataset.command=command.id;
         option.setAttribute('role','option');option.id='acdian-slash-'+command.id;

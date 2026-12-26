@@ -1628,22 +1628,13 @@ private struct StickerTrayItem: View {
                         .animation(ACPaperMotion.stampPress,value:stamping)
                         .animation(ACMotion.overlay,value:hovering)
                 } else {
-                    ZStack {
-                        Rectangle().fill(Color.canvas)
-                        Rectangle().strokeBorder(Color.ink.opacity(0.28),lineWidth:1)
-                        ACPressSpinner(size:14)
-                    }
-                    .frame(width:84,height:84)
+                    ACSpriteLoopView(kind:.pages,height:42,fps:5.5)
                 }
                 if stamping {
-                    ZStack {
-                        Rectangle().fill(Color.ink)
-                        ACBrushCheckView(size:20,animated:true)
-                    }
-                    .frame(width:32,height:32)
-                    .overlay(Rectangle().strokeBorder(Color.acPink,lineWidth:1.5))
-                    .shadow(color:.black.opacity(0.26),radius:0,x:2.5,y:2.5)
-                    .transition(.scale(scale:1.25).combined(with:.opacity))
+                    ACBrushCheckView(size:28,animated:true)
+                        .padding(8)
+                        .background(Circle().fill(Color.canvas.opacity(0.88)))
+                        .transition(.scale(scale:1.25).combined(with:.opacity))
                 }
             }
             .frame(width:118,height:118)

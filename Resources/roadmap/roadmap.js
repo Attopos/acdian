@@ -29,15 +29,13 @@ const COLORS = ['pink', 'black', 'rose', 'plum', 'amber', 'teal', 'sky', 'graphi
 
 const STRINGS = {
   en: { '入门': 'Intro', '基础': 'Basics', '进阶': 'Advanced', '实战': 'In practice', '依赖': 'Depends on', '被依赖': 'Depended on by', '用到': 'Uses', '用在': 'Used in', '相关': 'Related', '节点': 'Nodes', '要点里提到': 'In key points', '搜索节点、要点或页面': 'Search nodes, key points or pages',
-    
     '要点': 'Key points', '页面': 'Pages', '关系': 'Connections', '原理图': 'Figure', '页面互链': 'Page links', '适合窗口': 'Fit window', '全屏阅读': 'Full screen', '退出全屏': 'Exit full screen', '放大': 'Zoom in', '缩小': 'Zoom out', '编辑': 'Edit', '完成': 'Done', '完成编辑': 'Done editing',
-    '这个节点还没有页面，摘要是通用常识。': 'This node has no page yet; the summary is general knowledge.', '页面不存在': 'Page not found', 
-    '这张路线图还是空的': 'This roadmap is empty', '打开「编辑」，双击空白处新建节点。': 'Turn on Edit and double-click the canvas to add a node.', '这样连会成环：%1 已经排在 %2 后面。': 'That would make a loop: %1 already comes after %2.', '未挂靠的页面': 'Unattached pages', '所有页面都已挂上': 'Every page is attached', '新节点': 'New node', '为什么有这条关系？一句话。': 'Why does this relation exist? One sentence.', '删除': 'Delete', '节点标题': 'Node title', '新建页面': 'New page', '已撤销': 'Undone', '没有可撤销的操作': 'Nothing to undo', '这两个节点之间已经有关系了。': 'These two nodes are already related.', '把页面拖到节点上挂靠': 'Drag a page onto a node to attach it', '目标': 'Goal', '移除节点': 'Remove node', '取消挂靠': 'Detach' },
+    '页面不存在': 'Page not found',
+    '这样连会成环：%1 已经排在 %2 后面。': 'That would make a loop: %1 already comes after %2.', '未挂靠的页面': 'Unattached pages', '新节点': 'New node', '为什么有这条关系？一句话。': 'Why does this relation exist? One sentence.', '删除': 'Delete', '节点标题': 'Node title', '新建页面': 'New page', '这两个节点之间已经有关系了。': 'These two nodes are already related.', '目标': 'Goal', '移除节点': 'Remove node', '取消挂靠': 'Detach' },
   es: { '入门': 'Inicio', '基础': 'Bases', '进阶': 'Avanzado', '实战': 'En práctica', '依赖': 'Depende de', '被依赖': 'Lo usan', '用到': 'Usa', '用在': 'Se usa en', '相关': 'Relacionado', '节点': 'Nodos', '要点里提到': 'En puntos clave', '搜索节点、要点或页面': 'Buscar nodos, puntos clave o páginas',
-    
     '要点': 'Puntos clave', '页面': 'Páginas', '关系': 'Relaciones', '原理图': 'Figura', '页面互链': 'Enlaces entre páginas', '适合窗口': 'Ajustar a la ventana', '放大': 'Acercar', '缩小': 'Alejar', '编辑': 'Editar', '完成': 'Listo', '完成编辑': 'Terminar edición',
-    '这个节点还没有页面，摘要是通用常识。': 'Este nodo aún no tiene página; el resumen es conocimiento general.', '页面不存在': 'Página no encontrada', 
-    '这张路线图还是空的': 'Este mapa está vacío', '打开「编辑」，双击空白处新建节点。': 'Activa Editar y haz doble clic en el lienzo para añadir un nodo.', '这样连会成环：%1 已经排在 %2 后面。': 'Eso crearía un ciclo: %1 ya va después de %2.', '未挂靠的页面': 'Páginas sin asignar', '所有页面都已挂上': 'Todas las páginas están asignadas', '新节点': 'Nodo nuevo', '为什么有这条关系？一句话。': '¿Por qué existe esta relación? Una frase.', '删除': 'Eliminar', '节点标题': 'Título del nodo', '新建页面': 'Página nueva', '已撤销': 'Deshecho', '没有可撤销的操作': 'Nada que deshacer', '这两个节点之间已经有关系了。': 'Estos dos nodos ya están relacionados.', '把页面拖到节点上挂靠': 'Arrastra una página a un nodo para asignarla', '目标': 'Meta', '移除节点': 'Quitar nodo', '取消挂靠': 'Desvincular' },
+    '页面不存在': 'Página no encontrada',
+    '这样连会成环：%1 已经排在 %2 后面。': 'Eso crearía un ciclo: %1 ya va después de %2.', '未挂靠的页面': 'Páginas sin asignar', '新节点': 'Nodo nuevo', '为什么有这条关系？一句话。': '¿Por qué existe esta relación? Una frase.', '删除': 'Eliminar', '节点标题': 'Título del nodo', '新建页面': 'Página nueva', '这两个节点之间已经有关系了。': 'Estos dos nodos ya están relacionados.', '目标': 'Meta', '移除节点': 'Quitar nodo', '取消挂靠': 'Desvincular' },
 };
 const T = kit.strings(STRINGS);
 
@@ -571,7 +569,7 @@ function draw(animate = false) {
   node.select('.summary').each(function (d) { d3.select(this).selectAll('tspan').data(d.lines).join('tspan').attr('x', tk ? NODE_H / 2 : 12).attr('y', (_, i) => tk ? NODE_H + 9 + i * 11.5 : NODE_H + 7 + i * 12.5).text(line => line); });
   drawHandles(); drawHead(); applyState();
   $('empty').hidden = S.nodes.length > 0;
-  if (!S.nodes.length) $('empty').innerHTML = `<div><b>${esc(T('这张路线图还是空的'))}</b>${S.editable ? esc(T('打开「编辑」，双击空白处新建节点。')) : ''}</div>`;
+  if (!S.nodes.length) $('empty').innerHTML = '<span aria-hidden="true">—</span>';
 }
 function drawHead() {
   $('head-title').textContent = S.doc?.title || S.title || '';
@@ -883,7 +881,7 @@ function renderPanel() {
     main += `<section class="points">${h3('list-checks', '要点')}${groups.map(g => `${g.page && groups.length > 1 ? `<button class="source" data-page="${esc(g.page)}">${pageIcon}<span>${tagged(pageTitle(g.page))}</span>${goIcon}</button>` : ''}<ol>${g.items.map(([k, i]) => `<li><button class="point" data-page="${esc(k.page)}" data-heading="${esc(k.heading)}"><i>${i + 1}</i><span>${esc(k.text)}</span></button></li>`).join('')}</ol>`).join('')}</section>`;
   }
   side += block('file-text', '页面', pages.length ? `<ul>${pages.map(({ key, info }) => `<li><button class="page${info && info.exists === false ? ' missing' : ''}" data-page="${esc(key)}">${pageIcon}<span>${tagged(info?.title || key.split('/').pop())}</span>${info && info.exists === false ? `<span class="tag">${esc(T('页面不存在'))}</span>` : goIcon}</button></li>`).join('')}</ul>`
-    : `<p class="hint">${esc(node.d.note || T('这个节点还没有页面，摘要是通用常识。'))}</p>${S.editing ? `<button class="page" data-new-page>${pageIcon}<span>${esc(T('新建页面'))}</span></button>` : ''}`);
+    : `<p class="hint">${esc(node.d.note || '—')}</p>${S.editing ? `<button class="page" data-new-page>${pageIcon}<span>${esc(T('新建页面'))}</span></button>` : ''}`);
   if (S.editing) side += block('pencil', '编辑', `<ul><li><button class="page" data-edit-node>${esc(T('节点标题'))}…</button></li><li><button class="page" data-remove-node>${esc(T('移除节点'))}</button></li></ul>`);
   const html = `<div class="scroll">${top}<div class="cols solo"><div class="side">${side}</div>${main ? `<div class="main">${main}</div>` : ''}</div></div>`;
   const panel = $('panel'), keep = panel.dataset.node === node.id ? panel.querySelector('.scroll')?.scrollTop : 0;
@@ -974,7 +972,17 @@ input.addEventListener('keydown', event => {
   if (event.key === 'Enter') { const first = $('results').querySelector('button'); if (first?.dataset.focus) { focus(first.dataset.focus, { scale: 1 }); renderResults(); } else if (first?.dataset.page) openPage(first.dataset.page, true); }
   if (event.key === 'Escape') closeSearch();
 });
-function toast(text) { const el = $('toast'); el.className = 'float'; el.textContent = text; el.hidden = false; clearTimeout(toast.timer); toast.timer = setTimeout(() => { el.hidden = true; }, 2600); }
+function toast(value, kind = 'error') {
+  const el = $('toast');
+  el.className = kind;
+  if (kind === 'ok' || kind === 'deny') el.innerHTML = ic(value);
+  else el.textContent = value;
+  el.hidden = true;
+  void el.offsetWidth;
+  el.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { el.hidden = true; }, kind === 'error' ? 2600 : 900);
+}
 document.addEventListener('keydown', event => {
   if (event.target.closest?.('input, textarea')) return;
   const command = event.metaKey || event.ctrlKey;
@@ -1016,7 +1024,7 @@ const popoverOpen = () => !$('popover').hidden;
 function closePopover() { const el = $('popover'); if (el.hidden) return; el.hidden = true; el.onclose?.(); el.onclose = null; }
 function snapshot() { S.undo.push(JSON.stringify({ nodes: S.doc.nodes, edges: S.doc.edges })); if (S.undo.length > 60) S.undo.shift(); }
 function undo() {
-  const last = S.undo.pop(); if (!last) { toast(T('没有可撤销的操作')); return; }
+  const last = S.undo.pop(); if (!last) { toast('x', 'deny'); return; }
   const before = JSON.parse(last);
   const prev = Math.max(
     0,
@@ -1037,7 +1045,7 @@ function undo() {
   index(); layout(); draw(true);
   S.dirtyNodes = new Set(S.nodes.map(n => n.id)); S.dirtyEdges = new Set(S.edges.map(e => e.id)); scheduleSave();
   if (S.focus && !S.byId.has(S.focus)) focus(null); else if (S.focus) renderPanel();
-  toast(T('已撤销'));
+  toast('check', 'ok');
 }
 const canEdit = () => S.editable && S.platform !== 'ios';
 app.addEventListener('contextmenu', event => {
@@ -1169,7 +1177,7 @@ function newNodeAt(event) {
 function editNode(node) {
   
   const el = $('popover'); el.className = 'float';
-  el.innerHTML = `<label>${esc(T('节点标题'))}</label><input type="text" value="${esc(node.d.title)}"><textarea placeholder="${esc(T('这个节点还没有页面，摘要是通用常识。'))}">${esc(node.d.summary || '')}</textarea><div class="actions"><button class="danger" data-delete>${esc(T('移除节点'))}</button><button class="primary" data-done>${esc(T('完成'))}</button></div>`;
+  el.innerHTML = `<label>${esc(T('节点标题'))}</label><input type="text" value="${esc(node.d.title)}"><textarea>${esc(node.d.summary || '')}</textarea><div class="actions"><button class="danger" data-delete>${esc(T('移除节点'))}</button><button class="primary" data-done>${esc(T('完成'))}</button></div>`;
   place(el, S.t.applyX(node.x), S.t.applyY(node.y + NODE_H) + 8);
   const field = el.querySelector('input'), area = el.querySelector('textarea'), before = JSON.stringify({ nodes: S.doc.nodes, edges: S.doc.edges }); let changed = false;
   const commit = () => {
@@ -1201,7 +1209,7 @@ function unattached() {
 function drawDrawer() {
   const el = $('drawer'); el.hidden = !S.editing; if (!S.editing) return;
   const pages = unattached(); el.className = 'float';
-  el.innerHTML = `<h5>${esc(T('未挂靠的页面'))}</h5>${pages.length ? pages.map(page => `<span class="item" draggable="true" data-key="${esc(page.key)}">${tagged(page.title)}</span>`).join('') + `<div class="none">${esc(T('把页面拖到节点上挂靠'))}</div>` : `<div class="none">${esc(T('所有页面都已挂上'))}</div>`}`;
+  el.innerHTML = `<h5>${esc(T('未挂靠的页面'))}</h5>${pages.length ? pages.map(page => `<span class="item" draggable="true" data-key="${esc(page.key)}">${tagged(page.title)}</span>`).join('') : '<div class="none">—</div>'}`;
 }
 $('drawer').addEventListener('dragstart', event => { const key = event.target.dataset?.key; if (key) { event.dataTransfer.setData('text/plain', 'acdian-roadmap-page:' + key); event.dataTransfer.effectAllowed = 'link'; } });
 function nodeAtClient(x, y) { const [wx, wy] = S.t.invert([x - $('scroller').getBoundingClientRect().left, y - $('scroller').getBoundingClientRect().top]); return S.nodes.find(n => wx > n.x && wx < n.x + n.w && wy > n.y && wy < n.y + (S.zoom === 'near' ? n.hNear : NODE_H)) || null; }

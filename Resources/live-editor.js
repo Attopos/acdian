@@ -500,7 +500,7 @@ class NoteEmbedWidget extends WidgetType {
       const md=String(res.markdown||'').trim();
       if(!md) {
         const empty=document.createElement('div');empty.className='cm-note-embed-empty';
-        empty.textContent=uiText(view.state,'embedEmpty');
+        empty.textContent='—';
         body.append(empty);
       } else {
         body.append(fragment(md,view.state,'html'));

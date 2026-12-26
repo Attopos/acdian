@@ -272,10 +272,10 @@ private struct ShareBirdsSpriteView: View {
                         .resizable()
                         .interpolation(.high)
                         .scaledToFit()
-                        .frame(height: 76)
+                        .frame(height: 96)
                 }
             }
-            .frame(height: 76)
+            .frame(height: 96)
         } else {
             ZStack {
                 ShareCropMark(color: inkColor, size: 30, opacity: 0.85)
@@ -320,10 +320,6 @@ private struct ShareOverlayView: View {
             : Color(red: 0.078, green: 0.071, blue: 0.067)
     }
 
-    private var onAccent: Color {
-        Color(red: 0.992, green: 0.980, blue: 0.957)
-    }
-
     private var magenta: Color {
         scheme == .dark
             ? Color(red: 1.000, green: 0.231, blue: 0.541)
@@ -332,7 +328,7 @@ private struct ShareOverlayView: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(model.appeared && !model.dismissing ? (scheme == .dark ? 0.46 : 0.30) : 0)
+            paperColor.opacity(model.appeared && !model.dismissing ? 0.86 : 0)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture {
@@ -341,7 +337,7 @@ private struct ShareOverlayView: View {
                     }
                 }
 
-            receiptCard
+            phaseContent
                 .scaleEffect(model.dismissing ? 0.94 : (model.appeared ? 1.0 : 0.90))
                 .offset(y: model.dismissing ? -14 : 0)
                 .opacity(model.dismissing ? 0 : (model.appeared ? 1 : 0))
@@ -355,39 +351,6 @@ private struct ShareOverlayView: View {
             if next == .succeeded {
                 triggerCheckAnimation()
             }
-        }
-    }
-
-    private var receiptCard: some View {
-        VStack(spacing: 0) {
-            Rectangle()
-                .fill(magenta)
-                .frame(height: 3)
-
-            cardBody
-                .padding(.horizontal, 20)
-                .padding(.vertical, 24)
-                .frame(minHeight: 118)
-        }
-        .frame(width: 224)
-        .background(paperColor)
-        .overlay(Rectangle().strokeBorder(inkColor, lineWidth: 1.5))
-        .overlay(alignment: .topLeading) {
-            ShareCropMark(color: inkColor, size: 9, opacity: 0.55).offset(x: -11, y: -11)
-        }
-        .overlay(alignment: .topTrailing) {
-            ShareCropMark(color: inkColor, size: 9, opacity: 0.55).offset(x: 11, y: -11)
-        }
-        .overlay(alignment: .bottomLeading) {
-            ShareCropMark(color: inkColor, size: 9, opacity: 0.55).offset(x: -11, y: 11)
-        }
-        .overlay(alignment: .bottomTrailing) {
-            ShareCropMark(color: inkColor, size: 9, opacity: 0.55).offset(x: 11, y: 11)
-        }
-        .background {
-            Rectangle()
-                .fill(inkColor)
-                .offset(x: 4, y: 4)
         }
     }
 
@@ -405,52 +368,48 @@ private struct ShareOverlayView: View {
     }
 
     @ViewBuilder
-    private var cardBody: some View {
+    private var phaseContent: some View {
         switch model.phase {
         case .processing:
             ShareBirdsSpriteView(dark: scheme == .dark, inkColor: inkColor, magenta: magenta)
-                .frame(maxWidth: .infinity)
                 .transition(.opacity)
         case .succeeded:
             ShareCheckmarkShape()
                 .trim(from: 0, to: checkTrim)
-                .stroke(magenta, style: StrokeStyle(lineWidth: 4, lineCap: .square, lineJoin: .miter))
-                .frame(width: 42, height: 36)
+                .stroke(magenta, style: StrokeStyle(lineWidth: 5, lineCap: .square, lineJoin: .miter))
+                .frame(width: 56, height: 56)
+                .shadow(color: Color.black.opacity(0.18), radius: 6, x: 0, y: 2)
                 .scaleEffect(checkScale)
                 .opacity(checkOpacity)
-                .frame(maxWidth: .infinity)
                 .transition(.opacity)
         case .failed:
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Rectangle()
                     .fill(magenta)
-                    .frame(width: 3, height: 32)
+                    .frame(width: 2.5)
                 if let msg = model.errorMessage, !msg.isEmpty {
                     Text(msg)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(inkColor)
                         .lineLimit(2)
+                        .padding(.vertical, 12)
                 }
                 Spacer(minLength: 4)
                 Button(action: onDismissError) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(onAccent)
-                        .frame(width: 32, height: 32)
-                        .background(magenta)
-                        .overlay(Rectangle().strokeBorder(inkColor, lineWidth: 1.2))
-                        .background {
-                            Rectangle()
-                                .fill(inkColor)
-                                .offset(x: 2, y: 2)
-                        }
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(inkColor.opacity(0.75))
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
-                .padding(-6)
                 .buttonStyle(.plain)
             }
-            .frame(maxWidth: .infinity)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.trailing, 4)
+            .frame(maxWidth: 280)
+            .background(paperColor)
+            .overlay(Rectangle().strokeBorder(inkColor.opacity(0.18), lineWidth: 1))
+            .padding(.horizontal, 24)
             .transition(.opacity)
         }
     }

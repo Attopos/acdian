@@ -378,61 +378,6 @@ struct ACDateStamp: View {
     }
 }
 
-struct ACPaperTearClipShape: Shape {
-    var progress: CGFloat
-    var seed: UInt32
-    var fromTrailing: Bool = false
-
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        let padded = rect.insetBy(dx: -24, dy: -24)
-        if progress >= 0.995 { return Path(padded) }
-        if progress <= 0.001 { return Path() }
-        var s = seed == 0 ? 0x6A29F1B3 : seed
-        func unit() -> CGFloat {
-            s = s &* 1664525 &+ 1013904223
-            return CGFloat((s >> 16) & 0xFFFF) / 65535.0
-        }
-        let span = padded.width
-        let slant: CGFloat = 10
-        let teeth = 7
-        var p = Path()
-        if fromTrailing {
-            let leadX = padded.maxX - span * progress
-            p.move(to: CGPoint(x: padded.maxX, y: padded.minY))
-            p.addLine(to: CGPoint(x: leadX - slant * 0.5, y: padded.minY))
-            for i in 1..<teeth {
-                let t = CGFloat(i) / CGFloat(teeth)
-                let y = padded.minY + padded.height * t
-                let jag = (unit() - 0.5) * 11.0
-                let x = leadX - (0.5 - t) * slant + jag
-                p.addLine(to: CGPoint(x: x, y: y))
-            }
-            p.addLine(to: CGPoint(x: leadX + slant * 0.5, y: padded.maxY))
-            p.addLine(to: CGPoint(x: padded.maxX, y: padded.maxY))
-        } else {
-            let leadX = padded.minX + span * progress
-            p.move(to: CGPoint(x: padded.minX, y: padded.minY))
-            p.addLine(to: CGPoint(x: leadX + slant * 0.5, y: padded.minY))
-            for i in 1..<teeth {
-                let t = CGFloat(i) / CGFloat(teeth)
-                let y = padded.minY + padded.height * t
-                let jag = (unit() - 0.5) * 11.0
-                let x = leadX + (0.5 - t) * slant + jag
-                p.addLine(to: CGPoint(x: x, y: y))
-            }
-            p.addLine(to: CGPoint(x: leadX - slant * 0.5, y: padded.maxY))
-            p.addLine(to: CGPoint(x: padded.minX, y: padded.maxY))
-        }
-        p.closeSubpath()
-        return p
-    }
-}
-
 private struct ACSlotClipShape: Shape {
     let edge: HorizontalEdge
     var bleed: CGFloat = 48
@@ -1283,28 +1228,19 @@ struct ACBrushCheckView: View {
 }
 
 struct ACPressSpinner: View {
-    var label: String? = nil
     var size: CGFloat = 14
     @State private var phase = false
 
     var body: some View {
-        HStack(spacing: 8) {
-            ZStack {
-                ACCropMark(size: size, color: Color.ink, opacity: 0.80)
-                    .rotationEffect(.degrees(phase ? 180 : 0))
-                Rectangle()
-                    .fill(Color.acPink)
-                    .frame(width: max(3, size * 0.28), height: max(3, size * 0.28))
-                    .scaleEffect(phase ? 1.15 : 0.65)
-            }
-            .frame(width: size, height: size)
-            if let label, !label.isEmpty {
-                Text(label.uppercased())
-                    .font(ACFont.tech(10, weight: .bold))
-                    .tracking(1.1)
-                    .foregroundStyle(Color.ink.opacity(0.62))
-            }
+        ZStack {
+            ACCropMark(size: size, color: Color.ink, opacity: 0.80)
+                .rotationEffect(.degrees(phase ? 180 : 0))
+            Rectangle()
+                .fill(Color.acPink)
+                .frame(width: max(3, size * 0.28), height: max(3, size * 0.28))
+                .scaleEffect(phase ? 1.15 : 0.65)
         }
+        .frame(width: size, height: size)
         .onAppear {
             withAnimation(.easeInOut(duration: 1.05).repeatForever(autoreverses: true)) {
                 phase = true
@@ -1313,41 +1249,74 @@ struct ACPressSpinner: View {
     }
 }
 
+enum ACFeedbackVisual: Equatable {
+    case birdsCheck
+    case eyeLoop
+    case pagesFile(String)
+    case birdsCount(Int)
+    case error(String)
+}
+
 struct ACDispatchToastView: View {
-    let text: String
-    var badge: String = ""
-    var isError: Bool = false
-    @Environment(\.colorScheme) private var colorScheme
+    let visual: ACFeedbackVisual
+    @State private var eyePulse = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            ACSpriteLoopView(kind: .birds, height: 32, fps: 6.0)
-            Text(text)
-                .font(.editorial(12.5, weight: .semibold))
-                .foregroundStyle(Color.ink)
-                .lineLimit(2)
-            Spacer(minLength: 4)
+        Group {
+            switch visual {
+            case .birdsCheck:
+                ZStack(alignment: .bottomTrailing) {
+                    ACSpriteLoopView(kind: .birds, height: 50, fps: 6.5, echoOnHover: false)
+                    ACBrushCheckView(size: 18, animated: true)
+                        .offset(x: 4, y: 2)
+                }
+            case .eyeLoop:
+                ACSpriteLoopView(kind: .eye, height: 48, fps: 6.0, echoOnHover: false)
+                    .scaleEffect(eyePulse ? 1.04 : 0.96)
+                    .opacity(eyePulse ? 1.0 : 0.84)
+                    .onAppear {
+                        withAnimation(.easeInOut(duration: 1.25).repeatForever(autoreverses: true)) {
+                            eyePulse = true
+                        }
+                    }
+            case .birdsCount(let n):
+                HStack(alignment: .bottom, spacing: 4) {
+                    ACSpriteLoopView(kind: .birds, height: 48, fps: 6.5, echoOnHover: false)
+                    Text("+\(n)")
+                        .font(ACFont.tech(12, weight: .bold))
+                        .foregroundStyle(Color.acPink)
+                        .padding(.bottom, 4)
+                }
+            case .pagesFile(let name):
+                HStack(alignment: .center, spacing: 6) {
+                    ACSpriteLoopView(kind: .pages, height: 44, fps: 6.0, echoOnHover: false)
+                    Text(name)
+                        .font(ACFont.tech(11, weight: .semibold))
+                        .foregroundStyle(Color.ink.opacity(0.76))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: 200, alignment: .leading)
+                }
+            case .error(let message):
+                HStack(alignment: .center, spacing: 8) {
+                    Rectangle()
+                        .fill(Color.acPink)
+                        .frame(width: 2.5)
+                    Text(message)
+                        .font(ACFont.tech(11.5, weight: .semibold))
+                        .foregroundStyle(Color.acPink)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 280, alignment: .trailing)
+            }
         }
-        .padding(.vertical, 8)
-        .padding(.trailing, 14)
-        .padding(.leading, 12)
-        .frame(minWidth: 160, maxWidth: 300, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
-        .background(PaperSurface().clipped())
-        .overlay(Rectangle().strokeBorder(Color.ink, lineWidth: 1.5))
-        .overlay(alignment: .leading) {
-            Rectangle()
-                .fill(isError ? Color.ink : Color.acPink)
-                .frame(width: 3.5)
-                .padding(.vertical, 1.5)
-                .padding(.leading, 1.5)
-        }
-        .background {
-            Rectangle()
-                .fill(Color.ink)
-                .offset(x: 3.5, y: 3.5)
-        }
-        .shadow(color: .black.opacity(colorScheme == .dark ? 0.45 : 0.16), radius: 10, x: 0, y: 4)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.canvas.opacity(0.92))
+        .shadow(color: Color.canvas.opacity(0.85), radius: 10, x: 0, y: 0)
     }
 }
 
@@ -1356,7 +1325,6 @@ struct ACClipboardClipBanner: View {
     let actionLabel: String
     let onClip: () -> Void
     let onDismiss: () -> Void
-    @Environment(\.colorScheme) private var colorScheme
 
     private var displayHost: String {
         guard let host = URL(string: urlString)?.host, !host.isEmpty else {
@@ -1366,59 +1334,46 @@ struct ACClipboardClipBanner: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "link")
-                .font(.system(size: 11.5, weight: .bold))
-                .foregroundStyle(Color.acPink)
-            Text(displayHost)
-                .font(ACFont.tech(11.5, weight: .bold))
-                .foregroundStyle(Color.ink)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(maxWidth: 180, alignment: .leading)
-            Button(action: onClip) {
-                HStack(spacing: 4) {
+        VStack(alignment: .trailing, spacing: 4) {
+            HStack(spacing: 8) {
+                Image(systemName: "link")
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundStyle(Color.acPink)
+                Text(displayHost)
+                    .font(ACFont.tech(11.5, weight: .bold))
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: 180, alignment: .leading)
+                Button(action: onClip) {
                     Image(systemName: "arrow.down.to.line")
-                        .font(.system(size: 10.5, weight: .bold))
-                    Text(actionLabel)
-                        .font(ACFont.tech(10.5, weight: .bold))
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Color.acPink)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
-                .foregroundStyle(ACPalette.onAccent)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(ACPalette.accentFill)
-                .overlay(Rectangle().strokeBorder(Color.ink, lineWidth: 1))
-                .contentShape(Rectangle())
+                .buttonStyle(ACStampPressStyle(depth: 1.0))
+                .help(actionLabel)
+                .accessibilityLabel(actionLabel)
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(Color.ink.opacity(0.56))
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
             }
-            .buttonStyle(ACStampPressStyle(depth: 1.2))
-            Button(action: onDismiss) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 9.5, weight: .bold))
-                    .foregroundStyle(Color.ink.opacity(0.60))
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
+            .padding(.bottom, 9)
+            .overlay(alignment: .bottom) {
+                ACBrushUnderlineView(height: 5, animatedDraw: true)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Close")
         }
-        .padding(.vertical, 8)
-        .padding(.leading, 14)
-        .padding(.trailing, 8)
-        .background(PaperSurface().clipped())
-        .overlay(Rectangle().strokeBorder(Color.ink, lineWidth: 1.5))
-        .overlay(alignment: .leading) {
-            Rectangle()
-                .fill(Color.acPink)
-                .frame(width: 3.5)
-                .padding(.vertical, 1.5)
-                .padding(.leading, 1.5)
-        }
-        .background {
-            Rectangle()
-                .fill(Color.ink)
-                .offset(x: 3.5, y: 3.5)
-        }
-        .shadow(color: .black.opacity(colorScheme == .dark ? 0.45 : 0.16), radius: 10, x: 0, y: 4)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.canvas.opacity(0.94))
+        .shadow(color: Color.canvas.opacity(0.85), radius: 10, x: 0, y: 0)
     }
 }
 

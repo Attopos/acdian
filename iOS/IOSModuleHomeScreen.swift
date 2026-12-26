@@ -87,41 +87,18 @@ struct IOSLauncherView: View {
                             let y = max(0,geo.frame(in:.named("launcherScroll")).minY)
                             let p = min(1,max(0,(y - 6) / 48))
                             let ready = p > 0.9
-                            HStack(spacing:8) {
-                                ACCropMark(size:8,color:ready ? ACPalette.onAccent : Color.ink,opacity:ready ? 0.90 : 0.48)
+                            VStack(spacing:6) {
                                 Image(systemName:"magnifyingglass")
-                                    .font(.system(size:13,weight:.bold))
-                                    .foregroundStyle(ready ? ACPalette.onAccent : Color.acPink)
-                                Text(model.localized("搜索"))
-                                    .font(ACFont.tech(12,weight:.bold))
-                                    .tracking(0.8)
-                                    .foregroundStyle(ready ? ACPalette.onAccent : Color.ink.opacity(0.76))
-                                Spacer(minLength:0)
+                                    .font(.system(size:16,weight:.semibold))
+                                    .foregroundStyle(ready ? Color.acPink : Color.ink.opacity(0.68))
+                                    .scaleEffect(0.84 + p * 0.22)
+                                ACBrushUnderlineView(height:5,animatedDraw:false,seed:0x5A3F19C2)
+                                    .frame(width:88)
+                                    .scaleEffect(x:max(0.08,p),y:1,anchor:.center)
                             }
-                            .padding(.horizontal,13)
-                            .padding(.vertical,10)
-                            .background {
-                                if ready {
-                                    ACTornPaperBackground(fill:ACPalette.accentFill,stripStyle:.pink,seed:0x5A3F19C2,animatedTear:false)
-                                } else {
-                                    ZStack {
-                                        Color.canvas
-                                        ACWornInkOverlay(seed:0x5A3F19C2,opacity:0.08)
-                                    }
-                                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.42),lineWidth:1.2))
-                                }
-                            }
-                            .overlay(alignment:.bottom) {
-                                ACBrushUnderlineView(height:5.5,animatedDraw:false,seed:0x5A3F19C2)
-                                    .scaleEffect(x:max(0.06,p),y:1,anchor:.leading)
-                                    .opacity(ready ? 0 : 0.95)
-                                    .padding(.horizontal,6)
-                                    .padding(.bottom,1)
-                            }
-                            .clipShape(ACPaperTearClipShape(progress:max(0.06,p),seed:0x5A3F19C2))
-                            .padding(.horizontal,isCompact ? 20 : 32)
+                            .frame(maxWidth:.infinity)
                             .opacity(Double(min(1,p * 1.4)))
-                            .offset(y:-48)
+                            .offset(y:-32)
                             .allowsHitTesting(false)
                             .onChange(of:y > 54) { _, crossed in
                                 if crossed && !pullTriggered {

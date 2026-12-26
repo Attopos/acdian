@@ -53,4 +53,4 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus { outline: no
 label { color: var(--acd-muted); font-family: var(--acd-mono); font-size: 12px; }
 svg text { fill: var(--acd-muted); font-family: var(--acd-font); }
 canvas, svg { display: block; max-width: 100%; }
-#acdian-error { margin: 12px 0 0; padding: 10px 12px; white-space: pre-wrap; font: 12px/1.5 var(--acd-mono); color: var(--acd-red); background: var(--acd-panel); border: 1.5px solid var(--acd-red); border-radius: 0; box-shadow: 3px 3px 0 var(--acd-shadow); }
+#acdian-error { margin: 12px 0 0; padding: 2px 0 2px 10px; white-space: pre-wrap; font: 12px/1.5 var(--acd-mono); color: var(--acd-red); border-left: 2.5px solid var(--acd-red); border-radius: 0; }

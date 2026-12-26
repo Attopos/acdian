@@ -428,22 +428,22 @@ private struct JumpRow: View {
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
     }
+    @Environment(\.colorScheme) private var colorScheme
     private var arrow: some View {
-        Image(systemName:"arrow.right")
-            .font(.system(size:9,weight:.bold))
-            .foregroundStyle(selected ? Color.canvas.opacity(0.55) : Color.ink.opacity(0.38))
+        Text("→")
+            .font(ACFont.tech(10.5,weight:.medium))
+            .foregroundStyle(selected ? Color.canvas.opacity(0.48) : Color.ink.opacity(0.36))
     }
     private func pill(_ name: String, main: Bool) -> some View {
         let stripped = AppModel.titleTags(name).title, title = stripped.isEmpty ? name : stripped
+        let selectedMainPink = colorScheme == .dark
+            ? Color(red:ACPalette.magentaLight.0,green:ACPalette.magentaLight.1,blue:ACPalette.magentaLight.2)
+            : Color(red:ACPalette.magentaDark.0,green:ACPalette.magentaDark.1,blue:ACPalette.magentaDark.2)
         return Text(title.count > 22 ? title.prefix(21) + "…" : title)
             .font(ACFont.tech(10.5,weight:main ? .bold : .regular))
             .lineLimit(1)
             .fixedSize()
-            .foregroundStyle(main ? ACPalette.onAccent : (selected ? Color.canvas.opacity(0.84) : Color.ink.opacity(0.72)))
-            .padding(.horizontal,7)
-            .frame(height:20)
-            .background(main ? ACPalette.accentFill : (selected ? Color.canvas.opacity(0.14) : Color.wash))
-            .overlay(Rectangle().strokeBorder(main ? ACPalette.accentFill : (selected ? Color.canvas.opacity(0.32) : Color.ink.opacity(0.20)),lineWidth:0.75))
+            .foregroundStyle(main ? (selected ? selectedMainPink : Color.acPink) : (selected ? Color.canvas.opacity(0.76) : Color.ink.opacity(0.58)))
     }
 }
 

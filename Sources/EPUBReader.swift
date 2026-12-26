@@ -2277,7 +2277,6 @@ struct BookOpeningShimmer: View {
     var palette: EPUBThemePalette? = nil
     var bookTitle: String = ""
     @Environment(\.colorScheme) private var colorScheme
-    @State private var breathe = false
 
     private static func colorFromHex(_ hex: String) -> Color? {
         var s = hex.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -2298,7 +2297,7 @@ struct BookOpeningShimmer: View {
             PaperSurface()
                 .opacity(palette == nil ? 1 : (isDark ? 0.34 : 0.42))
             VStack(spacing:16) {
-                ACSpriteLoopView(kind:.pages,height:124,fps:5.5,onDarkSurface:isDark)
+                ACSpriteLoopView(kind:.pages,height:128,fps:5.5,onDarkSurface:isDark)
                 if !bookTitle.isEmpty {
                     ACPosterTitle(text:bookTitle,size:22,color:inkColor,onDarkSurface:isDark)
                         .multilineTextAlignment(.center)
@@ -2307,34 +2306,12 @@ struct BookOpeningShimmer: View {
                 }
                 ACBrushUnderlineView(height:6,animatedDraw:true,seed:0x6B29E41F)
                     .frame(width:152)
-                ZStack {
-                    ACCropMark(size:11,color:inkColor,opacity:0.72)
-                        .rotationEffect(.degrees(breathe ? 180 : 0))
-                    Rectangle()
-                        .fill(Color.acPink)
-                        .frame(width:3.5,height:3.5)
-                        .scaleEffect(breathe ? 1.15 : 0.65)
-                }
-                .frame(width:11,height:11)
-                .padding(.top,2)
             }
-            .padding(.horizontal,34)
-            .padding(.vertical,30)
             .frame(maxWidth:336)
-            .overlay(Rectangle().strokeBorder(inkColor.opacity(0.22),lineWidth:1))
-            .overlay(alignment:.topLeading) { ACCropMark(size:10,color:inkColor,opacity:0.55).padding(8) }
-            .overlay(alignment:.topTrailing) { ACCropMark(size:10,color:inkColor,opacity:0.55).padding(8) }
-            .overlay(alignment:.bottomLeading) { ACCropMark(size:10,color:inkColor,opacity:0.55).padding(8) }
-            .overlay(alignment:.bottomTrailing) { ACCropMark(size:10,color:inkColor,opacity:0.55).padding(8) }
             .padding(24)
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity)
         .environment(\.colorScheme,isDark ? .dark : .light)
-        .onAppear {
-            withAnimation(.easeInOut(duration:1.1).repeatForever(autoreverses:true)) {
-                breathe = true
-            }
-        }
     }
 }
 
@@ -2371,8 +2348,6 @@ struct EPUBBookmarkRibbonScrubber: View {
     var body: some View {
         let clamped = min(1,max(0,value))
         let active = dragging || hovering
-        let ticketBg = isDark ? ACPalette.rawCotton : ACPalette.pureCarbon
-        let ticketFg = isDark ? ACPalette.pureCarbon : ACPalette.rawCotton
         return HStack(spacing:9) {
             GeometryReader { geo in
                 let w = max(1,geo.size.width)
@@ -2418,28 +2393,19 @@ struct EPUBBookmarkRibbonScrubber: View {
             .overlay(alignment:tooltipAbove ? .top : .bottom) {
                 if dragging && pageCount > 1 {
                     Text("\(pageNumber) / \(pageCount)")
-                        .font(ACFont.tech(10,weight:.bold))
-                        .tracking(0.7)
+                        .font(ACFont.tech(10.5,weight:.bold))
+                        .tracking(0.6)
                         .monospacedDigit()
-                        .foregroundStyle(ticketFg)
+                        .foregroundStyle(inkColor)
                         .fixedSize()
-                        .padding(.horizontal,7)
-                        .padding(.vertical,3.5)
-                        .background {
-                            ZStack {
-                                Rectangle().fill(ticketBg)
-                                ACWornInkOverlay(seed:0x91B2C3D4,opacity:0.12)
-                            }
+                        .padding(.horizontal,8)
+                        .padding(.top,3)
+                        .padding(.bottom,6)
+                        .background((isDark ? ACPalette.pureCarbon : ACPalette.rawCotton).opacity(0.94))
+                        .overlay(alignment:.bottom) {
+                            ACBrushUnderlineView(height:4)
                         }
-                        .overlay(alignment:.top) {
-                            Rectangle().fill(accent).frame(height:1.5)
-                        }
-                        .background {
-                            Rectangle()
-                                .fill(accent)
-                                .offset(x:2.5,y:2.5)
-                        }
-                        .offset(y:tooltipAbove ? -30 : 28)
+                        .offset(y:tooltipAbove ? -26 : 24)
                         .transition(.opacity)
                 }
             }
@@ -4033,8 +3999,8 @@ struct EPUBPane: View {
                             pageNumber:pageIndex + 1,
                             pageCount:pageCount,
                             accent:Color.acPink,
-                            inkColor:Color.ink,
-                            isDark:scheme == .dark,
+                            inkColor:currentPalette.dark ? ACPalette.rawCotton : ACPalette.pureCarbon,
+                            isDark:currentPalette.dark,
                             trackWidth:96,
                             showPercentage:false
                         )

@@ -103,29 +103,18 @@ private struct MarkdownPrimaryPane: View {
                         )
                     }
                     if hasRefPills, !model.imageViewerOpen {
-                        HStack(spacing: 6) {
+                        HStack(spacing: 12) {
                             Spacer()
                             ForEach(refs) { item in
-                                Button {
+                                RefDocInkTrigger(label: item.key, showDot: true, prefix: nil, helpText: item.title) {
                                     withAnimation(ACPaperMotion.sheetPull) {
                                         refDrawerKey = item.key
                                         showRefDrawer = true
                                     }
-                                } label: {
-                                    HStack(spacing: 5) {
-                                        Rectangle().fill(Color.acPink).frame(width: 5, height: 5)
-                                        Text(item.key).font(ACFont.tech(10.5, weight: .bold)).tracking(0.6)
-                                    }
-                                    .foregroundStyle(Color.canvas)
-                                    .padding(.horizontal, 9).padding(.vertical, 5)
-                                    .background(Color.ink)
-                                    .contentShape(Rectangle())
                                 }
-                                .buttonStyle(ACStampPressStyle(depth: 1.2))
-                                .help(item.title)
                             }
                             if canAddJD, let sel = model.selected, let root = model.index?.root {
-                                Button {
+                                RefDocInkTrigger(label: "JD", showDot: false, prefix: "+", helpText: nil) {
                                     if RefDocItem.createJD(for:sel,root:root) {
                                         model.refresh()
                                         withAnimation(ACPaperMotion.sheetPull) {
@@ -133,21 +122,13 @@ private struct MarkdownPrimaryPane: View {
                                             showRefDrawer = true
                                         }
                                     }
-                                } label: {
-                                    HStack(spacing: 4) {
-                                        Text("+").font(ACFont.tech(11, weight: .bold))
-                                        Text("JD").font(ACFont.tech(10.5, weight: .bold)).tracking(0.6)
-                                    }
-                                    .foregroundStyle(Color.ink)
-                                    .padding(.horizontal, 8).padding(.vertical, 4.5)
-                                    .background(Color.canvas)
-                                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.65), lineWidth: 1.2))
-                                    .contentShape(Rectangle())
                                 }
-                                .buttonStyle(ACStampPressStyle(depth: 1.2))
                             }
                         }
-                        .padding(.top, 12)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.canvas.opacity(0.90))
+                        .padding(.top, 10)
                         .modifier(CommentAwareTrailingPadding(chrome: model.chrome))
                     }
                 }
@@ -205,6 +186,47 @@ private struct MarkdownPrimaryPane: View {
                 if !hasRefs { showRefDrawer = false }
             }
         }
+    }
+}
+
+private struct RefDocInkTrigger: View {
+    let label: String
+    let showDot: Bool
+    let prefix: String?
+    let helpText: String?
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if showDot {
+                    Circle()
+                        .fill(Color.acPink)
+                        .frame(width: 5, height: 5)
+                }
+                if let prefix {
+                    Text(prefix)
+                        .font(ACFont.tech(11, weight: .bold))
+                }
+                Text(label)
+                    .font(ACFont.tech(10.5, weight: .bold))
+                    .tracking(0.6)
+            }
+            .foregroundStyle(hovered ? Color.acPink : Color.ink.opacity(showDot ? 0.78 : 0.56))
+            .padding(.horizontal, 4)
+            .padding(.vertical, 4)
+            .overlay(alignment: .bottom) {
+                if hovered {
+                    ACBrushUnderlineView(height: 5, animatedDraw: true)
+                        .offset(y: 2)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ACStampPressStyle(depth: 1.2))
+        .onHover { hovered = $0 }
+        .help(helpText ?? label)
     }
 }
 

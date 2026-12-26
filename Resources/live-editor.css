@@ -160,7 +160,7 @@ body.cm-table-col-resize .cm-content, body.cm-table-col-resize .cm-content * { c
 .cm-slash-label { flex:1; white-space:nowrap; }
 .cm-slash-description { color:var(--faint); font-family:var(--code-font); font-size:10.5px; white-space:nowrap; }
 .cm-slash-footer { border-top:1px solid var(--line-faint); padding:8px 14px; font-family:var(--code-font); font-size:10.5px; color:var(--faint); }
-.cm-slash-empty { color:var(--subtle); padding:18px 10px; font-family:var(--code-font); font-size:12px; }
+.cm-slash-empty { color:var(--subtle); padding:12px 10px; text-align:center; font-family:var(--code-font); font-size:12px; }
 .cm-table-picker { position:absolute; z-index:250; padding:10px; border:1.5px solid var(--menu-border); border-radius:0; background:var(--menu-bg); box-shadow:3px 3px 0 var(--menu-shadow); }
 .cm-table-picker[hidden] { display:none; }
 .cm-table-picker-grid { display:grid; grid-template-columns:repeat(8,16px); gap:3px; }
@@ -521,7 +521,7 @@ body.cm-block-dragging,body.cm-block-dragging * { cursor:grabbing !important; us
 .cm-editor .cm-note-embed-body { padding:10px 14px 12px; max-height:360px; overflow-y:auto; font-size:.94em; line-height:1.7; }
 .cm-editor .cm-note-embed-body .markdown-body > :first-child { margin-top:0; }
 .cm-editor .cm-note-embed-body .markdown-body > :last-child { margin-bottom:0; }
-.cm-editor .cm-note-embed-empty { color:var(--subtle); font-size:.9em; font-style:italic; }
+.cm-editor .cm-note-embed-empty { color:var(--subtle); font-size:.9em; }
 .cm-editor .cm-note-embed-missing { padding:4px 10px; border:1px dashed var(--line-strong); border-radius:0; background:transparent; color:var(--accent-text); font-family:var(--code-font); font-size:.85em; cursor:pointer; }
 .cm-editor .cm-note-embed-missing:hover { background:var(--hover-bg); }
 .cm-editor .cm-block-columns { overflow:visible; cursor:default; }

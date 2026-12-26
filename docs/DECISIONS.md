@@ -468,3 +468,8 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - 放弃依赖 Mac 开机或外部服务器，改为纯端侧 `ShareClipPipeline.swift`：iOS `ACdianShare` 秒写 `clip_status/tldr_status: pending` 占位页，并通过 App Group `group.com.acdian.reader` + 后台 `URLSession`（兼顾快完成暂存与 `BGProcessingTask`）静默唤醒主 App 完成公众号正文清洗、并发下图与原地重命名，多端前台自动接力兜底。
 - 新增独立轻量场景 `AIScenario.shareTLDR`（`max_tokens: 280`、低温 `0.2`、硬限 120 字直击核心问题、自动避开重推理模型并支持 DeepSeek→Gemini 自动回退），除 EPUB/PDF 书籍外所有分享进来的文章/笔记/文本均自动在顶部生成 `> [!tldr] TL;DR`；Mac 侧补齐 `⇧⌘V` 剪藏浮层、顶栏入口、窗口/Dock 拖放与 `acdian://clip` URL Scheme，与 iOS/iPadOS 汇入同一条管线。
+
+## 2026-12-26 无框活纸动效反馈（去外框状态文案，以手绘沸腾线动画直印纸面）
+
+- 自用产品无需用黑框+文字重复汇报「Pages refreshed / 已复制 / 正在加载」等瞬态结果，故全端（macOS、iOS/iPadOS、ShareExtension、Roadmap/Editor WebView）将瞬态 Toast、下拉搜索条、拖放框、开书/加载框、复制提示、返回书签胶囊与分享回执卡片全面替换为无框 Nano Banana 沸腾线动画（`birds` / `eye` / `pages`）、干刷勾（`ACBrushCheckView`）与手绘底线（`ACBrushUnderlineView`）。
+- 为兼顾复杂底图（照片、正文、夜间模式、第三方 App）上的可读性，浮层动画采用无边框、无硬投影的柔和纸色光晕/薄纱托底；仅保留真实内容（标题、域名、页码、实时听写）与可操作错误（无框 `2.5pt` 玫红左竖线 + 裸字）。

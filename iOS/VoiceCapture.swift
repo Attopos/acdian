@@ -599,7 +599,7 @@ struct VoiceCaptureOverlay: View {
     var body: some View {
         ZStack(alignment:.bottomTrailing) {
             if vc.isRecording {
-                Color.black.opacity(0.28)
+                Color.canvas.opacity(0.84)
                     .ignoresSafeArea()
                     .transition(.opacity)
                     .onTapGesture { stopAndSave() }
@@ -662,9 +662,9 @@ struct VoiceCaptureOverlay: View {
     }
 
     private var dictaphoneSlip: some View {
-        VStack(alignment:.leading,spacing:0) {
+        VStack(alignment:.trailing,spacing:10) {
             HStack(spacing:10) {
-                ACSignalArtwork(kind:.wave,height:32)
+                ACSignalArtwork(kind:.wave,height:34)
                 HStack(spacing:6) {
                     Rectangle()
                         .fill(Color.acPink)
@@ -672,31 +672,23 @@ struct VoiceCaptureOverlay: View {
                         .opacity(recBlink ? 1 : 0.25)
                     TimelineView(.periodic(from:.now,by:0.25)) { context in
                         Text(formattedElapsed(at:context.date))
-                            .font(ACFont.tech(12,weight:.bold))
+                            .font(ACFont.tech(12.5,weight:.bold))
                             .monospacedDigit()
                             .tracking(1.0)
                             .foregroundStyle(Color.ink)
                     }
                 }
-                Spacer(minLength:4)
-                ACCropMark(size:8,opacity:0.55)
             }
-            .padding(.horizontal,14)
-            .padding(.top,14)
-            .padding(.bottom,10)
-
-            ACDoubleRule()
-                .padding(.horizontal,14)
 
             if !vc.transcript.isEmpty {
-                Text(vc.transcript)
-                    .font(.editorial(15.5,weight:.medium))
-                    .foregroundStyle(Color.ink)
-                    .lineLimit(6)
-                    .frame(maxWidth:.infinity,alignment:.leading)
-                    .padding(.horizontal,14)
-                    .padding(.top,12)
-                    .padding(.bottom,6)
+                VStack(alignment:.leading,spacing:6) {
+                    Text(vc.transcript)
+                        .font(.editorial(16,weight:.medium))
+                        .foregroundStyle(Color.ink)
+                        .lineLimit(6)
+                        .frame(maxWidth:.infinity,alignment:.leading)
+                    ACBrushUnderlineView(height:5,animatedDraw:false,seed:0x7B19D42A)
+                }
             }
 
             TimelineView(.animation(minimumInterval:1.0 / 30.0,paused:!vc.isRecording)) { context in
@@ -714,32 +706,10 @@ struct VoiceCaptureOverlay: View {
                             .animation(.easeOut(duration:0.08),value:vc.audioLevel)
                     }
                 }
-                .frame(maxWidth:.infinity)
                 .frame(height:34,alignment:.bottom)
-                .padding(.horizontal,14)
-                .padding(.top,12)
-                .padding(.bottom,14)
             }
         }
-        .frame(width:vc.transcript.isEmpty ? 268 : 308)
-        .background {
-            ZStack {
-                PaperSurface()
-                ACWornInkOverlay(seed:0x7B19D42A,opacity:0.07)
-            }
-        }
-        .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
-        .background {
-            Rectangle()
-                .fill(Color.ink)
-                .offset(x:4,y:4)
-        }
-        .overlay(alignment:.top) {
-            ACCollageCutout(kind:.tape,height:16,shadow:false)
-                .rotationEffect(.degrees(-4))
-                .offset(y:-9)
-                .allowsHitTesting(false)
-        }
+        .frame(maxWidth:vc.transcript.isEmpty ? 220 : 300,alignment:.trailing)
     }
 
     private var cancelButton: some View {

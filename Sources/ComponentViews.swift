@@ -56,15 +56,15 @@ struct ComponentPage: View {
             case .workspace: WorkspaceView(file:file).id(file.relativePath)
             }
         } else {
-            Text(model.localized("无法读取这个组件。"))
-                .font(.editorial(15,weight:.medium))
-                .foregroundStyle(Color.ink.opacity(0.72))
-                .padding(.horizontal,28)
-                .padding(.vertical,24)
-                .background(Color.canvas)
-                .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
-                .frame(maxWidth:.infinity,maxHeight:.infinity)
-                .background(PaperSurface())
+            VStack(spacing:14) {
+                ACSignalArtwork(kind:.portal,height:92)
+                Text(model.localized("无法读取这个组件。"))
+                    .font(.editorial(14.5,weight:.medium))
+                    .foregroundStyle(Color.ink.opacity(0.72))
+            }
+            .padding(28)
+            .frame(maxWidth:.infinity,maxHeight:.infinity)
+            .background(PaperSurface())
         }
     }
 }

@@ -151,9 +151,12 @@ svg text { font-family: var(--acd-font); }
 
 
 .tag { flex: none; padding: 1px 6px; border-radius: 0; font-family: var(--acd-mono); font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; line-height: 16px; color: var(--rm-muted); box-shadow: inset 0 0 0 1px var(--rm-stroke); }
-#toast { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); padding: 8px 14px; border-radius: 0; background: var(--rm-float); box-shadow: var(--rm-shadow); font-family: var(--acd-mono); font-size: 11.5px; font-weight: 600; letter-spacing: .04em; color: var(--rm-ink); z-index: 9; animation: rise .16s ease-out; }
+#toast { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); background: none; box-shadow: none; border-radius: 0; pointer-events: none; z-index: 9; animation: rise-center .16s ease-out; }
+#toast.ok { padding: 0; color: var(--rm-accent); }
+#toast.deny { padding: 0; color: var(--rm-ink); opacity: .72; }
+#toast.ok svg, #toast.deny svg { display: block; width: 24px; height: 24px; stroke-width: 2.25; }
+#toast.error { padding: 4px 10px; background: var(--rm-float); border-left: 2.5px solid var(--rm-accent); font-family: var(--acd-mono); font-size: 11.5px; font-weight: 600; letter-spacing: .04em; color: var(--rm-accent); }
 @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
-#toast { animation-name: rise-center; }
 @keyframes rise-center { from { opacity: 0; transform: translate(-50%, 4px); } }
 
 #panel { position: absolute; top: 12px; right: 12px; bottom: 12px; width: var(--panel-w); font-feature-settings: 'tnum'; display: flex; flex-direction: column; background: var(--rm-float); box-shadow: var(--rm-shadow); border-radius: 0; transform: translateX(calc(100% + 24px)); transition: transform .24s ease-out; z-index: 4; overflow: hidden; -webkit-user-select: text; user-select: text; }
@@ -210,8 +213,7 @@ svg text { font-family: var(--acd-font); }
 #lightbox img { max-width: 100%; max-height: 100%; border: 1.5px solid #efe9dc; border-radius: 0; background: var(--rm-float); box-shadow: 6px 6px 0 #000000; }
 #lightbox .nav { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); color: #efe9dc; font-family: var(--acd-mono); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 @keyframes fade { from { opacity: 0; } }
-#empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--rm-muted); font-size: 13.5px; line-height: 1.7; }
-#empty b { display: block; color: var(--rm-ink); font-family: var(--acd-serif); font-size: 17px; font-weight: 700; }
+#empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--rm-muted); font-family: var(--acd-mono); font-size: 16px; pointer-events: none; }
 [hidden] { display: none !important; }
 
 .editing .node { cursor: grab; }

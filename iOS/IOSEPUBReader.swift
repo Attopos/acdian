@@ -1566,6 +1566,8 @@ struct IOSEPUBReaderScreen: View {
     @State private var showAppearance = false
     @State private var tappedHighlight: (id: String, text: String)?
     @State private var copiedHighlight = false
+    @State private var copyCheckID = UUID()
+    @State private var copyCheckTask: DispatchWorkItem?
     @State private var tocFilter = ""
     @State private var searchQuery = ""
     @State private var searchHits: [EPUBSearchHit] = []
@@ -1813,27 +1815,25 @@ struct IOSEPUBReaderScreen: View {
                     ZStack(alignment:.bottom) {
                         Color.black.opacity(0.22)
                             .ignoresSafeArea()
-                            .onTapGesture { tappedHighlight = nil; copiedHighlight = false }
+                            .onTapGesture { tappedHighlight = nil }
                         HStack(spacing:0) {
                             Button {
                                 if !hl.text.isEmpty { UIPasteboard.general.string = hl.text }
+                                tappedHighlight = nil
+                                copyCheckTask?.cancel()
+                                copyCheckID = UUID()
                                 copiedHighlight = true
-                                DispatchQueue.main.asyncAfter(deadline:.now() + 0.55) {
+                                let work = DispatchWorkItem {
                                     copiedHighlight = false
-                                    tappedHighlight = nil
                                 }
+                                copyCheckTask = work
+                                DispatchQueue.main.asyncAfter(deadline:.now() + 0.5,execute:work)
                             } label: {
-                                Group {
-                                    if copiedHighlight {
-                                        ACBrushCheckView(size:18)
-                                    } else {
-                                        Image(systemName:"doc.on.doc")
-                                            .font(.system(size:15,weight:.bold))
-                                            .foregroundStyle(Color.ink)
-                                    }
-                                }
-                                .frame(width:52,height:48)
-                                .contentShape(Rectangle())
+                                Image(systemName:"doc.on.doc")
+                                    .font(.system(size:15,weight:.bold))
+                                    .foregroundStyle(Color.ink)
+                                    .frame(width:52,height:48)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
                             .accessibilityLabel(model.localized("复制"))
@@ -1849,7 +1849,6 @@ struct IOSEPUBReaderScreen: View {
                                     }
                                 }
                                 tappedHighlight = nil
-                                copiedHighlight = false
                             } label: {
                                 Image(systemName:"trash")
                                     .font(.system(size:15,weight:.bold))
@@ -1872,6 +1871,21 @@ struct IOSEPUBReaderScreen: View {
                     }
                     .transition(.opacity.combined(with:.scale(scale:0.94)))
                     .zIndex(40)
+                }
+
+                if copiedHighlight {
+                    ACBrushCheckView(size:36,animated:true)
+                        .id(copyCheckID)
+                        .padding(10)
+                        .background(Circle().fill(Color.canvas.opacity(0.88)))
+                        .environment(\.colorScheme,currentPalette.dark ? .dark : .light)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                        .zIndex(45)
+                        .onDisappear {
+                            copyCheckTask?.cancel()
+                            copyCheckTask = nil
+                        }
                 }
             } else if let loadError {
                 ZStack {
@@ -1903,6 +1917,7 @@ struct IOSEPUBReaderScreen: View {
         }
         .animation(ACPaperMotion.sheetPull,value:activeIPadDrawer)
         .animation(.spring(response:0.24,dampingFraction:0.82),value:tappedHighlight?.id)
+        .animation(.easeOut(duration:0.16),value:copiedHighlight)
         .toolbar(.hidden,for:.navigationBar)
         .statusBarHidden(!showChrome)
         .persistentSystemOverlays(!showChrome ? .hidden : .automatic)
@@ -2260,53 +2275,47 @@ struct IOSEPUBReaderScreen: View {
 
     private func returnBookmarkPill(page: Int, fraction: Double) -> some View {
         let isDarkTheme = prefs.theme.palette(systemDark:scheme == .dark).dark
-        let shape = ACChamferedShape(chamfer:8)
-        return HStack(spacing:0) {
-            Button {
-                jumpSignal = (jumpSignal.id + 1, nil, fraction, nil)
-                withAnimation(.easeOut(duration:0.18)) { returnBookmark = nil }
-            } label: {
-                HStack(spacing:6) {
-                    Image(systemName:"arrow.uturn.backward")
-                        .font(.system(size:10.5,weight:.bold))
-                    Text(model.language.localized("返回第 %@ 页",arguments:[model.language.number(page)]))
-                        .font(ACFont.tech(10.5,weight:.bold))
-                        .monospacedDigit()
-                }
-                .foregroundStyle(ACPalette.onAccent)
-                .padding(.leading,12)
-                .padding(.trailing,10)
-                .padding(.vertical,9)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
-
-            ACPerforation(axis:.vertical,color:ACPalette.onAccent,opacity:0.48)
-                .frame(height:22)
-
-            Button {
-                withAnimation(.easeOut(duration:0.18)) { returnBookmark = nil }
-            } label: {
-                Image(systemName:"xmark")
-                    .font(.system(size:10.5,weight:.bold))
-                    .foregroundStyle(ACPalette.onAccent)
+        return VStack(spacing:3) {
+            HStack(spacing:6) {
+                Button {
+                    jumpSignal = (jumpSignal.id + 1, nil, fraction, nil)
+                    withAnimation(.easeOut(duration:0.18)) { returnBookmark = nil }
+                } label: {
+                    HStack(spacing:5) {
+                        Image(systemName:"arrow.uturn.backward")
+                            .font(.system(size:12,weight:.bold))
+                            .foregroundStyle(Color.acPink)
+                        Text("\(page)")
+                            .font(ACFont.tech(12,weight:.bold))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.ink)
+                    }
+                    .padding(.horizontal,4)
                     .frame(minWidth:44,minHeight:44)
                     .contentShape(Rectangle())
+                }
+                .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                .accessibilityLabel(model.language.localized("返回第 %@ 页",arguments:[model.language.number(page)]))
+
+                Button {
+                    withAnimation(.easeOut(duration:0.18)) { returnBookmark = nil }
+                } label: {
+                    Image(systemName:"xmark")
+                        .font(.system(size:11,weight:.bold))
+                        .foregroundStyle(Color.ink.opacity(0.62))
+                        .frame(width:44,height:44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                .accessibilityLabel(model.localized("取消"))
             }
-            .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
-            .accessibilityLabel(model.localized("取消"))
         }
-        .background {
-            ZStack {
-                shape.fill(ACPalette.accentFill)
-                ACWornInkOverlay(seed:0x6A41E92D,opacity:0.10).clipShape(shape)
-            }
-        }
-        .overlay(shape.stroke(Color.ink,lineWidth:1.3))
-        .background {
-            shape
-                .fill(Color.ink)
-                .offset(x:3,y:3)
+        .padding(.horizontal,6)
+        .background(readerColor(hex:currentPalette.bg).opacity(0.94))
+        .overlay(alignment:.bottom) {
+            ACBrushUnderlineView(height:4,animatedDraw:false,seed:0x6A41E92D)
+                .padding(.horizontal,6)
+                .offset(y:-8)
         }
         .environment(\.colorScheme,isDarkTheme ? .dark : .light)
     }

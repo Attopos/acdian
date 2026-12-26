@@ -117,15 +117,12 @@ struct LauncherView: View {
                             }
                     }
                     Button { editing = .new } label: {
-                        Image(systemName:"plus")
-                            .font(.system(size:20,weight:.medium))
-                            .foregroundStyle(addHovering ? Color.acPink : Color.ink.opacity(0.45))
+                        ACHandIcon(kind:.plus,size:20,lineWidth:1.75,strokeColor:addHovering ? Color.acPink : Color.ink.opacity(0.48))
                             .frame(height:84)
                             .frame(maxWidth:.infinity)
-                            .background(addHovering ? Color.ink : .clear)
                             .overlay(
                                 Rectangle()
-                                    .strokeBorder(Color.ink.opacity(addHovering ? 1 : 0.30),style:addHovering ? StrokeStyle(lineWidth:1.5) : StrokeStyle(lineWidth:1.2,dash:[4,4]))
+                                    .strokeBorder(addHovering ? Color.acPink.opacity(0.75) : Color.ink.opacity(0.26),style:StrokeStyle(lineWidth:1.2,dash:[4,4]))
                             )
                             .contentShape(Rectangle())
                     }
@@ -1080,11 +1077,10 @@ struct AttachmentsView: View {
                     HStack(alignment:.lastTextBaseline,spacing:14) {
                         ACPosterTitle(text:module.name,size:40)
                         Spacer()
-                        ACKnockoutStamp(
-                            text:ByteCountFormatter.string(fromByteCount:totalBytes,countStyle:.file).uppercased(),
-                            accent:false,
-                            size:10
-                        )
+                        Text(ByteCountFormatter.string(fromByteCount:totalBytes,countStyle:.file).uppercased())
+                            .font(ACFont.tech(10.5,weight:.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.ink.opacity(0.56))
                     }
                     ACDoubleRule()
                 }
@@ -1136,10 +1132,6 @@ struct AttachmentsView: View {
                     ACSignalArtwork(kind:.stack,height:108)
                         .frame(maxWidth:.infinity)
                         .padding(.vertical,44)
-                        .overlay(
-                            Rectangle()
-                                .strokeBorder(Color.ink.opacity(0.24),style:StrokeStyle(lineWidth:1,dash:[4,4]))
-                        )
                         .padding(.top,16)
                 }
             }

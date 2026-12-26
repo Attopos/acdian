@@ -514,9 +514,7 @@ struct BrandMark: View {
 }
 private struct DispatchToast: Equatable {
     let id = UUID()
-    let text: String
-    let badge: String
-    let isError: Bool
+    let visual: ACFeedbackVisual
 }
 
 struct ContentView: View {
@@ -609,7 +607,7 @@ struct ContentView: View {
                     ))
                 }
                 if let toast = dispatchToast {
-                    ACDispatchToastView(text:toast.text,badge:toast.badge,isError:toast.isError)
+                    ACDispatchToastView(visual:toast.visual)
                         .id(toast.id)
                         .allowsHitTesting(false)
                         .transition(.asymmetric(
@@ -678,30 +676,47 @@ struct ContentView: View {
         .frame(minWidth:680,minHeight:540)
         .alert("ACdian",isPresented:Binding(get:{model.error != nil},set:{if !$0 { model.error = nil }})) { Button(model.localized("好"),role:.cancel) { model.error = nil } } message: { Text(model.error ?? "") }
     }
-    private func matchesStatusTemplate(_ value: String, template: String) -> Bool {
+    private func extractStatusTemplateArg(_ value: String, template: String) -> String? {
         let sentinel = "__AC_SENTINEL__"
         let rendered = model.language.localized(template,arguments:[sentinel])
         let parts = rendered.components(separatedBy:sentinel)
-        guard parts.count == 2 else { return false }
+        guard parts.count == 2 else { return nil }
         let prefix = parts[0]
         let suffix = parts[1]
-        return value.hasPrefix(prefix) && value.hasSuffix(suffix) && value.count >= prefix.count + suffix.count
+        guard value.hasPrefix(prefix), value.hasSuffix(suffix), value.count >= prefix.count + suffix.count else { return nil }
+        let start = value.index(value.startIndex,offsetBy:prefix.count)
+        let end = value.index(value.endIndex,offsetBy:-suffix.count)
+        return String(value[start..<end])
     }
-    private func resolveDispatchToast(for status: String) -> (badge: String, isError: Bool)? {
+    private func resolveDispatchToast(for status: String) -> (visual: ACFeedbackVisual, duration: TimeInterval)? {
         let trimmed = status.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        if trimmed == model.localized("无法自动保存") { return ("ERROR", true) }
-        if trimmed == model.localized("文件已移到垃圾桶") { return ("TRASHED", false) }
-        if trimmed == model.localized("文件已恢复") { return ("RESTORED", false) }
-        if trimmed == model.localized("垃圾桶已清空") { return ("CLEARED", false) }
-        if trimmed == model.localized("部分项目仍在 iCloud 同步，稍后会自动删除") { return ("SYNCING", false) }
-        if trimmed == model.localized("未被引用的附件已移到垃圾桶") { return ("CLEANED", false) }
-        if trimmed == model.localized("已复制 1 个项目") { return ("IMPORTED", false) }
-        if trimmed == model.localized("页面已刷新") { return ("SYNCED", false) }
-        if trimmed == model.localized("已加入后台抓取") { return ("CLIPPING", false) }
-        if trimmed == model.localized("剪藏完成") { return ("CLIPPED", false) }
-        if matchesStatusTemplate(trimmed,template:"已复制 %@ 个项目") { return ("IMPORTED", false) }
-        if matchesStatusTemplate(trimmed,template:"正在从 iCloud 下载 %@…") { return ("ICLOUD", false) }
+        if trimmed == model.localized("页面已刷新")
+            || trimmed == model.localized("文件已移到垃圾桶")
+            || trimmed == model.localized("未被引用的附件已移到垃圾桶")
+            || trimmed == model.localized("剪藏完成") {
+            return (.birdsCheck, 1.45)
+        }
+        if trimmed == model.localized("已复制 1 个项目") {
+            return (.birdsCheck, 1.55)
+        }
+        if let rawCount = extractStatusTemplateArg(trimmed,template:"已复制 %@ 个项目") {
+            let digits = rawCount.filter(\.isNumber)
+            let count = Int(digits) ?? 1
+            return (count > 1 ? .birdsCount(count) : .birdsCheck, 1.55)
+        }
+        if trimmed == model.localized("已加入后台抓取") {
+            return (.eyeLoop, 18.0)
+        }
+        if let fileName = extractStatusTemplateArg(trimmed,template:"正在从 iCloud 下载 %@…") {
+            return (.pagesFile(fileName), 3.2)
+        }
+        if trimmed == model.localized("无法自动保存") {
+            return (.error(trimmed), 3.6)
+        }
+        if trimmed == model.localized("部分项目仍在 iCloud 同步，稍后会自动删除") {
+            return (.error(trimmed), 3.2)
+        }
         return nil
     }
     private func handleWindowDrop(_ providers: [NSItemProvider]) -> Bool {
@@ -746,14 +761,26 @@ struct ContentView: View {
         return true
     }
     private func presentDispatchToastIfNeeded(for status: String) {
-        guard let meta = resolveDispatchToast(for:status) else { return }
+        guard let meta = resolveDispatchToast(for:status) else {
+            if let current = dispatchToast?.visual {
+                switch current {
+                case .eyeLoop, .pagesFile:
+                    toastDismissTask?.cancel()
+                    withAnimation(ACMotion.gentle) {
+                        dispatchToast = nil
+                    }
+                default:
+                    break
+                }
+            }
+            return
+        }
         toastDismissTask?.cancel()
-        let next = DispatchToast(text:status,badge:meta.badge,isError:meta.isError)
+        let next = DispatchToast(visual:meta.visual)
         withAnimation(ACPaperMotion.stampPress) {
             dispatchToast = next
         }
         let targetID = next.id
-        let delay: TimeInterval = meta.isError ? 3.2 : 2.4
         let task = DispatchWorkItem {
             guard dispatchToast?.id == targetID else { return }
             withAnimation(ACMotion.gentle) {
@@ -761,7 +788,7 @@ struct ContentView: View {
             }
         }
         toastDismissTask = task
-        DispatchQueue.main.asyncAfter(deadline:.now() + delay,execute:task)
+        DispatchQueue.main.asyncAfter(deadline:.now() + meta.duration,execute:task)
     }
     private var pageColumns: some View {
         GeometryReader { geometry in
@@ -1262,14 +1289,12 @@ private struct TrashIndexRow: View {
 
                 Button { triggerRestore() } label: {
                     Image(systemName:"arrow.uturn.backward")
-                        .font(.system(size:11.5,weight:.bold))
-                        .foregroundStyle(restoreHovered ? Color.canvas : Color.ink)
+                        .font(.system(size:12,weight:.bold))
+                        .foregroundStyle(restoreHovered ? Color.acPink : Color.ink.opacity(0.75))
                         .frame(width:28,height:26)
-                        .background(restoreHovered ? Color.ink : Color.clear)
-                        .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.2))
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(ACStampPressStyle(depth:1.5))
+                .buttonStyle(ACStampPressStyle(depth:1.0))
                 .onHover { restoreHovered = $0 }
                 .animation(ACMotion.gentle,value:restoreHovered)
                 .help(model.localized("恢复"))
@@ -1843,11 +1868,9 @@ struct SettingsPanel: View {
                             }
                         }
                         .frame(width:26,height:26)
-                        .background(Color.canvas)
-                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.35),lineWidth:1))
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(ACStampPressStyle(depth:1.2))
+                    .buttonStyle(ACStampPressStyle(depth:1.0))
                     .disabled(testing)
                     .help(model.localized("测试连接"))
                 }

@@ -836,7 +836,6 @@ struct AISummaryOverlay: View {
                             }
                         }
                         .frame(width:24,height:24)
-                        .overlay(Rectangle().strokeBorder(Color.canvas.opacity(0.32),lineWidth:1))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(ACStampPressStyle(depth:1.5))
@@ -848,7 +847,6 @@ struct AISummaryOverlay: View {
                         .font(.system(size:10.5,weight:.bold))
                         .foregroundStyle(Color.canvas)
                         .frame(width:24,height:24)
-                        .overlay(Rectangle().strokeBorder(Color.canvas.opacity(0.32),lineWidth:1))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(ACStampPressStyle(depth:1.5))
@@ -938,8 +936,6 @@ struct AISummaryOverlay: View {
                                             .foregroundStyle(Color.ink)
                                     }
                                 }
-                                .frame(width:28,height:28)
-                                .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1))
                                 .frame(width:44,height:44)
                                 .contentShape(Rectangle())
                             }
@@ -951,8 +947,6 @@ struct AISummaryOverlay: View {
                             Image(systemName:"xmark")
                                 .font(.system(size:11,weight:.bold))
                                 .foregroundStyle(Color.ink)
-                                .frame(width:28,height:28)
-                                .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1))
                                 .frame(width:44,height:44)
                                 .contentShape(Rectangle())
                         }

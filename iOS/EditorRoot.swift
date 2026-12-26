@@ -419,7 +419,7 @@ struct EditorWorkspace: View {
     @ViewBuilder
     private var iosClipboardBanner: some View {
         if sniffedIOSClipboard, model.activeOverlay == nil, sheet == nil {
-            HStack(spacing:8) {
+            HStack(spacing:6) {
                 PasteButton(payloadType:URL.self) { urls in
                     iosSniffTask?.cancel()
                     sniffedIOSClipboard = false
@@ -440,19 +440,15 @@ struct EditorWorkspace: View {
                         .frame(width:44,height:44)
                         .contentShape(Rectangle())
                 }
-                .padding(-8)
                 .buttonStyle(.plain)
                 .accessibilityLabel(model.localized("取消"))
             }
-            .padding(.vertical,6)
-            .padding(.leading,10)
-            .padding(.trailing,6)
-            .background(PaperSurface().clipped())
-            .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
-            .background {
-                Rectangle()
-                    .fill(Color.ink)
-                    .offset(x:3,y:3)
+            .padding(.horizontal,8)
+            .padding(.top,4)
+            .padding(.bottom,6)
+            .background(Color.canvas.opacity(0.92))
+            .overlay(alignment:.bottom) {
+                ACBrushUnderlineView(height:5,animatedDraw:false,seed:0x4C91E3A7)
             }
             .padding(.leading,16)
             .padding(.bottom,22)
@@ -1325,33 +1321,31 @@ private struct ImageMenuOverlay: View {
     @ObservedObject private var host = EditorHost.shared
     let onShare: (URL) -> Void
     @State private var copiedImage = false
+    @State private var copyCheckID = UUID()
+    @State private var copyCheckTask: DispatchWorkItem?
     var body: some View {
-        Group {
+        ZStack {
             if let menu = host.imageMenu, let url = model.index?.resolve(menu.target,from:menu.page) {
                 ZStack(alignment:.bottom) {
                     Color.black.opacity(0.22)
                         .ignoresSafeArea()
-                        .onTapGesture { host.imageMenu = nil; copiedImage = false }
+                        .onTapGesture { host.imageMenu = nil }
                     HStack(spacing:0) {
                         Button {
                             model.copyImage(menu.target,from:menu.page)
+                            host.imageMenu = nil
+                            copyCheckTask?.cancel()
+                            copyCheckID = UUID()
                             copiedImage = true
-                            DispatchQueue.main.asyncAfter(deadline:.now() + 0.55) {
-                                copiedImage = false
-                                host.imageMenu = nil
-                            }
+                            let task = DispatchWorkItem { copiedImage = false }
+                            copyCheckTask = task
+                            DispatchQueue.main.asyncAfter(deadline:.now() + 0.5,execute:task)
                         } label: {
-                            Group {
-                                if copiedImage {
-                                    ACBrushCheckView(size:18)
-                                } else {
-                                    Image(systemName:"doc.on.doc")
-                                        .font(.system(size:16,weight:.bold))
-                                        .foregroundStyle(Color.ink)
-                                }
-                            }
-                            .frame(width:52,height:46)
-                            .contentShape(Rectangle())
+                            Image(systemName:"doc.on.doc")
+                                .font(.system(size:16,weight:.bold))
+                                .foregroundStyle(Color.ink)
+                                .frame(width:52,height:46)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
 
@@ -1399,8 +1393,22 @@ private struct ImageMenuOverlay: View {
                 }
                 .transition(.opacity.combined(with:.scale(scale:0.94)))
             }
+
+            if copiedImage {
+                ACBrushCheckView(size:36,animated:true)
+                    .id(copyCheckID)
+                    .padding(10)
+                    .background(Circle().fill(Color.canvas.opacity(0.88)))
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
         }
         .animation(.spring(response:0.24,dampingFraction:0.82),value:host.imageMenu != nil)
+        .animation(.easeOut(duration:0.16),value:copiedImage)
+        .onDisappear {
+            copyCheckTask?.cancel()
+            copyCheckTask = nil
+        }
     }
 }
 
@@ -1922,7 +1930,7 @@ struct AttachmentPreview: View {
             } else {
                 ZStack {
                     PaperSurface()
-                    ACPressSpinner(label:model.localized("加载中"),size:16)
+                    ACSpriteLoopView(kind:.pages,height:84,fps:5.5)
                 }
             }
         }

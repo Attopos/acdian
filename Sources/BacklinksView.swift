@@ -160,7 +160,7 @@ private struct BacklinkCard: View {
                     } label: {
                         Group {
                             if justLinked {
-                                ACBrushCheckView(size:12,animated:true)
+                                ACBrushCheckView(size:14,animated:true)
                             } else {
                                 Image(systemName:"link")
                                     .font(.system(size:10.5,weight:.bold))
@@ -168,8 +168,7 @@ private struct BacklinkCard: View {
                             }
                         }
                         .frame(width:22,height:20)
-                        .background(justLinked ? Color.canvas : ACPalette.accentFill)
-                        .overlay(Rectangle().strokeBorder(justLinked ? Color.acPink : Color.clear,lineWidth:1.2))
+                        .background(justLinked ? Color.clear : ACPalette.accentFill)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(ACStampPressStyle(depth:1.5))

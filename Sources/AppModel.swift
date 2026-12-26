@@ -1006,6 +1006,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 if owner.shareClipDrainPending, let currentRoot = owner.index?.root ?? owner.pageStorageRoot {
                     owner.shareClipDrainPending = false
                     owner.drainShareClipsIfNeeded(root: currentRoot)
+                } else if case .clipping = owner.statusValue {
+                    owner.statusValue = .ready
                 }
             }
         }

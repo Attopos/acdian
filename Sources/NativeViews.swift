@@ -612,7 +612,7 @@ struct ImagePane: View {
                 .padding(28)
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
             } else {
-                ACPressSpinner()
+                ACSpriteLoopView(kind:.pages,height:88,fps:5.5)
                     .frame(maxWidth:.infinity,maxHeight:.infinity)
             }
         }

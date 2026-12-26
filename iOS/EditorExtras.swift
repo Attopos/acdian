@@ -351,7 +351,7 @@ struct EditableCardIndex: View {
                     foldedNotes = computed.1
                 }
             } else {
-                ACPressSpinner(label:model.localized("加载中"),size:16)
+                ACSpriteLoopView(kind:.pages,height:84,fps:5.5)
                     .task(id:file.id) { instance = try? JSONDecoder().decode(ComponentInstance.self,from:await ReaderFiles.data(file.url)) }
             }
         }
@@ -1208,15 +1208,15 @@ private struct IOSAIProviderDetailView: View {
                             .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.36),lineWidth:1.2))
 
                             if let result = testResult, !testOK {
-                                HStack(spacing:8) {
-                                    Rectangle().fill(Color.acPink).frame(width:3)
+                                HStack(alignment:.top,spacing:8) {
+                                    Rectangle().fill(Color.acPink).frame(width:2.5)
                                     Text(result)
                                         .font(ACFont.tech(10.5))
                                         .foregroundStyle(Color.acPink)
+                                        .fixedSize(horizontal:false,vertical:true)
                                 }
-                                .padding(8)
-                                .background(Color.canvas)
-                                .overlay(Rectangle().strokeBorder(Color.acPink.opacity(0.55),lineWidth:1))
+                                .fixedSize(horizontal:false,vertical:true)
+                                .padding(.vertical,2)
                             }
                         }
 

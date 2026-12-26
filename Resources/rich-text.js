@@ -591,7 +591,7 @@ export class TocWidget extends WidgetType {
     const wrap=document.createElement('div');wrap.className='cm-live-block-wrap';
     const block=document.createElement('nav');block.className='cm-live-block cm-toc';block.title=host.uiText(view.state,'doubleClickEdit');
     const title=document.createElement('div');title.className='cm-toc-title';title.textContent=host.uiText(view.state,'toc');block.append(title);
-    if(!this.entries.length){const empty=document.createElement('div');empty.className='cm-toc-empty';empty.textContent=host.uiText(view.state,'tocEmpty');block.append(empty);}
+    if(!this.entries.length){const empty=document.createElement('div');empty.className='cm-toc-empty';empty.textContent='—';block.append(empty);}
     const top=Math.min(...this.entries.map(entry=>entry.level));
     this.entries.forEach((entry,index)=>{
       const link=document.createElement('button');link.type='button';link.textContent=entry.text;link.style.paddingLeft=(entry.level-top)*1.2+'em';

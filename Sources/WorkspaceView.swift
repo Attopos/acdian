@@ -238,18 +238,13 @@ struct WorkspaceView: View {
                 Text("\(matchCount)")
                     .font(ACFont.tech(10.5,weight:.bold))
                     .monospacedDigit()
-                    .foregroundStyle(matchCount == 0 ? ACPalette.onAccent : Color.ink.opacity(0.76))
-                    .padding(.horizontal,6)
-                    .frame(height:18)
-                    .background(matchCount == 0 ? ACPalette.accentFill : Color.wash)
-                    .overlay(Rectangle().strokeBorder(matchCount == 0 ? ACPalette.accentFill : Color.ink.opacity(0.24),lineWidth:1))
+                    .foregroundStyle(matchCount == 0 ? Color.acPink : Color.ink.opacity(0.56))
             }
             Button { closeFindBar() } label: {
                 Image(systemName:"xmark")
-                    .font(.system(size:10,weight:.bold))
-                    .foregroundStyle(Color.ink)
+                    .font(.system(size:10.5,weight:.bold))
+                    .foregroundStyle(Color.ink.opacity(0.76))
                     .frame(width:22,height:22)
-                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.28),lineWidth:1))
                     .contentShape(Rectangle())
             }
             .buttonStyle(ACStampPressStyle(depth:1.2))
@@ -260,11 +255,6 @@ struct WorkspaceView: View {
         .background(PaperSurface().clipped())
         .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
         .overlay(alignment:.top) { Rectangle().fill(Color.acPink).frame(height:2) }
-        .background {
-            Rectangle()
-                .fill(Color.ink)
-                .offset(x:3,y:3)
-        }
     }
 
     private func closeFindBar() {
