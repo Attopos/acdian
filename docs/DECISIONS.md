@@ -473,3 +473,8 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - 自用产品无需用黑框+文字重复汇报「Pages refreshed / 已复制 / 正在加载」等瞬态结果，故全端（macOS、iOS/iPadOS、ShareExtension、Roadmap/Editor WebView）将瞬态 Toast、下拉搜索条、拖放框、开书/加载框、复制提示、返回书签胶囊与分享回执卡片全面替换为无框 Nano Banana 沸腾线动画（`birds` / `eye` / `pages`）、干刷勾（`ACBrushCheckView`）与手绘底线（`ACBrushUnderlineView`）。
 - 为兼顾复杂底图（照片、正文、夜间模式、第三方 App）上的可读性，浮层动画采用无边框、无硬投影的柔和纸色光晕/薄纱托底；仅保留真实内容（标题、域名、页码、实时听写）与可操作错误（无框 `2.5pt` 玫红左竖线 + 裸字）。
+
+## 2026-12-28 iOS/iPadOS 单页编辑器恢复系统剪切/复制/粘贴编辑菜单
+
+- 局部推翻 `2026-11-13 右键不弹系统菜单`：iPhone 切入 `EditorRoot` 后单页无外接键盘，`MenuFreeWebView` 移除 `.standardEdit` 导致点击光标或选字时完全无法弹出复制/粘贴气泡。
+- 改为给 `MenuFreeWebView` 增加 `allowsStandardEdit` 开关（仅 `EditorHost` 开启，`SVGScreen` 保持关闭）：保留 `.standardEdit`（剪切/复制/粘贴/选择/全选），继续屏蔽 `.lookup`、`.share`、`.autoFill` 等其余系统杂项，Mac 右键与图片自定义菜单不变。

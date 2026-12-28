@@ -1,16 +1,16 @@
 # 状态
 
-更新：2026-12-26
+更新：2026-12-28
 
 ## 现在
 
-Mac 和 iOS / iPadOS 版 **1.10.1**（已完成全端「无框活纸动效」与纸面无缝融合优化，Mac 已安装最新构建，iOS / iPadOS 全量编译通过）。
-- **无框活纸反馈与纸面融合**：重制 `anim-birds` 4 帧序列去除厚重玫红实心方块；全端沸腾线动画、丝网插画与干刷笔触在浅色模式下以 `.multiply` 吃进棉纸纤维，带文字浮层改用无边缘渐隐椭圆薄雾 `ACSoftPaperMist`；Mac 左侧抽屉对齐顶栏底线并拓宽至 `276pt`；全站列表/导轨统一三态区分（悬停去灰块改为纯炭墨细线，选中独享撕纸条或唯一玫红打穿）。
-- **端侧异步剪藏 + 顶部 TL;DR 管线**：`ShareClipPipeline.swift` + `AIScenario.shareTLDR`（180–260 字因果过程摘要、轻量快模型自动路由与 DeepSeek→Gemini 回退）配合 App Group + 后台 `URLSession` 支持 Mac 休眠可用的微信后台接力，全端支持首页 `⌘V` 盲贴、切窗嗅探、`⇧⌘V` 浮层、拖放与 `acdian://clip`。
+Mac 和 iOS / iPadOS 版准备发布 **1.10.2** patch（`project.yml` 已升至 `1.10.2` Build `1`，`build.sh` 已同步）：
+- **修复 iOS/iPadOS 单页复制粘贴编辑菜单消失**：`iOS/EditorHost.swift` 的 `MenuFreeWebView` 增加 `allowsStandardEdit` 开关（仅 `EditorHost` 开启），恢复单页与分屏编辑器的系统 `.standardEdit` 气泡（剪切/复制/粘贴/选择/全选），继续屏蔽查询/分享/自动填充等其余系统杂项。
+- **近期已合入**：无框活纸动效与纸面融合、端侧异步剪藏 + 顶部 TL;DR 管线、列表/导轨三态区分。
 
 ## 下一步
 
-- 体验 Mac 端最新无缝纸面动效与剪藏链路，满意后可按需发 TestFlight `1.10.1 Build 2` 到 iPhone 实测。
+- 在 Mac 上拉取 `main` 后执行 `./testflight.sh` 发布 iOS / iPadOS `1.10.2 Build 1` 到 TestFlight（如需同步更新 Mac 版执行 `./install.sh`）。
 
 ## 注意
 

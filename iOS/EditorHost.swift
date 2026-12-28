@@ -109,7 +109,9 @@ import UniformTypeIdentifiers
             """
             config.userContentController.addUserScript(WKUserScript(source:scrollScript,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
         }
-        view = MenuFreeWebView(frame:.zero,configuration:config)
+        let webView = MenuFreeWebView(frame:.zero,configuration:config)
+        webView.allowsStandardEdit = true
+        view = webView
         super.init()
         schemes.host = self
         config.userContentController.add(MessageRelay(self),name:"acdian")
@@ -651,9 +653,12 @@ struct BlindBoxBodyWebView: UIViewRepresentable {
 }
 
 final class MenuFreeWebView: WKWebView {
+    var allowsStandardEdit = false
     override func buildMenu(with builder: UIMenuBuilder) {
         super.buildMenu(with:builder)
         guard builder.system == .context else { return }
-        for menu: UIMenu.Identifier in [.standardEdit,.lookup,.learn,.share,.replace,.find,.speech,.format,.textStyle,.spelling,.substitutions,.transformations,.writingDirection] { builder.remove(menu:menu) }
+        var removed: [UIMenu.Identifier] = [.lookup,.learn,.share,.replace,.find,.speech,.format,.textStyle,.spelling,.substitutions,.transformations,.writingDirection,.autoFill]
+        if !allowsStandardEdit { removed.append(.standardEdit) }
+        for menu in removed { builder.remove(menu:menu) }
     }
 }
