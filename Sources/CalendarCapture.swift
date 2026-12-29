@@ -5,6 +5,7 @@ import EventKit
 import Foundation
 import ImageIO
 import MapKit
+import SwiftUI
 import Vision
 
 struct CapturedRecurrence: Sendable, Equatable {
@@ -40,10 +41,137 @@ struct CapturedCalendarEvent: Sendable, Equatable {
     let location: String
     let locationQuery: String
     let urlString: String
-    let notes: String
+    let summary: String
+    let people: String
+    let meetingCode: String
+    let actionItems: String
+    let legacyNotes: String
     let alarmMinutes: [Int]
     let isFree: Bool
     let recurrence: CapturedRecurrence?
+
+    var formattedNotes: String {
+        let pairs: [(String, String)] = [
+            ("重点", summary),
+            ("人物", people),
+            ("凭证", meetingCode),
+            ("准备", actionItems)
+        ]
+        var lines: [String] = []
+        for (label, value) in pairs {
+            let clean = value
+                .replacingOccurrences(of: "\r\n", with: "\n")
+                .components(separatedBy: .newlines)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .joined(separator: " / ")
+            if !clean.isEmpty {
+                lines.append("\(label)：\(clean)")
+            }
+        }
+        if lines.isEmpty {
+            let trimmed = legacyNotes.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { lines.append(trimmed) }
+        }
+        return lines.joined(separator: "\n")
+    }
+}
+
+struct CalendarEventDraft: Identifiable, Sendable, Equatable {
+    let id: UUID
+    var included: Bool
+    var title: String
+    var calendarName: String
+    var startDate: Date
+    var endDate: Date
+    var isAllDay: Bool
+    var timeZoneIdentifier: String?
+    var location: String
+    var locationQuery: String
+    var urlString: String
+    var summary: String
+    var people: String
+    var meetingCode: String
+    var actionItems: String
+    var legacyNotes: String
+    var alarmMinutes: [Int]
+    var isFree: Bool
+    var recurrence: CapturedRecurrence?
+    var duplicateSummary: String?
+
+    init(event: CapturedCalendarEvent, resolvedCalendarName: String, duplicateSummary: String?) {
+        self.id = UUID()
+        self.included = duplicateSummary == nil
+        self.title = event.title
+        self.calendarName = resolvedCalendarName
+        self.startDate = event.startDate
+        self.endDate = event.endDate
+        self.isAllDay = event.isAllDay
+        self.timeZoneIdentifier = event.timeZoneIdentifier
+        self.location = event.location
+        self.locationQuery = event.locationQuery
+        self.urlString = event.urlString
+        self.summary = event.summary
+        self.people = event.people
+        self.meetingCode = event.meetingCode
+        self.actionItems = event.actionItems
+        self.legacyNotes = event.legacyNotes
+        self.alarmMinutes = event.alarmMinutes
+        self.isFree = event.isFree
+        self.recurrence = event.recurrence
+        self.duplicateSummary = duplicateSummary
+    }
+
+    func toCapturedEvent() -> CapturedCalendarEvent {
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanLoc = location.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedQuery = locationQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalQuery = cleanLoc != location ? cleanLoc : resolvedQuery
+        return CapturedCalendarEvent(
+            title: cleanTitle,
+            startDate: startDate,
+            endDate: isAllDay ? endDate : max(endDate, startDate.addingTimeInterval(900)),
+            isAllDay: isAllDay,
+            timeZoneIdentifier: timeZoneIdentifier,
+            calendarName: calendarName,
+            location: cleanLoc,
+            locationQuery: finalQuery,
+            urlString: CalendarCaptureEngine.sanitizeURLString(urlString),
+            summary: summary.trimmingCharacters(in: .whitespacesAndNewlines),
+            people: people.trimmingCharacters(in: .whitespacesAndNewlines),
+            meetingCode: meetingCode.trimmingCharacters(in: .whitespacesAndNewlines),
+            actionItems: actionItems.trimmingCharacters(in: .whitespacesAndNewlines),
+            legacyNotes: legacyNotes.trimmingCharacters(in: .whitespacesAndNewlines),
+            alarmMinutes: isAllDay ? [] : alarmMinutes,
+            isFree: isFree,
+            recurrence: recurrence
+        )
+    }
+}
+
+struct CalendarCaptureDraftSession: Identifiable, Sendable {
+    let id: UUID
+    var drafts: [CalendarEventDraft]
+    let availableCalendars: [String]
+    let defaultCalendarName: String
+    let usedOfflineFallback: Bool
+}
+
+@MainActor
+final class CalendarCaptureCoordinator: ObservableObject {
+    static let shared = CalendarCaptureCoordinator()
+    @Published var pendingSession: CalendarCaptureDraftSession?
+    @Published var lastSavedBanner: String?
+
+    private init() {}
+
+    func present(_ session: CalendarCaptureDraftSession) {
+        pendingSession = session
+    }
+
+    func dismiss() {
+        pendingSession = nil
+    }
 }
 
 struct SavedCalendarResult: Sendable {
@@ -86,6 +214,17 @@ enum CalendarCaptureError: LocalizedError {
     }
 }
 
+enum CalendarCaptureDecision: String, AppEnum {
+    case save
+    case edit
+
+    static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "操作")
+    static var caseDisplayRepresentations: [CalendarCaptureDecision: DisplayRepresentation] = [
+        .save: DisplayRepresentation(title: "直接写入日历"),
+        .edit: DisplayRepresentation(title: "打开 ACdian 修改字段")
+    ]
+}
+
 enum CalendarCaptureEngine {
     private static let recentDedupeKey = "calendarCapture.recentFingerprints"
     private static let dedupeWindowSeconds: TimeInterval = 30
@@ -110,12 +249,20 @@ enum CalendarCaptureEngine {
         return EKEventStore.authorizationStatus(for: .event) == .writeOnly
     }
 
-    static func captureAndSave(imageData: Data, now: Date = Date(), timeZone: TimeZone = .current) async throws -> String {
+    static func analyzeCapture(
+        imageData: Data,
+        now: Date = Date(),
+        timeZone: TimeZone = .current
+    ) async throws -> CalendarCaptureDraftSession {
         let ocrText = try await extractText(from: imageData)
-        return try await captureAndSave(text: ocrText, now: now, timeZone: timeZone)
+        return try await analyzeCapture(text: ocrText, now: now, timeZone: timeZone)
     }
 
-    static func captureAndSave(text: String, now: Date = Date(), timeZone: TimeZone = .current) async throws -> String {
+    static func analyzeCapture(
+        text: String,
+        now: Date = Date(),
+        timeZone: TimeZone = .current
+    ) async throws -> CalendarCaptureDraftSession {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw CalendarCaptureError.noTextDetected }
 
@@ -123,21 +270,97 @@ enum CalendarCaptureEngine {
         try await ensureCalendarAccess(store: store)
 
         let writableCalendars = fetchWritableCalendars(store: store)
-        let defaultName = store.defaultCalendarForNewEvents?.title ?? ""
+        let defaultCal = store.defaultCalendarForNewEvents
+        let defaultName = defaultCal?.title ?? ""
         let calendarNames = writableCalendars.map(\.title)
-
         let vaultRoot = resolveCloudVaultRoot()
-        let events = try await parseEvents(
-            from: trimmed,
-            now: now,
-            timeZone: timeZone,
-            availableCalendars: calendarNames,
+
+        var usedFallback = false
+        var parsed: [CapturedCalendarEvent] = []
+        var aiError: Error?
+
+        do {
+            parsed = try await parseEvents(
+                from: trimmed,
+                now: now,
+                timeZone: timeZone,
+                availableCalendars: calendarNames,
+                defaultCalendarName: defaultName,
+                vaultRoot: vaultRoot
+            )
+        } catch {
+            aiError = error
+            let fallback = deterministicFallbackParse(
+                from: trimmed,
+                now: now,
+                timeZone: timeZone,
+                defaultCalendarName: defaultName
+            )
+            if !fallback.isEmpty {
+                parsed = fallback
+                usedFallback = true
+            }
+        }
+
+        if parsed.isEmpty {
+            if let aiError, !usedFallback {
+                if case CalendarCaptureError.missingAIKey = aiError {
+                    throw aiError
+                }
+            }
+            throw CalendarCaptureError.noEventFound
+        }
+
+        let enriched = applyDeterministicEnrichment(parsed, sourceText: trimmed)
+        let drafts: [CalendarEventDraft] = enriched.map { ev in
+            let resolvedCal: String
+            if let def = defaultCal {
+                resolvedCal = resolveTargetCalendar(named: ev.calendarName, writableCalendars: writableCalendars, defaultCalendar: def).title
+            } else {
+                resolvedCal = ev.calendarName.isEmpty ? defaultName : ev.calendarName
+            }
+            let dupDesc = findExistingDuplicateSummary(for: ev, store: store, timeZone: timeZone)
+            return CalendarEventDraft(event: ev, resolvedCalendarName: resolvedCal, duplicateSummary: dupDesc)
+        }
+
+        let uniqueCals = Array(NSOrderedSet(array: calendarNames.filter { !$0.isEmpty })) as? [String] ?? []
+        return CalendarCaptureDraftSession(
+            id: UUID(),
+            drafts: drafts,
+            availableCalendars: uniqueCals.isEmpty && !defaultName.isEmpty ? [defaultName] : uniqueCals,
             defaultCalendarName: defaultName,
-            vaultRoot: vaultRoot
+            usedOfflineFallback: usedFallback
         )
-        guard !events.isEmpty else { throw CalendarCaptureError.noEventFound }
-        let saved = try await saveToCalendar(events, store: store, writableCalendars: writableCalendars, timeZone: timeZone)
-        return formatSummary(saved, timeZone: timeZone)
+    }
+
+    static func saveSession(
+        _ session: CalendarCaptureDraftSession,
+        allowDuplicatesForIncluded: Bool = false,
+        timeZone: TimeZone = .current
+    ) async throws -> [SavedCalendarResult] {
+        let store = EKEventStore()
+        try await ensureCalendarAccess(store: store)
+        let writableCalendars = fetchWritableCalendars(store: store)
+        let activeDrafts = session.drafts.filter { $0.included && !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        guard !activeDrafts.isEmpty else {
+            return session.drafts.map {
+                SavedCalendarResult(
+                    event: $0.toCapturedEvent(),
+                    resolvedCalendarName: $0.calendarName,
+                    resolvedLocation: $0.location,
+                    hasMapPin: false,
+                    skippedDuplicate: $0.duplicateSummary != nil
+                )
+            }
+        }
+        let events = activeDrafts.map { $0.toCapturedEvent() }
+        return try await saveToCalendar(
+            events,
+            store: store,
+            writableCalendars: writableCalendars,
+            timeZone: timeZone,
+            skipDuplicateCheck: allowDuplicatesForIncluded
+        )
     }
 
     private static func resolveCloudVaultRoot() -> URL? {
@@ -172,6 +395,24 @@ enum CalendarCaptureEngine {
     private static func fetchWritableCalendars(store: EKEventStore) -> [EKCalendar] {
         guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return [] }
         return store.calendars(for: .event).filter { $0.allowsContentModifications }
+    }
+
+    private static func isStatusBarNoise(_ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty { return true }
+        let upper = t.uppercased()
+        let exactNoise: Set<String> = [
+            "5G", "4G", "3G", "LTE", "WIFI", "WI-FI", "VPN", "HD", "AM", "PM",
+            "中国移动", "中国联通", "中国电信", "中国广电", "无服务", "飞行模式", "SEARCH"
+        ]
+        if exactNoise.contains(upper) { return true }
+        if t.range(of: #"^\d{1,2}:\d{2}(\s*(AM|PM|上午|下午))?$"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            return true
+        }
+        if t.range(of: #"^\d{1,3}%$"#, options: .regularExpression) != nil {
+            return true
+        }
+        return false
     }
 
     static func extractText(from imageData: Data) async throws -> String {
@@ -211,7 +452,10 @@ enum CalendarCaptureEngine {
                 guard let top = obs.topCandidates(1).first else { return nil }
                 let str = top.string.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !str.isEmpty else { return nil }
-                return LineBox(text: str, midY: obs.boundingBox.midY, minX: obs.boundingBox.minX)
+                let midY = obs.boundingBox.midY
+                if midY > 0.945 && isStatusBarNoise(str) { return nil }
+                if midY < 0.032 && str.count <= 4 { return nil }
+                return LineBox(text: str, midY: midY, minX: obs.boundingBox.minX)
             }
             guard !boxes.isEmpty else { throw CalendarCaptureError.noTextDetected }
 
@@ -234,6 +478,122 @@ enum CalendarCaptureEngine {
             let joined = lines.joined(separator: "\n")
             return joined.count > 6000 ? String(joined.prefix(6000)) : joined
         }.value
+    }
+
+    private static func extractURLsDeterministically(from text: String) -> [String] {
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else {
+            return []
+        }
+        let ns = text as NSString
+        let matches = detector.matches(in: text, range: NSRange(location: 0, length: ns.length))
+        return matches.compactMap { m -> String? in
+            guard let u = m.url, let scheme = u.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+                return nil
+            }
+            return u.absoluteString
+        }
+    }
+
+    private static func applyDeterministicEnrichment(_ events: [CapturedCalendarEvent], sourceText: String) -> [CapturedCalendarEvent] {
+        let detectedURLs = extractURLsDeterministically(from: sourceText)
+        let firstURL = detectedURLs.first ?? ""
+        return events.map { ev in
+            let url = ev.urlString.isEmpty && events.count == 1 ? firstURL : ev.urlString
+            return CapturedCalendarEvent(
+                title: ev.title,
+                startDate: ev.startDate,
+                endDate: ev.endDate,
+                isAllDay: ev.isAllDay,
+                timeZoneIdentifier: ev.timeZoneIdentifier,
+                calendarName: ev.calendarName,
+                location: ev.location,
+                locationQuery: ev.locationQuery,
+                urlString: url,
+                summary: ev.summary,
+                people: ev.people,
+                meetingCode: ev.meetingCode,
+                actionItems: ev.actionItems,
+                legacyNotes: ev.legacyNotes,
+                alarmMinutes: ev.alarmMinutes,
+                isFree: ev.isFree,
+                recurrence: ev.recurrence
+            )
+        }
+    }
+
+    static func deterministicFallbackParse(
+        from text: String,
+        now: Date = Date(),
+        timeZone: TimeZone = .current,
+        defaultCalendarName: String = ""
+    ) -> [CapturedCalendarEvent] {
+        let types = NSTextCheckingResult.CheckingType.date.rawValue
+            | NSTextCheckingResult.CheckingType.link.rawValue
+            | NSTextCheckingResult.CheckingType.address.rawValue
+        guard let detector = try? NSDataDetector(types: types) else { return [] }
+        let ns = text as NSString
+        let matches = detector.matches(in: text, range: NSRange(location: 0, length: ns.length))
+
+        var detectedDate: Date?
+        var detectedDuration: TimeInterval = 3600
+        var detectedURL = ""
+        var detectedAddress = ""
+
+        for m in matches {
+            if m.resultType == .date, let d = m.date, detectedDate == nil {
+                if d.timeIntervalSince(now) > -86400 * 30 {
+                    detectedDate = d
+                    if m.duration > 0 { detectedDuration = m.duration }
+                }
+            } else if m.resultType == .link, let u = m.url, detectedURL.isEmpty {
+                let s = u.scheme?.lowercased() ?? ""
+                if s == "http" || s == "https" { detectedURL = u.absoluteString }
+            } else if m.resultType == .address, detectedAddress.isEmpty {
+                detectedAddress = ns.substring(with: m.range).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+
+        guard let start = detectedDate else { return [] }
+        let lines = text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && !isStatusBarNoise($0) }
+
+        let titleCandidate = lines.first(where: { $0.count >= 2 && !$0.hasPrefix("http") }) ?? "新日程"
+        let title = titleCandidate.count > 18 ? String(titleCandidate.prefix(18)) : titleCandidate
+        let codes = Array(extractLongDigitCodes(from: text)).sorted()
+        let meetingCode = codes.first ?? ""
+
+        let locationLine: String = {
+            if !detectedAddress.isEmpty { return detectedAddress }
+            for line in lines {
+                if let r = line.range(of: #"(地点|地址|位置|会议室)[:：\s]*(.+)$"#, options: .regularExpression) {
+                    let raw = String(line[r])
+                    return raw.replacingOccurrences(of: #"^(地点|地址|位置|会议室)[:：\s]*"#, with: "", options: .regularExpression)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+            }
+            return ""
+        }()
+
+        return [CapturedCalendarEvent(
+            title: title,
+            startDate: start,
+            endDate: start.addingTimeInterval(max(1800, detectedDuration)),
+            isAllDay: false,
+            timeZoneIdentifier: timeZone.identifier,
+            calendarName: defaultCalendarName,
+            location: locationLine,
+            locationQuery: isOnlinePlatformLocation(locationLine) ? "" : locationLine,
+            urlString: detectedURL,
+            summary: lines.dropFirst().prefix(2).joined(separator: " / "),
+            people: "",
+            meetingCode: meetingCode,
+            actionItems: "",
+            legacyNotes: "",
+            alarmMinutes: [15],
+            isFree: false,
+            recurrence: nil
+        )]
     }
 
     static func buildCalendarPrompt(
@@ -309,7 +669,7 @@ enum CalendarCaptureEngine {
 
         字段拆分铁律：
         1. title 必须短而有重点（≤18字，如「高德产品一面」「Q4 复盘会」「CA1831 北京→上海」），严禁把时间、日期、长地址或网址塞进 title。
-        2. 时间：严格参照日期对照表和本周/下周范围计算相对日期；仅写月日默认取不早于今天的最近年份；明确跨时区时换算准确偏移并填 timeZone。有开始无结束默认 60 分钟；仅日期无时间设 allDay:true（00:00:00 ~ 23:59:59）。
+        2. 时间：严格参照日期对照表和本周/下周范围计算相对日期；忽略聊天气泡发送时间与状态栏时间，只提取真正约定发生的日程时间；对话有改期时以最终确认的时间为准；有开始无结束默认 60 分钟；仅日期无时间设 allDay:true（00:00:00 ~ 23:59:59）。
         3. calendar：只能从「用户苹果日历现有分组」中精确选一个最匹配的分组名，严禁编造；不确定填空字符串。
         4. location & locationQuery：线下地点完整保留大厦/楼层/房间号进 location，把适合地图定位的地标/街道填进 locationQuery；线上会议 location 填平台名（如「腾讯会议」「飞书会议」），locationQuery 留空。
         5. url：有链接务必单独拆进 url，不要混在 title 或 summary 里。
@@ -459,7 +819,11 @@ enum CalendarCaptureEngine {
             let location = (item["location"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let locationQuery = (item["locationQuery"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let urlString = sanitizeURLString(item["url"] as? String ?? "")
-            let notes = buildStructuredNotes(from: item)
+            let summary = cleanSingleLineField(item["summary"] as? String ?? "")
+            let people = cleanSingleLineField(item["people"] as? String ?? "")
+            let meetingCode = cleanSingleLineField(item["meetingCode"] as? String ?? "")
+            let actionItems = cleanSingleLineField(item["actionItems"] as? String ?? "")
+            let legacyNotes = (item["notes"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let availabilityStr = (item["availability"] as? String ?? "busy").lowercased()
             let isFree = availabilityStr == "free"
 
@@ -491,7 +855,11 @@ enum CalendarCaptureEngine {
                 location: location,
                 locationQuery: locationQuery,
                 urlString: urlString,
-                notes: notes,
+                summary: summary,
+                people: people,
+                meetingCode: meetingCode,
+                actionItems: actionItems,
+                legacyNotes: legacyNotes,
                 alarmMinutes: alarms,
                 isFree: isFree,
                 recurrence: recurrence
@@ -500,34 +868,12 @@ enum CalendarCaptureEngine {
         return result
     }
 
-    private static func buildStructuredNotes(from item: [String: Any]) -> String {
-        let fieldOrder: [(String, String)] = [
-            ("summary", "重点"),
-            ("people", "人物"),
-            ("meetingCode", "凭证"),
-            ("actionItems", "准备")
-        ]
-        var lines: [String] = []
-        for (key, label) in fieldOrder {
-            if let raw = item[key] as? String {
-                let clean = raw
-                    .replacingOccurrences(of: "\r\n", with: "\n")
-                    .components(separatedBy: .newlines)
-                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .filter { !$0.isEmpty }
-                    .joined(separator: " / ")
-                if !clean.isEmpty {
-                    lines.append("\(label)：\(clean)")
-                }
-            }
-        }
-        if lines.isEmpty, let legacy = item["notes"] as? String {
-            let trimmed = legacy.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty {
-                lines.append(trimmed)
-            }
-        }
-        return lines.joined(separator: "\n")
+    private static func cleanSingleLineField(_ raw: String) -> String {
+        raw.replacingOccurrences(of: "\r\n", with: "\n")
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " / ")
     }
 
     private static func decodeRecurrence(_ dict: [String: Any]?, timeZone: TimeZone) -> CapturedRecurrence? {
@@ -549,7 +895,7 @@ enum CalendarCaptureEngine {
         return CapturedRecurrence(frequency: freq, interval: interval, count: count, untilDate: untilDate)
     }
 
-    private static func sanitizeURLString(_ raw: String) -> String {
+    static func sanitizeURLString(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
               let url = URL(string: trimmed),
@@ -742,7 +1088,7 @@ enum CalendarCaptureEngine {
             return true
         }
 
-        let candCodes = extractLongDigitCodes(from: candidate.notes + " " + candidate.location)
+        let candCodes = extractLongDigitCodes(from: candidate.formattedNotes + " " + candidate.location)
         if !candCodes.isEmpty {
             let exCodes = extractLongDigitCodes(from: (existing.notes ?? "") + " " + (existing.location ?? ""))
             if !candCodes.isDisjoint(with: exCodes) {
@@ -772,6 +1118,18 @@ enum CalendarCaptureEngine {
         return existing.first { isDuplicateOfExisting(candidate, existing: $0, timeZone: timeZone) }
     }
 
+    private static func findExistingDuplicateSummary(
+        for candidate: CapturedCalendarEvent,
+        store: EKEventStore,
+        timeZone: TimeZone
+    ) -> String? {
+        guard let ex = findExistingDuplicate(for: candidate, store: store, timeZone: timeZone) else { return nil }
+        let calTitle = ex.calendar?.title ?? ""
+        let timeStr = formatWhen(start: ex.startDate ?? candidate.startDate, end: ex.endDate ?? candidate.endDate, isAllDay: ex.isAllDay, timeZone: timeZone)
+        let prefix = calTitle.isEmpty ? "" : "[\(calTitle)] "
+        return "\(prefix)\(ex.title ?? candidate.title)（\(timeStr)）"
+    }
+
     private static func fingerprint(for event: CapturedCalendarEvent) -> String {
         let raw = "\(normalizeForCompare(event.title))|\(Int(event.startDate.timeIntervalSince1970))|\(Int(event.endDate.timeIntervalSince1970))|\(event.isAllDay)"
         let digest = SHA256.hash(data: Data(raw.utf8))
@@ -799,7 +1157,8 @@ enum CalendarCaptureEngine {
         _ events: [CapturedCalendarEvent],
         store: EKEventStore = EKEventStore(),
         writableCalendars: [EKCalendar] = [],
-        timeZone: TimeZone = .current
+        timeZone: TimeZone = .current,
+        skipDuplicateCheck: Bool = false
     ) async throws -> [SavedCalendarResult] {
         try await ensureCalendarAccess(store: store)
 
@@ -813,29 +1172,31 @@ enum CalendarCaptureEngine {
         var batchSeen: [CapturedCalendarEvent] = []
 
         for (idx, item) in events.enumerated() {
-            if let existing = findExistingDuplicate(for: item, store: store, timeZone: timeZone) {
-                skippedMap[idx] = SavedCalendarResult(
-                    event: item,
-                    resolvedCalendarName: existing.calendar?.title ?? defaultCalendar.title,
-                    resolvedLocation: existing.location ?? item.location,
-                    hasMapPin: existing.structuredLocation != nil,
-                    skippedDuplicate: true
-                )
-                continue
-            }
-            if isRecentDuplicate(item) || batchSeen.contains(where: {
-                abs($0.startDate.timeIntervalSince(item.startDate)) <= 900 &&
-                diceSimilarity(normalizeForCompare($0.title), normalizeForCompare(item.title)) >= 0.7
-            }) {
-                let cal = resolveTargetCalendar(named: item.calendarName, writableCalendars: calendars, defaultCalendar: defaultCalendar)
-                skippedMap[idx] = SavedCalendarResult(
-                    event: item,
-                    resolvedCalendarName: cal.title,
-                    resolvedLocation: item.location,
-                    hasMapPin: false,
-                    skippedDuplicate: true
-                )
-                continue
+            if !skipDuplicateCheck {
+                if let existing = findExistingDuplicate(for: item, store: store, timeZone: timeZone) {
+                    skippedMap[idx] = SavedCalendarResult(
+                        event: item,
+                        resolvedCalendarName: existing.calendar?.title ?? defaultCalendar.title,
+                        resolvedLocation: existing.location ?? item.location,
+                        hasMapPin: existing.structuredLocation != nil,
+                        skippedDuplicate: true
+                    )
+                    continue
+                }
+                if isRecentDuplicate(item) || batchSeen.contains(where: {
+                    abs($0.startDate.timeIntervalSince(item.startDate)) <= 900 &&
+                    diceSimilarity(normalizeForCompare($0.title), normalizeForCompare(item.title)) >= 0.7
+                }) {
+                    let cal = resolveTargetCalendar(named: item.calendarName, writableCalendars: calendars, defaultCalendar: defaultCalendar)
+                    skippedMap[idx] = SavedCalendarResult(
+                        event: item,
+                        resolvedCalendarName: cal.title,
+                        resolvedLocation: item.location,
+                        hasMapPin: false,
+                        skippedDuplicate: true
+                    )
+                    continue
+                }
             }
             batchSeen.append(item)
             pendingWrites.append((idx, item))
@@ -888,8 +1249,9 @@ enum CalendarCaptureEngine {
                     if !item.urlString.isEmpty, let url = URL(string: item.urlString) {
                         ekEvent.url = url
                     }
-                    if !item.notes.isEmpty {
-                        ekEvent.notes = item.notes
+                    let notesText = item.formattedNotes
+                    if !notesText.isEmpty {
+                        ekEvent.notes = notesText
                     }
                     ekEvent.availability = item.isFree ? .free : .busy
                     if !item.isAllDay {
@@ -929,7 +1291,7 @@ enum CalendarCaptureEngine {
         return (0..<events.count).compactMap { savedMap[$0] }
     }
 
-    static func formatSummary(_ saved: [SavedCalendarResult], timeZone: TimeZone = .current) -> String {
+    static func formatWhen(start: Date, end: Date, isAllDay: Bool, timeZone: TimeZone = .current) -> String {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = timeZone
         let dateFmt = DateFormatter()
@@ -938,16 +1300,57 @@ enum CalendarCaptureEngine {
         dateFmt.locale = Locale(identifier: "zh_CN")
         dateFmt.dateFormat = "M月d日 EEE"
 
+        let day = dateFmt.string(from: start)
+        if isAllDay { return "\(day) 全天" }
+
         let timeFmt = DateFormatter()
         timeFmt.calendar = cal
         timeFmt.timeZone = timeZone
         timeFmt.locale = Locale(identifier: "en_US_POSIX")
         timeFmt.dateFormat = "HH:mm"
+        return "\(day) \(timeFmt.string(from: start))–\(timeFmt.string(from: end))"
+    }
 
+    static func formatPreviewDialog(_ session: CalendarCaptureDraftSession, timeZone: TimeZone = .current) -> String {
+        func formatDraft(_ d: CalendarEventDraft, index: Int?) -> String {
+            var lines: [String] = []
+            if let dup = d.duplicateSummary {
+                lines.append("↺ 已有相似：\(dup)")
+            }
+            let prefix = index.map { "\($0). " } ?? ""
+            lines.append("\(prefix)标题  \(d.title)")
+            lines.append("时间  \(formatWhen(start: d.startDate, end: d.endDate, isAllDay: d.isAllDay, timeZone: timeZone))")
+            if !d.calendarName.isEmpty { lines.append("日历  \(d.calendarName)") }
+            if !d.location.isEmpty { lines.append("地点  \(d.location)") }
+            if !d.urlString.isEmpty {
+                let host = URL(string: d.urlString)?.host ?? d.urlString
+                lines.append("链接  \(host)")
+            }
+            if !d.summary.isEmpty { lines.append("重点  \(d.summary)") }
+            if !d.people.isEmpty { lines.append("人物  \(d.people)") }
+            if !d.meetingCode.isEmpty { lines.append("凭证  \(d.meetingCode)") }
+            return lines.joined(separator: "\n")
+        }
+
+        var blocks: [String] = []
+        if session.usedOfflineFallback {
+            blocks.append("（离线规则提取，建议核对）")
+        }
+        if session.drafts.count == 1, let first = session.drafts.first {
+            blocks.append(formatDraft(first, index: nil))
+        } else {
+            blocks.append("识别到 \(session.drafts.count) 条日程")
+            for (idx, d) in session.drafts.prefix(3).enumerated() {
+                blocks.append(formatDraft(d, index: idx + 1))
+            }
+        }
+        return blocks.joined(separator: "\n\n")
+    }
+
+    static func formatSummary(_ saved: [SavedCalendarResult], timeZone: TimeZone = .current) -> String {
         func formatOne(_ item: SavedCalendarResult, prefixIndex: Int? = nil) -> String {
             let ev = item.event
-            let day = dateFmt.string(from: ev.startDate)
-            let when = ev.isAllDay ? "\(day) 全天" : "\(day) \(timeFmt.string(from: ev.startDate))–\(timeFmt.string(from: ev.endDate))"
+            let when = formatWhen(start: ev.startDate, end: ev.endDate, isAllDay: ev.isAllDay, timeZone: timeZone)
             let mark = item.skippedDuplicate ? "↺ 已存在" : "✓"
             let head = prefixIndex.map { "\($0). \(mark) \(ev.title)" } ?? "\(mark) \(ev.title)"
 
@@ -962,11 +1365,8 @@ enum CalendarCaptureEngine {
                 let host = URL(string: ev.urlString)?.host ?? ev.urlString
                 lines.append("链接  \(host)")
             }
-            if !ev.notes.isEmpty {
-                let firstNote = ev.notes.components(separatedBy: .newlines).first ?? ""
-                if !firstNote.isEmpty {
-                    lines.append(firstNote)
-                }
+            if !ev.summary.isEmpty {
+                lines.append("重点  \(ev.summary)")
             }
             return lines.joined(separator: "\n")
         }
@@ -985,9 +1385,9 @@ enum CalendarCaptureEngine {
     }
 }
 
-struct CreateCalendarFromImageIntent: AppIntent {
+struct CreateCalendarFromImageIntent: ForegroundContinuableIntent {
     static var title: LocalizedStringResource = "从图片创建日程"
-    static var description = IntentDescription("识别截图或图片中的全部日历字段（标题、时间、日历分组、地图地点、链接与备注），自动去重并写入苹果日历。")
+    static var description = IntentDescription("识别截图或图片中的全部日历字段，支持原位确认直写或按需打开 ACdian 分字段编辑。")
     static var openAppWhenRun: Bool = false
 
     @Parameter(
@@ -997,19 +1397,43 @@ struct CreateCalendarFromImageIntent: AppIntent {
     )
     var image: IntentFile
 
+    @Parameter(title: "确认方式")
+    var decision: CalendarCaptureDecision?
+
     static var parameterSummary: some ParameterSummary {
         Summary("从 \(\.$image) 创建苹果日历日程")
     }
 
     func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
-        let summary = try await CalendarCaptureEngine.captureAndSave(imageData: image.data)
+        let session = try await CalendarCaptureEngine.analyzeCapture(imageData: image.data)
+        let preview = CalendarCaptureEngine.formatPreviewDialog(session)
+        let picked: CalendarCaptureDecision
+        if let explicit = decision {
+            picked = explicit
+        } else {
+            picked = try await $decision.requestDisambiguation(
+                among: [.save, .edit],
+                dialog: IntentDialog(stringLiteral: preview)
+            )
+        }
+
+        if picked == .edit {
+            await MainActor.run {
+                CalendarCaptureCoordinator.shared.present(session)
+            }
+            try await requestToContinueInForeground()
+            return .result(value: preview, dialog: IntentDialog(stringLiteral: ""))
+        }
+
+        let saved = try await CalendarCaptureEngine.saveSession(session, allowDuplicatesForIncluded: false)
+        let summary = CalendarCaptureEngine.formatSummary(saved)
         return .result(value: summary, dialog: IntentDialog(stringLiteral: summary))
     }
 }
 
-struct CreateCalendarFromTextIntent: AppIntent {
+struct CreateCalendarFromTextIntent: ForegroundContinuableIntent {
     static var title: LocalizedStringResource = "从文字创建日程"
-    static var description = IntentDescription("从文字或聊天记录提取全部日历字段，自动去重并写入苹果日历。")
+    static var description = IntentDescription("从文字或聊天记录提取全部日历字段，支持原位确认直写或按需打开 ACdian 分字段编辑。")
     static var openAppWhenRun: Bool = false
 
     @Parameter(
@@ -1018,12 +1442,36 @@ struct CreateCalendarFromTextIntent: AppIntent {
     )
     var text: String
 
+    @Parameter(title: "确认方式")
+    var decision: CalendarCaptureDecision?
+
     static var parameterSummary: some ParameterSummary {
         Summary("从 \(\.$text) 创建苹果日历日程")
     }
 
     func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
-        let summary = try await CalendarCaptureEngine.captureAndSave(text: text)
+        let session = try await CalendarCaptureEngine.analyzeCapture(text: text)
+        let preview = CalendarCaptureEngine.formatPreviewDialog(session)
+        let picked: CalendarCaptureDecision
+        if let explicit = decision {
+            picked = explicit
+        } else {
+            picked = try await $decision.requestDisambiguation(
+                among: [.save, .edit],
+                dialog: IntentDialog(stringLiteral: preview)
+            )
+        }
+
+        if picked == .edit {
+            await MainActor.run {
+                CalendarCaptureCoordinator.shared.present(session)
+            }
+            try await requestToContinueInForeground()
+            return .result(value: preview, dialog: IntentDialog(stringLiteral: ""))
+        }
+
+        let saved = try await CalendarCaptureEngine.saveSession(session, allowDuplicatesForIncluded: false)
+        let summary = CalendarCaptureEngine.formatSummary(saved)
         return .result(value: summary, dialog: IntentDialog(stringLiteral: summary))
     }
 }

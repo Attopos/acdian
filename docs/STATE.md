@@ -1,16 +1,17 @@
 # 状态
 
-更新：2026-12-29
+更新：2026-12-30
 
 ## 现在
 
-Mac 与 iOS / iPadOS 版 `1.10.3`（已推送 TestFlight Build `3`）：
-- **截屏一键建苹果日程（字段拆分 + 真实日历去重）**：`Sources/CalendarCapture.swift` 将 `title` 硬控为极简重点（≤18 字），备注拆为「重点 / 人物 / 凭证 / 准备」独立短行并同步输出分字段结果横幅；写入前查询苹果日历同时间窗（±15min）并按标准化标题相似度、链接与会议号综合去重，避免重复建单；支持快捷指令直连、苹果日历分组自动归类与 `MapKit` 地点定位。
-- **端侧语音速记升级**：`iOS/VoiceCapture.swift` 启用 NS+AEC 硬件降噪与 64 词硬上限动态热词配额；单页编辑器恢复 `.standardEdit` 剪贴菜单。
+Mac 与 iOS / iPadOS 版 `1.10.3`（已推送 TestFlight Build `4`）：
+- **截屏建日程（方案 A：原位预览 + 按需分字段手改 + 混合规则兜底）**：
+  - `Sources/CalendarCapture.swift` 改为 `ForegroundContinuableIntent`：轻点背面不离开当前 App，顶部直接展示拆好字段的预览（含重复日程预警）与「直接写入日历 / 打开 ACdian 修改字段」二选一；仅点「修改字段」时才按需拉起 ACdian 弹 [CalendarDraftSheet.swift](Sources/CalendarDraftSheet.swift) 逐项手改（标题 / 真实苹果日历分组 / 开始结束时间 / 地点 / 链接 / 提醒 / 重点·人物·凭证·准备拆分备注）。
+  - 确定性规则与轻量 AI 互补：OCR 阶段按坐标剔除顶部状态栏时钟/电量噪声、确定性补全 URL、真实 `EventKit` 去重、`MapKit` 坐标绑定，并在无网或 API 异常时自动降级 `NSDataDetector` 离线规则提取。
 
 ## 下一步
 
-- 在 iPhone 更新 TestFlight `1.10.3 Build 3` 实测分字段排版与重复截屏去重效果。
+- 在 iPhone 更新 TestFlight `1.10.3 Build 4` 实测原位确认直写与按需拉起 ACdian 分字段编辑页（无需重配现有快捷指令）。
 
 ## 注意
 

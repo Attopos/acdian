@@ -584,6 +584,9 @@ struct ContentView: View {
             BlindBoxOverlayHost()
         }
         .overlay {
+            CalendarCaptureSheetHost()
+        }
+        .overlay {
             ZStack {
                 switch model.activeOverlay {
                 case .jump: QuickJumpView().transition(.opacity)

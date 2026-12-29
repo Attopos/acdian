@@ -46,6 +46,7 @@ targets:
       - path: Sources/AIService.swift
       - path: Sources/ShareClipPipeline.swift
       - path: Sources/CalendarCapture.swift
+      - path: Sources/CalendarDraftSheet.swift
       - path: Sources/BlindBox.swift
       - path: Sources/AppModel.swift
       - path: iOS

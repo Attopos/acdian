@@ -309,6 +309,12 @@ struct EditorWorkspace: View {
         .statusBarHidden(services.readerStatusBarHidden)
         .persistentSystemOverlays(services.readerStatusBarHidden ? .hidden : .automatic)
         .background { shortcuts }
+        .overlay { CalendarCaptureSheetHost() }
+        .onReceive(CalendarCaptureCoordinator.shared.$pendingSession) { pending in
+            if pending != nil && sheet != nil {
+                sheet = nil
+            }
+        }
         .sheet(item:$sheet) { item in
             switch item {
             case .rename(let entry): RenameSheet(model:model,entry:entry)

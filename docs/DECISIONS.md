@@ -493,3 +493,8 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - 由仅写入升级为 `requestFullAccessToEvents()`（拒绝时仍优雅回退 `.writeOnly`），在解析前读取用户真实的 Apple Calendar 可写分组名传给 DeepSeek 自动归类；`AppIntent` 参数加上 `inputConnectionBehavior: .connectToPreviousIntentResult` 实现快捷指令「截屏 → 创建日程」自动直连。
 - 补齐 `EKEvent` 全量原生字段：`location` + `MKLocalSearch`（2s 超时保护）绑定 `EKStructuredLocation` 地图定位、`url` 独立会议/报名链接、多级 `alarms`、`availability`、`recurrenceRules`、`timeZone` 与结构化 `notes`。
+
+## 2026-12-30 日程捕捉改为原位预览 + 按需拉起分字段编辑页 + 确定性规则混合兜底
+
+- 采用 `ForegroundContinuableIntent` 折中“零打断”与“可修改”：默认不切离当前 App，顶部直接分字段预览并给「直接写入日历 / 打开 ACdian 修改字段」选择；仅需修改时按需拉起 `CalendarDraftReviewSheet` 手改各拆分字段后落盘。
+- 保留轻量 DeepSeek 负责复杂对话/海报语义拆解，同时用确定性规则覆盖 OCR 顶部状态栏坐标去噪、URL 补全、`EventKit` 真实日历去重、MapKit 定位及无网时的 `NSDataDetector` 离线兜底。
