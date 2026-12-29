@@ -4,13 +4,13 @@
 
 ## 现在
 
-Mac 与 iOS / iPadOS 版 `1.10.3`（已推送 TestFlight Build `2`）：
-- **截屏一键建苹果日程全字段增强（AppIntents）**：`Sources/CalendarCapture.swift` 支持快捷指令上一步输出自动直连（`inputConnectionBehavior: .connectToPreviousIntentResult`），升级为 `Full Access` 读取用户真实苹果日历分组喂给 DeepSeek 自动归类，并通过 `MapKit`（`MKLocalSearch` + `EKStructuredLocation`）自动绑定线下地点地图坐标与出发时间提醒，同步完整填充 `location` / `url` / `alarms` / `availability` / `recurrenceRules` / `timeZone` / `notes`。
+Mac 与 iOS / iPadOS 版 `1.10.3`（已推送 TestFlight Build `3`）：
+- **截屏一键建苹果日程（字段拆分 + 真实日历去重）**：`Sources/CalendarCapture.swift` 将 `title` 硬控为极简重点（≤18 字），备注拆为「重点 / 人物 / 凭证 / 准备」独立短行并同步输出分字段结果横幅；写入前查询苹果日历同时间窗（±15min）并按标准化标题相似度、链接与会议号综合去重，避免重复建单；支持快捷指令直连、苹果日历分组自动归类与 `MapKit` 地点定位。
 - **端侧语音速记升级**：`iOS/VoiceCapture.swift` 启用 NS+AEC 硬件降噪与 64 词硬上限动态热词配额；单页编辑器恢复 `.standardEdit` 剪贴菜单。
 
 ## 下一步
 
-- 在 iPhone 更新 TestFlight `1.10.3 Build 2`，点亮快捷指令里 `图片 → Screenshot` 的连接，进 ACdian「设置 → 通用 → 日历」升级完全访问权限即可实测全字段归类与地图地点。
+- 在 iPhone 更新 TestFlight `1.10.3 Build 3` 实测分字段排版与重复截屏去重效果。
 
 ## 注意
 
