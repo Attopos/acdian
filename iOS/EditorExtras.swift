@@ -841,9 +841,11 @@ private struct IOSSettingsSubHeader<Trailing: View>: View {
 struct SettingsSheet: View {
     @ObservedObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State private var icon = UIApplication.shared.alternateIconName == nil ? AppIconStyle.pink : .black
     @State private var apiKey = ""
     @State private var geminiKey = ""
+    @State private var calendarAuthorized = CalendarCaptureEngine.calendarAuthorized()
 
     private static let languageButtons: [(AppLanguage, String)] = [
         (.simplifiedChinese, "中文"),
@@ -987,6 +989,41 @@ struct SettingsSheet: View {
                                     }
                                     .padding(.horizontal,14)
                                     .padding(.vertical,8)
+
+                                    Rectangle().fill(Color.ink.opacity(0.14)).frame(height:0.8).padding(.horizontal,14)
+
+                                    HStack {
+                                        Text(model.localized("日历"))
+                                            .font(.editorial(14.5,weight:.semibold))
+                                            .foregroundStyle(Color.ink)
+                                        Spacer()
+                                        if calendarAuthorized {
+                                            ACBrushCheckView(size:16,animated:false)
+                                                .frame(minWidth:44,minHeight:44)
+                                        } else {
+                                            Button {
+                                                Task {
+                                                    let ok = await CalendarCaptureEngine.requestCalendarPermission()
+                                                    await MainActor.run {
+                                                        calendarAuthorized = ok || CalendarCaptureEngine.calendarAuthorized()
+                                                        if !calendarAuthorized, let url = URL(string:UIApplication.openSettingsURLString) {
+                                                            UIApplication.shared.open(url)
+                                                        }
+                                                    }
+                                                }
+                                            } label: {
+                                                Text(model.localized("授权"))
+                                                    .font(ACFont.tech(11.5,weight:.bold))
+                                                    .foregroundStyle(Color.acPink)
+                                                    .padding(.horizontal,10)
+                                                    .frame(minWidth:44,minHeight:44)
+                                                    .contentShape(Rectangle())
+                                            }
+                                            .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
+                                        }
+                                    }
+                                    .padding(.horizontal,14)
+                                    .padding(.vertical,4)
                                 }
                             }
 
@@ -1049,6 +1086,12 @@ struct SettingsSheet: View {
             .onAppear {
                 apiKey = AIKeychain.load(vaultRoot:model.index?.root)
                 geminiKey = AIKeychain.load(named:"gemini-key",vaultRoot:model.index?.root)
+                calendarAuthorized = CalendarCaptureEngine.calendarAuthorized()
+            }
+            .onChange(of:scenePhase) { _, phase in
+                if phase == .active {
+                    calendarAuthorized = CalendarCaptureEngine.calendarAuthorized()
+                }
             }
         }
     }

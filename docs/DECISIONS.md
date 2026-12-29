@@ -483,3 +483,8 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - 从 `after-echo` 仅收割对 ACdian 语音速记有直接增益的端侧声学前端与有界热词方案，拒绝搬入 8h 后台常驻录音、声纹与唤醒执行器以免破坏 ACdian 极简读写定位。
 - `iOS/VoiceCapture.swift` 开启苹果原生 `VoiceProcessing`（NS 降噪 + AEC 消回声，异常路由自动降级）并按 64 词硬上限动态注入近期笔记与模块专有名词到 `contextualStrings`，防止词表膨胀稀释识别精度。
+
+## 2026-12-29 通过 ACdian AppIntents 实现截屏一键直写苹果日历
+
+- 放弃在苹果快捷指令中手搓 15+ 积木拼装 HTTP/JSON 解析，改为在 `Sources/CalendarCapture.swift` 暴露原生 `AppIntent`（`CreateCalendarFromImageIntent` / `CreateCalendarFromTextIntent`，`openAppWhenRun = false`），快捷指令端只需 2 步（`截屏` → `ACdian 建日程`）即可绑定轻点背面或 Action Button。
+- 全链路在后台本地 `Vision` OCR + 复用 ACdian 现有 DeepSeek Key（自动回退 Gemini，Prompt 预置 14 天日期对照消除相对星期算错）+ `EventKit` write-only 直写默认日历 + 12 秒防重复指纹去重，零废图入相册、零污染 ACdian 资料库。

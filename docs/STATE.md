@@ -4,14 +4,13 @@
 
 ## 现在
 
-iOS / iPadOS 版 `1.10.2`（待发 Build `2`）已升级端侧语音速记前端（`iOS/VoiceCapture.swift`）：
-- **先 NS + AEC 硬件降噪**：语音速记切换至 `.playAndRecord` + `.voiceChat` 并启用 `AVAudioEngine.inputNode.setVoiceProcessingEnabled(true)`（异常硬件路由自动回退 `.record` / `.measurement`），显著提升户外与嘈杂环境拾音信噪比。
-- **64 词硬上限动态热词配额**：`VoiceCapture.buildBoundedContextualStrings` 将基础词表与当前打开笔记及近期 40 篇笔记标题/模块名去重合并并硬限 64 词注入 `SFSpeechRecognizer.contextualStrings`，避免大词表稀释解码概率。
-- **近期已合入**：单页编辑器恢复 `.standardEdit` 复制粘贴菜单、无框活纸动效、端侧异步剪藏与顶部 TL;DR 管线。
+Mac 与 iOS / iPadOS 版 `1.10.3`（已发布 TestFlight Build `1`）：
+- **截屏一键建苹果日程（AppIntents）**：新增 `Sources/CalendarCapture.swift`（`CreateCalendarFromImageIntent` / `CreateCalendarFromTextIntent`），后台静默运行（`openAppWhenRun = false`），本地 `Vision` OCR（含 2200px 内存安全缩图与阅读顺序行重组）→ 复用 ACdian 现有 DeepSeek Key（自动回退 Gemini，内置 14 天日期/星期对照表防相对时间算错）→ `EventKit` 仅写入模式直落 Apple Calendar 并返回顶部横幅摘要；iOS 设置通用页补齐「日历」一键授权入口。
+- **端侧语音速记升级**：`iOS/VoiceCapture.swift` 启用 NS+AEC 硬件降噪与 64 词硬上限动态热词配额；单页编辑器恢复 `.standardEdit` 剪贴菜单。
 
 ## 下一步
 
-- 按需执行 `./testflight.sh` 发布 iOS / iPadOS `1.10.2 Build 2` 到 TestFlight 验证真机户外降噪与动态热词识别效果。
+- 在 iPhone 安装 TestFlight `1.10.3 Build 1` 后，建一个 2 步快捷指令（`截屏` → `ACdian: 从图片创建日程`）并绑定「轻点背面两下」或操作按钮。
 
 ## 注意
 

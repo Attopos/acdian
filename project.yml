@@ -12,8 +12,8 @@ settings:
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: DC9UKDP974
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "1.10.2"
-    CURRENT_PROJECT_VERSION: "2"
+    MARKETING_VERSION: "1.10.3"
+    CURRENT_PROJECT_VERSION: "1"
 targets:
   ACdian:
     type: application
@@ -45,6 +45,7 @@ targets:
       - path: Sources/TieredSearchEngine.swift
       - path: Sources/AIService.swift
       - path: Sources/ShareClipPipeline.swift
+      - path: Sources/CalendarCapture.swift
       - path: Sources/BlindBox.swift
       - path: Sources/AppModel.swift
       - path: iOS
@@ -120,6 +121,8 @@ targets:
               - acdian
         NSMicrophoneUsageDescription: ACdian 需要使用麦克风来录制语音想法。
         NSSpeechRecognitionUsageDescription: ACdian 需要使用语音识别将你的想法实时转为文字。
+        NSCalendarsWriteOnlyAccessUsageDescription: ACdian 需要写入日历权限，以便将识别到的日程直接添加到苹果日历。
+        NSCalendarsFullAccessUsageDescription: ACdian 需要访问日历，以便将识别到的日程直接添加到苹果日历。
         UILaunchScreen:
           UIColorName: "LaunchBackground"
         UIApplicationSceneManifest:

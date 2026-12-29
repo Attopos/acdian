@@ -223,6 +223,8 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         "视图": ("View", "Visualización"),
         "无法把“%@”移动到它自己里面。": ("“%@” can’t be moved into itself.", "No se puede mover “%@” dentro de sí mismo."),
         "外观": ("Appearance", "Apariencia"),
+        "日历": ("Calendar", "Calendario"),
+        "授权": ("Allow", "Permitir"),
         "设置": ("Settings", "Ajustes"),
         "图标": ("Icon", "Icono"),
         "黑底粉字": ("Black with pink", "Negro con rosa"),
