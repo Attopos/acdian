@@ -488,3 +488,8 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - 放弃在苹果快捷指令中手搓 15+ 积木拼装 HTTP/JSON 解析，改为在 `Sources/CalendarCapture.swift` 暴露原生 `AppIntent`（`CreateCalendarFromImageIntent` / `CreateCalendarFromTextIntent`，`openAppWhenRun = false`），快捷指令端只需 2 步（`截屏` → `ACdian 建日程`）即可绑定轻点背面或 Action Button。
 - 全链路在后台本地 `Vision` OCR + 复用 ACdian 现有 DeepSeek Key（自动回退 Gemini，Prompt 预置 14 天日期对照消除相对星期算错）+ `EventKit` write-only 直写默认日历 + 12 秒防重复指纹去重，零废图入相册、零污染 ACdian 资料库。
+
+## 2026-12-29 升级日程捕捉为全字段填充 + MapKit 结构化地点 + 自动读取苹果日历分组
+
+- 由仅写入升级为 `requestFullAccessToEvents()`（拒绝时仍优雅回退 `.writeOnly`），在解析前读取用户真实的 Apple Calendar 可写分组名传给 DeepSeek 自动归类；`AppIntent` 参数加上 `inputConnectionBehavior: .connectToPreviousIntentResult` 实现快捷指令「截屏 → 创建日程」自动直连。
+- 补齐 `EKEvent` 全量原生字段：`location` + `MKLocalSearch`（2s 超时保护）绑定 `EKStructuredLocation` 地图定位、`url` 独立会议/报名链接、多级 `alarms`、`availability`、`recurrenceRules`、`timeZone` 与结构化 `notes`。

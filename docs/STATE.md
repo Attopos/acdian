@@ -4,13 +4,13 @@
 
 ## 现在
 
-Mac 与 iOS / iPadOS 版 `1.10.3`（已发布 TestFlight Build `1`）：
-- **截屏一键建苹果日程（AppIntents）**：新增 `Sources/CalendarCapture.swift`（`CreateCalendarFromImageIntent` / `CreateCalendarFromTextIntent`），后台静默运行（`openAppWhenRun = false`），本地 `Vision` OCR（含 2200px 内存安全缩图与阅读顺序行重组）→ 复用 ACdian 现有 DeepSeek Key（自动回退 Gemini，内置 14 天日期/星期对照表防相对时间算错）→ `EventKit` 仅写入模式直落 Apple Calendar 并返回顶部横幅摘要；iOS 设置通用页补齐「日历」一键授权入口。
+Mac 与 iOS / iPadOS 版 `1.10.3`（已推送 TestFlight Build `2`）：
+- **截屏一键建苹果日程全字段增强（AppIntents）**：`Sources/CalendarCapture.swift` 支持快捷指令上一步输出自动直连（`inputConnectionBehavior: .connectToPreviousIntentResult`），升级为 `Full Access` 读取用户真实苹果日历分组喂给 DeepSeek 自动归类，并通过 `MapKit`（`MKLocalSearch` + `EKStructuredLocation`）自动绑定线下地点地图坐标与出发时间提醒，同步完整填充 `location` / `url` / `alarms` / `availability` / `recurrenceRules` / `timeZone` / `notes`。
 - **端侧语音速记升级**：`iOS/VoiceCapture.swift` 启用 NS+AEC 硬件降噪与 64 词硬上限动态热词配额；单页编辑器恢复 `.standardEdit` 剪贴菜单。
 
 ## 下一步
 
-- 在 iPhone 安装 TestFlight `1.10.3 Build 1` 后，建一个 2 步快捷指令（`截屏` → `ACdian: 从图片创建日程`）并绑定「轻点背面两下」或操作按钮。
+- 在 iPhone 更新 TestFlight `1.10.3 Build 2`，点亮快捷指令里 `图片 → Screenshot` 的连接，进 ACdian「设置 → 通用 → 日历」升级完全访问权限即可实测全字段归类与地图地点。
 
 ## 注意
 
