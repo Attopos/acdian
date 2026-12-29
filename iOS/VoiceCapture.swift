@@ -121,7 +121,32 @@ private final class VoiceAudioWriter: @unchecked Sendable {
         }
     }
 
-    func start(bypassDebounce: Bool = false) {
+    private static let maxContextualStrings = 64
+    private static let coreContextualStrings: [String] = [
+        "ACdian", "DeepSeek", "Flash Card", "Obsidian", "TestFlight",
+        "iCloud", "EPUB", "Markdown", "API Key", "Claude", "Gemini",
+        "Kimi", "Kubernetes", "Agent", "Readwise", "Reader",
+        "Prompt", "SwiftUI", "GitHub", "SQLite"
+    ]
+
+    static func buildBoundedContextualStrings(dynamicTerms: [String], limit: Int = 64) -> [String] {
+        var seen: Set<String> = []
+        var result: [String] = []
+        func append(_ raw: String) {
+            guard result.count < limit else { return }
+            let trimmed = raw.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard trimmed.count >= 2, trimmed.count <= 28 else { return }
+            let key = trimmed.lowercased()
+            guard !seen.contains(key) else { return }
+            seen.insert(key)
+            result.append(trimmed)
+        }
+        for term in coreContextualStrings { append(term) }
+        for term in dynamicTerms { append(term) }
+        return result
+    }
+
+    func start(bypassDebounce: Bool = false, dynamicTerms: [String] = []) {
         let now = Date()
         guard !isRecording, !requestingPermission else { return }
         if !bypassDebounce, now.timeIntervalSince(lastToggleAt) < 0.35 { return }
@@ -141,7 +166,7 @@ private final class VoiceAudioWriter: @unchecked Sendable {
                     }
                     self.requestingPermission = false
                     if okMic && okSpeech {
-                        self.start(bypassDebounce:true)
+                        self.start(bypassDebounce:true,dynamicTerms:dynamicTerms)
                     } else {
                         self.triggerTransient(.denied,shake:true)
                     }
@@ -157,7 +182,11 @@ private final class VoiceAudioWriter: @unchecked Sendable {
         token = currentToken; transcript = ""; audioLevel = 0
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.record,mode:.measurement,options:.duckOthers)
+            do {
+                try session.setCategory(.playAndRecord,mode:.voiceChat,options:[.defaultToSpeaker,.allowBluetooth,.duckOthers])
+            } catch {
+                try session.setCategory(.record,mode:.measurement,options:.duckOthers)
+            }
             try session.setActive(true,options:.notifyOthersOnDeactivation)
         } catch { triggerTransient(.failed,shake:true); return }
 
@@ -165,15 +194,15 @@ private final class VoiceAudioWriter: @unchecked Sendable {
         req.shouldReportPartialResults = true
         req.addsPunctuation = true
         req.taskHint = .dictation
-        req.contextualStrings = [
-            "ACdian", "DeepSeek", "Flash Card", "Obsidian", "TestFlight",
-            "iCloud", "EPUB", "Markdown", "API Key", "Claude", "Gemini",
-            "Kimi", "Prysm", "Kubernetes", "Agent", "Readwise", "Reader",
-            "Prompt", "SwiftUI", "GitHub", "SQLite"
-        ]
+        req.contextualStrings = Self.buildBoundedContextualStrings(dynamicTerms:dynamicTerms)
         request = req
         let input = engine.inputNode
-        let format = input.outputFormat(forBus:0)
+        try? input.setVoiceProcessingEnabled(true)
+        var format = input.outputFormat(forBus:0)
+        if format.sampleRate <= 0 || format.channelCount == 0 {
+            try? input.setVoiceProcessingEnabled(false)
+            format = input.outputFormat(forBus:0)
+        }
         guard format.sampleRate > 0, format.channelCount > 0 else {
             teardown()
             triggerTransient(.failed,shake:true)
@@ -519,7 +548,11 @@ private final class VoiceAudioWriter: @unchecked Sendable {
     private func teardown() {
         token = UUID(); audioLevel = 0
         if engine.isRunning { engine.stop() }
-        engine.inputNode.removeTap(onBus:0)
+        let input = engine.inputNode
+        input.removeTap(onBus:0)
+        if input.isVoiceProcessingEnabled {
+            try? input.setVoiceProcessingEnabled(false)
+        }
         request?.endAudio(); request = nil; task?.cancel(); task = nil
         let writerToClose = audioWriter
         audioWriter = nil
@@ -787,7 +820,7 @@ struct VoiceCaptureOverlay: View {
                 model.open(doneEntry,skipConfirmation:true)
                 compactColumn = .detail
             } else {
-                vc.start()
+                vc.start(dynamicTerms:recentVaultHotwords())
             }
         } label: {
             let isIdle = !active && !isError && !isDone && !isBusy
@@ -881,6 +914,48 @@ struct VoiceCaptureOverlay: View {
         .animation(.easeInOut(duration:0.32),value:vc.shakeTrigger)
         .accessibilityLabel(active ? model.localized("停止") : (isDone ? model.localized("打开") : "Mic"))
         .accessibilityIdentifier("voiceCaptureButton")
+    }
+
+    private func recentVaultHotwords() -> [String] {
+        var terms: [String] = []
+        if let sel = model.selected, sel.ext == "md" {
+            terms.append(contentsOf:extractLexiconTerms(from:sel.name))
+        }
+        if let files = model.index?.files {
+            let recent = files
+                .filter { $0.ext == "md" && !$0.name.hasPrefix(".") }
+                .sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
+                .prefix(40)
+            for entry in recent {
+                let parts = entry.relativePath.split(separator:"/")
+                if let top = parts.first, !top.hasPrefix(".") {
+                    terms.append(String(top))
+                }
+                if parts.count >= 3 {
+                    terms.append(String(parts[1]))
+                }
+                terms.append(contentsOf:extractLexiconTerms(from:entry.name))
+            }
+        }
+        return terms
+    }
+
+    private func extractLexiconTerms(from fileName: String) -> [String] {
+        let stem = fileName.hasSuffix(".md") ? String(fileName.dropLast(3)) : fileName
+        let clean = stem.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !clean.isEmpty else { return [] }
+        var out: [String] = []
+        if clean.count >= 2 && clean.count <= 20 {
+            out.append(clean)
+        }
+        let separators = CharacterSet(charactersIn:" ·-—_|:：()（）[]【】/，,。")
+        for token in clean.components(separatedBy:separators) {
+            let t = token.trimmingCharacters(in:.whitespacesAndNewlines)
+            if t.count >= 2 && t.count <= 20 {
+                out.append(t)
+            }
+        }
+        return out
     }
 
     private func stopAndSave() {

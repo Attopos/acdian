@@ -478,3 +478,8 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - 局部推翻 `2026-11-13 右键不弹系统菜单`：iPhone 切入 `EditorRoot` 后单页无外接键盘，`MenuFreeWebView` 移除 `.standardEdit` 导致点击光标或选字时完全无法弹出复制/粘贴气泡。
 - 改为给 `MenuFreeWebView` 增加 `allowsStandardEdit` 开关（仅 `EditorHost` 开启，`SVGScreen` 保持关闭）：保留 `.standardEdit`（剪切/复制/粘贴/选择/全选），继续屏蔽 `.lookup`、`.share`、`.autoFill` 等其余系统杂项，Mac 右键与图片自定义菜单不变。
+
+## 2026-12-29 迁移 After Echo 声学前端（NS+AEC）与 64 词动态热词配额至 iOS 语音速记
+
+- 从 `after-echo` 仅收割对 ACdian 语音速记有直接增益的端侧声学前端与有界热词方案，拒绝搬入 8h 后台常驻录音、声纹与唤醒执行器以免破坏 ACdian 极简读写定位。
+- `iOS/VoiceCapture.swift` 开启苹果原生 `VoiceProcessing`（NS 降噪 + AEC 消回声，异常路由自动降级）并按 64 词硬上限动态注入近期笔记与模块专有名词到 `contextualStrings`，防止词表膨胀稀释识别精度。

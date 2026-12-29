@@ -1,16 +1,17 @@
 # 状态
 
-更新：2026-12-28
+更新：2026-12-29
 
 ## 现在
 
-Mac 和 iOS / iPadOS 版准备发布 **1.10.2** patch（`project.yml` 已升至 `1.10.2` Build `1`，`build.sh` 已同步）：
-- **修复 iOS/iPadOS 单页复制粘贴编辑菜单消失**：`iOS/EditorHost.swift` 的 `MenuFreeWebView` 增加 `allowsStandardEdit` 开关（仅 `EditorHost` 开启），恢复单页与分屏编辑器的系统 `.standardEdit` 气泡（剪切/复制/粘贴/选择/全选），继续屏蔽查询/分享/自动填充等其余系统杂项。
-- **近期已合入**：无框活纸动效与纸面融合、端侧异步剪藏 + 顶部 TL;DR 管线、列表/导轨三态区分。
+iOS / iPadOS 版 `1.10.2`（待发 Build `2`）已升级端侧语音速记前端（`iOS/VoiceCapture.swift`）：
+- **先 NS + AEC 硬件降噪**：语音速记切换至 `.playAndRecord` + `.voiceChat` 并启用 `AVAudioEngine.inputNode.setVoiceProcessingEnabled(true)`（异常硬件路由自动回退 `.record` / `.measurement`），显著提升户外与嘈杂环境拾音信噪比。
+- **64 词硬上限动态热词配额**：`VoiceCapture.buildBoundedContextualStrings` 将基础词表与当前打开笔记及近期 40 篇笔记标题/模块名去重合并并硬限 64 词注入 `SFSpeechRecognizer.contextualStrings`，避免大词表稀释解码概率。
+- **近期已合入**：单页编辑器恢复 `.standardEdit` 复制粘贴菜单、无框活纸动效、端侧异步剪藏与顶部 TL;DR 管线。
 
 ## 下一步
 
-- 在 Mac 上拉取 `main` 后执行 `./testflight.sh` 发布 iOS / iPadOS `1.10.2 Build 1` 到 TestFlight（如需同步更新 Mac 版执行 `./install.sh`）。
+- 按需执行 `./testflight.sh` 发布 iOS / iPadOS `1.10.2 Build 2` 到 TestFlight 验证真机户外降噪与动态热词识别效果。
 
 ## 注意
 
