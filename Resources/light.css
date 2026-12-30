@@ -68,7 +68,9 @@ html.light {
   --comment-mark-line: color-mix(in srgb, var(--pink) 50%, transparent);
   --comment-mark-active: color-mix(in srgb, var(--pink) 20%, transparent);
   --comment-mark-active-line: var(--pink);
+  --list-dot: color-mix(in srgb, var(--text-strong) 34%, transparent);
 }
+html.light li::marker { color: color-mix(in srgb, var(--text-strong) 34%, transparent); }
 html.light ::selection { background: color-mix(in srgb, var(--pink) 18%, transparent); color: inherit; }
 html.light .cm-editor ::selection { background: var(--editor-selection); }
 html.light .cm-editor .cm-content ::selection { background: transparent; }

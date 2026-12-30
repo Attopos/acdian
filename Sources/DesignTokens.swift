@@ -1,5 +1,6 @@
 import SwiftUI
 import QuartzCore
+import CoreText
 #if os(macOS)
 import AppKit
 #else
@@ -26,9 +27,47 @@ enum ACLayout {
     static let grid: CGFloat = 8
 }
 
+enum ACFontRegistration {
+    private static var didRegister = false
+    private static let lock = NSLock()
+
+    static func registerBundledFontsIfNeeded() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !didRegister else { return }
+        didRegister = true
+        for name in ["Newsreader", "Newsreader-Italic"] {
+            if let url = Bundle.main.url(forResource: name, withExtension: "ttf", subdirectory: "vendor/fonts")
+                ?? Bundle.main.url(forResource: name, withExtension: "ttf") {
+                CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+            }
+        }
+    }
+}
+
 enum ACFont {
     static func tech(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight, design: .rounded)
+        .system(size: size, weight: weight, design: .default).monospacedDigit()
+    }
+
+    static func mono(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        #if os(macOS)
+        let nsWeight: NSFont.Weight
+        switch weight {
+        case .bold, .heavy, .black: nsWeight = .bold
+        case .semibold: nsWeight = .semibold
+        case .medium: nsWeight = .medium
+        default: nsWeight = .regular
+        }
+        let jbDesc = NSFontDescriptor(fontAttributes: [
+            .family: "JetBrains Mono",
+            .traits: [NSFontDescriptor.TraitKey.weight: nsWeight]
+        ])
+        if let jb = NSFont(descriptor: jbDesc, size: size), jb.familyName?.contains("JetBrains") == true {
+            return Font(jb).monospacedDigit()
+        }
+        #endif
+        return .system(size: size, weight: weight, design: .monospaced).monospacedDigit()
     }
 }
 
@@ -1601,6 +1640,760 @@ struct ACHandShape: Shape {
     }
 }
 
+enum ACCharcoalGlyph: String, CaseIterable {
+    case paperPlane
+    case summitFlag
+    case speechBridge
+    case constellation
+    case atelierNib
+    case terminalPrompt
+    case foldedMap
+    case loupe
+    case openBook
+    case prismFrame
+    case shield
+    case sparkStar
+    case folder
+    case sidebar
+    case plus
+    case minus
+    case search
+    case inboxTray
+    case outline
+    case sliders
+    case dice
+    case sticker
+    case trash
+    case trashSlash
+    case close
+    case chevronRight
+    case chevronLeft
+    case chevronDown
+    case chevronUp
+    case pageDoc
+    case link
+    case arrowUpRight
+    case restore
+    case eye
+    case eyeOff
+    case pencil
+    case split
+    case swap
+    case clipboard
+    case photo
+    case film
+    case refresh
+    case share
+    case icloud
+    case highlighter
+
+    var stableSeed: Int {
+        var h = 5381
+        for b in rawValue.utf8 {
+            h = ((h << 5) &+ h &+ Int(b)) & 0x0FFF
+        }
+        return h
+    }
+
+    static func forModule(folder: String, icon: String = "", kindString: String = "pages") -> ACCharcoalGlyph {
+        if kindString == "books" { return .openBook }
+        if kindString == "attachments" { return .prismFrame }
+        let low = folder.lowercased()
+        if low.contains("wander") || low.contains("wonder") { return .paperPlane }
+        if low == "arena" { return .summitFlag }
+        if low.contains("lang") { return .speechBridge }
+        if low.contains("teach") { return .constellation }
+        if low.contains("design") { return .atelierNib }
+        if low == "cs" || low.contains("code") || low.contains("dev") { return .terminalPrompt }
+        if low.contains("atlas") || low.contains("map") { return .foldedMap }
+        if low.contains("case") { return .loupe }
+        if low.contains("lib") || low.contains("book") || low.contains("read") { return .openBook }
+        if low.contains("attach") || low.contains("media") { return .prismFrame }
+        if low.contains("anti") || low.contains("fragile") { return .shield }
+        return forSymbol(icon)
+    }
+
+    static func forSymbol(_ symbol: String) -> ACCharcoalGlyph {
+        let s = symbol.lowercased()
+        if s.contains("paperplane") || s.contains("wind") { return .paperPlane }
+        if s.contains("flag") || s.contains("trophy") || s.contains("target") || s.contains("chart") { return .summitFlag }
+        if s.contains("character") || s.contains("globe") || s.contains("bubble") || s.contains("textformat") { return .speechBridge }
+        if s.contains("graduation") || s.contains("lightbulb") || s.contains("atom") { return .constellation }
+        if s.contains("paint") || s.contains("pencil.and") || s.contains("scribble") || s.contains("wand") { return .atelierNib }
+        if s.contains("terminal") || s.contains("chevron.left.forwardslash") || s.contains("cpu") { return .terminalPrompt }
+        if s.contains("map") || s.contains("safari") || s.contains("compass") { return .foldedMap }
+        if s.contains("magnifying") || s.contains("doc.text.magnifyingglass") { return .loupe }
+        if s.contains("book") { return .openBook }
+        if s.contains("photo") || s.contains("camera") { return .prismFrame }
+        if s.contains("shield") || s.contains("lock") { return .shield }
+        if s.contains("folder") { return .folder }
+        if s.contains("sparkle") || s.contains("star") { return .sparkStar }
+        return .sparkStar
+    }
+}
+
+enum ACCharcoalTint: Int {
+    case ink = 0
+    case muted = 1
+    case rose = 2
+    case onAccent = 3
+}
+
+enum ACCharcoalPenRenderer {
+    #if os(macOS)
+    private static let cache: NSCache<NSString, NSImage> = {
+        let c = NSCache<NSString, NSImage>()
+        c.countLimit = 512
+        return c
+    }()
+    #else
+    private static let cache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.countLimit = 512
+        return c
+    }()
+    #endif
+
+    private struct GlyphSpec {
+        var strokes: [[CGPoint]]
+        var dots: [(CGPoint, CGFloat)] = []
+        var roseSpot: (CGPoint, CGFloat)? = nil
+    }
+
+    private static func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+        CGPoint(x: x, y: y)
+    }
+
+    private static func arc(cx: CGFloat, cy: CGFloat, rx: CGFloat, ry: CGFloat, from a0: CGFloat, to a1: CGFloat, steps: Int = 18) -> [CGPoint] {
+        guard steps > 1 else { return [p(cx + cos(a0) * rx, cy + sin(a0) * ry)] }
+        return (0...steps).map { i in
+            let t = CGFloat(i) / CGFloat(steps)
+            let a = a0 + (a1 - a0) * t
+            let wob = 1.0 + 0.022 * sin(a * 3.0 + cx * 0.4)
+            return p(cx + cos(a) * rx * wob, cy + sin(a) * ry * wob)
+        }
+    }
+
+    private static func spec(for glyph: ACCharcoalGlyph) -> GlyphSpec {
+        switch glyph {
+        case .paperPlane:
+            return GlyphSpec(
+                strokes: [
+                    [p(3.2, 11.4), p(20.4, 4.4), p(15.2, 19.6), p(10.8, 13.8), p(3.2, 11.4)],
+                    [p(20.2, 4.5), p(10.8, 13.8), p(10.6, 18.4)]
+                ],
+                roseSpot: (p(14.2, 12.2), 2.5)
+            )
+        case .summitFlag:
+            return GlyphSpec(
+                strokes: [
+                    [p(6.4, 20.2), p(6.6, 4.2)],
+                    [p(6.7, 4.6), p(18.6, 7.6), p(14.8, 10.6), p(18.2, 13.2), p(6.7, 13.4)]
+                ],
+                roseSpot: (p(12.2, 9.0), 2.8)
+            )
+        case .speechBridge:
+            return GlyphSpec(
+                strokes: [
+                    [p(4.0, 6.2), p(14.6, 5.8), p(14.8, 13.4), p(8.6, 13.6), p(5.2, 16.6), p(5.4, 13.5), p(4.0, 13.4), p(4.0, 6.2)],
+                    [p(11.4, 10.4), p(20.0, 10.2), p(19.8, 16.8), p(18.2, 16.9), p(18.4, 19.5), p(15.4, 16.9), p(10.8, 16.8), p(10.8, 14.4)]
+                ],
+                roseSpot: (p(9.4, 9.6), 2.4)
+            )
+        case .constellation:
+            return GlyphSpec(
+                strokes: [
+                    [p(5.2, 17.6), p(11.6, 7.0), p(18.8, 14.8)],
+                    [p(11.6, 7.0), p(18.4, 5.4)]
+                ],
+                dots: [(p(5.2, 17.6), 1.7), (p(11.6, 7.0), 2.0), (p(18.8, 14.8), 1.7), (p(18.4, 5.4), 1.35)],
+                roseSpot: (p(11.6, 7.0), 2.7)
+            )
+        case .atelierNib:
+            return GlyphSpec(
+                strokes: [
+                    [p(18.8, 4.4), p(13.6, 6.8), p(6.2, 17.8), p(17.2, 10.4), p(19.6, 5.2), p(18.8, 4.4)],
+                    [p(6.2, 17.8), p(10.8, 13.2)],
+                    [p(4.4, 19.8), p(9.2, 19.2), p(14.6, 19.9), p(19.4, 18.8)]
+                ],
+                dots: [(p(11.4, 12.6), 1.15)],
+                roseSpot: (p(13.6, 10.4), 2.5)
+            )
+        case .terminalPrompt:
+            return GlyphSpec(
+                strokes: [
+                    [p(3.8, 5.4), p(20.2, 5.2), p(20.0, 18.8), p(4.0, 19.0), p(3.8, 5.4)],
+                    [p(7.4, 9.4), p(11.2, 12.2), p(7.4, 15.0)],
+                    [p(12.8, 15.2), p(16.8, 15.1)]
+                ],
+                roseSpot: (p(9.6, 12.2), 2.5)
+            )
+        case .foldedMap:
+            return GlyphSpec(
+                strokes: [
+                    [p(3.6, 6.4), p(9.2, 4.4), p(14.8, 6.6), p(20.4, 4.6), p(20.2, 17.6), p(14.8, 19.6), p(9.2, 17.4), p(3.8, 19.4), p(3.6, 6.4)],
+                    [p(9.2, 4.6), p(9.2, 17.2)],
+                    [p(14.8, 6.8), p(14.8, 19.4)]
+                ],
+                roseSpot: (p(12.0, 12.0), 2.6)
+            )
+        case .loupe:
+            return GlyphSpec(
+                strokes: [
+                    arc(cx: 10.4, cy: 10.4, rx: 5.8, ry: 5.7, from: 0.1, to: .pi * 2.06),
+                    [p(14.7, 14.7), p(19.8, 19.8)]
+                ],
+                roseSpot: (p(10.2, 10.2), 3.1)
+            )
+        case .openBook:
+            return GlyphSpec(
+                strokes: [
+                    [p(12.0, 6.4), p(9.0, 5.2), p(3.8, 5.8), p(3.8, 18.2), p(9.2, 17.6), p(12.0, 19.0)],
+                    [p(12.0, 6.4), p(15.0, 5.2), p(20.2, 5.8), p(20.2, 18.2), p(14.8, 17.6), p(12.0, 19.0)],
+                    [p(12.0, 6.4), p(12.0, 19.0)]
+                ],
+                roseSpot: (p(16.2, 11.6), 2.6)
+            )
+        case .prismFrame:
+            return GlyphSpec(
+                strokes: [
+                    [p(3.8, 5.4), p(20.2, 5.2), p(20.0, 18.8), p(4.0, 19.0), p(3.8, 5.4)],
+                    [p(4.6, 16.8), p(9.6, 11.8), p(13.4, 15.2), p(16.4, 12.6), p(19.6, 16.4)]
+                ],
+                dots: [(p(15.6, 9.0), 1.55)],
+                roseSpot: (p(15.6, 9.0), 2.4)
+            )
+        case .shield:
+            return GlyphSpec(
+                strokes: [
+                    [p(12.0, 3.6), p(19.2, 6.4), p(18.4, 13.4), p(12.0, 20.4), p(5.6, 13.4), p(4.8, 6.4), p(12.0, 3.6)],
+                    [p(12.0, 7.4), p(12.0, 16.2)]
+                ],
+                roseSpot: (p(12.0, 11.6), 2.6)
+            )
+        case .sparkStar:
+            return GlyphSpec(
+                strokes: [
+                    [p(12.0, 3.4), p(13.9, 10.1), p(20.6, 12.0), p(13.9, 13.9), p(12.0, 20.6), p(10.1, 13.9), p(3.4, 12.0), p(10.1, 10.1), p(12.0, 3.4)]
+                ],
+                dots: [(p(18.2, 5.8), 1.15)],
+                roseSpot: (p(12.0, 12.0), 2.6)
+            )
+        case .folder:
+            return GlyphSpec(
+                strokes: [
+                    [p(3.6, 6.4), p(9.6, 6.2), p(11.6, 8.6), p(20.4, 8.5), p(20.1, 18.6), p(3.9, 18.8), p(3.6, 6.4)]
+                ],
+                roseSpot: (p(12.0, 13.6), 2.7)
+            )
+        case .sidebar:
+            return GlyphSpec(
+                strokes: [
+                    [p(3.6, 5.2), p(20.4, 5.0), p(20.2, 18.8), p(3.8, 19.0), p(3.6, 5.2)],
+                    [p(9.2, 5.4), p(9.2, 18.8)]
+                ],
+                roseSpot: (p(6.4, 12.0), 2.2)
+            )
+        case .plus:
+            return GlyphSpec(
+                strokes: [
+                    [p(12.0, 5.0), p(12.0, 19.0)],
+                    [p(5.0, 12.0), p(19.0, 12.0)]
+                ]
+            )
+        case .minus:
+            return GlyphSpec(
+                strokes: [
+                    [p(5.2, 12.0), p(18.8, 12.0)]
+                ]
+            )
+        case .search:
+            return GlyphSpec(
+                strokes: [
+                    arc(cx: 10.5, cy: 10.5, rx: 5.7, ry: 5.6, from: 0.2, to: .pi * 2.08),
+                    [p(14.8, 14.8), p(19.6, 19.6)]
+                ],
+                roseSpot: (p(10.5, 10.5), 2.7)
+            )
+        case .inboxTray:
+            return GlyphSpec(
+                strokes: [
+                    [p(12.0, 4.0), p(12.0, 13.6)],
+                    [p(8.4, 10.2), p(12.0, 13.8), p(15.6, 10.2)],
+                    [p(4.2, 13.4), p(4.0, 19.2), p(20.0, 19.0), p(19.8, 13.4)]
+                ],
+                roseSpot: (p(12.0, 15.6), 2.4)
+            )
+        case .outline:
+            return GlyphSpec(
+                strokes: [
+                    [p(4.2, 6.6), p(19.6, 6.5)],
+                    [p(8.2, 12.0), p(19.6, 12.0)],
+                    [p(8.2, 17.4), p(17.2, 17.3)]
+                ],
+                dots: [(p(4.6, 12.0), 1.15), (p(4.6, 17.4), 1.15)],
+                roseSpot: (p(4.6, 12.0), 2.0)
+            )
+        case .sliders:
+            return GlyphSpec(
+                strokes: [
+                    [p(4.0, 8.2), p(7.2, 8.2)],
+                    [p(12.0, 8.2), p(20.0, 8.1)],
+                    arc(cx: 9.6, cy: 8.2, rx: 2.2, ry: 2.2, from: 0, to: .pi * 2.04, steps: 12),
+                    [p(4.0, 15.8), p(12.2, 15.9)],
+                    [p(17.0, 15.8), p(20.0, 15.8)],
+                    arc(cx: 14.6, cy: 15.8, rx: 2.2, ry: 2.2, from: 0, to: .pi * 2.04, steps: 12)
+                ],
+                roseSpot: (p(9.6, 8.2), 2.0)
+            )
+        case .dice:
+            return GlyphSpec(
+                strokes: [
+                    [p(4.4, 8.2), p(12.0, 4.0), p(19.6, 8.2), p(19.4, 16.4), p(12.0, 20.2), p(4.6, 16.4), p(4.4, 8.2)],
+                    [p(4.6, 8.4), p(12.0, 12.2), p(19.4, 8.4)],
+                    [p(12.0, 12.2), p(12.0, 20.0)]
+                ],
+                dots: [(p(12.0, 8.0), 1.15), (p(8.2, 14.4), 1.1), (p(15.6, 14.4), 1.1)],
+                roseSpot: (p(12.0, 8.0), 2.3)
+            )
+        case .sticker:
+            return GlyphSpec(
+                strokes: [
+                    [p(4.8, 5.0), p(19.0, 4.8), p(19.0, 13.6), p(13.6, 19.0), p(5.0, 19.0), p(4.8, 5.0)],
+                    [p(13.5, 18.8), p(13.6, 13.6), p(18.8, 13.6)]
+                ],
+                roseSpot: (p(10.2, 10.6), 2.5)
+            )
+        case .trash:
+            return GlyphSpec(
+                strokes: [
+                    [p(4.4, 6.8), p(19.6, 6.6)],
+                    [p(9.2, 6.6), p(9.6, 4.2), p(14.4, 4.2), p(14.8, 6.6)],
+                    [p(6.4, 7.0), p(7.4, 19.6), p(16.6, 19.6), p(17.6, 7.0)],
+                    [p(10.4, 10.4), p(10.6, 16.4)],
+                    [p(13.6, 10.4), p(13.4, 16.4)]
+                ],
+                roseSpot: (p(12.0, 13.2), 2.5)
+            )
+        case .trashSlash:
+            return GlyphSpec(
+                strokes: [
+                    [p(4.4, 6.8), p(19.6, 6.6)],
+                    [p(6.4, 7.0), p(7.4, 19.6), p(16.6, 19.6), p(17.6, 7.0)],
+                    [p(4.2, 4.2), p(19.8, 19.8)]
+                ],
+                roseSpot: (p(12.0, 13.0), 2.5)
+            )
+        case .close:
+            return GlyphSpec(
+                strokes: [
+                    [p(6.0, 6.0), p(18.0, 18.0)],
+                    [p(18.0, 6.0), p(6.0, 18.0)]
+                ]
+            )
+        case .chevronRight:
+            return GlyphSpec(
+                strokes: [
+                    [p(9.0, 5.6), p(15.6, 12.0), p(9.0, 18.4)]
+                ]
+            )
+        case .chevronLeft:
+            return GlyphSpec(
+                strokes: [
+                    [p(15.0, 5.6), p(8.4, 12.0), p(15.0, 18.4)]
+                ]
+            )
+        case .chevronDown:
+            return GlyphSpec(
+                strokes: [
+                    [p(5.6, 9.2), p(12.0, 15.6), p(18.4, 9.2)]
+                ]
+            )
+        case .chevronUp:
+            return GlyphSpec(
+                strokes: [
+                    [p(5.6, 15.0), p(12.0, 8.6), p(18.4, 15.0)]
+                ]
+            )
+        case .pageDoc:
+            return GlyphSpec(
+                strokes: [
+                    [p(6.0, 4.2), p(14.8, 4.2), p(18.2, 7.6), p(18.0, 19.8), p(6.0, 19.8), p(6.0, 4.2)],
+                    [p(14.6, 4.4), p(14.6, 7.8), p(18.0, 7.8)],
+                    [p(9.0, 11.4), p(15.0, 11.3)],
+                    [p(9.0, 15.2), p(13.6, 15.1)]
+                ],
+                roseSpot: (p(11.6, 13.2), 2.3)
+            )
+        case .link:
+            return GlyphSpec(
+                strokes: [
+                    [p(9.8, 14.2), p(7.4, 16.6), p(5.0, 16.6), p(4.4, 14.2), p(6.8, 11.6), p(9.4, 11.4)],
+                    [p(14.2, 9.8), p(16.6, 7.4), p(19.0, 7.4), p(19.6, 9.8), p(17.2, 12.4), p(14.6, 12.6)],
+                    [p(9.2, 14.8), p(14.8, 9.2)]
+                ],
+                roseSpot: (p(12.0, 12.0), 2.1)
+            )
+        case .arrowUpRight:
+            return GlyphSpec(
+                strokes: [
+                    [p(6.4, 17.6), p(17.6, 6.4)],
+                    [p(9.2, 6.4), p(17.6, 6.4), p(17.6, 14.8)]
+                ]
+            )
+        case .restore:
+            return GlyphSpec(
+                strokes: [
+                    [p(8.6, 6.2), p(4.6, 9.8), p(8.6, 13.4)],
+                    [p(5.0, 9.8), p(14.4, 9.8), p(18.4, 11.6), p(19.0, 15.2), p(16.6, 18.4), p(10.8, 18.6)]
+                ]
+            )
+        case .eye:
+            return GlyphSpec(
+                strokes: [
+                    [p(3.2, 12.0), p(7.6, 7.2), p(12.0, 6.4), p(16.4, 7.2), p(20.8, 12.0), p(16.4, 16.8), p(12.0, 17.6), p(7.6, 16.8), p(3.2, 12.0)],
+                    arc(cx: 12.0, cy: 12.0, rx: 2.4, ry: 2.4, from: 0, to: .pi * 2.04, steps: 12)
+                ],
+                roseSpot: (p(12.0, 12.0), 2.0)
+            )
+        case .eyeOff:
+            return GlyphSpec(
+                strokes: [
+                    [p(3.4, 12.0), p(7.8, 7.4), p(12.0, 6.6), p(16.4, 7.4), p(20.6, 12.0)],
+                    [p(4.6, 4.6), p(19.4, 19.4)]
+                ]
+            )
+        case .pencil:
+            return GlyphSpec(
+                strokes: [
+                    [p(15.6, 4.6), p(19.4, 8.4), p(8.8, 19.0), p(4.4, 19.6), p(5.0, 15.2), p(15.6, 4.6)],
+                    [p(13.4, 6.8), p(17.2, 10.6)]
+                ],
+                roseSpot: (p(15.4, 8.6), 2.2)
+            )
+        case .split:
+            return GlyphSpec(
+                strokes: [
+                    [p(3.8, 5.2), p(20.2, 5.0), p(20.0, 18.8), p(4.0, 19.0), p(3.8, 5.2)],
+                    [p(12.0, 5.2), p(12.0, 18.8)]
+                ],
+                roseSpot: (p(16.0, 12.0), 2.3)
+            )
+        case .swap:
+            return GlyphSpec(
+                strokes: [
+                    [p(5.2, 8.8), p(18.6, 8.8)],
+                    [p(15.2, 5.8), p(18.6, 8.8), p(15.2, 11.8)],
+                    [p(18.8, 15.2), p(5.4, 15.2)],
+                    [p(8.8, 12.2), p(5.4, 15.2), p(8.8, 18.2)]
+                ]
+            )
+        case .clipboard:
+            return GlyphSpec(
+                strokes: [
+                    [p(8.8, 5.4), p(5.8, 5.6), p(5.6, 19.6), p(18.4, 19.4), p(18.2, 5.6), p(15.2, 5.4)],
+                    [p(9.0, 3.8), p(15.0, 3.8), p(15.0, 6.8), p(9.0, 6.8), p(9.0, 3.8)]
+                ],
+                roseSpot: (p(12.0, 13.0), 2.4)
+            )
+        case .photo:
+            return GlyphSpec(
+                strokes: [
+                    [p(3.8, 5.4), p(20.2, 5.2), p(20.0, 18.8), p(4.0, 19.0), p(3.8, 5.4)],
+                    [p(4.6, 16.6), p(9.4, 11.8), p(13.6, 15.4), p(16.6, 12.8), p(19.6, 16.4)]
+                ],
+                dots: [(p(15.4, 9.0), 1.45)],
+                roseSpot: (p(15.4, 9.0), 2.2)
+            )
+        case .film:
+            return GlyphSpec(
+                strokes: [
+                    [p(3.8, 5.2), p(20.2, 5.0), p(20.0, 18.8), p(4.0, 19.0), p(3.8, 5.2)],
+                    [p(7.6, 5.2), p(7.6, 18.8)],
+                    [p(16.4, 5.2), p(16.4, 18.8)],
+                    [p(10.4, 9.6), p(14.6, 12.0), p(10.4, 14.4), p(10.4, 9.6)]
+                ],
+                roseSpot: (p(12.0, 12.0), 2.2)
+            )
+        case .refresh:
+            return GlyphSpec(
+                strokes: [
+                    arc(cx: 12.0, cy: 12.0, rx: 6.6, ry: 6.5, from: -0.6, to: .pi * 1.42, steps: 16),
+                    [p(15.2, 4.4), p(18.6, 7.6), p(14.4, 8.6)]
+                ]
+            )
+        case .share:
+            return GlyphSpec(
+                strokes: [
+                    [p(12.0, 14.6), p(12.0, 4.2)],
+                    [p(8.4, 7.8), p(12.0, 4.0), p(15.6, 7.8)],
+                    [p(6.0, 11.4), p(5.8, 19.4), p(18.2, 19.2), p(18.0, 11.4)]
+                ]
+            )
+        case .icloud:
+            return GlyphSpec(
+                strokes: [
+                    [p(6.6, 17.6), p(17.8, 17.6), p(20.2, 15.2), p(19.6, 11.8), p(16.8, 10.6), p(15.2, 7.0), p(11.0, 6.4), p(8.2, 9.4), p(5.0, 10.4), p(4.0, 14.2), p(6.6, 17.6)]
+                ],
+                roseSpot: (p(12.2, 12.8), 2.5)
+            )
+        case .highlighter:
+            return GlyphSpec(
+                strokes: [
+                    [p(14.6, 4.4), p(19.4, 9.2), p(11.2, 17.4), p(6.4, 12.6), p(14.6, 4.4)],
+                    [p(6.4, 12.8), p(4.6, 18.8), p(10.8, 17.4)],
+                    [p(4.4, 20.0), p(19.2, 20.0)]
+                ],
+                roseSpot: (p(12.8, 11.0), 2.5)
+            )
+        }
+    }
+
+    private static func subdivide(_ pts: [CGPoint], seed: Int) -> [CGPoint] {
+        guard pts.count >= 2 else { return pts }
+        var dense: [CGPoint] = [pts[0]]
+        for i in 0..<(pts.count - 1) {
+            let a = pts[i]
+            let b = pts[i + 1]
+            let dist = hypot(b.x - a.x, b.y - a.y)
+            let steps = max(2, Int(ceil(dist / 0.72)))
+            let dx = b.x - a.x
+            let dy = b.y - a.y
+            let len = max(0.001, dist)
+            let nx = -dy / len
+            let ny = dx / len
+            for s in 1...steps {
+                let t = CGFloat(s) / CGFloat(steps)
+                let env = sin(.pi * t)
+                let wob = 0.13 * env * sin(t * 7.3 + CGFloat((seed & 0x0FFF) * 3 + i) * 1.7)
+                dense.append(CGPoint(x: a.x + dx * t + nx * wob, y: a.y + dy * t + ny * wob))
+            }
+        }
+        return dense
+    }
+
+    private static func drawVariableStroke(_ rawPts: [CGPoint], in ctx: CGContext, scale: CGFloat, baseWidth: CGFloat, seed: Int) {
+        let pts = subdivide(rawPts, seed: seed).map { CGPoint(x: $0.x * scale, y: $0.y * scale) }
+        guard pts.count >= 2 else { return }
+        var cumLen: [CGFloat] = [0]
+        for i in 1..<pts.count {
+            cumLen.append(cumLen[i - 1] + hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y))
+        }
+        let total = max(0.001, cumLen.last ?? 1)
+        let phase = CGFloat(seed) * 1.37
+        var leftSide: [CGPoint] = []
+        var rightSide: [CGPoint] = []
+        var radii: [CGFloat] = []
+
+        for i in 0..<pts.count {
+            let prev = pts[max(0, i - 1)]
+            let next = pts[min(pts.count - 1, i + 1)]
+            var tx = next.x - prev.x
+            var ty = next.y - prev.y
+            let tLen = hypot(tx, ty)
+            if tLen > 0.0001 {
+                tx /= tLen
+                ty /= tLen
+            } else {
+                tx = 1
+                ty = 0
+            }
+            let nx = -ty
+            let ny = tx
+            let u = cumLen[i] / total
+            let swell = 0.75 + 0.42 * sin(.pi * pow(u, 0.85)) + 0.14 * sin(u * .pi * 2.8 + phase)
+            let halfW = max(0.45, baseWidth * scale * 0.5 * swell)
+            radii.append(halfW)
+            leftSide.append(CGPoint(x: pts[i].x + nx * halfW, y: pts[i].y + ny * halfW))
+            rightSide.append(CGPoint(x: pts[i].x - nx * halfW, y: pts[i].y - ny * halfW))
+        }
+
+        ctx.beginPath()
+        ctx.move(to: leftSide[0])
+        for i in 1..<leftSide.count {
+            ctx.addLine(to: leftSide[i])
+        }
+        for i in stride(from: rightSide.count - 1, through: 0, by: -1) {
+            ctx.addLine(to: rightSide[i])
+        }
+        ctx.closePath()
+        ctx.fillPath()
+
+        for idx in [0, pts.count - 1] {
+            let r = radii[idx]
+            ctx.fillEllipse(in: CGRect(x: pts[idx].x - r, y: pts[idx].y - r, width: r * 2, height: r * 2))
+        }
+    }
+
+    private static func renderCGImage(
+        glyph: ACCharcoalGlyph,
+        pointSize: CGFloat,
+        lineWidth: CGFloat,
+        dark: Bool,
+        active: Bool,
+        hovered: Bool,
+        tint: ACCharcoalTint
+    ) -> CGImage? {
+        let pxScale: CGFloat = 3.0
+        let dim = max(18, Int((pointSize * pxScale).rounded(.up)))
+        let cs = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: dim,
+            height: dim,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: cs,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+
+        ctx.translateBy(x: 0, y: CGFloat(dim))
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.setAllowsAntialiasing(true)
+        ctx.setShouldAntialias(true)
+
+        let unitScale = CGFloat(dim) / 24.0
+        let gSpec = spec(for: glyph)
+
+        let roseRGB = dark ? ACPalette.magentaDark : ACPalette.magentaLight
+        let inkRGB = dark ? ACPalette.inkDark : ACPalette.inkLight
+        let paperRGB = ACPalette.canvasLight
+
+        if active, tint != .onAccent, let (spotCenter, spotR) = gSpec.roseSpot {
+            ctx.setFillColor(CGColor(
+                colorSpace: cs,
+                components: [CGFloat(roseRGB.0), CGFloat(roseRGB.1), CGFloat(roseRGB.2), dark ? 0.42 : 0.30]
+            )!)
+            let cx = (spotCenter.x + 0.7) * unitScale
+            let cy = (spotCenter.y - 0.5) * unitScale
+            let rx = spotR * unitScale * 1.08
+            let ry = spotR * unitScale * 0.92
+            ctx.fillEllipse(in: CGRect(x: cx - rx, y: cy - ry, width: rx * 2, height: ry * 2))
+        }
+
+        let strokeRGBA: [CGFloat]
+        switch tint {
+        case .onAccent:
+            strokeRGBA = [CGFloat(paperRGB.0), CGFloat(paperRGB.1), CGFloat(paperRGB.2), 0.98]
+        case .rose:
+            strokeRGBA = [CGFloat(roseRGB.0), CGFloat(roseRGB.1), CGFloat(roseRGB.2), 0.96]
+        case .muted:
+            strokeRGBA = [CGFloat(inkRGB.0), CGFloat(inkRGB.1), CGFloat(inkRGB.2), hovered ? 0.76 : 0.46]
+        case .ink:
+            let alpha: CGFloat = active ? 0.98 : (hovered ? 0.90 : 0.66)
+            strokeRGBA = [CGFloat(inkRGB.0), CGFloat(inkRGB.1), CGFloat(inkRGB.2), alpha]
+        }
+
+        ctx.setFillColor(CGColor(colorSpace: cs, components: strokeRGBA)!)
+
+        let normalizedBaseW = lineWidth * (24.0 / max(12.0, pointSize)) * 0.88
+        for (idx, stroke) in gSpec.strokes.enumerated() {
+            drawVariableStroke(stroke, in: ctx, scale: unitScale, baseWidth: normalizedBaseW, seed: glyph.stableSeed + idx * 17)
+        }
+        for (center, radius) in gSpec.dots {
+            let r = radius * unitScale
+            let cx = center.x * unitScale
+            let cy = center.y * unitScale
+            ctx.fillEllipse(in: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2))
+        }
+
+        return ctx.makeImage()
+    }
+
+    #if os(macOS)
+    static func image(
+        glyph: ACCharcoalGlyph,
+        pointSize: CGFloat,
+        lineWidth: CGFloat,
+        dark: Bool,
+        active: Bool,
+        hovered: Bool,
+        tint: ACCharcoalTint
+    ) -> NSImage? {
+        let qSize = Int((pointSize * 2).rounded())
+        let qW = Int((lineWidth * 10).rounded())
+        let key = "\(glyph.rawValue)|\(qSize)|\(qW)|\(dark ? 1 : 0)|\(active ? 1 : 0)|\(hovered ? 1 : 0)|\(tint.rawValue)" as NSString
+        if let hit = cache.object(forKey: key) { return hit }
+        guard let cg = renderCGImage(glyph: glyph, pointSize: pointSize, lineWidth: lineWidth, dark: dark, active: active, hovered: hovered, tint: tint) else {
+            return nil
+        }
+        let img = NSImage(cgImage: cg, size: NSSize(width: pointSize, height: pointSize))
+        cache.setObject(img, forKey: key)
+        return img
+    }
+    #else
+    static func image(
+        glyph: ACCharcoalGlyph,
+        pointSize: CGFloat,
+        lineWidth: CGFloat,
+        dark: Bool,
+        active: Bool,
+        hovered: Bool,
+        tint: ACCharcoalTint
+    ) -> UIImage? {
+        let qSize = Int((pointSize * 2).rounded())
+        let qW = Int((lineWidth * 10).rounded())
+        let key = "\(glyph.rawValue)|\(qSize)|\(qW)|\(dark ? 1 : 0)|\(active ? 1 : 0)|\(hovered ? 1 : 0)|\(tint.rawValue)" as NSString
+        if let hit = cache.object(forKey: key) { return hit }
+        guard let cg = renderCGImage(glyph: glyph, pointSize: pointSize, lineWidth: lineWidth, dark: dark, active: active, hovered: hovered, tint: tint) else {
+            return nil
+        }
+        let img = UIImage(cgImage: cg, scale: 3.0, orientation: .up)
+        cache.setObject(img, forKey: key)
+        return img
+    }
+    #endif
+}
+
+struct ACCharcoalIcon: View {
+    let glyph: ACCharcoalGlyph
+    var size: CGFloat = 15.5
+    var lineWidth: CGFloat = 1.65
+    var active: Bool = false
+    var hovered: Bool = false
+    var tint: ACCharcoalTint = .ink
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let dark = colorScheme == .dark
+        Group {
+            #if os(macOS)
+            if let img = ACCharcoalPenRenderer.image(
+                glyph: glyph,
+                pointSize: size,
+                lineWidth: lineWidth,
+                dark: dark,
+                active: active,
+                hovered: hovered,
+                tint: tint
+            ) {
+                Image(nsImage: img)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+            }
+            #else
+            if let img = ACCharcoalPenRenderer.image(
+                glyph: glyph,
+                pointSize: size,
+                lineWidth: lineWidth,
+                dark: dark,
+                active: active,
+                hovered: hovered,
+                tint: tint
+            ) {
+                Image(uiImage: img)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+            }
+            #endif
+        }
+        .frame(width: size, height: size)
+        .allowsHitTesting(false)
+    }
+}
+
 struct ACHandIcon: View {
     let kind: ACHandKind
     var size: CGFloat = 17
@@ -1610,15 +2403,28 @@ struct ACHandIcon: View {
     var inverted: Bool = false
     var strokeColor: Color? = nil
 
+    private var mappedGlyph: ACCharcoalGlyph {
+        switch kind {
+        case .blindBox: return .dice
+        case .library: return .openBook
+        case .stickers: return .sticker
+        case .settings: return .sliders
+        case .pageDoc: return .pageDoc
+        case .plus: return .plus
+        case .swap: return .swap
+        }
+    }
+
     var body: some View {
-        ACHandShape(kind: kind)
-            .stroke(
-                strokeColor ?? (inverted ? Color.canvas : (active ? Color.acPink : (hovered ? Color.ink : Color.ink.opacity(0.66)))),
-                style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
-            )
-            .frame(width: size, height: size)
-            .animation(ACPaperMotion.ticketTug, value: active)
-            .animation(ACPaperMotion.ticketTug, value: hovered)
+        let resolvedTint: ACCharcoalTint = inverted ? .onAccent : (strokeColor == .acPink ? .rose : .ink)
+        ACCharcoalIcon(
+            glyph: mappedGlyph,
+            size: size,
+            lineWidth: lineWidth,
+            active: active,
+            hovered: hovered,
+            tint: resolvedTint
+        )
     }
 }
 
@@ -1826,9 +2632,7 @@ struct ACFloatingFindBar: View {
         let barShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         let btnShape = RoundedRectangle(cornerRadius: 6, style: .continuous)
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Color.ink.opacity(0.48))
+            ACCharcoalIcon(glyph: .search, size: 13.5, tint: .muted)
 
             #if os(macOS)
             TextField(placeholder, text: $query)
@@ -1876,9 +2680,7 @@ struct ACFloatingFindBar: View {
             if let onPrevious, let onNext {
                 let empty = (matchCount ?? 0) == 0
                 Button(action: onPrevious) {
-                    Image(systemName: "chevron.up")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Color.ink.opacity(0.76))
+                    ACCharcoalIcon(glyph: .chevronUp, size: 12)
                         .frame(width: 22, height: 22)
                         .background(Color.ink.opacity(0.055), in: btnShape)
                         .contentShape(btnShape)
@@ -1888,9 +2690,7 @@ struct ACFloatingFindBar: View {
                 .opacity(empty ? 0.35 : 1)
 
                 Button(action: onNext) {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Color.ink.opacity(0.76))
+                    ACCharcoalIcon(glyph: .chevronDown, size: 12)
                         .frame(width: 22, height: 22)
                         .background(Color.ink.opacity(0.055), in: btnShape)
                         .contentShape(btnShape)
@@ -1902,9 +2702,7 @@ struct ACFloatingFindBar: View {
 
             #if os(macOS)
             Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(Color.ink.opacity(0.62))
+                ACCharcoalIcon(glyph: .close, size: 11.5)
                     .frame(width: 22, height: 22)
                     .background(Circle().fill(Color.ink.opacity(0.055)))
                     .contentShape(Circle())
@@ -1913,9 +2711,7 @@ struct ACFloatingFindBar: View {
             .keyboardShortcut(.escape, modifiers: [])
             #else
             Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color.ink.opacity(0.62))
+                ACCharcoalIcon(glyph: .close, size: 12)
                     .frame(width: 26, height: 26)
                     .background(Circle().fill(Color.ink.opacity(0.06)))
                     .contentShape(Circle())
@@ -1952,19 +2748,15 @@ struct ACClipboardClipBanner: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 4) {
             HStack(spacing: 8) {
-                Image(systemName: "link")
-                    .font(.system(size: 11.5, weight: .bold))
-                    .foregroundStyle(Color.acPink)
+                ACCharcoalIcon(glyph: .link, size: 13.5, tint: .rose)
                 Text(displayHost)
-                    .font(ACFont.tech(11.5, weight: .bold))
+                    .font(ACFont.tech(11.5, weight: .semibold))
                     .foregroundStyle(Color.ink)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .frame(maxWidth: 180, alignment: .leading)
                 Button(action: onClip) {
-                    Image(systemName: "arrow.down.to.line")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Color.acPink)
+                    ACCharcoalIcon(glyph: .inboxTray, size: 14, tint: .rose)
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
@@ -1972,9 +2764,7 @@ struct ACClipboardClipBanner: View {
                 .help(actionLabel)
                 .accessibilityLabel(actionLabel)
                 Button(action: onDismiss) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 9.5, weight: .bold))
-                        .foregroundStyle(Color.ink.opacity(0.56))
+                    ACCharcoalIcon(glyph: .close, size: 11.5, tint: .muted)
                         .frame(width: 22, height: 22)
                         .contentShape(Rectangle())
                 }
@@ -2008,9 +2798,7 @@ struct ACPrintSheetHeader: View {
                 Spacer(minLength: 8)
                 if let onClose {
                     Button(action: onClose) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Color.ink.opacity(0.68))
+                        ACCharcoalIcon(glyph: .close, size: 13)
                             .frame(width: 28, height: 28)
                             .background(Circle().fill(Color.ink.opacity(0.06)))
                             .frame(width: 44, height: 44)

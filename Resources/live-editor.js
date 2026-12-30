@@ -39,18 +39,32 @@ function parseStampDate(text){
   if(y<1990||y>2099||mo<1||mo>12||(d&&(d<1||d>31)))return null;
   return{y,m:mo,d};
 }
+let lastStampKey='';
+function syncHeaderHeight(){
+  const h=(dateStamp.hidden?0:dateStamp.offsetHeight)+(titleBlock.hidden?0:titleBlock.offsetHeight);
+  document.documentElement.style.setProperty('--page-title-height',h+'px');
+}
 function paintDateStamp(text){
-  const parsed=metadata.pageTitle?parseStampDate(text):null;
-  if(!parsed){dateStamp.hidden=true;titleBlock.classList.remove('has-stamp');return;}
-  const mon=STAMP_MONTHS[parsed.m-1]||'';
-  const top=document.createElement('span');top.className='cm-date-stamp-top';
-  const main=document.createElement('span');main.className='cm-date-stamp-main';
-  top.textContent=String(parsed.y);
-  main.textContent=parsed.d!=null?(mon+' '+String(parsed.d).padStart(2,'0')):mon;
-  dateStamp.classList.toggle('cm-stamp-ym',parsed.d==null);
-  dateStamp.replaceChildren(top,main);
+  const src=text===undefined?rawSource:text;
+  const folderLabel=String(metadata.currentPath||'').split('/').slice(0,-1).filter(s=>s&&!s.startsWith('.')).join(' / ');
+  const parsed=metadata.pageTitle?parseStampDate(src):null;
+  const mon=parsed?(STAMP_MONTHS[parsed.m-1]||''):'';
+  const dateStr=parsed?(parsed.d!=null?(mon+' '+String(parsed.d).padStart(2,'0')+', '+parsed.y):(mon+' '+parsed.y)):'';
+  if(!metadata.pageTitle||(!folderLabel&&!dateStr)){
+    titleBlock.classList.remove('has-stamp');
+    if(lastStampKey!==''||!dateStamp.hidden){lastStampKey='';dateStamp.hidden=true;dateStamp.replaceChildren();syncHeaderHeight();}
+    return;
+  }
+  const key=folderLabel+'\n'+dateStr;
+  titleBlock.classList.remove('has-stamp');
+  if(key===lastStampKey&&!dateStamp.hidden)return;
+  lastStampKey=key;
+  const nodes=[];
+  if(folderLabel){const top=document.createElement('span');top.className='cm-date-stamp-top';top.textContent=folderLabel;nodes.push(top);}
+  if(dateStr){const main=document.createElement('span');main.className='cm-date-stamp-main';main.textContent=dateStr;nodes.push(main);}
+  dateStamp.replaceChildren(...nodes);
   dateStamp.hidden=false;
-  titleBlock.classList.add('has-stamp');
+  syncHeaderHeight();
 }
 const typedTitle=()=>titleBlock.textContent.replace(/\s+/g,' ').trim();
 function titleParts(title){
@@ -63,6 +77,8 @@ function showTitle(force){
   if(force||document.activeElement!==titleBlock)paintTitle();
   titleBlock.hidden=!metadata.pageTitle;
   titleBlock.contentEditable=metadata.editable?'plaintext-only':'false';
+  paintDateStamp(rawSource);
+  syncHeaderHeight();
 }
 function intoText(){view.focus();view.dispatch({selection:{anchor:firstVisiblePos(view.state.doc)},scrollIntoView:true});}
 function intoTitle(view){
@@ -1795,7 +1811,7 @@ function extensions() {
     if(update.docChanged||update.viewportChanged||update.geometryChanged||update.transactions.some(tr=>tr.effects.some(e=>e.is(codePrefEffect))))scheduleCodeWidths();
     if(!applyingExternal&&(update.selectionSet||update.docChanged))scheduleCodeCaretVisible();
     if(applyingExternal)return;
-    if(update.docChanged){for(const tr of update.transactions)if(tr.docChanged){applyRawChanges(tr);revision++;}lastSource=rawSource;const selection=update.state.selection.main;post({type:'change',text:rawSource,currentPath:metadata.currentPath,revision,selectionAnchor:selection.anchor,selectionHead:selection.head});}
+    if(update.docChanged){let nearTop=false;for(const tr of update.transactions)if(tr.docChanged){applyRawChanges(tr);revision++;tr.changes.iterChangedRanges(from=>{if(from<650)nearTop=true;});}lastSource=rawSource;if(nearTop)paintDateStamp(rawSource);const selection=update.state.selection.main;post({type:'change',text:rawSource,currentPath:metadata.currentPath,revision,selectionAnchor:selection.anchor,selectionHead:selection.head});}
     if(pendingDiskRefresh&&!update.view.composing&&update.transactions.some(tr=>tr.effects.some(e=>e.is(compositionDone)))){
       const pending=pendingDiskRefresh;pendingDiskRefresh=null;
       queueMicrotask(()=>{
@@ -1815,8 +1831,8 @@ function extensions() {
 let codeWidthFrame=0,codeCaretFrame=0,lastContentWidth=0;
 const view=new EditorView({state:EditorState.create({doc:'',extensions:extensions()}),parent:document.getElementById('editor')});
 function animatePageTurn(){
-  for(const el of [titleBlock,view.contentDOM]){
-    if(!el)continue;
+  for(const el of [dateStamp,titleBlock,view.contentDOM]){
+    if(!el||el.hidden)continue;
     el.classList.remove('cm-page-enter');
     void el.offsetWidth;
     el.classList.add('cm-page-enter');
@@ -1954,10 +1970,12 @@ function emitPageScroll(){
 function schedulePageScroll(){if(!pageScrollRAF)pageScrollRAF=requestAnimationFrame(emitPageScroll);}
 view.scrollDOM.addEventListener('scroll',schedulePageScroll,{passive:true});
 document.fonts?.ready?.then(scheduleCodeWidths);
-view.scrollDOM.insertBefore(titleBlock,view.contentDOM);
 view.scrollDOM.insertBefore(dateStamp,view.contentDOM);
+view.scrollDOM.insertBefore(titleBlock,view.contentDOM);
 configureRichText({post,uiText,currentPath:()=>metadata.currentPath,headings:headingStarts});
-new ResizeObserver(()=>document.documentElement.style.setProperty('--page-title-height',titleBlock.offsetHeight+'px')).observe(titleBlock);
+const headerObserver=new ResizeObserver(syncHeaderHeight);
+headerObserver.observe(dateStamp);
+headerObserver.observe(titleBlock);
 window.acdianEditor=view;
 window.acdianFind=replace=>findInPage(view,!!replace);
 window.acdianFindText=text=>findText(view,String(text||''));
@@ -2025,6 +2043,7 @@ function installDocument(text,remembered,savedComments) {
   }
   applyingExternal=false;
   lastSource=rawSource;revision=0;
+  paintDateStamp(rawSource);
   reportedHeading=null;requestAnimationFrame(followHeading);
   scheduleCodeWidths();
   setTimeout(scheduleCodeWidths,60);
@@ -2037,6 +2056,7 @@ function refreshFromDisk(text,base) {
   if(next!==current)view.dispatch({changes:lineChanges(current,next),annotations:Transaction.addToHistory.of(false)});
   applyingExternal=false;
   rawSource=text;lineBreak=rawSource.includes('\r\n')?'\r\n':rawSource.includes('\r')?'\r':'\n';rawSnapshots=new Map([[canonical(rawSource),rawSource]]);lastSource=rawSource;
+  paintDateStamp(rawSource);
   scheduleCodeWidths();
 }
 function lineChanges(a,b) {

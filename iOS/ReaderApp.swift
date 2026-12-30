@@ -40,6 +40,7 @@ private struct IOSEditorialFontKey: Hashable {
 extension Font {
     private static var editorialCache: [IOSEditorialFontKey:Font] = [:]
     static func editorial(_ size: CGFloat, weight: UIFont.Weight = .regular) -> Font {
+        ACFontRegistration.registerBundledFontsIfNeeded()
         let key = IOSEditorialFontKey(size:Int((size * 10).rounded()),weight:Int((weight.rawValue * 1000).rounded()))
         if let cached = editorialCache[key] { return cached }
         let base = UIFont.systemFont(ofSize:size,weight:weight)
@@ -52,8 +53,23 @@ extension Font {
         } else {
             resolvedCJK = nil
         }
+        let fallbackSerif = base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor
+        var cascades: [UIFontDescriptor] = []
+        if let cjkName = resolvedCJK {
+            cascades.append(UIFontDescriptor(name:cjkName,size:size))
+        }
+        cascades.append(fallbackSerif)
+        let newsreaderDesc = UIFontDescriptor(fontAttributes: [
+            .family: "Newsreader",
+            .traits: [UIFontDescriptor.TraitKey.weight: weight]
+        ]).addingAttributes([
+            UIFontDescriptor.AttributeName.cascadeList: cascades
+        ])
+        let nrFont = UIFont(descriptor:newsreaderDesc,size:size)
         let font: Font
-        if let cjkName = resolvedCJK, let serifDesc = base.fontDescriptor.withDesign(.serif) {
+        if nrFont.familyName.contains("Newsreader") {
+            font = Font(nrFont)
+        } else if let cjkName = resolvedCJK, let serifDesc = base.fontDescriptor.withDesign(.serif) {
             let desc = serifDesc.addingAttributes([
                 UIFontDescriptor.AttributeName.cascadeList: [
                     UIFontDescriptor(name:cjkName,size:size)

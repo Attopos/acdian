@@ -5,6 +5,22 @@ import AppKit
     @StateObject private var model = AppModel()
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     init() {
+        if CommandLine.arguments.contains("--smoke-test") {
+            _ = AppLanguage.english.localized("好")
+            _ = AppLanguage.spanish.localized("目录")
+            ACFontRegistration.registerBundledFontsIfNeeded()
+            _ = Font.editorial(16, weight: .regular)
+            _ = Font.editorial(34, weight: .semibold)
+            for glyph in ACCharcoalGlyph.allCases {
+                _ = ACCharcoalPenRenderer.image(glyph: glyph, pointSize: 16, lineWidth: 1.65, dark: false, active: false, hovered: false, tint: .ink)
+                _ = ACCharcoalPenRenderer.image(glyph: glyph, pointSize: 16, lineWidth: 1.65, dark: true, active: true, hovered: true, tint: .rose)
+            }
+            for motif in ACCutoutMotif.allCases {
+                _ = ACCutoutRenderer.image(motif: motif, polarity: .roseOnWhite, pointSize: CGSize(width: 48, height: 48), dark: false)
+                _ = ACCutoutRenderer.image(motif: motif, polarity: .whiteOnRose, pointSize: CGSize(width: 48, height: 48), dark: true)
+            }
+            exit(0)
+        }
         DocumentKernel.registerPlatformDefaults()
     }
     var body: some Scene {

@@ -36,19 +36,36 @@ private struct EditorialFontKey: Hashable {
 extension Font {
     private static var editorialCache: [EditorialFontKey:Font] = [:]
     static func editorial(_ size: CGFloat, weight: NSFont.Weight = .regular) -> Font {
+        ACFontRegistration.registerBundledFontsIfNeeded()
         let key = EditorialFontKey(size:Int((size * 10).rounded()),weight:Int((weight.rawValue * 1000).rounded()))
         if let cached = editorialCache[key] { return cached }
         let base = NSFont.systemFont(ofSize:size,weight:weight)
-        let serifDesc = base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor
         let cjkName: String
         switch weight {
-        case .bold, .heavy, .black: cjkName = "NotoSerifSC-Bold"
+        case .bold, .heavy, .black: cjkName = "NotoSerifSC-SemiBold"
         case .semibold: cjkName = "NotoSerifSC-SemiBold"
         case .medium: cjkName = "NotoSerifSC-Medium"
         default: cjkName = "NotoSerifSC-Regular"
         }
-        let desc = serifDesc.addingAttributes([.cascadeList:[NSFontDescriptor(name:cjkName,size:size)]])
-        let font = Font(NSFont(descriptor:desc,size:size) ?? base)
+        let fallbackSerif = base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor
+        let newsreaderBase = NSFontDescriptor(fontAttributes: [
+            .family: "Newsreader",
+            .traits: [NSFontDescriptor.TraitKey.weight: weight]
+        ]).addingAttributes([
+            .cascadeList: [
+                NSFontDescriptor(name:cjkName,size:size),
+                NSFontDescriptor(name:"STSongti-SC-Regular",size:size),
+                fallbackSerif
+            ]
+        ])
+        let resolvedFont: NSFont
+        if let nr = NSFont(descriptor:newsreaderBase,size:size), nr.familyName?.contains("Newsreader") == true {
+            resolvedFont = nr
+        } else {
+            let desc = fallbackSerif.addingAttributes([.cascadeList:[NSFontDescriptor(name:cjkName,size:size)]])
+            resolvedFont = NSFont(descriptor:desc,size:size) ?? base
+        }
+        let font = Font(resolvedFont)
         editorialCache[key] = font
         return font
     }
@@ -858,21 +875,28 @@ struct TabStrip: View {
     @State private var brandHovering = false
     @State private var sidebarToggleHovering = false
     @State private var outlineHovering = false
+    @State private var scrolledPastTitle = false
+    @State private var scrollListenerID: UUID? = nil
+    @State private var breadcrumbModHovering = false
+    @State private var breadcrumbTitleHovering = false
     static let height: CGFloat = ACLayout.topbarHeight
     static let gap: CGFloat = 12
     var body: some View {
-        let borderless = model.tabs.isEmpty
+        let multiTab = model.tabs.count >= 2
+        let singleDocActive = !multiTab && model.selected != nil && !model.showingTrash && !model.showingMarket
+        let showRunningBreadcrumb = singleDocActive && scrolledPastTitle
+        let showChromeBar = multiTab || showRunningBreadcrumb
         let showLeftControls = !model.sidebarPinned
         let showOutlineButton = model.selected?.ext == "md" && !model.headings.isEmpty && !model.showingTrash && !model.showingMarket
         GeometryReader { geometry in
             let leading: CGFloat = (model.sidebarPinned && atWindowEdge) ? 14 : (!atWindowEdge || model.fullScreen ? 14 : 80)
-            let leftReserve: CGFloat = showLeftControls ? (borderless ? 64 : 82) : 0
+            let leftReserve: CGFloat = showLeftControls ? (multiTab ? 82 : 64) : 0
             let rightReserve: CGFloat = showOutlineButton ? 88 : 16
             let count = CGFloat(max(1, model.tabs.count))
             let tabGap: CGFloat = 4
             let gapTotal = max(0, CGFloat(model.tabs.count - 1)) * tabGap
             let room = max(ChromeTab.minWidth, geometry.size.width - leading - leftReserve - rightReserve - gapTotal)
-            let width = borderless ? 0 : min(ChromeTab.maxWidth, max(ChromeTab.minWidth, room / count))
+            let width = multiTab ? min(ChromeTab.maxWidth, max(ChromeTab.minWidth, room / count)) : 0
             let activeID: UUID? = model.selected != nil && !model.showingTrash && !model.showingMarket ? model.activeTabID : nil
             HStack(alignment: .center, spacing: 0) {
                 if showLeftControls {
@@ -894,9 +918,7 @@ struct TabStrip: View {
                     Button {
                         model.toggleSidebarPinned()
                     } label: {
-                        Image(systemName: "sidebar.left")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(sidebarToggleHovering ? Color.ink : Color.ink.opacity(0.62))
+                        ACCharcoalIcon(glyph: .sidebar, size: 15, hovered: sidebarToggleHovering)
                             .frame(width: 28, height: 28)
                             .background(
                                 RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -910,7 +932,7 @@ struct TabStrip: View {
                     .help(model.localized("固定侧边栏") + " ⌘\\")
                     .accessibilityLabel(model.localized("固定侧边栏"))
 
-                    if !borderless {
+                    if multiTab || showRunningBreadcrumb {
                         Rectangle()
                             .fill(Color.ink.opacity(0.11))
                             .frame(width: 1, height: 15)
@@ -919,7 +941,7 @@ struct TabStrip: View {
                     }
                 }
 
-                if !borderless {
+                if multiTab {
                     HStack(alignment: .center, spacing: tabGap) {
                         ForEach(model.tabs) { tab in
                             TabButton(tab: tab, active: tab.id == activeID, dimmed: model.splitEntry != nil && model.splitFocused, separator: false, width: width, hovered: $hoveredID)
@@ -927,6 +949,44 @@ struct TabStrip: View {
                         }
                     }
                     .frame(maxHeight: .infinity, alignment: .center)
+                } else if showRunningBreadcrumb {
+                    HStack(alignment: .center, spacing: 6) {
+                        if let sel = model.selected, let mod = model.module(containing: sel.relativePath) {
+                            Button {
+                                model.splitFocused = false
+                                model.showModuleHome(mod.id, section: nil)
+                            } label: {
+                                Text(mod.name)
+                                    .font(.editorial(12.5, weight: .regular))
+                                    .foregroundStyle(Color.ink.opacity(breadcrumbModHovering ? 0.86 : 0.48))
+                                    .lineLimit(1)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .onHover { breadcrumbModHovering = $0 }
+                            .animation(ACMotion.gentle, value: breadcrumbModHovering)
+
+                            Text("/")
+                                .font(ACFont.mono(11))
+                                .foregroundStyle(Color.ink.opacity(0.24))
+                        }
+
+                        Button {
+                            model.splitFocused = false
+                            model.anchor = "#"
+                        } label: {
+                            Text(model.selected.map(AppModel.editableName) ?? "")
+                                .font(.editorial(13.5, weight: .medium))
+                                .foregroundStyle(breadcrumbTitleHovering ? Color.ink : Color.ink.opacity(0.86))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .onHover { breadcrumbTitleHovering = $0 }
+                        .animation(ACMotion.gentle, value: breadcrumbTitleHovering)
+                    }
+                    .transition(.opacity.combined(with: .offset(y: -3)))
                 }
 
                 Spacer(minLength: 8)
@@ -943,8 +1003,7 @@ struct TabStrip: View {
                         }
                     } label: {
                         HStack(spacing: 5) {
-                            Image(systemName: "list.bullet.indent")
-                                .font(.system(size: 11.5, weight: .medium))
+                            ACCharcoalIcon(glyph: .outline, size: 13.5, hovered: outlineHovering)
                             Text(model.localized("目录"))
                                 .font(.system(size: 12, weight: .medium))
                                 .lineLimit(1)
@@ -970,17 +1029,40 @@ struct TabStrip: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
         .background {
-            if borderless {
-                Color.clear
-            } else {
+            if showChromeBar {
                 ZStack(alignment: .bottom) {
-                    Color.canvas.opacity(0.65)
+                    Color.canvas.opacity(0.74)
                     Rectangle().fill(Color.ink.opacity(0.075)).frame(height: 0.75)
                 }
+            } else {
+                Color.clear
             }
         }
         .contentShape(Rectangle())
         .clipped()
+        .onAppear {
+            scrolledPastTitle = model.pageScrollTracker.top > 52
+            if let existing = scrollListenerID {
+                model.pageScrollTracker.removeListener(existing)
+            }
+            scrollListenerID = model.pageScrollTracker.addListener { top, _ in
+                let past = top > 52
+                if past != scrolledPastTitle {
+                    withAnimation(ACMotion.gentle) {
+                        scrolledPastTitle = past
+                    }
+                }
+            }
+        }
+        .onDisappear {
+            if let id = scrollListenerID {
+                model.pageScrollTracker.removeListener(id)
+                scrollListenerID = nil
+            }
+        }
+        .onChange(of: model.selected?.id) { _, _ in
+            scrolledPastTitle = model.pageScrollTracker.top > 52
+        }
     }
 }
 struct TabButton: View {
@@ -1037,14 +1119,12 @@ struct ChromeTab: View {
                 .frame(maxWidth:.infinity,alignment:.leading)
             if showClose {
                 Button(action:close) {
-                    Image(systemName:"xmark")
-                        .font(.system(size:8.5,weight:.semibold))
+                    ACCharcoalIcon(glyph:.close,size:10.5,hovered:closeHovering)
                         .frame(width:18,height:18)
                         .background(
                             Circle()
                                 .fill(closeHovering ? Color.ink.opacity(0.10) : Color.clear)
                         )
-                        .foregroundStyle(closeHovering ? Color.ink : Color.ink.opacity(0.46))
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -1206,9 +1286,7 @@ struct TrashView: View {
                 Spacer()
                 if !model.trashEntries.isEmpty {
                     Button(role:.destructive) { model.confirmEmptyTrash() } label: {
-                        Image(systemName:"trash.slash")
-                            .font(.system(size:13,weight:.semibold))
-                            .foregroundStyle(emptyHovered ? Color.acPink : Color.ink.opacity(0.72))
+                        ACCharcoalIcon(glyph:.trashSlash,size:15.5,hovered:emptyHovered,tint:emptyHovered ? .rose : .ink)
                             .frame(width:36,height:34)
                             .background(
                                 RoundedRectangle(cornerRadius:9,style:.continuous)
@@ -1345,9 +1423,9 @@ private struct TrashIndexRow: View {
         HStack(spacing:14) {
             Group {
                 if entry.isDirectory {
-                    TrashFolderGlyph(active:lit,size:18)
+                    ACCharcoalIcon(glyph:.folder,size:17,hovered:lit,tint:restoring ? .rose : .ink)
                 } else {
-                    ACHandIcon(kind:.pageDoc,size:17,lineWidth:1.55,active:false,hovered:false,strokeColor:restoring ? Color.acPink : (hovered ? Color.ink : nil))
+                    ACCharcoalIcon(glyph:.pageDoc,size:17,hovered:lit,tint:restoring ? .rose : .ink)
                 }
             }
             .frame(width:26,height:26)
@@ -1373,9 +1451,7 @@ private struct TrashIndexRow: View {
                 ACDateStamp(text:model.language.modifiedDate(entry.deletedAt),accent:false,compact:true)
 
                 Button { triggerRestore() } label: {
-                    Image(systemName:"arrow.uturn.backward")
-                        .font(.system(size:12,weight:.semibold))
-                        .foregroundStyle(restoreHovered ? Color.acPink : Color.ink.opacity(0.68))
+                    ACCharcoalIcon(glyph:.restore,size:14,hovered:restoreHovered,tint:restoreHovered ? .rose : .ink)
                         .frame(width:28,height:26)
                         .background(
                             RoundedRectangle(cornerRadius:7,style:.continuous)
@@ -1416,11 +1492,11 @@ struct SettingsPanel: View {
     enum Section: String, CaseIterable, Identifiable {
         case general, ai, shortcuts
         var id: String { rawValue }
-        var icon: String {
+        var glyph: ACCharcoalGlyph {
             switch self {
-            case .general: return "slider.horizontal.3"
-            case .ai: return "sparkles"
-            case .shortcuts: return "command"
+            case .general: return .sliders
+            case .ai: return .sparkStar
+            case .shortcuts: return .terminalPrompt
             }
         }
         var label: String {
@@ -1436,6 +1512,7 @@ struct SettingsPanel: View {
     var showCloseButton = true
     @State private var section: Section = .general
     @State private var hoveredSection: Section? = nil
+    @State private var closeHovered = false
     @State private var confirmingMove = false
     @State private var apiKey = ""
     @State private var geminiKey = ""
@@ -1459,9 +1536,7 @@ struct SettingsPanel: View {
                         let isHover = hoveredSection == item && !active
                         Button { withAnimation(ACMotion.gentle) { section = item } } label: {
                             HStack(spacing:9) {
-                                Image(systemName:item.icon)
-                                    .font(.system(size:12,weight:active ? .semibold : .medium))
-                                    .foregroundStyle(active ? Color.acPink : (isHover ? Color.ink : Color.ink.opacity(0.58)))
+                                ACCharcoalIcon(glyph:item.glyph,size:14.5,active:active,hovered:isHover)
                                     .frame(width:16)
                                 Text(model.localized(item.label))
                                     .font(ACFont.tech(12,weight:active ? .bold : .medium))
@@ -1505,14 +1580,13 @@ struct SettingsPanel: View {
                     Spacer()
                     if showCloseButton {
                         Button(action:onClose) {
-                            Image(systemName:"xmark")
-                                .font(.system(size:10,weight:.semibold))
-                                .foregroundStyle(Color.ink.opacity(0.66))
+                            ACCharcoalIcon(glyph:.close,size:11.5,hovered:closeHovered)
                                 .frame(width:26,height:26)
-                                .background(Circle().fill(Color.ink.opacity(0.06)))
+                                .background(Circle().fill(Color.ink.opacity(closeHovered ? 0.10 : 0.06)))
                                 .contentShape(Circle())
                         }
                         .buttonStyle(.plain)
+                        .onHover { closeHovered = $0 }
                         .help("Esc")
                     }
                 }
@@ -1611,10 +1685,11 @@ struct SettingsPanel: View {
                         Button {
                             withAnimation(ACMotion.gentle) { model.appearance = option }
                         } label: {
-                            Image(systemName:option.icon)
-                                .font(.system(size:12,weight:selected ? .semibold : .regular))
-                                .foregroundStyle(selected ? Color.ink : Color.ink.opacity(0.56))
-                                .frame(width:32,height:24)
+                            Text(model.localized(option.title))
+                                .font(ACFont.tech(11,weight:selected ? .semibold : .medium))
+                                .foregroundStyle(selected ? Color.ink : Color.ink.opacity(0.58))
+                                .frame(minWidth:36,minHeight:24)
+                                .padding(.horizontal,8)
                                 .background {
                                     if selected {
                                         RoundedRectangle(cornerRadius:6,style:.continuous)
@@ -1713,9 +1788,7 @@ struct SettingsPanel: View {
             settingsRow(model.localized("数据位置")) {
                 HStack(spacing:7) {
                     HStack(spacing:5) {
-                        Image(systemName:usingICloud ? "icloud" : "internaldrive")
-                            .font(.system(size:11.5,weight:.semibold))
-                            .foregroundStyle(Color.ink.opacity(0.62))
+                        ACCharcoalIcon(glyph:usingICloud ? .icloud : .folder,size:14,tint:.muted)
                         Text(model.localized(usingICloud ? "iCloud 云盘" : "本地"))
                             .font(ACFont.tech(11,weight:.medium))
                             .foregroundStyle(Color.ink.opacity(0.72))
@@ -1724,9 +1797,7 @@ struct SettingsPanel: View {
                         ACPressSpinner(size:13)
                     } else if model.canMoveToICloud {
                         Button { confirmingMove = true } label: {
-                            Image(systemName:"icloud.and.arrow.up")
-                                .font(.system(size:11.5,weight:.semibold))
-                                .foregroundStyle(Color.ink.opacity(0.78))
+                            ACCharcoalIcon(glyph:.icloud,size:14)
                                 .frame(width:26,height:26)
                                 .background(RoundedRectangle(cornerRadius:7,style:.continuous).fill(Color.ink.opacity(0.055)))
                                 .overlay(RoundedRectangle(cornerRadius:7,style:.continuous).strokeBorder(Color.ink.opacity(0.09),lineWidth:0.8))
@@ -1738,9 +1809,7 @@ struct SettingsPanel: View {
                     }
                     if let root {
                         Button { NSWorkspace.shared.activateFileViewerSelecting([root]) } label: {
-                            Image(systemName:"folder")
-                                .font(.system(size:11.5,weight:.semibold))
-                                .foregroundStyle(Color.ink.opacity(0.72))
+                            ACCharcoalIcon(glyph:.folder,size:14)
                                 .frame(width:26,height:26)
                                 .background(RoundedRectangle(cornerRadius:7,style:.continuous).fill(Color.ink.opacity(0.055)))
                                 .overlay(RoundedRectangle(cornerRadius:7,style:.continuous).strokeBorder(Color.ink.opacity(0.09),lineWidth:0.8))
@@ -1762,9 +1831,7 @@ struct SettingsPanel: View {
                             .truncationMode(.middle)
                             .frame(maxWidth:260,alignment:.trailing)
                         Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:backup)]) } label: {
-                            Image(systemName:"folder")
-                                .font(.system(size:11.5,weight:.semibold))
-                                .foregroundStyle(Color.ink.opacity(0.72))
+                            ACCharcoalIcon(glyph:.folder,size:14)
                                 .frame(width:26,height:26)
                                 .background(RoundedRectangle(cornerRadius:7,style:.continuous).fill(Color.ink.opacity(0.055)))
                                 .overlay(RoundedRectangle(cornerRadius:7,style:.continuous).strokeBorder(Color.ink.opacity(0.09),lineWidth:0.8))
@@ -1824,9 +1891,7 @@ struct SettingsPanel: View {
                                 .font(.editorial(13,weight:.medium))
                                 .foregroundStyle(Color.ink)
                             Spacer(minLength:8)
-                            Image(systemName:"chevron.right")
-                                .font(.system(size:9.5,weight:.bold))
-                                .foregroundStyle(Color.ink.opacity(0.55))
+                            ACCharcoalIcon(glyph:.chevronRight,size:12,tint:.muted)
                         }
                         .padding(.horizontal,13)
                         .frame(minHeight:38)
@@ -1860,9 +1925,7 @@ struct SettingsPanel: View {
                         .font(ACFont.tech(10.5,weight:.medium))
                         .foregroundStyle(Color.ink.opacity(0.58))
                         .lineLimit(1)
-                    Image(systemName:"chevron.right")
-                        .font(.system(size:9.5,weight:.bold))
-                        .foregroundStyle(isExpanded ? Color.acPink : Color.ink.opacity(0.55))
+                    ACCharcoalIcon(glyph:.chevronRight,size:12,tint:isExpanded ? .rose : .muted)
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
                 }
                 .padding(.horizontal,13)
@@ -1894,9 +1957,7 @@ struct SettingsPanel: View {
     ) -> some View {
         VStack(alignment:.leading,spacing:5) {
             HStack(spacing:8) {
-                Image(systemName:"key")
-                    .font(.system(size:12,weight:.semibold))
-                    .foregroundStyle(Color.ink.opacity(0.56))
+                ACCharcoalIcon(glyph:.shield,size:13.5,tint:.muted)
                     .frame(width:24,alignment:.center)
                     .help("API Key")
                 SecureField(placeholder,text:key)
@@ -1922,14 +1983,10 @@ struct SettingsPanel: View {
                                 if testOK {
                                     ACBrushCheckView(size:14,animated:true)
                                 } else {
-                                    Image(systemName:"exclamationmark.triangle.fill")
-                                        .font(.system(size:11.5,weight:.bold))
-                                        .foregroundStyle(Color.acPink)
+                                    ACCharcoalIcon(glyph:.close,size:12,tint:.rose)
                                 }
                             } else {
-                                Image(systemName:"bolt.fill")
-                                    .font(.system(size:11.5,weight:.semibold))
-                                    .foregroundStyle(Color.ink.opacity(0.78))
+                                ACCharcoalIcon(glyph:.refresh,size:13.5)
                             }
                         }
                         .frame(width:26,height:26)
@@ -1957,9 +2014,7 @@ struct SettingsPanel: View {
         let displayLabel = isCustom ? model.localized("自定义…") : (current.isEmpty ? (provider.presets.first ?? "") : current)
         VStack(alignment:.leading,spacing:8) {
             HStack(spacing:8) {
-                Image(systemName:"cpu")
-                    .font(.system(size:12,weight:.semibold))
-                    .foregroundStyle(Color.ink.opacity(0.56))
+                ACCharcoalIcon(glyph:.terminalPrompt,size:13.5,tint:.muted)
                     .frame(width:24,alignment:.center)
                     .help(model.localized("模型"))
                 Menu {
@@ -1992,9 +2047,7 @@ struct SettingsPanel: View {
                             .foregroundStyle(Color.ink)
                             .lineLimit(1)
                         Spacer(minLength:4)
-                        Image(systemName:"chevron.up.chevron.down")
-                            .font(.system(size:9.5,weight:.semibold))
-                            .foregroundStyle(Color.ink.opacity(0.52))
+                        ACCharcoalIcon(glyph:.chevronDown,size:11.5,tint:.muted)
                     }
                     .padding(.horizontal,9)
                     .frame(height:28)
@@ -2046,9 +2099,7 @@ struct SettingsPanel: View {
                     else { baseURLProviders.insert(provider) }
                 }
             } label: {
-                Image(systemName:"link")
-                    .font(.system(size:12,weight:.semibold))
-                    .foregroundStyle(showBaseURL ? Color.acPink : Color.ink.opacity(0.56))
+                ACCharcoalIcon(glyph:.link,size:13.5,active:showBaseURL,tint:showBaseURL ? .rose : .muted)
                     .frame(width:24,height:24)
                     .contentShape(Rectangle())
             }
@@ -2510,8 +2561,7 @@ struct PDFControlsBar: View {
     var body: some View {
         HStack(spacing:8) {
             Button { model.pdfPage = max(1,chrome.pdfPage-1) } label: {
-                Image(systemName:"chevron.left")
-                    .font(.system(size:11,weight:.semibold))
+                ACCharcoalIcon(glyph:.chevronLeft,size:13)
                     .frame(width:24,height:24)
                     .contentShape(Rectangle())
             }
@@ -2527,8 +2577,7 @@ struct PDFControlsBar: View {
                 .frame(minWidth:52)
 
             Button { model.pdfPage = min(chrome.pdfPageCount,chrome.pdfPage+1) } label: {
-                Image(systemName:"chevron.right")
-                    .font(.system(size:11,weight:.semibold))
+                ACCharcoalIcon(glyph:.chevronRight,size:13)
                     .frame(width:24,height:24)
                     .contentShape(Rectangle())
             }
@@ -2541,16 +2590,14 @@ struct PDFControlsBar: View {
                 .frame(width:0.8,height:14)
 
             Button { model.pdfZoomAction -= 1 } label: {
-                Image(systemName:"minus.magnifyingglass")
-                    .font(.system(size:11.5,weight:.semibold))
+                ACCharcoalIcon(glyph:.minus,size:13)
                     .frame(width:24,height:24)
                     .contentShape(Rectangle())
             }
             .help(model.localized("缩小"))
 
             Button { model.pdfZoomAction += 1 } label: {
-                Image(systemName:"plus.magnifyingglass")
-                    .font(.system(size:11.5,weight:.semibold))
+                ACCharcoalIcon(glyph:.plus,size:13)
                     .frame(width:24,height:24)
                     .contentShape(Rectangle())
             }

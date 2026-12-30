@@ -237,9 +237,7 @@ struct QuickJumpView: View {
     }
     private var field: some View {
         HStack(spacing:10) {
-            Image(systemName:"magnifyingglass")
-                .font(.system(size:14,weight:.medium))
-                .foregroundStyle(Color.ink.opacity(0.48))
+            ACCharcoalIcon(glyph:.search,size:15,tint:.muted)
             TextField(model.localized("跳转"),text:$text)
                 .textFieldStyle(.plain)
                 .font(.editorial(17,weight:.medium))
@@ -351,17 +349,28 @@ private struct JumpRow: View {
     let chain: Bool
     let selected: Bool
     @State private var hovered = false
+    private static func glyph(for ext: String) -> ACCharcoalGlyph {
+        if ext == "epub" { return .openBook }
+        if MediaKinds.images.contains(ext) { return .photo }
+        if MediaKinds.videos.contains(ext) { return .film }
+        if ext == ComponentStore.fileExtension { return .outline }
+        return .pageDoc
+    }
     var body: some View {
         let name = AppModel.editableName(entry)
         let folder = (entry.relativePath as NSString).deletingLastPathComponent
         let facts = model.linkFacts[entry.relativePath]
         let rowShape = RoundedRectangle(cornerRadius:9,style:.continuous)
         HStack(alignment:.top,spacing:11) {
-            Image(systemName:FileRow.symbol(ext:entry.ext))
-                .font(.system(size:12.5,weight:.medium))
-                .foregroundStyle(selected || hovered ? Color.acPink : Color.ink.opacity(0.46))
-                .frame(width:14)
-                .padding(.top,2)
+            ACCharcoalIcon(
+                glyph:Self.glyph(for:entry.ext),
+                size:14.5,
+                active:selected,
+                hovered:hovered,
+                tint:(selected || hovered) ? .rose : .muted
+            )
+            .frame(width:16)
+            .padding(.top,2)
             VStack(alignment:.leading,spacing:5) {
                 HStack(alignment:.firstTextBaseline,spacing:8) {
                     Text.highlighted(
@@ -457,9 +466,7 @@ struct VaultSearchView: View {
             PaletteOverlay(showPaperclip:true,onClose:{ model.showingSearch = false }) {
                 let aiBtnShape = RoundedRectangle(cornerRadius:8,style:.continuous)
                 HStack(spacing:10) {
-                    Image(systemName:"magnifyingglass")
-                        .font(.system(size:14,weight:.medium))
-                        .foregroundStyle(Color.ink.opacity(0.48))
+                    ACCharcoalIcon(glyph:.search,size:15,tint:.muted)
                     TextField(model.localized("搜索"),text:$text)
                         .textFieldStyle(.plain)
                         .font(.editorial(17,weight:.medium))
@@ -475,7 +482,7 @@ struct VaultSearchView: View {
                             if aiLoading {
                                 ACPressSpinner(size:11)
                             } else {
-                                Image(systemName:"sparkles").font(.system(size:11,weight:.semibold))
+                                ACCharcoalIcon(glyph:.sparkStar,size:12.5,tint:hasQuery ? .onAccent : .muted)
                             }
                             Text("AI").font(ACFont.tech(11,weight:.semibold))
                         }
@@ -828,10 +835,8 @@ private struct AISearchResultRow: View {
         let folder = (result.entry.relativePath as NSString).deletingLastPathComponent
         let rowShape = RoundedRectangle(cornerRadius:9,style:.continuous)
         HStack(alignment:.top,spacing:11) {
-            Image(systemName:"sparkles")
-                .font(.system(size:12,weight:.semibold))
-                .foregroundStyle(Color.acPink)
-                .frame(width:14)
+            ACCharcoalIcon(glyph:.sparkStar,size:13.5,active:true,hovered:hovered,tint:.rose)
+                .frame(width:16)
                 .padding(.top,2)
             VStack(alignment:.leading,spacing:3) {
                 HStack(alignment:.firstTextBaseline,spacing:8) {
@@ -877,9 +882,7 @@ private struct SearchSectionHeader: View {
     var body: some View {
         HStack(spacing:6) {
             if icon == "sparkles" {
-                Image(systemName:"sparkles")
-                    .font(.system(size:10.5,weight:.semibold))
-                    .foregroundStyle(Color.acPink)
+                ACCharcoalIcon(glyph:.sparkStar,size:12,tint:.rose)
             }
             Text(title.uppercased())
                 .font(ACFont.tech(10.5,weight:.semibold))
@@ -905,10 +908,15 @@ private struct SearchHitRow: View, Equatable {
         let isTitle = hit.titleMatch
         let rowShape = RoundedRectangle(cornerRadius:9,style:.continuous)
         HStack(alignment:.top,spacing:11) {
-            Image(systemName:isTitle ? "doc.text.fill" : "text.alignleft")
-                .font(.system(size:isTitle ? 12.5 : 12,weight:.medium))
-                .foregroundStyle(isTitle || selected ? Color.acPink : Color.ink.opacity(0.46))
-                .frame(width:14).padding(.top,2)
+            ACCharcoalIcon(
+                glyph:isTitle ? .pageDoc : .outline,
+                size:14,
+                active:isTitle || selected,
+                hovered:hovered,
+                tint:(isTitle || selected) ? .rose : .muted
+            )
+            .frame(width:16)
+            .padding(.top,2)
             VStack(alignment:.leading,spacing:3.5) {
                 HStack(alignment:.firstTextBaseline,spacing:8) {
                     if isTitle {
@@ -1001,9 +1009,12 @@ struct QuickClipOverlay: View {
         PaletteOverlay(width: 580, showPaperclip: true, onClose: close) {
             VStack(spacing: 0) {
                 HStack(alignment: .center, spacing: 10) {
-                    Image(systemName: "tray.and.arrow.down")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(dropTargeted ? Color.acPink : Color.ink.opacity(0.50))
+                    ACCharcoalIcon(
+                        glyph: .inboxTray,
+                        size: 15.5,
+                        active: dropTargeted,
+                        tint: dropTargeted ? .rose : .muted
+                    )
                     TextField(model.localized("粘贴链接或文本"), text: $input, axis: .vertical)
                         .textFieldStyle(.plain)
                         .font(.editorial(16, weight: .medium))
@@ -1014,11 +1025,14 @@ struct QuickClipOverlay: View {
                         .onSubmit { submit() }
                         .onExitCommand { close() }
                     Button(action: submit) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "arrow.down.to.line")
-                                .font(.system(size: 11, weight: .semibold))
-                            Image(systemName: "return")
-                                .font(.system(size: 10, weight: .semibold))
+                        HStack(spacing: 5) {
+                            ACCharcoalIcon(
+                                glyph: .inboxTray,
+                                size: 13,
+                                tint: hasInput ? .onAccent : .muted
+                            )
+                            Text(model.localized("剪藏"))
+                                .font(ACFont.tech(11.5, weight: .semibold))
                         }
                         .foregroundStyle(hasInput ? ACPalette.onAccent : Color.ink.opacity(0.36))
                         .padding(.horizontal, 11)

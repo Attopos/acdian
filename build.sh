@@ -37,5 +37,6 @@ if [[ -n "${ACDIAN_BUNDLE_ID:-}" ]]; then
 fi
 xattr -cr "$APP"
 codesign --force --deep --sign - "$APP"
+"$APP/Contents/MacOS/acdian" --smoke-test
 echo "Built: $APP"
 python3 package.py "$APP" "${ACDIAN_OUTPUT_DIR:-$ROOT/dist}"

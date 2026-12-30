@@ -18,9 +18,7 @@ struct BacklinksDrawer: View {
                         .foregroundStyle(Color.ink)
                     Spacer()
                     Button(action:close) {
-                        Image(systemName:"xmark")
-                            .font(.system(size:10,weight:.semibold))
-                            .foregroundStyle(closeHovered ? Color.ink : Color.ink.opacity(0.62))
+                        ACCharcoalIcon(glyph:.close,size:11.5,hovered:closeHovered)
                             .frame(width:26,height:26)
                             .background(
                                 Circle()
@@ -52,9 +50,7 @@ struct BacklinksDrawer: View {
                         if !result.linked.isEmpty {
                             LazyVStack(alignment:.leading,spacing:8) {
                                 HStack(spacing:6) {
-                                    Image(systemName:"link")
-                                        .font(.system(size:10,weight:.semibold))
-                                        .foregroundStyle(Color.acPink)
+                                    ACCharcoalIcon(glyph:.link,size:12.5,active:true,tint:.rose)
                                     Text(linkedTitle)
                                         .font(ACFont.tech(10.5,weight:.semibold))
                                         .tracking(0.6)
@@ -78,12 +74,8 @@ struct BacklinksDrawer: View {
                                     withAnimation(.easeOut(duration:0.16)) { unlinkedExpanded = !showUnlinked }
                                 } label: {
                                     HStack(spacing:6) {
-                                        Image(systemName:showUnlinked ? "chevron.down" : "chevron.right")
-                                            .font(.system(size:8.5,weight:.semibold))
-                                            .foregroundStyle(Color.ink.opacity(0.48))
-                                        Image(systemName:"link.badge.plus")
-                                            .font(.system(size:10,weight:.semibold))
-                                            .foregroundStyle(Color.ink.opacity(0.55))
+                                        ACCharcoalIcon(glyph:showUnlinked ? .chevronDown : .chevronRight,size:11,tint:.muted)
+                                        ACCharcoalIcon(glyph:.link,size:12.5,tint:.muted)
                                         Text(unlinkedTitle)
                                             .font(ACFont.tech(10.5,weight:.semibold))
                                             .tracking(0.6)
@@ -158,9 +150,7 @@ private struct BacklinkCard: View {
                             if justLinked {
                                 ACBrushCheckView(size:14,animated:true)
                             } else {
-                                Image(systemName:"link")
-                                    .font(.system(size:10.5,weight:.semibold))
-                                    .foregroundStyle(Color.acPink)
+                                ACCharcoalIcon(glyph:.link,size:13,hovered:linkHovering,tint:.rose)
                             }
                         }
                         .frame(width:24,height:22)

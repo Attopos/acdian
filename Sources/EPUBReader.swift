@@ -145,18 +145,18 @@ enum EPUBFontFamily: String, CaseIterable, Codable, Identifiable {
     }
     var cssStack: String {
         switch self {
-        case .songti: return "\"ACSongti\", Georgia, \"Iowan Old Style\", ui-serif, \"Songti SC\", \"STSong\", \"Noto Serif CJK SC\", \"PingFang SC\", serif"
-        case .mincho: return "\"ACMincho\", \"Charter\", \"Iowan Old Style\", ui-serif, Georgia, \"Hiragino Mincho ProN\", \"Songti SC\", \"PingFang SC\", serif"
-        case .kaiti: return "\"ACKaiti\", \"Palatino\", \"Baskerville\", Georgia, ui-serif, \"Kaiti SC\", \"STKaiti\", \"BiauKai\", \"PingFang SC\", serif"
+        case .songti: return "\"Newsreader\", \"ACSongti\", \"Noto Serif SC\", Georgia, \"Iowan Old Style\", ui-serif, \"Songti SC\", \"STSong\", \"Noto Serif CJK SC\", \"PingFang SC\", serif"
+        case .mincho: return "\"Newsreader\", \"ACMincho\", \"Charter\", \"Iowan Old Style\", ui-serif, Georgia, \"Hiragino Mincho ProN\", \"Songti SC\", \"PingFang SC\", serif"
+        case .kaiti: return "\"Newsreader\", \"ACKaiti\", \"Palatino\", \"Baskerville\", Georgia, ui-serif, \"Kaiti SC\", \"STKaiti\", \"BiauKai\", \"PingFang SC\", serif"
         case .pingfang: return "-apple-system, \"SF Pro Text\", \"PingFang SC\", \"Hiragino Sans GB\", BlinkMacSystemFont, sans-serif"
         case .yuanti: return "\"ACYuanti\", ui-rounded, -apple-system, \"Yuanti SC\", \"PingFang SC\", sans-serif"
         }
     }
     var latinCssStack: String {
         switch self {
-        case .songti: return "Georgia, \"Iowan Old Style\", ui-serif, \"ACSongti\", \"Songti SC\", \"PingFang SC\", serif"
-        case .mincho: return "\"Charter\", \"Iowan Old Style\", ui-serif, Georgia, \"ACMincho\", \"Songti SC\", \"PingFang SC\", serif"
-        case .kaiti: return "\"Palatino\", \"Baskerville\", Georgia, ui-serif, \"ACKaiti\", \"Kaiti SC\", \"PingFang SC\", serif"
+        case .songti: return "\"Newsreader\", Georgia, \"Iowan Old Style\", ui-serif, \"ACSongti\", \"Songti SC\", \"PingFang SC\", serif"
+        case .mincho: return "\"Newsreader\", \"Charter\", \"Iowan Old Style\", ui-serif, Georgia, \"ACMincho\", \"Songti SC\", \"PingFang SC\", serif"
+        case .kaiti: return "\"Newsreader\", \"Palatino\", \"Baskerville\", Georgia, ui-serif, \"ACKaiti\", \"Kaiti SC\", \"PingFang SC\", serif"
         case .pingfang: return "-apple-system, \"SF Pro Text\", \"PingFang SC\", \"Hiragino Sans GB\", sans-serif"
         case .yuanti: return "ui-rounded, -apple-system, \"ACYuanti\", \"Yuanti SC\", \"PingFang SC\", sans-serif"
         }

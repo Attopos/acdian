@@ -13,7 +13,7 @@
 
 ## 开发
 
-- 改完代码直接 build 并 push，不用先问。Mac 版用 `install.sh` 构建并安装到 `/Applications/ACdian.app`。
+- 改完代码直接 build 并 push，不用先问。Mac 版用 `install.sh` 构建并安装到 `/Applications/ACdian.app`（`build.sh` 已内置 `--smoke-test` 预检：初始化多语言字典、注册字体并渲染全部手绘/剪纸图元，任何启动级崩溃都会在替换 `/Applications/ACdian.app` 之前拦截；代码里严禁对 `hashValue` 做有符号算术乘法，统一用有界稳定种子，向 `Localization.swift` 加词条前必须确认无重复键）。
 - 每次升级版本号（`MARKETING_VERSION`）发 TestFlight 时，必须同时将 `project.yml` 的 `CURRENT_PROJECT_VERSION` 重置为 `"1"`（并同步 `build.sh` 的 `CFBundleShortVersionString`），禁止沿用上一版本的 build 号。
 - 不用模拟器，直接装真机测试；每次 build 或测试后立即关闭模拟器、删除构建中间文件。
 - commit 和 PR 里不加 Co-Authored-By、Claude-Session 等署名行。

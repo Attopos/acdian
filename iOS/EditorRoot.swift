@@ -436,9 +436,7 @@ struct EditorWorkspace: View {
                     iosSniffTask?.cancel()
                     sniffedIOSClipboard = false
                 } label: {
-                    Image(systemName:"xmark")
-                        .font(.system(size:11,weight:.semibold))
-                        .foregroundStyle(Color.ink.opacity(0.60))
+                    ACCharcoalIcon(glyph:.close,size:12,tint:.muted)
                         .frame(width:36,height:36)
                         .contentShape(Rectangle())
                 }
@@ -599,9 +597,7 @@ private struct TemplatePickerSheet: View {
                                                 .font(.editorial(15,weight:.medium))
                                                 .foregroundStyle(Color.ink)
                                             Spacer()
-                                            Image(systemName:"arrow.up.right")
-                                                .font(.system(size:12,weight:.semibold))
-                                                .foregroundStyle(ACPalette.mineralIndigo)
+                                            ACCharcoalIcon(glyph:.arrowUpRight,size:14,tint:.rose)
                                         }
                                         .padding(.horizontal,14)
                                         .padding(.vertical,13)
@@ -719,9 +715,7 @@ struct SidebarList: View {
                                 Circle()
                                     .fill(Color.acPink)
                                     .frame(width:20,height:20)
-                                Image(systemName:"plus")
-                                    .font(.system(size:10.5,weight:.bold))
-                                    .foregroundStyle(ACPalette.onAccent)
+                                ACCharcoalIcon(glyph:.plus,size:11.5,lineWidth:1.9,tint:.onAccent)
                             }
                             Text(model.localized("新建页面"))
                                 .font(.system(size:14.5,weight:.medium))
@@ -739,9 +733,7 @@ struct SidebarList: View {
                         sheet = .quickClip
                     } label: {
                         HStack(spacing:10) {
-                            Image(systemName:"tray.and.arrow.down")
-                                .font(.system(size:13.5,weight:.medium))
-                                .foregroundStyle(Color.ink.opacity(0.64))
+                            ACCharcoalIcon(glyph:.inboxTray,size:15.5)
                                 .frame(width:20,alignment:.center)
                             Text(model.localized("快捷剪藏"))
                                 .font(.system(size:14.5,weight:.regular))
@@ -763,6 +755,7 @@ struct SidebarList: View {
                         let isModuleHome = isModuleActive && model.selected == nil
                         let sections = model.moduleFirstLevelSections(for:module)
                         let isExpanded = expandedModuleIDs.contains(module.id)
+                        let kindStr = module.kind == .books ? "books" : (module.kind == .attachments ? "attachments" : "pages")
 
                         HStack(spacing:4) {
                             Button {
@@ -773,10 +766,12 @@ struct SidebarList: View {
                                 }
                             } label: {
                                 HStack(spacing:10) {
-                                    Image(systemName:ModuleStore.icons.contains(module.icon) ? module.icon : "folder")
-                                        .font(.system(size:14,weight:isModuleActive ? .semibold : .regular))
-                                        .foregroundStyle(isModuleActive ? Color.acPink : Color.ink.opacity(0.58))
-                                        .frame(width:20,alignment:.center)
+                                    ACCharcoalIcon(
+                                        glyph:ACCharcoalGlyph.forModule(folder:module.folder,icon:module.icon,kindString:kindStr),
+                                        size:16,
+                                        active:isModuleActive
+                                    )
+                                    .frame(width:20,alignment:.center)
                                     Text(module.name)
                                         .font(.system(size:14.5,weight:isModuleActive ? .semibold : .regular))
                                         .foregroundStyle(isModuleActive ? Color.acPink : Color.ink)
@@ -799,9 +794,7 @@ struct SidebarList: View {
                                         }
                                     }
                                 } label: {
-                                    Image(systemName:isExpanded ? "chevron.down" : "chevron.right")
-                                        .font(.system(size:11,weight:.semibold))
-                                        .foregroundStyle(Color.ink.opacity(0.38))
+                                    ACCharcoalIcon(glyph:isExpanded ? .chevronDown : .chevronRight,size:11.5,tint:.muted)
                                         .frame(width:30,height:30)
                                         .contentShape(Rectangle())
                                 }
@@ -857,9 +850,7 @@ struct SidebarList: View {
                             withAnimation(.easeInOut(duration:0.16)) { showHidden.toggle() }
                         } label: {
                             HStack(spacing:10) {
-                                Image(systemName:showHidden ? "eye.slash" : "eye")
-                                    .font(.system(size:12.5,weight:.medium))
-                                    .foregroundStyle(Color.ink.opacity(0.45))
+                                ACCharcoalIcon(glyph:showHidden ? .eyeOff : .eye,size:14,tint:.muted)
                                     .frame(width:20,alignment:.center)
                                 Text(showHidden ? model.localized("收起已隐藏的模块") : model.localized("显示已隐藏的模块 (%@)",model.language.number(hiddenCount)))
                                     .font(.system(size:13,weight:.regular))
@@ -885,18 +876,8 @@ struct SidebarList: View {
                                 compactColumn = .detail
                             } label: {
                                 HStack(spacing:10) {
-                                    Group {
-                                        if isPageActive {
-                                            Circle()
-                                                .fill(Color.acPink)
-                                                .frame(width:5,height:5)
-                                        } else {
-                                            Image(systemName:"doc.text")
-                                                .font(.system(size:12,weight:.regular))
-                                                .foregroundStyle(Color.ink.opacity(0.42))
-                                        }
-                                    }
-                                    .frame(width:20,alignment:.center)
+                                    ACCharcoalIcon(glyph:.pageDoc,size:13.5,active:isPageActive,tint:isPageActive ? .rose : .muted)
+                                        .frame(width:20,alignment:.center)
 
                                     Text(AppModel.editableName(entry))
                                         .font(.system(size:14,weight:isPageActive ? .medium : .regular))
@@ -926,12 +907,35 @@ struct SidebarList: View {
 
                 if sizeClass == .compact {
                     Section {
-                        Button { sheet = .blindBox } label: { Label(model.localized("盲盒漫游"),systemImage:"dice").foregroundStyle(Color.ink) }
-                            .accessibilityIdentifier("blindBox")
-                        Button { model.showTrash(); compactColumn = .detail } label: { Label(model.localized("垃圾桶"),systemImage:"trash").foregroundStyle(model.showingTrash ? Color.acPink : Color.ink) }
-                            .accessibilityIdentifier("Trash")
-                        Button { sheet = .settings } label: { Label(model.localized("设置"),systemImage:"gearshape").foregroundStyle(Color.ink) }
-                            .accessibilityIdentifier("Settings")
+                        Button { sheet = .blindBox } label: {
+                            HStack(spacing:10) {
+                                ACCharcoalIcon(glyph:.dice,size:15.5)
+                                    .frame(width:20,alignment:.center)
+                                Text(model.localized("盲盒漫游"))
+                                    .foregroundStyle(Color.ink)
+                            }
+                        }
+                        .accessibilityIdentifier("blindBox")
+
+                        Button { model.showTrash(); compactColumn = .detail } label: {
+                            HStack(spacing:10) {
+                                ACCharcoalIcon(glyph:.trash,size:15.5,active:model.showingTrash,tint:model.showingTrash ? .rose : .ink)
+                                    .frame(width:20,alignment:.center)
+                                Text(model.localized("垃圾桶"))
+                                    .foregroundStyle(model.showingTrash ? Color.acPink : Color.ink)
+                            }
+                        }
+                        .accessibilityIdentifier("Trash")
+
+                        Button { sheet = .settings } label: {
+                            HStack(spacing:10) {
+                                ACCharcoalIcon(glyph:.sliders,size:15.5)
+                                    .frame(width:20,alignment:.center)
+                                Text(model.localized("设置"))
+                                    .foregroundStyle(Color.ink)
+                            }
+                        }
+                        .accessibilityIdentifier("Settings")
                     }
                 }
             }
@@ -960,9 +964,7 @@ struct SidebarList: View {
                     if isSearchBarVisible {
                         VStack(alignment:.leading,spacing:8) {
                             HStack(spacing:7) {
-                                Image(systemName:"magnifyingglass")
-                                    .font(.system(size:12.5,weight:.medium))
-                                    .foregroundStyle(sidebarSearchFocused ? Color.acPink : Color.ink.opacity(0.48))
+                                ACCharcoalIcon(glyph:.search,size:14,active:sidebarSearchFocused,tint:sidebarSearchFocused ? .rose : .muted)
                                 TextField(model.localized("搜索"),text:$model.query)
                                     .textFieldStyle(.plain)
                                     .font(.system(size:13.5,weight:.regular))
@@ -973,18 +975,16 @@ struct SidebarList: View {
                                     .submitLabel(.search)
                                 if !model.query.isEmpty {
                                     Button { model.query = "" } label: {
-                                        Image(systemName:"xmark.circle.fill")
-                                            .font(.system(size:13))
-                                            .foregroundStyle(Color.ink.opacity(0.40))
+                                        ACCharcoalIcon(glyph:.close,size:11,tint:.muted)
+                                            .frame(width:22,height:22)
+                                            .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
                                 }
                                 Button {
                                     withAnimation(ACMotion.silk) { closeSidebarSearch() }
                                 } label: {
-                                    Image(systemName:"xmark")
-                                        .font(.system(size:10,weight:.semibold))
-                                        .foregroundStyle(Color.ink.opacity(0.62))
+                                    ACCharcoalIcon(glyph:.close,size:11.5)
                                         .frame(width:24,height:24)
                                         .background(Circle().fill(Color.ink.opacity(0.06)))
                                         .contentShape(Circle())
@@ -1089,7 +1089,7 @@ struct SidebarList: View {
         }
         .toolbar {
             ToolbarItem(placement:.topBarLeading) {
-                Button { sheet = .module(nil) } label: { ACHandIcon(kind:.plus,size:17) }
+                Button { sheet = .module(nil) } label: { ACCharcoalIcon(glyph:.plus,size:16.5) }
                     .accessibilityLabel(model.localized("新建模块"))
                     .accessibilityIdentifier("newModule")
             }
@@ -1103,8 +1103,7 @@ struct SidebarList: View {
                         }
                     }
                 } label: {
-                    Image(systemName:"magnifyingglass")
-                        .foregroundStyle(isSearchBarVisible ? Color.acPink : Color.primary)
+                    ACCharcoalIcon(glyph:.search,size:16.5,active:isSearchBarVisible,tint:isSearchBarVisible ? .rose : .ink)
                 }
                 .accessibilityLabel(model.localized("搜索"))
                 .accessibilityIdentifier("sidebarSearch")
@@ -1114,7 +1113,7 @@ struct SidebarList: View {
                         model.newPageFromEditor()
                         compactColumn = .detail
                     } label: {
-                        Image(systemName:"square.and.pencil")
+                        ACCharcoalIcon(glyph:.pencil,size:16.5)
                     }
                     .accessibilityIdentifier("newPage")
                 }
@@ -1132,9 +1131,7 @@ struct SidebarList: View {
         } label: {
             VStack(alignment:.leading,spacing:2) {
                 HStack(spacing:6) {
-                    Image(systemName:"doc.text")
-                        .font(.system(size:11.5))
-                        .foregroundStyle(Color.acPink)
+                    ACCharcoalIcon(glyph:.pageDoc,size:13.5,active:true,tint:.rose)
                     Text(name)
                         .font(.system(size:14,weight:.medium))
                         .foregroundStyle(Color.ink)
@@ -1218,9 +1215,7 @@ private struct SidebarFooterModifier: ViewModifier {
                     VStack(spacing:2) {
                         Button { sheet = .blindBox } label: {
                             HStack(spacing:8) {
-                                Image(systemName:"dice")
-                                    .font(.system(size:13,weight:.medium))
-                                    .foregroundStyle(Color.ink.opacity(0.58))
+                                ACCharcoalIcon(glyph:.dice,size:15.5)
                                     .frame(width:18,alignment:.center)
                                 Text(model.localized("盲盒漫游"))
                                     .font(.system(size:13,weight:.regular))
@@ -1242,9 +1237,7 @@ private struct SidebarFooterModifier: ViewModifier {
                                 compactColumn = .detail
                             } label: {
                                 HStack(spacing:7) {
-                                    Image(systemName:"trash")
-                                        .font(.system(size:12.5,weight:model.showingTrash ? .semibold : .medium))
-                                        .foregroundStyle(model.showingTrash ? Color.acPink : Color.ink.opacity(0.58))
+                                    ACCharcoalIcon(glyph:.trash,size:15.5,active:model.showingTrash,tint:model.showingTrash ? .rose : .ink)
                                         .frame(width:18,alignment:.center)
                                     Text(model.localized("垃圾桶"))
                                         .font(.system(size:13,weight:model.showingTrash ? .semibold : .regular))
@@ -1262,9 +1255,7 @@ private struct SidebarFooterModifier: ViewModifier {
 
                             Button { sheet = .settings } label: {
                                 HStack(spacing:7) {
-                                    Image(systemName:"gearshape")
-                                        .font(.system(size:12.5,weight:.medium))
-                                        .foregroundStyle(Color.ink.opacity(0.58))
+                                    ACCharcoalIcon(glyph:.sliders,size:15.5)
                                         .frame(width:18,alignment:.center)
                                     Text(model.localized("设置"))
                                         .font(.system(size:13,weight:.regular))
@@ -1374,7 +1365,7 @@ private struct IOSCompactWorkspace: View {
                     ToolbarItemGroup(placement:.topBarLeading) {
                         if model.booksModule != nil {
                             Button { model.openBookLibrary() } label: {
-                                ACHandIcon(kind:.library,size:19)
+                                ACCharcoalIcon(glyph:.openBook,size:18)
                                     .frame(width:44,height:44)
                                     .contentShape(Rectangle())
                             }
@@ -1383,7 +1374,7 @@ private struct IOSCompactWorkspace: View {
                             .accessibilityIdentifier("bookLibrary")
                         }
                         Button { sheet = .blindBox } label: {
-                            ACHandIcon(kind:.blindBox,size:19)
+                            ACCharcoalIcon(glyph:.dice,size:18)
                                 .frame(width:44,height:44)
                                 .contentShape(Rectangle())
                         }
@@ -1393,9 +1384,7 @@ private struct IOSCompactWorkspace: View {
                     }
                     ToolbarItemGroup(placement:.topBarTrailing) {
                         Button { sheet = .quickClip } label: {
-                            Image(systemName:"tray.and.arrow.down")
-                                .font(.system(size:16,weight:.medium))
-                                .foregroundStyle(Color.ink)
+                            ACCharcoalIcon(glyph:.inboxTray,size:17.5)
                                 .frame(width:44,height:44)
                                 .contentShape(Rectangle())
                         }
@@ -1403,9 +1392,7 @@ private struct IOSCompactWorkspace: View {
                         .accessibilityLabel(model.localized("快捷剪藏"))
                         .accessibilityIdentifier("quickClip")
                         Button { model.showTrash() } label: {
-                            Image(systemName:"trash")
-                                .font(.system(size:16,weight:.medium))
-                                .foregroundStyle(Color.ink)
+                            ACCharcoalIcon(glyph:.trash,size:17.5)
                                 .frame(width:44,height:44)
                                 .contentShape(Rectangle())
                         }
@@ -1413,7 +1400,7 @@ private struct IOSCompactWorkspace: View {
                         .accessibilityLabel(model.localized("垃圾桶"))
                         .accessibilityIdentifier("Trash")
                         Button { sheet = .settings } label: {
-                            ACHandIcon(kind:.settings,size:19)
+                            ACCharcoalIcon(glyph:.sliders,size:18)
                                 .frame(width:44,height:44)
                                 .contentShape(Rectangle())
                         }
@@ -1528,14 +1515,13 @@ private struct IOSCompactWorkspace: View {
                 ToolbarItemGroup(placement:.topBarTrailing) {
                     if model.aiKeyConfigured, module.kind == .pages {
                         Button { model.summarizeActiveModule() } label: {
-                            Image(systemName:"sparkles")
-                                .foregroundStyle(model.activeOverlay == .ai ? Color.acPink : Color.primary)
+                            ACCharcoalIcon(glyph:.sparkStar,size:16.5,active:model.activeOverlay == .ai,tint:model.activeOverlay == .ai ? .rose : .ink)
                         }
                         .accessibilityLabel(model.localized("AI 总结当前模块"))
                         .accessibilityIdentifier("aiSummarizeModule")
                     }
                     if module.kind == .pages && !module.readOnly {
-                        Button { model.newPageFromEditor() } label: { Image(systemName:"square.and.pencil") }
+                        Button { model.newPageFromEditor() } label: { ACCharcoalIcon(glyph:.pencil,size:16.5) }
                             .accessibilityIdentifier("newPage")
                     }
                 }
@@ -1629,9 +1615,7 @@ private struct ImageMenuOverlay: View {
                             copyCheckTask = task
                             DispatchQueue.main.asyncAfter(deadline:.now() + 0.5,execute:task)
                         } label: {
-                            Image(systemName:"doc.on.doc")
-                                .font(.system(size:15.5,weight:.semibold))
-                                .foregroundStyle(Color.ink)
+                            ACCharcoalIcon(glyph:.clipboard,size:16.5)
                                 .frame(width:52,height:46)
                                 .contentShape(Rectangle())
                         }
@@ -1645,9 +1629,7 @@ private struct ImageMenuOverlay: View {
                             host.imageMenu = nil
                             onShare(url)
                         } label: {
-                            Image(systemName:"square.and.arrow.up")
-                                .font(.system(size:15.5,weight:.semibold))
-                                .foregroundStyle(Color.ink)
+                            ACCharcoalIcon(glyph:.share,size:16.5)
                                 .frame(width:52,height:46)
                                 .contentShape(Rectangle())
                         }
@@ -1664,9 +1646,7 @@ private struct ImageMenuOverlay: View {
                                 UIApplication.shared.open(files)
                             }
                         } label: {
-                            Image(systemName:"folder")
-                                .font(.system(size:15.5,weight:.semibold))
-                                .foregroundStyle(Color.ink)
+                            ACCharcoalIcon(glyph:.folder,size:16.5)
                                 .frame(width:52,height:46)
                                 .contentShape(Rectangle())
                         }
@@ -1779,8 +1759,7 @@ struct DetailBody: View {
                         if isTeachingPad {
                             if pencilActive {
                                 Button { pencilClearSignal += 1 } label: {
-                                    Image(systemName:"trash")
-                                        .foregroundStyle(Color.secondary)
+                                    ACCharcoalIcon(glyph:.trash,size:16,tint:.muted)
                                 }
                                 .accessibilityLabel(model.localized("清空"))
                             }
@@ -1788,8 +1767,7 @@ struct DetailBody: View {
                                 if !pencilActive { EditorHost.shared.dismissKeyboard() }
                                 pencilActive.toggle()
                             } label: {
-                                Image(systemName:pencilActive ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle")
-                                    .foregroundStyle(pencilActive ? Color.acPink : Color.primary)
+                                ACCharcoalIcon(glyph:.pencil,size:16.5,active:pencilActive,tint:pencilActive ? .rose : .ink)
                             }
                             .accessibilityIdentifier("teachingPencil")
                         }
@@ -1809,8 +1787,7 @@ struct DetailBody: View {
                                     withAnimation(ACPaperMotion.sheetPull) { showRefDrawer.toggle() }
                                 }
                             } label: {
-                                Image(systemName:"doc.text.magnifyingglass")
-                                    .foregroundStyle(showRefDrawer ? Color.acPink : (refs.isEmpty ? Color.secondary : Color.primary))
+                                ACCharcoalIcon(glyph:.loupe,size:16.5,active:showRefDrawer,tint:showRefDrawer ? .rose : (refs.isEmpty ? .muted : .ink))
                             }
                             .accessibilityIdentifier("refDrawer")
                         }
@@ -1820,12 +1797,13 @@ struct DetailBody: View {
                             withAnimation(ACPaperMotion.sheetPull) { model.showBacklinks.toggle() }
                         } label: {
                             HStack(spacing:3) {
-                                Image(systemName:"arrow.turn.up.left")
+                                ACCharcoalIcon(glyph:.link,size:16.5,active:model.showBacklinks,tint:model.showBacklinks ? .rose : .ink)
                                 if blCount > 0 {
-                                    Text("\(blCount)").font(.caption2.monospacedDigit())
+                                    Text("\(blCount)")
+                                        .font(ACFont.tech(10.5,weight:.semibold))
+                                        .foregroundStyle(model.showBacklinks ? Color.acPink : Color.ink.opacity(0.76))
                                 }
                             }
-                            .foregroundStyle(model.showBacklinks ? Color.acPink : Color.primary)
                         }
                         .accessibilityIdentifier("backlinks")
                         if model.aiKeyConfigured {
@@ -1833,19 +1811,17 @@ struct DetailBody: View {
                                 EditorHost.shared.dismissKeyboard()
                                 model.summarizeCurrentPage()
                             } label: {
-                                Image(systemName:"sparkles")
-                                    .foregroundStyle(model.activeOverlay == .ai ? Color.acPink : Color.primary)
+                                ACCharcoalIcon(glyph:.sparkStar,size:16.5,active:model.activeOverlay == .ai,tint:model.activeOverlay == .ai ? .rose : .ink)
                             }
                             .accessibilityLabel(model.localized("AI 总结当前页"))
                             .accessibilityIdentifier("aiSummarizePage")
                         }
-                        Button { EditorHost.shared.presentFind(replace:false) } label: { Image(systemName:"magnifyingglass") }
+                        Button { EditorHost.shared.presentFind(replace:false) } label: { ACCharcoalIcon(glyph:.search,size:16.5) }
                             .accessibilityIdentifier("findInPage")
                         Button {
                             withAnimation(ACPaperMotion.sheetPull) { showingOutline.toggle() }
                         } label: {
-                            Image(systemName:"list.bullet.indent")
-                                .foregroundStyle(showingOutline ? Color.acPink : Color.primary)
+                            ACCharcoalIcon(glyph:.outline,size:16.5,active:showingOutline,tint:showingOutline ? .rose : .ink)
                         }
                         .accessibilityIdentifier("outline")
                         .popover(isPresented:Binding(get:{ sizeClass == .compact && showingOutline },set:{ showingOutline = $0 })) {
@@ -1853,13 +1829,13 @@ struct DetailBody: View {
                                 .frame(minWidth:296,minHeight:360)
                         }
                         if hasRoadmapPlace(for:selected) {
-                            Button { model.showInRoadmap(selected) } label: { Image(systemName:"point.3.connected.trianglepath.dotted") }.accessibilityLabel(model.localized("在路线图中的位置"))
+                            Button { model.showInRoadmap(selected) } label: { ACCharcoalIcon(glyph:.constellation,size:16.5) }.accessibilityLabel(model.localized("在路线图中的位置"))
                         }
                         if !model.selectedIsReadOnly {
                             Menu {
                                 Button { showingPhotos = true } label: { Label(model.localized("图片"),systemImage:"photo") }
                                 Button { showingFiles = true } label: { Label(model.localized("文件"),systemImage:"folder") }
-                            } label: { Image(systemName:"paperclip") }
+                            } label: { ACCharcoalIcon(glyph:.photo,size:16.5) }
                             .accessibilityIdentifier("attach")
                         }
                     }
@@ -1870,14 +1846,13 @@ struct DetailBody: View {
                     }
                 } else if DocumentKernel.shared.plugin(for: selected)?.role == .media, caps.contains(.findInPage) {
                     ToolbarItem(placement:.topBarTrailing) {
-                        Button { pdfFindSignal += 1 } label: { Image(systemName:"magnifyingglass") }
+                        Button { pdfFindSignal += 1 } label: { ACCharcoalIcon(glyph:.search,size:16.5) }
                     }
                 }
             } else if !model.showingTrash, let module = model.activeModule, module.kind == .pages, model.aiKeyConfigured {
                 ToolbarItem(placement:.topBarTrailing) {
                     Button { model.summarizeActiveModule() } label: {
-                        Image(systemName:"sparkles")
-                            .foregroundStyle(model.activeOverlay == .ai ? Color.acPink : Color.primary)
+                        ACCharcoalIcon(glyph:.sparkStar,size:16.5,active:model.activeOverlay == .ai,tint:model.activeOverlay == .ai ? .rose : .ink)
                     }
                     .accessibilityLabel(model.localized("AI 总结当前模块"))
                     .accessibilityIdentifier("aiSummarizeModule")
@@ -2057,10 +2032,8 @@ struct TabStrip: View {
                             .lineLimit(1)
                             .truncationMode(.tail)
                         Button { model.closeTab(tab.id) } label: {
-                            Image(systemName:"xmark")
-                                .font(.system(size:9.5,weight:.semibold))
+                            ACCharcoalIcon(glyph:.close,size:10.5,tint:active ? .ink : .muted)
                                 .frame(width:30,height:34)
-                                .foregroundStyle(Color.ink.opacity(active ? 0.65 : 0.40))
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
@@ -2101,14 +2074,44 @@ struct TabStrip: View {
 }
 
 struct FormatBar: View {
-    private let actions: [(String,String)] = [("bold","bold"),("italic","italic"),("strike","strikethrough"),("code","chevron.left.forwardslash.chevron.right"),("h1","textformat.size"),("bullet","list.bullet"),("todo","checklist"),("quote","text.quote"),("undo","arrow.uturn.backward"),("redo","arrow.uturn.forward")]
+    private let actions: [String] = ["bold","italic","strike","code","h1","bullet","todo","quote","undo","redo"]
+
+    @ViewBuilder
+    private func actionLabel(_ action: String) -> some View {
+        switch action {
+        case "bold":
+            Text("B").font(.editorial(16,weight:.bold))
+        case "italic":
+            Text("I").font(.editorial(16,weight:.medium)).italic()
+        case "strike":
+            Text("S").font(.editorial(15.5,weight:.medium)).strikethrough(true,color:Color.ink.opacity(0.85))
+        case "code":
+            Text("<>").font(ACFont.mono(13.5,weight:.semibold))
+        case "h1":
+            Text("H1").font(.editorial(14.5,weight:.semibold))
+        case "bullet":
+            ACCharcoalIcon(glyph:.outline,size:15.5)
+        case "todo":
+            ACBrushCheckView(size:15,animated:false)
+        case "quote":
+            Text("\u{201C}").font(.editorial(21,weight:.bold)).offset(y:3)
+        case "undo":
+            ACCharcoalIcon(glyph:.restore,size:15)
+        case "redo":
+            ACCharcoalIcon(glyph:.restore,size:15).scaleEffect(x:-1,y:1)
+        default:
+            EmptyView()
+        }
+    }
+
     var body: some View {
         HStack(spacing:4) {
             ScrollView(.horizontal,showsIndicators:false) {
                 HStack(spacing:2) {
-                    ForEach(actions,id:\.0) { action,symbol in
+                    ForEach(actions,id:\.self) { action in
                         Button { EditorHost.shared.format(action) } label: {
-                            Image(systemName:symbol).font(.system(size:15,weight:.semibold)).frame(width:44,height:44)
+                            actionLabel(action)
+                                .frame(width:44,height:44)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
@@ -2120,11 +2123,11 @@ struct FormatBar: View {
             ACPerforation(axis:.vertical,color:Color.ink,opacity:0.32)
                 .frame(height:22)
             Button { EditorHost.shared.dismissKeyboard() } label: {
-                Image(systemName:"keyboard.chevron.compact.down").font(.system(size:15,weight:.medium)).frame(width:44,height:44)
+                ACCharcoalIcon(glyph:.chevronDown,size:15,tint:.muted)
+                    .frame(width:44,height:44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
-            .foregroundStyle(Color.ink.opacity(0.65))
             .accessibilityIdentifier("hideKeyboard")
         }
     }
@@ -2147,7 +2150,7 @@ struct AttachmentPreview: View {
                 ImageScreen(data:data)
                     .toolbar {
                         ToolbarItem(placement:.topBarTrailing) {
-                            Button { quickLookURL = file.url } label: { Image(systemName:"square.and.arrow.up") }
+                            Button { quickLookURL = file.url } label: { ACCharcoalIcon(glyph:.share,size:16.5) }
                         }
                     }
             } else if materialized {
@@ -2161,9 +2164,7 @@ struct AttachmentPreview: View {
                         Button {
                             retryToken += 1
                         } label: {
-                            Image(systemName:"arrow.clockwise")
-                                .font(.system(size:15,weight:.semibold))
-                                .foregroundStyle(ACPalette.onAccent)
+                            ACCharcoalIcon(glyph:.refresh,size:16.5,tint:.onAccent)
                                 .frame(width:46,height:42)
                                 .background(
                                     RoundedRectangle(cornerRadius:12,style:.continuous)
@@ -2217,9 +2218,7 @@ struct TrashList: View {
                     HStack {
                         Spacer()
                         Button { model.confirmEmptyTrash() } label: {
-                            Image(systemName:"trash.slash")
-                                .font(.system(size:14,weight:.semibold))
-                                .foregroundStyle(ACPalette.onAccent)
+                            ACCharcoalIcon(glyph:.trashSlash,size:15.5,tint:.onAccent)
                                 .frame(width:42,height:40)
                                 .background(
                                     RoundedRectangle(cornerRadius:11,style:.continuous)
@@ -2261,9 +2260,7 @@ struct TrashList: View {
                             Spacer(minLength:6)
                             ACDateStamp(text:"\(days)d",accent:false,compact:true)
                             Button { model.restoreFromTrash(entry) } label: {
-                                Image(systemName:"arrow.uturn.backward")
-                                    .font(.system(size:13,weight:.semibold))
-                                    .foregroundStyle(Color.ink.opacity(0.82))
+                                ACCharcoalIcon(glyph:.restore,size:14.5)
                                     .frame(width:36,height:36)
                                     .background(
                                         RoundedRectangle(cornerRadius:9,style:.continuous)
@@ -2397,19 +2394,22 @@ struct IOSQuickClipSheet: View {
                                 Button {
                                     pasteFromClipboard()
                                 } label: {
-                                    Image(systemName: clipboardHasURL ? "link" : "doc.on.clipboard")
-                                        .font(.system(size: 15.5, weight: .semibold))
-                                        .foregroundStyle(clipboardHasURL ? Color.acPink : Color.ink.opacity(0.80))
-                                        .frame(width: 44, height: 44)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                .fill(ACPalette.surfaceCard)
-                                        )
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                .strokeBorder(clipboardHasURL ? Color.acPink.opacity(0.38) : Color.ink.opacity(0.09), lineWidth: 0.85)
-                                        )
-                                        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    ACCharcoalIcon(
+                                        glyph: clipboardHasURL ? .link : .clipboard,
+                                        size: 16.5,
+                                        active: clipboardHasURL,
+                                        tint: clipboardHasURL ? .rose : .ink
+                                    )
+                                    .frame(width: 44, height: 44)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .fill(ACPalette.surfaceCard)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .strokeBorder(clipboardHasURL ? Color.acPink.opacity(0.38) : Color.ink.opacity(0.09), lineWidth: 0.85)
+                                    )
+                                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 }
                                 .buttonStyle(ACStampPressStyle(depth: 1.5, haptic: .light))
                                 .disabled(!clipboardHasContent)
@@ -2421,8 +2421,7 @@ struct IOSQuickClipSheet: View {
                                     submit()
                                 } label: {
                                     HStack(spacing: 8) {
-                                        Image(systemName: "tray.and.arrow.down")
-                                            .font(.system(size: 14, weight: .semibold))
+                                        ACCharcoalIcon(glyph: .inboxTray, size: 15, tint: .onAccent)
                                         Text(model.localized("剪藏"))
                                             .font(ACFont.tech(12.5, weight: .semibold))
                                             .tracking(0.6)
@@ -2581,17 +2580,13 @@ struct MoveSheet: View {
                                     dismiss()
                                 } label: {
                                     HStack(spacing:10) {
-                                        Image(systemName:"folder")
-                                            .font(.system(size:13.5,weight:.medium))
-                                            .foregroundStyle(folder.isEmpty ? Color.acPink : ACPalette.mineralIndigo)
+                                        ACCharcoalIcon(glyph:.folder,size:15.5,active:folder.isEmpty,tint:.rose)
                                         Text(folder.isEmpty ? model.localized("顶层") : folder)
                                             .font(.editorial(14.5,weight:.medium))
                                             .foregroundStyle(Color.ink)
                                             .lineLimit(1)
                                         Spacer()
-                                        Image(systemName:"chevron.right")
-                                            .font(.system(size:11,weight:.semibold))
-                                            .foregroundStyle(Color.ink.opacity(0.35))
+                                        ACCharcoalIcon(glyph:.chevronRight,size:11.5,tint:.muted)
                                     }
                                     .padding(.horizontal,14)
                                     .padding(.vertical,12)
@@ -2713,7 +2708,7 @@ struct SplitPanes: View {
                     .lineLimit(1)
                 Spacer()
                 Button { model.swapSplitSides() } label: {
-                    ACHandIcon(kind:.swap,size:15)
+                    ACCharcoalIcon(glyph:.swap,size:15)
                         .frame(width:40,height:40)
                         .contentShape(Rectangle())
                 }
@@ -2721,9 +2716,7 @@ struct SplitPanes: View {
                 .accessibilityLabel(model.localized("左右互换"))
                 .accessibilityIdentifier("swapSplit")
                 Button { model.closeSplit() } label: {
-                    Image(systemName:"xmark")
-                        .font(.system(size:10.5,weight:.semibold))
-                        .foregroundStyle(Color.ink.opacity(0.68))
+                    ACCharcoalIcon(glyph:.close,size:11.5)
                         .frame(width:26,height:26)
                         .background(Circle().fill(Color.ink.opacity(0.06)))
                         .frame(width:40,height:40)

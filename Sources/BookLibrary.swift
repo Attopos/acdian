@@ -1753,19 +1753,22 @@ struct BookLibraryPage: View {
             Button {
                 model.pickBooksForLibrary()
             } label: {
-                Text("+ " + model.localized("放一本书"))
-                    .font(ACFont.tech(12,weight:.semibold))
-                    .foregroundStyle(emptyImportHovered ? Color.acPink : Color.ink.opacity(0.82))
-                    .padding(.horizontal,16)
-                    .padding(.vertical,8)
-                    .background(capsule.fill(ACPalette.surfaceCard))
-                    .overlay(
-                        capsule.strokeBorder(
-                            emptyImportHovered ? Color.acPink.opacity(0.38) : Color.ink.opacity(0.11),
-                            lineWidth:0.85
-                        )
+                HStack(spacing:6) {
+                    ACCharcoalIcon(glyph:.plus,size:13,hovered:emptyImportHovered,tint:emptyImportHovered ? .rose : .ink)
+                    Text(model.localized("放一本书"))
+                        .font(ACFont.tech(12,weight:.semibold))
+                }
+                .foregroundStyle(emptyImportHovered ? Color.acPink : Color.ink.opacity(0.82))
+                .padding(.horizontal,16)
+                .padding(.vertical,8)
+                .background(capsule.fill(ACPalette.surfaceCard))
+                .overlay(
+                    capsule.strokeBorder(
+                        emptyImportHovered ? Color.acPink.opacity(0.38) : Color.ink.opacity(0.11),
+                        lineWidth:0.85
                     )
-                    .contentShape(capsule)
+                )
+                .contentShape(capsule)
             }
             .buttonStyle(ACStampPressStyle(depth:1.2))
             .onHover { emptyImportHovered = $0 }
@@ -1814,9 +1817,7 @@ private struct EditorialImportBookButton: View {
     var body: some View {
         let btnShape = RoundedRectangle(cornerRadius:9,style:.continuous)
         Button(action:action) {
-            Image(systemName:"plus")
-                .font(.system(size:13.5,weight:.semibold))
-                .foregroundStyle(hovered ? Color.acPink : Color.ink.opacity(0.72))
+            ACCharcoalIcon(glyph:.plus,size:15,hovered:hovered,tint:hovered ? .rose : .ink)
                 .frame(width:34,height:34)
                 .background(btnShape.fill(ACPalette.surfaceCard))
                 .overlay(

@@ -19,10 +19,6 @@ struct IOSLauncherView: View {
 
     var body: some View {
         let isCompact = sizeClass == .compact
-        let columns = [
-            GridItem(.flexible(),spacing:14),
-            GridItem(.flexible(),spacing:14)
-        ]
         let present = model.presentModules
         let hidden = present.filter(\.hidden)
         let shown = present.filter { !$0.hidden || showHidden }
@@ -37,9 +33,7 @@ struct IOSLauncherView: View {
                             let p = min(1,max(0,(y - 6) / 48))
                             let ready = p > 0.9
                             VStack(spacing:6) {
-                                Image(systemName:"magnifyingglass")
-                                    .font(.system(size:16,weight:.semibold))
-                                    .foregroundStyle(ready ? Color.acPink : Color.ink.opacity(0.58))
+                                ACCharcoalIcon(glyph:.search,size:17,active:ready,tint:ready ? .rose : .muted)
                                     .scaleEffect(0.84 + p * 0.22)
                                 ACBrushUnderlineView(height:5,animatedDraw:false,seed:0x5A3F19C2)
                                     .frame(width:88)
@@ -69,25 +63,11 @@ struct IOSLauncherView: View {
                                 .transition(.opacity.combined(with:.move(edge:.top)))
                         }
 
-                        VStack(alignment:.leading,spacing:isCompact ? 18 : 24) {
+                        VStack(alignment:.leading,spacing:isCompact ? 20 : 26) {
                             if hasQuery {
                                 launcherSearchResults
-                            } else if isCompact {
-                                compactLauncherBody(shown:shown,hidden:hidden)
                             } else {
-                                launcherMasthead(isCompact:false)
-
-                                LazyVGrid(columns:columns,alignment:.leading,spacing:12) {
-                                    ForEach(Array(shown.enumerated()),id:\.element.id) { idx, module in
-                                        projectModuleCard(module:module,slotIndex:idx,isCompact:false)
-                                    }
-
-                                    addModuleTile(isCompact:false)
-                                }
-
-                                if !hidden.isEmpty {
-                                    hiddenModulesToggle(hiddenCount:hidden.count)
-                                }
+                                frontispieceBody(shown:shown,hidden:hidden,isCompact:isCompact)
                             }
                         }
                     }
@@ -128,136 +108,173 @@ struct IOSLauncherView: View {
         }
     }
 
+    private func frontispieceDateString(locale: Locale) -> String {
+        let now = Date()
+        let lang = locale.identifier.lowercased()
+        let weekdayFmt = DateFormatter()
+        weekdayFmt.locale = locale
+        weekdayFmt.dateFormat = "EEEE"
+        let weekday = weekdayFmt.string(from:now)
+        let dateFmt = DateFormatter()
+        if lang.hasPrefix("zh") {
+            dateFmt.locale = Locale(identifier:"en_US_POSIX")
+            dateFmt.dateFormat = "yyyy.MM.dd"
+            return "\(dateFmt.string(from:now)) · \(weekday)"
+        } else if lang.hasPrefix("es") {
+            dateFmt.locale = locale
+            dateFmt.dateFormat = "d MMM yyyy"
+            return "\(dateFmt.string(from:now)) · \(weekday)".replacingOccurrences(of:".",with:"").uppercased()
+        } else {
+            dateFmt.locale = Locale(identifier:"en_US_POSIX")
+            dateFmt.dateFormat = "MMM d, yyyy"
+            return "\(dateFmt.string(from:now)) · \(weekday)".uppercased()
+        }
+    }
+
     private func launcherMasthead(isCompact: Bool) -> some View {
-        HStack(alignment:.center,spacing:11) {
+        VStack(alignment:.leading,spacing:isCompact ? 8 : 10) {
+            HStack(spacing:7) {
+                Rectangle()
+                    .fill(Color.acPink)
+                    .frame(width:4.5,height:4.5)
+                Text(frontispieceDateString(locale:model.language.locale))
+                    .font(ACFont.mono(10.5,weight:.medium))
+                    .tracking(1.2)
+                    .foregroundStyle(Color.ink.opacity(0.46))
+            }
+
             Text("ACdian")
-                .font(.editorial(isCompact ? 32 : 36,weight:.regular))
-                .tracking(-0.6)
+                .font(.editorial(isCompact ? 34 : 38,weight:.regular))
+                .tracking(-0.7)
                 .foregroundStyle(Color.ink)
-            Spacer(minLength:8)
+
+            Rectangle()
+                .fill(Color.ink.opacity(0.10))
+                .frame(height:0.8)
+                .padding(.top,4)
         }
-    }
-
-    private func addModuleTile(isCompact: Bool) -> some View {
-        let height: CGFloat = isCompact ? 56 : 74
-        let cardShape = RoundedRectangle(cornerRadius:12,style:.continuous)
-        return Button { sheet = .module(nil) } label: {
-            HStack(spacing:8) {
-                Image(systemName:"plus")
-                    .font(.system(size:14,weight:.semibold))
-                Text(model.localized("新建模块"))
-                    .font(.system(size:14,weight:.medium))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(Color.ink.opacity(0.56))
-            .frame(maxWidth:.infinity,minHeight:height,maxHeight:height)
-            .background(cardShape.fill(Color.ink.opacity(0.02)))
-            .overlay(
-                cardShape.strokeBorder(Color.ink.opacity(0.15),style:StrokeStyle(lineWidth:0.9,dash:[5,5]))
-            )
-            .contentShape(cardShape)
-        }
-        .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
-        .accessibilityLabel(model.localized("新建模块"))
-        .accessibilityIdentifier("newModule")
-    }
-
-    private func hiddenModulesToggle(hiddenCount: Int) -> some View {
-        Button {
-            withAnimation(.easeInOut(duration:0.16)) { showHidden.toggle() }
-        } label: {
-            HStack(spacing:6) {
-                Image(systemName:showHidden ? "eye.slash" : "eye")
-                    .font(.system(size:12,weight:.medium))
-                Text(showHidden ? model.localized("收起已隐藏的模块") : model.localized("显示已隐藏的模块 (%@)",model.language.number(hiddenCount)))
-                    .font(.system(size:12.5,weight:.regular))
-            }
-            .foregroundStyle(Color.ink.opacity(0.50))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func moduleKindString(_ module: PageModule) -> String {
-        module.kind == .books ? "books" : (module.kind == .attachments ? "attachments" : "pages")
-    }
-
-    private func projectModuleCard(module: PageModule, slotIndex: Int, isCompact: Bool) -> some View {
-        let isActive = !model.showingTrash && model.activeModuleID == module.id
-        let spec = ACCutoutMotif.forModule(folder:module.folder,icon:module.icon,kindString:moduleKindString(module),index:slotIndex)
-        let artSize: CGFloat = isCompact ? 42 : 44
-        let cardHeight: CGFloat = isCompact ? 68 : 74
-        let cardShape = RoundedRectangle(cornerRadius:12,style:.continuous)
-        let artShape = RoundedRectangle(cornerRadius:10,style:.continuous)
-        return Button {
-            model.enterModule(module.id)
-        } label: {
-            HStack(spacing:isCompact ? 12 : 13) {
-                ACCutoutArtView(motif:spec.motif,polarity:spec.polarity,cornerRadius:10,zoom:1.34)
-                    .frame(width:artSize,height:artSize)
-                    .overlay(artShape.strokeBorder(Color.ink.opacity(0.08),lineWidth:0.75))
-
-                VStack(alignment:.leading,spacing:3) {
-                    Text(module.name)
-                        .font(.editorial(isCompact ? 15.5 : 16,weight:.semibold))
-                        .foregroundStyle(Color.ink)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    if let preview = model.moduleLatestPreview(for:module), !preview.isEmpty {
-                        Text(preview)
-                            .font(.system(size:12.5))
-                            .foregroundStyle(Color.ink.opacity(0.48))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                }
-
-                Spacer(minLength:4)
-
-                if isActive {
-                    Circle()
-                        .fill(Color.acPink)
-                        .frame(width:6,height:6)
-                } else if isCompact {
-                    Image(systemName:"chevron.right")
-                        .font(.system(size:11,weight:.semibold))
-                        .foregroundStyle(Color.ink.opacity(0.28))
-                }
-            }
-            .padding(.horizontal,isCompact ? 13 : 14)
-            .frame(maxWidth:.infinity,minHeight:cardHeight,maxHeight:cardHeight,alignment:.leading)
-            .background(cardShape.fill(ACPalette.surfaceCard))
-            .overlay(
-                cardShape.strokeBorder(isActive ? Color.acPink.opacity(0.42) : Color.ink.opacity(0.085),lineWidth:0.85)
-            )
-            .shadow(color:.black.opacity(0.025),radius:7,y:2)
-            .contentShape(cardShape)
-        }
-        .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
-        .opacity(module.hidden ? 0.45 : 1)
-        .contextMenu { moduleContextMenu(module) }
-        .accessibilityIdentifier("module-" + module.folder)
     }
 
     @ViewBuilder
-    private func compactLauncherBody(shown: [PageModule], hidden: [PageModule]) -> some View {
-        VStack(alignment:.leading,spacing:16) {
-            launcherMasthead(isCompact:true)
+    private func frontispieceBody(shown: [PageModule], hidden: [PageModule], isCompact: Bool) -> some View {
+        let featuredModules = Array(shown.filter { $0.kind == .pages && !$0.readOnly }.prefix(min(2,shown.count >= 3 ? 2 : 0)))
+        let featuredIDs = Set(featuredModules.map(\.id))
+        let directoryModules = shown.filter { !featuredIDs.contains($0.id) }
+        let featuredColumns = [
+            GridItem(.flexible(),spacing:14,alignment:.top),
+            GridItem(.flexible(),spacing:14,alignment:.top)
+        ]
+        let directoryColumns = [
+            GridItem(.flexible(),spacing:26),
+            GridItem(.flexible(),spacing:26)
+        ]
 
-            VStack(spacing:10) {
-                ForEach(Array(shown.enumerated()),id:\.element.id) { idx, module in
-                    projectModuleCard(module:module,slotIndex:idx,isCompact:true)
+        VStack(alignment:.leading,spacing:isCompact ? 20 : 26) {
+            launcherMasthead(isCompact:isCompact)
+
+            if !featuredModules.isEmpty {
+                if isCompact {
+                    VStack(spacing:12) {
+                        ForEach(Array(featuredModules.enumerated()),id:\.element.id) { idx, module in
+                            IOSFeaturedDeskCard(
+                                model:model,
+                                module:module,
+                                slotIndex:idx,
+                                isCompact:true
+                            ) {
+                                moduleContextMenu(module)
+                            }
+                        }
+                    }
+                } else {
+                    LazyVGrid(columns:featuredColumns,alignment:.leading,spacing:14) {
+                        ForEach(Array(featuredModules.enumerated()),id:\.element.id) { idx, module in
+                            IOSFeaturedDeskCard(
+                                model:model,
+                                module:module,
+                                slotIndex:idx,
+                                isCompact:false
+                            ) {
+                                moduleContextMenu(module)
+                            }
+                        }
+                    }
                 }
-
-                addModuleTile(isCompact:true)
             }
 
-            if !hidden.isEmpty {
-                hiddenModulesToggle(hiddenCount:hidden.count)
-                    .padding(.leading,2)
+            if !directoryModules.isEmpty {
+                if isCompact {
+                    VStack(spacing:0) {
+                        ForEach(Array(directoryModules.enumerated()),id:\.element.id) { idx, module in
+                            IOSFramelessDirectoryRow(
+                                model:model,
+                                module:module,
+                                isCompact:true,
+                                showTopRule:idx == 0 && !featuredModules.isEmpty
+                            ) {
+                                moduleContextMenu(module)
+                            }
+                        }
+                    }
+                } else {
+                    LazyVGrid(columns:directoryColumns,alignment:.leading,spacing:0) {
+                        ForEach(Array(directoryModules.enumerated()),id:\.element.id) { idx, module in
+                            IOSFramelessDirectoryRow(
+                                model:model,
+                                module:module,
+                                isCompact:false,
+                                showTopRule:idx < 2 && !featuredModules.isEmpty
+                            ) {
+                                moduleContextMenu(module)
+                            }
+                        }
+                    }
+                }
             }
+
+            frontispieceFooter(hiddenCount:hidden.count)
         }
-        .padding(.bottom,72)
+        .padding(.bottom,isCompact ? 72 : 0)
+    }
+
+    private func frontispieceFooter(hiddenCount: Int) -> some View {
+        HStack(alignment:.center,spacing:20) {
+            Button { sheet = .module(nil) } label: {
+                HStack(spacing:6) {
+                    ACCharcoalIcon(glyph:.plus,size:14)
+                    Text(model.localized("新建模块"))
+                        .font(.editorial(14,weight:.regular))
+                        .foregroundStyle(Color.ink.opacity(0.60))
+                        .lineLimit(1)
+                }
+                .padding(.vertical,6)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(ACStampPressStyle(depth:1.0,haptic:.light))
+            .accessibilityLabel(model.localized("新建模块"))
+            .accessibilityIdentifier("newModule")
+
+            if hiddenCount > 0 {
+                Button {
+                    withAnimation(.easeInOut(duration:0.16)) { showHidden.toggle() }
+                } label: {
+                    HStack(spacing:5) {
+                        ACCharcoalIcon(glyph:showHidden ? .eyeOff : .eye,size:14,tint:.muted)
+                        Text(model.language.number(hiddenCount))
+                            .font(ACFont.tech(11.5,weight:.medium))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.ink.opacity(0.48))
+                    }
+                    .padding(.vertical,6)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(showHidden ? model.localized("收起已隐藏的模块") : model.localized("显示已隐藏的模块 (%@)",model.language.number(hiddenCount)))
+            }
+
+            Spacer(minLength:0)
+        }
+        .padding(.top,2)
     }
 
     @ViewBuilder
@@ -279,9 +296,7 @@ struct IOSLauncherView: View {
     private var launcherSearchBar: some View {
         HStack(spacing:10) {
             HStack(spacing:8) {
-                Image(systemName:"magnifyingglass")
-                    .font(.system(size:13.5,weight:.medium))
-                    .foregroundStyle(searchFocused ? ACPalette.mineralIndigo : Color.ink.opacity(0.50))
+                ACCharcoalIcon(glyph:.search,size:15,active:searchFocused,tint:searchFocused ? .rose : .muted)
                 TextField(model.localized("搜索"),text:$model.query)
                     .font(.editorial(15,weight:.regular))
                     .foregroundStyle(Color.ink)
@@ -291,9 +306,10 @@ struct IOSLauncherView: View {
                     .textInputAutocapitalization(.never)
                 if !model.query.isEmpty {
                     Button { model.query = "" } label: {
-                        Image(systemName:"xmark.circle.fill")
-                            .font(.system(size:14))
-                            .foregroundStyle(Color.ink.opacity(0.42))
+                        ACCharcoalIcon(glyph:.close,size:11.5,tint:.muted)
+                            .frame(width:24,height:24)
+                            .background(Circle().fill(Color.ink.opacity(0.06)))
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                 }
@@ -311,9 +327,7 @@ struct IOSLauncherView: View {
 
             if isSearching {
                 Button { closeSearch() } label: {
-                    Image(systemName:"xmark")
-                        .font(.system(size:12.5,weight:.semibold))
-                        .foregroundStyle(Color.ink.opacity(0.72))
+                    ACCharcoalIcon(glyph:.close,size:13.5)
                         .frame(width:44,height:44)
                         .background(
                             RoundedRectangle(cornerRadius:12,style:.continuous)
@@ -468,6 +482,189 @@ struct IOSLauncherView: View {
             localSearching = false
         }
         pullTriggered = false
+    }
+}
+
+private struct IOSFeaturedDeskCard<MenuContent: View>: View {
+    @ObservedObject var model: AppModel
+    let module: PageModule
+    let slotIndex: Int
+    let isCompact: Bool
+    @ViewBuilder let contextMenuContent: () -> MenuContent
+
+    private func moduleKindString(_ module: PageModule) -> String {
+        module.kind == .books ? "books" : (module.kind == .attachments ? "attachments" : "pages")
+    }
+
+    var body: some View {
+        let isActive = !model.showingTrash && model.activeModuleID == module.id
+        let spec = ACCutoutMotif.forModule(
+            folder:module.folder,
+            icon:module.icon,
+            kindString:moduleKindString(module),
+            index:slotIndex
+        )
+        let deskEntries = model.moduleDeskEntries(for:module,limit:isCompact ? 2 : 3)
+        let cardShape = RoundedRectangle(cornerRadius:12,style:.continuous)
+        let artShape = RoundedRectangle(cornerRadius:10,style:.continuous)
+
+        VStack(alignment:.leading,spacing:11) {
+            Button {
+                model.enterModule(module.id)
+            } label: {
+                HStack(alignment:.center,spacing:12) {
+                    ACCutoutArtView(motif:spec.motif,polarity:spec.polarity,cornerRadius:10,zoom:1.34)
+                        .frame(width:40,height:40)
+                        .overlay(artShape.strokeBorder(Color.ink.opacity(0.08),lineWidth:0.75))
+
+                    Text(module.name)
+                        .font(.editorial(isCompact ? 17 : 18,weight:.medium))
+                        .foregroundStyle(Color.ink)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+
+                    Spacer(minLength:6)
+
+                    ACCharcoalIcon(glyph:.arrowUpRight,size:13.5,tint:.muted)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(ACStampPressStyle(depth:1.2,haptic:.light))
+            .accessibilityIdentifier("module-" + module.folder)
+
+            Rectangle()
+                .fill(Color.ink.opacity(0.075))
+                .frame(height:0.65)
+
+            VStack(alignment:.leading,spacing:2) {
+                if deskEntries.isEmpty {
+                    Button {
+                        model.enterModule(module.id)
+                    } label: {
+                        HStack(spacing:6) {
+                            Text(model.localized("打开"))
+                                .font(.editorial(13.5,weight:.regular))
+                                .foregroundStyle(Color.ink.opacity(0.40))
+                            Spacer(minLength:0)
+                        }
+                        .frame(minHeight:32)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    ForEach(deskEntries) { item in
+                        Button {
+                            model.openModuleDeskEntry(item)
+                        } label: {
+                            HStack(alignment:.firstTextBaseline,spacing:8) {
+                                Text(item.title)
+                                    .font(.editorial(14,weight:.regular))
+                                    .foregroundStyle(Color.ink.opacity(0.88))
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+
+                                Spacer(minLength:6)
+
+                                if let meta = item.meta, !meta.isEmpty {
+                                    Text(meta)
+                                        .font(ACFont.tech(11))
+                                        .foregroundStyle(Color.ink.opacity(0.42))
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal:true,vertical:false)
+                                }
+                            }
+                            .frame(minHeight:32)
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(ACStampPressStyle(depth:1.0,haptic:.light))
+                    }
+                }
+            }
+            .frame(minHeight:isCompact ? 32 : 96,alignment:.topLeading)
+        }
+        .padding(isCompact ? 15 : 17)
+        .frame(maxWidth:.infinity,alignment:.topLeading)
+        .background(cardShape.fill(ACPalette.surfaceCard))
+        .overlay(
+            cardShape.strokeBorder(
+                isActive ? Color.acPink.opacity(0.42) : Color.ink.opacity(0.085),
+                lineWidth:0.85
+            )
+        )
+        .shadow(color:.black.opacity(0.02),radius:6,y:2)
+        .opacity(module.hidden ? 0.45 : 1)
+        .contextMenu { contextMenuContent() }
+    }
+}
+
+private struct IOSFramelessDirectoryRow<MenuContent: View>: View {
+    @ObservedObject var model: AppModel
+    let module: PageModule
+    let isCompact: Bool
+    var showTopRule: Bool = false
+    @ViewBuilder let contextMenuContent: () -> MenuContent
+
+    private func moduleKindString(_ module: PageModule) -> String {
+        module.kind == .books ? "books" : (module.kind == .attachments ? "attachments" : "pages")
+    }
+
+    var body: some View {
+        let isActive = !model.showingTrash && model.activeModuleID == module.id
+        let glyph = ACCharcoalGlyph.forModule(
+            folder:module.folder,
+            icon:module.icon,
+            kindString:moduleKindString(module)
+        )
+        let preview = model.moduleLatestPreview(for:module)
+
+        Button {
+            model.enterModule(module.id)
+        } label: {
+            HStack(alignment:.center,spacing:11) {
+                ACCharcoalIcon(glyph:glyph,size:16.5,active:isActive)
+                    .frame(width:20,alignment:.center)
+
+                Text(module.name)
+                    .font(.editorial(15.5,weight:.medium))
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
+                    .layoutPriority(1)
+
+                Spacer(minLength:8)
+
+                if let preview, !preview.isEmpty {
+                    Text(preview)
+                        .font(.system(size:12))
+                        .foregroundStyle(Color.ink.opacity(0.42))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+
+                if isCompact {
+                    ACCharcoalIcon(glyph:.chevronRight,size:11.5,tint:.muted)
+                }
+            }
+            .frame(minHeight:48)
+            .frame(maxWidth:.infinity,alignment:.leading)
+            .overlay(alignment:.top) {
+                if showTopRule {
+                    Rectangle()
+                        .fill(Color.ink.opacity(0.08))
+                        .frame(height:0.65)
+                }
+            }
+            .overlay(alignment:.bottom) {
+                Rectangle()
+                    .fill(Color.ink.opacity(0.08))
+                    .frame(height:0.65)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ACStampPressStyle(depth:1.0,haptic:.light))
+        .opacity(module.hidden ? 0.45 : 1)
+        .contextMenu { contextMenuContent() }
+        .accessibilityIdentifier("module-" + module.folder)
     }
 }
 
@@ -641,8 +838,7 @@ struct IOSModuleHomeView: View {
                 Button {
                     if showFindBar { closeFindBar() } else { openFindBar() }
                 } label: {
-                    Image(systemName:"magnifyingglass")
-                        .foregroundStyle(showFindBar ? Color.acPink : Color.primary)
+                    ACCharcoalIcon(glyph:.search,size:16.5,active:showFindBar,tint:showFindBar ? .rose : .ink)
                 }
                 .accessibilityLabel(model.localized("在页面中查找"))
             }
@@ -961,9 +1157,7 @@ struct IOSBacklinksDrawer: View {
                             if !result.linked.isEmpty {
                                 VStack(alignment:.leading,spacing:10) {
                                     HStack(spacing:6) {
-                                        Image(systemName:"link")
-                                            .font(.system(size:10.5,weight:.semibold))
-                                            .foregroundStyle(ACPalette.mineralIndigo)
+                                        ACCharcoalIcon(glyph:.link,size:13,tint:.rose)
                                         Text(linkedTitle)
                                             .font(ACFont.tech(11,weight:.semibold))
                                             .tracking(0.4)
@@ -988,12 +1182,8 @@ struct IOSBacklinksDrawer: View {
                                         withAnimation(.easeOut(duration:0.15)) { showUnlinked.toggle() }
                                     } label: {
                                         HStack(spacing:6) {
-                                            Image(systemName:showUnlinked ? "chevron.down" : "chevron.right")
-                                                .font(.system(size:9.5,weight:.semibold))
-                                                .foregroundStyle(Color.ink.opacity(0.48))
-                                            Image(systemName:"link.badge.plus")
-                                                .font(.system(size:10.5,weight:.semibold))
-                                                .foregroundStyle(ACPalette.mineralIndigo)
+                                            ACCharcoalIcon(glyph:showUnlinked ? .chevronDown : .chevronRight,size:11.5,tint:.muted)
+                                            ACCharcoalIcon(glyph:.link,size:13,tint:.rose)
                                             Text(unlinkedTitle)
                                                 .font(ACFont.tech(11,weight:.semibold))
                                                 .tracking(0.4)
@@ -1064,9 +1254,7 @@ private struct IOSBacklinkCard: View {
                             if justLinked {
                                 ACBrushCheckView(size:14,animated:true)
                             } else {
-                                Image(systemName:"link")
-                                    .font(.system(size:12,weight:.semibold))
-                                    .foregroundStyle(ACPalette.onAccent)
+                                ACCharcoalIcon(glyph:.link,size:13.5,tint:.onAccent)
                             }
                         }
                         .frame(width:30,height:28)

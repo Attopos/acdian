@@ -6,6 +6,13 @@ struct RefDocItem: Identifiable {
     let icon: String
     let file: VaultEntry
     var id: String { file.relativePath }
+    var glyph: ACCharcoalGlyph {
+        switch key {
+        case "JD": return .loupe
+        case "HR Call": return .speechBridge
+        default: return .pageDoc
+        }
+    }
 
     static func discover(for file: VaultEntry, in files: [VaultEntry]) -> [RefDocItem] {
         let specs: [(key: String, filename: String, title: String, icon: String)] = [
@@ -172,15 +179,25 @@ struct JDReferenceDrawer: View {
                         Button {
                             isEditing.toggle()
                         } label: {
-                            Image(systemName:isEditing ? "checkmark" : "pencil")
-                                .font(.system(size:10.5,weight:.semibold))
-                                .foregroundStyle(isEditing ? ACPalette.onAccent : (editHovered ? Color.ink : Color.ink.opacity(0.66)))
-                                .frame(width:26,height:26)
-                                .background(
+                            Group {
+                                if isEditing {
+                                    ACBrushCheckView(size:14,animated:true)
+                                } else {
+                                    ACCharcoalIcon(glyph:.pencil,size:13.5,hovered:editHovered)
+                                }
+                            }
+                            .frame(width:26,height:26)
+                            .background(
+                                RoundedRectangle(cornerRadius:7,style:.continuous)
+                                    .fill(isEditing ? Color.acPink.opacity(0.14) : (editHovered ? Color.ink.opacity(0.10) : Color.ink.opacity(0.055)))
+                            )
+                            .overlay {
+                                if isEditing {
                                     RoundedRectangle(cornerRadius:7,style:.continuous)
-                                        .fill(isEditing ? Color.acPink : (editHovered ? Color.ink.opacity(0.10) : Color.ink.opacity(0.055)))
-                                )
-                                .contentShape(RoundedRectangle(cornerRadius:7,style:.continuous))
+                                        .strokeBorder(Color.acPink.opacity(0.35),lineWidth:0.8)
+                                }
+                            }
+                            .contentShape(RoundedRectangle(cornerRadius:7,style:.continuous))
                         }
                         .buttonStyle(ACStampPressStyle(depth:1.2))
                         .onHover { editHovered = $0 }
@@ -188,9 +205,7 @@ struct JDReferenceDrawer: View {
                     }
                     if let item = activeItem {
                         Button { openInEditor(item.file) } label: {
-                            Image(systemName:"arrow.up.right")
-                                .font(.system(size:10,weight:.semibold))
-                                .foregroundStyle(openHovered ? Color.ink : Color.ink.opacity(0.66))
+                            ACCharcoalIcon(glyph:.arrowUpRight,size:13,hovered:openHovered)
                                 .frame(width:26,height:26)
                                 .background(
                                     RoundedRectangle(cornerRadius:7,style:.continuous)
@@ -203,9 +218,7 @@ struct JDReferenceDrawer: View {
                         .help(model.localized("在编辑器中打开"))
                     }
                     Button(action:close) {
-                        Image(systemName:"xmark")
-                            .font(.system(size:10,weight:.semibold))
-                            .foregroundStyle(closeHovered ? Color.ink : Color.ink.opacity(0.62))
+                        ACCharcoalIcon(glyph:.close,size:11.5,hovered:closeHovered)
                             .frame(width:26,height:26)
                             .background(
                                 Circle()
@@ -346,16 +359,26 @@ struct JDReferenceDrawer: View {
                         Button {
                             isEditing.toggle()
                         } label: {
-                            Image(systemName:isEditing ? "checkmark" : "pencil")
-                                .font(.system(size:11.5,weight:.semibold))
-                                .foregroundStyle(isEditing ? ACPalette.onAccent : Color.ink.opacity(0.72))
-                                .frame(width:28,height:28)
-                                .background(
+                            Group {
+                                if isEditing {
+                                    ACBrushCheckView(size:14,animated:true)
+                                } else {
+                                    ACCharcoalIcon(glyph:.pencil,size:14)
+                                }
+                            }
+                            .frame(width:28,height:28)
+                            .background(
+                                RoundedRectangle(cornerRadius:8,style:.continuous)
+                                    .fill(isEditing ? Color.acPink.opacity(0.14) : Color.ink.opacity(0.06))
+                            )
+                            .overlay {
+                                if isEditing {
                                     RoundedRectangle(cornerRadius:8,style:.continuous)
-                                        .fill(isEditing ? Color.acPink : Color.ink.opacity(0.06))
-                                )
-                                .frame(width:44,height:44)
-                                .contentShape(Rectangle())
+                                        .strokeBorder(Color.acPink.opacity(0.35),lineWidth:0.8)
+                                }
+                            }
+                            .frame(width:44,height:44)
+                            .contentShape(Rectangle())
                         }
                         .padding(-8)
                         .buttonStyle(ACStampPressStyle(depth:1.2))
@@ -363,9 +386,7 @@ struct JDReferenceDrawer: View {
                     }
                     if let item = activeItem {
                         Button { openInEditor(item.file) } label: {
-                            Image(systemName:"arrow.up.right")
-                                .font(.system(size:11,weight:.semibold))
-                                .foregroundStyle(Color.ink.opacity(0.72))
+                            ACCharcoalIcon(glyph:.arrowUpRight,size:13.5)
                                 .frame(width:28,height:28)
                                 .background(
                                     RoundedRectangle(cornerRadius:8,style:.continuous)
@@ -379,9 +400,7 @@ struct JDReferenceDrawer: View {
                         .help(model.localized("在编辑器中打开"))
                     }
                     Button(action:close) {
-                        Image(systemName:"xmark")
-                            .font(.system(size:11,weight:.semibold))
-                            .foregroundStyle(Color.ink.opacity(0.68))
+                        ACCharcoalIcon(glyph:.close,size:12)
                             .frame(width:28,height:28)
                             .background(
                                 Circle()
@@ -415,7 +434,7 @@ struct JDReferenceDrawer: View {
                                 if active {
                                     Circle().fill(Color.acPink).frame(width:5,height:5)
                                 } else {
-                                    Image(systemName:item.icon).font(.system(size:10,weight:.semibold))
+                                    ACCharcoalIcon(glyph:item.glyph,size:12,tint:.muted)
                                 }
                                 Text(item.key)
                                     .font(ACFont.tech(10.5,weight:active ? .semibold : .medium))
@@ -551,8 +570,7 @@ private struct MacRefTabButton: View {
                 if active {
                     Circle().fill(Color.acPink).frame(width:5,height:5)
                 } else {
-                    Image(systemName:item.icon)
-                        .font(.system(size:10,weight:.medium))
+                    ACCharcoalIcon(glyph:item.glyph,size:12,hovered:hovered,tint:.muted)
                 }
                 Text(item.key)
                     .font(ACFont.tech(10.5,weight:active ? .semibold : .medium))

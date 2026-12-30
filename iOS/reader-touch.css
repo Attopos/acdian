@@ -1,7 +1,7 @@
-:root { --poster-font:-apple-system,BlinkMacSystemFont,"Helvetica Neue","PingFang SC",sans-serif; --editorial-font:ui-serif,"New York","Songti SC","STSong",Georgia,serif; font-synthesis-weight:none; }
+:root { --poster-font:-apple-system,BlinkMacSystemFont,"Helvetica Neue","PingFang SC",sans-serif; --editorial-font:"Newsreader","Iowan Old Style",ui-serif,"New York","Songti SC","STSong",Georgia,serif; font-synthesis-weight:none; }
 html,body { width:100%; max-width:100%; overflow-x:hidden!important; -webkit-text-size-adjust:100%; touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
 .cm-heading:not(.cm-heading-1), .cm-heading-2, .cm-heading-3, .cm-comment-h, .callout-title, h2, h3, h4, h5, h6 { font-weight:600!important; }
-.cm-page-title, .cm-heading-1, h1 { font-family:var(--poster-font); font-weight:800!important; }
+.cm-page-title, .cm-heading-1, h1 { font-family:var(--editorial-font); font-weight:600!important; letter-spacing:-0.018em; }
 .cm-editor, .cm-editor .cm-scroller { width:100%!important; max-width:100%!important; overflow-x:hidden!important; }
 .cm-editor .cm-content { width:100%!important; max-width:100%!important; box-sizing:border-box!important; overflow-wrap:break-word; word-wrap:break-word; }
 .cm-editor .cm-line:not(.cm-code-line,.cm-table-row) { max-width:100%!important; overflow-wrap:break-word; word-wrap:break-word; }
@@ -15,20 +15,17 @@ html,body { width:100%; max-width:100%; overflow-x:hidden!important; -webkit-tex
 }
 
 @media (min-width:641px) and (max-width:1000px) {
+  .cm-editor .cm-date-stamp { --page-side:36px; padding-top:22px; }
   .cm-editor .cm-page-title { --page-side:36px; padding-top:24px; }
-  .cm-editor .cm-date-stamp { --page-side:36px; top:26px; }
+  .cm-editor .cm-date-stamp:not([hidden]) + .cm-page-title { padding-top:8px; }
   .cm-editor .cm-content { padding:16px 36px 96px!important; }
-}
-@media (max-width:900px) {
-  .cm-editor .cm-date-stamp { right:var(--page-side); min-width:58px; padding:4px 0 3.5px; }
-  .cm-editor .cm-date-stamp-top { font-size:8px; gap:4px; margin-bottom:2.5px; }
-  .cm-editor .cm-date-stamp-main { font-size:11px; }
-  .cm-editor .cm-page-title.has-stamp { padding-right:calc(var(--page-side) + 82px); }
 }
 @media (max-width:640px) {
   .cm-editor, .cm-editor .cm-scroller { line-height:1.72; }
-  .cm-editor .cm-page-title { --page-side:22px; padding-top:12px; font-size:1.65em; line-height:1.08; max-width:100%!important; box-sizing:border-box!important; }
+  .cm-editor .cm-date-stamp { --page-side:22px; padding-top:12px; gap:6px; }
+  .cm-editor .cm-date-stamp-top, .cm-editor .cm-date-stamp-main { font-size:10px; }
+  .cm-editor .cm-date-stamp-top + .cm-date-stamp-main::before { margin-right:6px; }
+  .cm-editor .cm-page-title { --page-side:22px; padding-top:12px; font-size:1.65em; line-height:1.18; max-width:100%!important; box-sizing:border-box!important; }
+  .cm-editor .cm-date-stamp:not([hidden]) + .cm-page-title { padding-top:6px; }
   .cm-editor .cm-content { padding:8px 22px 96px!important; }
-  .cm-editor .cm-date-stamp { --page-side:22px; right:22px; top:13px; min-width:54px; padding:3.5px 0 3px; }
-  .cm-editor .cm-page-title.has-stamp { padding-right:calc(var(--page-side) + 82px); min-height:52px; }
 }

@@ -168,8 +168,12 @@ private struct IOSWorkspaceContent: View {
                     Button {
                         if showFindBar { closeFindBar() } else { openFindBar() }
                     } label: {
-                        Image(systemName: "magnifyingglass")
-                            .foregroundStyle(showFindBar ? Color.acPink : Color.primary)
+                        ACCharcoalIcon(
+                            glyph: .search,
+                            size: 16.5,
+                            active: showFindBar,
+                            tint: showFindBar ? .rose : .ink
+                        )
                     }
                     .accessibilityLabel(localized("在页面中查找"))
                 }

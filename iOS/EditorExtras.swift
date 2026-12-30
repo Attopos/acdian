@@ -18,10 +18,15 @@ struct ModuleSheet: View {
     @State private var name = ""
     @State private var icon = "sparkles"
     @State private var color = "pink"
-    private static let validIcons: [String] = ModuleStore.icons.filter { UIImage(systemName:$0) != nil }
+    private static let charcoalSymbolPresets: [String] = [
+        "sparkles", "paperplane", "flag", "character.bubble", "graduationcap",
+        "paintbrush.pointed", "terminal", "map", "doc.text.magnifyingglass",
+        "book.closed", "photo.on.rectangle.angled", "lock.shield", "folder"
+    ]
 
     var body: some View {
         let canSave = !name.trimmingCharacters(in:.whitespaces).isEmpty
+        let currentGlyph = ACCharcoalGlyph.forSymbol(icon)
         NavigationStack {
             ZStack {
                 PaperSurface()
@@ -38,7 +43,14 @@ struct ModuleSheet: View {
                         VStack(alignment:.leading,spacing:20) {
                             HStack {
                                 Spacer()
-                                ModuleTileIcon(icon:icon,color:color,size:64,active:true)
+                                ZStack {
+                                    RoundedRectangle(cornerRadius:16,style:.continuous)
+                                        .fill(ACPalette.mineralIndigoField)
+                                    RoundedRectangle(cornerRadius:16,style:.continuous)
+                                        .strokeBorder(Color.ink.opacity(0.08),lineWidth:0.85)
+                                    ACCharcoalIcon(glyph:currentGlyph,size:28,tint:.onAccent)
+                                }
+                                .frame(width:64,height:64)
                                 Spacer()
                             }
                             .padding(.top,8)
@@ -64,17 +76,16 @@ struct ModuleSheet: View {
                                     .tracking(0.3)
                                     .foregroundStyle(ACPalette.mineralIndigo)
                                 LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:6),spacing:8) {
-                                    ForEach(Self.validIcons,id:\.self) { symbol in
-                                        let active = icon == symbol
+                                    ForEach(Self.charcoalSymbolPresets,id:\.self) { symbol in
+                                        let glyph = ACCharcoalGlyph.forSymbol(symbol)
+                                        let active = glyph == currentGlyph
                                         Button {
                                             UISelectionFeedbackGenerator().selectionChanged()
                                             icon = symbol
                                         } label: {
-                                            Image(systemName:symbol)
-                                                .font(.system(size:16,weight:active ? .semibold : .regular))
+                                            ACCharcoalIcon(glyph:glyph,size:19,tint:active ? .onAccent : .ink)
                                                 .frame(maxWidth:.infinity)
-                                                .frame(height:42)
-                                                .foregroundStyle(active ? ACPalette.rawCotton : Color.ink.opacity(0.72))
+                                                .frame(height:44)
                                                 .background(
                                                     RoundedRectangle(cornerRadius:10,style:.continuous)
                                                         .fill(active ? ACPalette.mineralIndigoField : ACPalette.surfaceCard)
@@ -196,8 +207,7 @@ struct EditableCardIndex: View {
                             Button {
                                 change { $0.columns = $1 }(max(2,perRow - 1))
                             } label: {
-                                Image(systemName:"minus")
-                                    .font(.system(size:12,weight:.semibold))
+                                ACCharcoalIcon(glyph:.minus,size:13.5)
                                     .frame(width:40,height:40)
                                     .contentShape(Rectangle())
                             }
@@ -205,8 +215,7 @@ struct EditableCardIndex: View {
                             .opacity(perRow <= 2 ? 0.35 : 1)
                             Rectangle().fill(Color.ink.opacity(0.09)).frame(width:0.8,height:20)
                             HStack(spacing:4) {
-                                Image(systemName:"square.grid.3x3")
-                                    .font(.system(size:11,weight:.medium))
+                                ACCharcoalIcon(glyph:.split,size:13,tint:.muted)
                                 Text(model.language.number(perRow))
                                     .font(ACFont.tech(11.5,weight:.semibold))
                                     .monospacedDigit()
@@ -216,8 +225,7 @@ struct EditableCardIndex: View {
                             Button {
                                 change { $0.columns = $1 }(min(6,perRow + 1))
                             } label: {
-                                Image(systemName:"plus")
-                                    .font(.system(size:12,weight:.semibold))
+                                ACCharcoalIcon(glyph:.plus,size:13.5)
                                     .frame(width:40,height:40)
                                     .contentShape(Rectangle())
                             }
@@ -276,9 +284,7 @@ struct EditableCardIndex: View {
                                     Button {
                                         change { instance,_ in instance.saved = ComponentInstance.toggled(card.key,in:instance.saved) }(0)
                                     } label: {
-                                        Image(systemName:saved ? "star.fill" : "star")
-                                            .font(.system(size:13,weight:.bold))
-                                            .foregroundStyle(saved ? Color.acPink : Color.ink.opacity(0.45))
+                                        ACCharcoalIcon(glyph:.sparkStar,size:15.5,active:saved,tint:saved ? .rose : .muted)
                                             .frame(width:44,height:44)
                                             .contentShape(Rectangle())
                                     }
@@ -325,8 +331,7 @@ struct EditableCardIndex: View {
                         Button {
                             if showFindBar { closeFindBar() } else { openFindBar() }
                         } label: {
-                            Image(systemName:"magnifyingglass")
-                                .foregroundStyle(showFindBar ? Color.acPink : Color.primary)
+                            ACCharcoalIcon(glyph:.search,size:16.5,active:showFindBar,tint:showFindBar ? .rose : .ink)
                         }
                         .accessibilityLabel(model.localized("在页面中查找"))
                     }
@@ -512,9 +517,7 @@ struct AttachmentsGrid: View {
                                             .frame(maxWidth:.infinity)
                                             .overlay {
                                                 if MediaKinds.videos.contains(file.ext) {
-                                                    Image(systemName:"play.fill")
-                                                        .font(.system(size:11.5,weight:.bold))
-                                                        .foregroundStyle(ACPalette.rawCotton)
+                                                    ACCharcoalIcon(glyph:.film,size:14,tint:.onAccent)
                                                         .frame(width:30,height:30)
                                                         .background(Circle().fill(Color.black.opacity(0.54)))
                                                 }
@@ -594,7 +597,7 @@ struct AttachmentsGrid: View {
     private func cleanUnusedButton(count: Int) -> some View {
         Button { confirmingClean = true } label: {
             HStack(spacing:5) {
-                Image(systemName:"trash").font(.system(size:11.5,weight:.semibold))
+                ACCharcoalIcon(glyph:.trash,size:13.5,tint:.onAccent)
                 Text("\(count)")
                     .font(ACFont.tech(11.5,weight:.semibold))
                     .monospacedDigit()
@@ -631,7 +634,7 @@ private struct Thumbnail: View {
     var body: some View {
         Group {
             if let image { Image(uiImage:image).resizable().scaledToFill() }
-            else { Image(systemName:MediaKinds.videos.contains(file.ext) ? "film" : "photo").font(.title).foregroundStyle(Color.ink.opacity(0.45)) }
+            else { ACCharcoalIcon(glyph:MediaKinds.videos.contains(file.ext) ? .film : .photo,size:26,tint:.muted) }
         }.task(id:file.id) {
             let key = cacheKey
             if let hit = Self.cache.object(forKey:key) {
@@ -815,9 +818,7 @@ private struct IOSSettingsSubHeader<Trailing: View>: View {
         VStack(spacing:12) {
             HStack(alignment:.center,spacing:10) {
                 Button(action:onBack) {
-                    Image(systemName:"chevron.left")
-                        .font(.system(size:12,weight:.semibold))
-                        .foregroundStyle(Color.ink.opacity(0.75))
+                    ACCharcoalIcon(glyph:.chevronLeft,size:13)
                         .frame(width:28,height:28)
                         .background(Circle().fill(Color.ink.opacity(0.06)))
                         .frame(width:44,height:44)
@@ -888,10 +889,11 @@ struct SettingsSheet: View {
                                                 Button {
                                                     withAnimation(.easeInOut(duration:0.18)) { model.appearance = option }
                                                 } label: {
-                                                    Image(systemName:option.icon)
-                                                        .font(.system(size:13,weight:selected ? .semibold : .regular))
+                                                    Text(model.localized(option.title))
+                                                        .font(ACFont.tech(11.5,weight:selected ? .semibold : .medium))
                                                         .foregroundStyle(selected ? Color.ink : Color.ink.opacity(0.55))
                                                         .frame(minWidth:40,minHeight:32)
+                                                        .padding(.horizontal,6)
                                                         .background {
                                                             if selected {
                                                                 RoundedRectangle(cornerRadius:8,style:.continuous)
@@ -1061,9 +1063,7 @@ struct SettingsSheet: View {
                                                     .font(.editorial(14.5,weight:.regular))
                                                     .foregroundStyle(Color.ink)
                                                 Spacer()
-                                                Image(systemName:"chevron.right")
-                                                    .font(.system(size:11,weight:.semibold))
-                                                    .foregroundStyle(Color.ink.opacity(0.38))
+                                                ACCharcoalIcon(glyph:.chevronRight,size:11.5,tint:.muted)
                                             }
                                             .padding(.horizontal,14)
                                             .padding(.vertical,12)
@@ -1076,7 +1076,7 @@ struct SettingsSheet: View {
 
                             settingsSection(title:model.localized("数据位置")) {
                                 HStack(spacing:10) {
-                                    settingsLabel(isCloud ? "iCloud" : model.localized("本机"),systemImage:isCloud ? "icloud" : "icloud.slash")
+                                    settingsLabel(isCloud ? "iCloud" : model.localized("本机"),glyph:isCloud ? .icloud : .folder,active:isCloud)
                                     Spacer()
                                     if isCloud {
                                         ACBrushCheckView(size:15,animated:false)
@@ -1124,11 +1124,9 @@ struct SettingsSheet: View {
         }
     }
 
-    private func settingsLabel(_ title: String, systemImage: String) -> some View {
+    private func settingsLabel(_ title: String, glyph: ACCharcoalGlyph, active: Bool = false) -> some View {
         HStack(spacing:10) {
-            Image(systemName:systemImage)
-                .font(.system(size:14,weight:.medium))
-                .foregroundStyle(ACPalette.mineralIndigo)
+            ACCharcoalIcon(glyph:glyph,size:15.5,active:active,tint:active ? .rose : .muted)
                 .frame(width:20,alignment:.center)
             Text(title)
                 .font(.editorial(14.5,weight:.medium))
@@ -1156,9 +1154,7 @@ struct SettingsSheet: View {
                 if !key.wrappedValue.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
                     ACBrushCheckView(size:15,animated:false)
                 }
-                Image(systemName:"chevron.right")
-                    .font(.system(size:11,weight:.semibold))
-                    .foregroundStyle(Color.ink.opacity(0.38))
+                ACCharcoalIcon(glyph:.chevronRight,size:11.5,tint:.muted)
             }
             .padding(.horizontal,14)
             .padding(.vertical,12)
@@ -1238,9 +1234,7 @@ private struct IOSAIProviderDetailView: View {
                                             if testing {
                                                 ACPressSpinner(size:14)
                                             } else {
-                                                Image(systemName:"bolt.horizontal.fill")
-                                                    .font(.system(size:12,weight:.semibold))
-                                                    .foregroundStyle(ACPalette.onAccent)
+                                                ACCharcoalIcon(glyph:.refresh,size:13.5,tint:.onAccent)
                                                     .frame(width:34,height:28)
                                                     .background(
                                                         RoundedRectangle(cornerRadius:8,style:.continuous)

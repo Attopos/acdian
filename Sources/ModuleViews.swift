@@ -53,9 +53,12 @@ struct ModuleTileIcon: View {
                 .fill(active ? ACPalette.mineralIndigoField : ACPalette.mineralIndigo.opacity(hovering ? 0.12 : 0.08))
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .strokeBorder(Color.ink.opacity(active ? 0.06 : (hovering ? 0.16 : 0.08)), lineWidth: 0.85)
-            Image(systemName: ModuleStyle.symbol(icon))
-                .font(.system(size: size * 0.42, weight: active ? .semibold : .medium))
-                .foregroundStyle(active ? ACPalette.rawCotton : ACPalette.mineralIndigo)
+            ACCharcoalIcon(
+                glyph: ACCharcoalGlyph.forSymbol(icon),
+                size: round(size * 0.44),
+                hovered: hovering,
+                tint: active ? .onAccent : .rose
+            )
         }
         .frame(width: size, height: size)
         .animation(ACMotion.gentle, value: active)
@@ -69,13 +72,41 @@ struct LauncherView: View {
     @State private var showHidden = false
     @State private var dragging: String?
     @State private var addHovering = false
+    @State private var hiddenHovering = false
     @State private var showFindBar = false
     @State private var findQuery = ""
     @FocusState private var findFocused: Bool
-    private let columns = [
-        GridItem(.flexible(), spacing: 14, alignment: .top),
-        GridItem(.flexible(), spacing: 14, alignment: .top)
+    private let featuredColumns = [
+        GridItem(.flexible(), spacing: 16, alignment: .top),
+        GridItem(.flexible(), spacing: 16, alignment: .top)
     ]
+    private let directoryColumns = [
+        GridItem(.flexible(), spacing: 32, alignment: .top),
+        GridItem(.flexible(), spacing: 32, alignment: .top)
+    ]
+
+    private func frontispieceDateString(locale: Locale) -> String {
+        let now = Date()
+        let lang = locale.identifier.lowercased()
+        let weekdayFmt = DateFormatter()
+        weekdayFmt.locale = locale
+        weekdayFmt.dateFormat = "EEEE"
+        let weekday = weekdayFmt.string(from: now)
+        let dateFmt = DateFormatter()
+        if lang.hasPrefix("zh") {
+            dateFmt.locale = Locale(identifier: "en_US_POSIX")
+            dateFmt.dateFormat = "yyyy.MM.dd"
+            return "\(dateFmt.string(from: now)) · \(weekday)"
+        } else if lang.hasPrefix("es") {
+            dateFmt.locale = locale
+            dateFmt.dateFormat = "d MMM yyyy"
+            return "\(dateFmt.string(from: now)) · \(weekday)".replacingOccurrences(of: ".", with: "").uppercased()
+        } else {
+            dateFmt.locale = Locale(identifier: "en_US_POSIX")
+            dateFmt.dateFormat = "MMM d, yyyy"
+            return "\(dateFmt.string(from: now)) · \(weekday)".uppercased()
+        }
+    }
 
     private func filteredVaultHits(query: String) -> [VaultEntry] {
         let needle = AppModel.searchFold(query.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -100,6 +131,19 @@ struct LauncherView: View {
         findFocused = false
     }
 
+    private func handleModuleDrop(providers: [NSItemProvider], targetID: String) -> Bool {
+        guard let provider = providers.first else { return false }
+        _ = provider.loadObject(ofClass: NSString.self) { item, _ in
+            guard let str = item as? String, str.hasPrefix("acdian-module:") else { return }
+            let sourceID = String(str.dropFirst("acdian-module:".count))
+            DispatchQueue.main.async {
+                model.moveModule(sourceID, before: targetID)
+                dragging = nil
+            }
+        }
+        return true
+    }
+
     var body: some View {
         let present = model.presentModules
         let hidden = present.filter(\.hidden)
@@ -112,72 +156,74 @@ struct LauncherView: View {
                 AppModel.searchFold($0.name).contains(needle) || AppModel.searchFold($0.folder).contains(needle)
             }
         let matchingPages = needle.isEmpty ? [] : filteredVaultHits(query: trimmed)
+        let useFrontispieceZones = needle.isEmpty && shown.count >= 3
+        let featuredModules: [PageModule] = useFrontispieceZones
+            ? Array(shown.filter { $0.kind == .pages && !$0.readOnly }.prefix(2))
+            : []
+        let featuredIDs = Set(featuredModules.map(\.id))
+        let directoryModules: [PageModule] = useFrontispieceZones
+            ? shown.filter { !featuredIDs.contains($0.id) }
+            : shown
 
         BookScrollView(accent: Color.acPink, inset: 18, trailing: 6) {
-            VStack(alignment: .leading, spacing: 24) {
-                HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 26) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 7) {
+                        Rectangle()
+                            .fill(Color.acPink)
+                            .frame(width: 4.5, height: 4.5)
+                        Text(frontispieceDateString(locale: model.language.locale))
+                            .font(ACFont.mono(10.5, weight: .medium))
+                            .tracking(1.3)
+                            .foregroundStyle(Color.ink.opacity(0.46))
+                    }
+
                     Text("ACdian")
-                        .font(.editorial(34, weight: .regular))
-                        .tracking(-0.7)
+                        .font(.editorial(38, weight: .regular))
+                        .tracking(-0.8)
                         .foregroundStyle(Color.ink)
-                    Spacer(minLength: 0)
+
+                    Rectangle()
+                        .fill(Color.ink.opacity(0.10))
+                        .frame(height: 0.8)
+                        .padding(.top, 4)
                 }
 
-                if !shown.isEmpty || needle.isEmpty {
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
-                        ForEach(Array(shown.enumerated()), id: \.element.id) { idx, module in
-                            ModuleTile(module: module, slotIndex: idx) { editing = .edit(module) }
-                                .opacity(module.hidden ? 0.42 : 1)
-                                .onDrag {
-                                    dragging = module.id
-                                    return NSItemProvider(object: ("acdian-module:" + module.id) as NSString)
-                                }
-                                .onDrop(of: [.text], isTargeted: nil) { providers in
-                                    guard let provider = providers.first else { return false }
-                                    let targetID = module.id
-                                    _ = provider.loadObject(ofClass: NSString.self) { item, _ in
-                                        guard let str = item as? String, str.hasPrefix("acdian-module:") else { return }
-                                        let sourceID = String(str.dropFirst("acdian-module:".count))
-                                        DispatchQueue.main.async {
-                                            model.moveModule(sourceID, before: targetID)
-                                            dragging = nil
-                                        }
-                                    }
-                                    return true
-                                }
-                        }
-
-                        if needle.isEmpty {
-                            Button { editing = .new } label: {
-                                HStack(spacing: 8) {
-                                    Image(systemName: "plus")
-                                        .font(.system(size: 13.5, weight: .semibold))
-                                    Text(model.localized("新建模块"))
-                                        .font(.system(size: 13.5, weight: .medium))
-                                        .lineLimit(1)
-                                }
-                                .foregroundStyle(addHovering ? Color.acPink : Color.ink.opacity(0.56))
-                                .frame(height: 74)
-                                .frame(maxWidth: .infinity)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .fill(addHovering ? ACPalette.surfaceCard.opacity(0.75) : Color.ink.opacity(0.02))
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .strokeBorder(
-                                            addHovering ? Color.acPink.opacity(0.50) : Color.ink.opacity(0.14),
-                                            style: StrokeStyle(lineWidth: 1.0, dash: [5, 5])
-                                        )
-                                )
-                                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                if !featuredModules.isEmpty {
+                    LazyVGrid(columns: featuredColumns, alignment: .leading, spacing: 16) {
+                        ForEach(Array(featuredModules.enumerated()), id: \.element.id) { idx, module in
+                            FeaturedDeskCard(module: module, slotIndex: idx) {
+                                editing = .edit(module)
                             }
-                            .buttonStyle(ACStampPressStyle(depth: 1.5))
-                            .onHover { addHovering = $0 }
-                            .animation(ACMotion.gentle, value: addHovering)
-                            .help(model.localized("新建模块"))
-                            .accessibilityLabel(model.localized("新建模块"))
-                            .accessibilityIdentifier("newModule")
+                            .opacity(module.hidden ? 0.42 : 1)
+                            .onDrag {
+                                dragging = module.id
+                                return NSItemProvider(object: ("acdian-module:" + module.id) as NSString)
+                            }
+                            .onDrop(of: [.text], isTargeted: nil) { providers in
+                                handleModuleDrop(providers: providers, targetID: module.id)
+                            }
+                        }
+                    }
+                }
+
+                if !directoryModules.isEmpty {
+                    LazyVGrid(columns: directoryColumns, alignment: .leading, spacing: 0) {
+                        ForEach(Array(directoryModules.enumerated()), id: \.element.id) { idx, module in
+                            FramelessDirectoryModuleRow(
+                                module: module,
+                                showTopRule: idx < 2
+                            ) {
+                                editing = .edit(module)
+                            }
+                            .opacity(module.hidden ? 0.42 : 1)
+                            .onDrag {
+                                dragging = module.id
+                                return NSItemProvider(object: ("acdian-module:" + module.id) as NSString)
+                            }
+                            .onDrop(of: [.text], isTargeted: nil) { providers in
+                                handleModuleDrop(providers: providers, targetID: module.id)
+                            }
                         }
                     }
                 }
@@ -206,30 +252,63 @@ struct LauncherView: View {
                         .padding(.vertical, 36)
                 }
 
-                if !hidden.isEmpty && needle.isEmpty {
-                    Button { withAnimation(.easeInOut(duration: 0.15)) { showHidden.toggle() } } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: showHidden ? "eye.slash" : "eye")
-                                .font(.system(size: 11.5, weight: .medium))
-                            Text("\(hidden.count)")
-                                .font(ACFont.tech(11, weight: .medium))
-                                .monospacedDigit()
+                if needle.isEmpty {
+                    HStack(alignment: .center, spacing: 20) {
+                        Button { editing = .new } label: {
+                            HStack(spacing: 6) {
+                                ACCharcoalIcon(
+                                    glyph: .plus,
+                                    size: 13.5,
+                                    hovered: addHovering,
+                                    tint: addHovering ? .rose : .muted
+                                )
+                                Text(model.localized("新建模块"))
+                                    .font(.editorial(13.5, weight: .regular))
+                                    .foregroundStyle(addHovering ? Color.acPink : Color.ink.opacity(0.50))
+                                    .lineLimit(1)
+                            }
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(
-                            Capsule(style: .continuous)
-                                .fill(Color.ink.opacity(0.045))
-                        )
-                        .contentShape(Capsule(style: .continuous))
+                        .buttonStyle(.plain)
+                        .onHover { addHovering = $0 }
+                        .animation(ACMotion.gentle, value: addHovering)
+                        .help(model.localized("新建模块"))
+                        .accessibilityLabel(model.localized("新建模块"))
+                        .accessibilityIdentifier("newModule")
+
+                        if !hidden.isEmpty {
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.15)) { showHidden.toggle() }
+                            } label: {
+                                HStack(spacing: 5) {
+                                    ACCharcoalIcon(
+                                        glyph: showHidden ? .eyeOff : .eye,
+                                        size: 14,
+                                        hovered: hiddenHovering,
+                                        tint: .muted
+                                    )
+                                    Text("\(hidden.count)")
+                                        .font(ACFont.tech(11.5, weight: .medium))
+                                        .monospacedDigit()
+                                        .foregroundStyle(Color.ink.opacity(hiddenHovering ? 0.78 : 0.46))
+                                }
+                                .padding(.vertical, 4)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .onHover { hiddenHovering = $0 }
+                            .animation(ACMotion.gentle, value: hiddenHovering)
+                            .help(showHidden ? model.localized("收起已隐藏的模块") : model.localized("显示已隐藏的模块 (%@)", model.language.number(hidden.count)))
+                        }
+
+                        Spacer(minLength: 0)
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color.ink.opacity(0.56))
-                    .help(showHidden ? model.localized("收起已隐藏的模块") : model.localized("显示已隐藏的模块 (%@)", model.language.number(hidden.count)))
+                    .padding(.top, 2)
                 }
             }
             .padding(.horizontal, 48)
-            .padding(.vertical, 48)
+            .padding(.vertical, 46)
             .frame(maxWidth: 780 + 96, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
@@ -266,12 +345,35 @@ struct LauncherView: View {
     }
 }
 
-struct ModuleTile: View {
+private struct ModuleContextMenuItems: View {
+    @EnvironmentObject var model: AppModel
+    let module: PageModule
+    let edit: () -> Void
+
+    var body: some View {
+        Button { model.enterModule(module.id) } label: { Label(model.localized("打开"), systemImage: "arrow.up.forward.app") }
+        Button(action: edit) { Label(model.localized("编辑模块…"), systemImage: "slider.horizontal.3") }
+        Button { model.setModuleHidden(module.id, !module.hidden) } label: { Label(module.hidden ? model.localized("取消隐藏") : model.localized("隐藏"), systemImage: module.hidden ? "eye" : "eye.slash") }
+        Divider()
+        Button {
+            if let root = model.index?.root {
+                NSWorkspace.shared.activateFileViewerSelecting([root.appendingPathComponent(module.folder)])
+            }
+        } label: { Label(model.localized("在 Finder 中显示"), systemImage: "folder") }
+        Button(role: .destructive) { model.removeModule(module.id) } label: { Label(model.localized("从模块中移除（保留文件夹）"), systemImage: "minus.circle") }
+        if module.kind == .pages && !module.readOnly {
+            Button(role: .destructive) { model.confirmDeleteModule(module.id) } label: { Label(model.localized("删除模块…"), systemImage: "trash") }
+        }
+    }
+}
+
+struct FeaturedDeskCard: View {
     @EnvironmentObject var model: AppModel
     let module: PageModule
     var slotIndex: Int? = nil
     let edit: () -> Void
     @State private var hovering = false
+    @State private var headerHovered = false
 
     var body: some View {
         let isActive = model.activeModuleID == module.id
@@ -282,76 +384,196 @@ struct ModuleTile: View {
             kindString: kindString,
             index: slotIndex
         )
-        let preview = model.moduleLatestPreview(for: module)
-        Button { model.enterModule(module.id) } label: {
-            HStack(alignment: .center, spacing: 13) {
-                ACCutoutArtView(motif: spec.motif, polarity: spec.polarity, cornerRadius: 10, zoom: 1.34)
-                    .frame(width: 44, height: 44)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(Color.ink.opacity(0.08), lineWidth: 0.75)
-                    )
+        let deskEntries = model.moduleDeskEntries(for: module, limit: 3)
+        let cardShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
 
-                VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                model.enterModule(module.id)
+            } label: {
+                HStack(alignment: .center, spacing: 12) {
+                    ACCutoutArtView(motif: spec.motif, polarity: spec.polarity, cornerRadius: 10, zoom: 1.34)
+                        .frame(width: 42, height: 42)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(Color.ink.opacity(0.08), lineWidth: 0.75)
+                        )
+
                     Text(module.name)
-                        .font(.editorial(16, weight: .semibold))
+                        .font(.editorial(18, weight: .medium))
                         .foregroundStyle(Color.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
 
-                    if let preview, !preview.isEmpty {
-                        Text(preview)
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(Color.ink.opacity(0.48))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+                    Spacer(minLength: 6)
+
+                    ACCharcoalIcon(
+                        glyph: .arrowUpRight,
+                        size: 13.5,
+                        hovered: headerHovered,
+                        tint: headerHovered ? .rose : .muted
+                    )
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { headerHovered = $0 }
+            .help(module.folder)
+
+            Rectangle()
+                .fill(Color.ink.opacity(0.075))
+                .frame(height: 0.65)
+
+            VStack(alignment: .leading, spacing: 2) {
+                if deskEntries.isEmpty {
+                    Button {
+                        model.enterModule(module.id)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(model.localized("打开"))
+                                .font(.editorial(13.5, weight: .regular))
+                                .foregroundStyle(Color.ink.opacity(0.38))
+                            Spacer(minLength: 0)
+                        }
+                        .frame(height: 28)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    ForEach(deskEntries) { entry in
+                        FeaturedDeskEntryRow(entry: entry) {
+                            model.openModuleDeskEntry(entry)
+                        }
                     }
                 }
+            }
+            .frame(minHeight: 88, alignment: .topLeading)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(cardShape.fill(ACPalette.surfaceCard))
+        .overlay(
+            cardShape.strokeBorder(
+                isActive ? Color.acPink.opacity(0.42) : Color.ink.opacity(hovering ? 0.18 : 0.085),
+                lineWidth: 0.8
+            )
+        )
+        .shadow(
+            color: .black.opacity(hovering ? 0.055 : 0.018),
+            radius: hovering ? 12 : 5,
+            x: 0,
+            y: hovering ? 4 : 1.5
+        )
+        .contentShape(cardShape)
+        .onHover { hover in withAnimation(ACMotion.gentle) { hovering = hover } }
+        .contextMenu {
+            ModuleContextMenuItems(module: module, edit: edit)
+        }
+        .accessibilityIdentifier("module-\(module.folder)")
+    }
+}
 
-                Spacer(minLength: 4)
+private struct FeaturedDeskEntryRow: View {
+    let entry: AppModel.ModuleDeskEntry
+    let action: () -> Void
+    @State private var rowHovered = false
 
-                if isActive {
-                    Circle()
-                        .fill(Color.acPink)
-                        .frame(width: 6, height: 6)
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(entry.title)
+                    .font(.editorial(13.8, weight: .regular))
+                    .foregroundStyle(rowHovered ? Color.acPink : Color.ink.opacity(0.86))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                Spacer(minLength: 8)
+
+                if let meta = entry.meta, !meta.isEmpty {
+                    Text(meta)
+                        .font(ACFont.tech(11))
+                        .foregroundStyle(Color.ink.opacity(0.40))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
-            .padding(.horizontal, 15)
-            .frame(height: 74)
+            .frame(height: 28)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(ACPalette.surfaceCard)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(
-                        isActive ? Color.acPink.opacity(0.45) : Color.ink.opacity(hovering ? 0.18 : 0.085),
-                        lineWidth: 0.85
-                    )
-            )
-            .shadow(
-                color: .black.opacity(hovering ? 0.06 : 0.02),
-                radius: hovering ? 12 : 5,
-                x: 0,
-                y: hovering ? 4 : 1.5
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(Rectangle())
         }
-        .buttonStyle(ACStampPressStyle(depth: 1.8))
+        .buttonStyle(.plain)
+        .onHover { rowHovered = $0 }
+        .animation(ACMotion.gentle, value: rowHovered)
+    }
+}
+
+struct FramelessDirectoryModuleRow: View {
+    @EnvironmentObject var model: AppModel
+    let module: PageModule
+    var showTopRule: Bool = false
+    let edit: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        let isActive = model.activeModuleID == module.id
+        let kindString = module.kind == .books ? "books" : (module.kind == .attachments ? "attachments" : "pages")
+        let glyph = ACCharcoalGlyph.forModule(
+            folder: module.folder,
+            icon: module.icon,
+            kindString: kindString
+        )
+        let preview = model.moduleLatestPreview(for: module)
+
+        Button {
+            model.enterModule(module.id)
+        } label: {
+            HStack(alignment: .center, spacing: 11) {
+                ACCharcoalIcon(
+                    glyph: glyph,
+                    size: 16.5,
+                    active: isActive,
+                    hovered: hovering
+                )
+                .frame(width: 20)
+
+                Text(module.name)
+                    .font(.editorial(15.5, weight: .medium))
+                    .foregroundStyle(hovering ? Color.acPink : Color.ink)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                Spacer(minLength: 8)
+
+                if let preview, !preview.isEmpty {
+                    Text(preview)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.ink.opacity(0.40))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+            .frame(height: 48)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .top) {
+                if showTopRule {
+                    Rectangle()
+                        .fill(Color.ink.opacity(0.08))
+                        .frame(height: 0.65)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(Color.ink.opacity(0.08))
+                    .frame(height: 0.65)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
         .help(module.folder)
         .onHover { hover in withAnimation(ACMotion.gentle) { hovering = hover } }
         .contextMenu {
-            Button { model.enterModule(module.id) } label: { Label(model.localized("打开"), systemImage: "arrow.up.forward.app") }
-            Button(action: edit) { Label(model.localized("编辑模块…"), systemImage: "slider.horizontal.3") }
-            Button { model.setModuleHidden(module.id, !module.hidden) } label: { Label(module.hidden ? model.localized("取消隐藏") : model.localized("隐藏"), systemImage: module.hidden ? "eye" : "eye.slash") }
-            Divider()
-            Button { if let root = model.index?.root { NSWorkspace.shared.activateFileViewerSelecting([root.appendingPathComponent(module.folder)]) } } label: { Label(model.localized("在 Finder 中显示"), systemImage: "folder") }
-            Button(role: .destructive) { model.removeModule(module.id) } label: { Label(model.localized("从模块中移除（保留文件夹）"), systemImage: "minus.circle") }
-            if module.kind == .pages && !module.readOnly {
-                Button(role: .destructive) { model.confirmDeleteModule(module.id) } label: { Label(model.localized("删除模块…"), systemImage: "trash") }
-            }
+            ModuleContextMenuItems(module: module, edit: edit)
         }
         .accessibilityIdentifier("module-\(module.folder)")
     }
@@ -373,10 +595,16 @@ struct ModuleEditor: View {
     @State private var cancelHovered = false
     @State private var deleteHovered = false
     @State private var submitHovered = false
+    private static let charcoalSymbolPresets = [
+        "sparkles", "paperplane", "flag", "character.bubble", "graduationcap",
+        "paintbrush.pointed", "terminal", "map", "doc.text.magnifyingglass",
+        "book.closed", "photo.on.rectangle.angled", "lock.shield", "folder"
+    ]
     private var isNew: Bool { if case .new = target { return true }; return false }
     private var canCommit: Bool { !name.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
+        let currentGlyph = ACCharcoalGlyph.forSymbol(icon)
         VStack(alignment: .leading, spacing: 0) {
             ACPrintSheetHeader(
                 code: "",
@@ -405,36 +633,35 @@ struct ModuleEditor: View {
                         .onSubmit(commit)
                 }
 
-                BookScrollView(accent: .acPink, inset: 8, trailing: 2) {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 10), spacing: 6) {
-                        ForEach(ModuleStyle.availableIcons, id: \.self) { symbol in
-                            let selected = icon == symbol
-                            let hovered = hoveredIcon == symbol && !selected
-                            Button { icon = symbol } label: {
-                                ZStack {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 7), spacing: 7) {
+                    ForEach(Self.charcoalSymbolPresets, id: \.self) { symbol in
+                        let glyph = ACCharcoalGlyph.forSymbol(symbol)
+                        let selected = glyph == currentGlyph
+                        let hovered = hoveredIcon == symbol && !selected
+                        Button { icon = symbol } label: {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(selected ? ACPalette.mineralIndigoField : (hovered ? Color.ink.opacity(0.065) : ACPalette.surfaceCard))
+                                if !selected {
                                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .fill(selected ? ACPalette.mineralIndigoField : (hovered ? Color.ink.opacity(0.065) : ACPalette.surfaceCard))
-                                    if !selected {
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .strokeBorder(Color.ink.opacity(hovered ? 0.16 : 0.07), lineWidth: 0.8)
-                                    }
-                                    Image(systemName: symbol)
-                                        .font(.system(size: 13.5, weight: selected ? .semibold : .regular))
-                                        .foregroundStyle(selected ? ACPalette.rawCotton : (hovered ? Color.ink : Color.ink.opacity(0.72)))
+                                        .strokeBorder(Color.ink.opacity(hovered ? 0.16 : 0.07), lineWidth: 0.8)
                                 }
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 32)
-                                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                ACCharcoalIcon(
+                                    glyph: glyph,
+                                    size: 16,
+                                    hovered: hovered,
+                                    tint: selected ? .onAccent : .ink
+                                )
                             }
-                            .buttonStyle(ACStampPressStyle(depth: 1.2))
-                            .onHover { hoveredIcon = $0 ? symbol : (hoveredIcon == symbol ? nil : hoveredIcon) }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 36)
+                            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                         }
+                        .buttonStyle(ACStampPressStyle(depth: 1.2))
+                        .onHover { hoveredIcon = $0 ? symbol : (hoveredIcon == symbol ? nil : hoveredIcon) }
                     }
-                    .padding(.vertical, 8)
-                    .padding(.leading, 8)
-                    .padding(.trailing, 14)
                 }
-                .frame(height: 186)
+                .padding(10)
                 .background(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .fill(Color.ink.opacity(0.032))
@@ -452,9 +679,7 @@ struct ModuleEditor: View {
                         dismiss()
                         DispatchQueue.main.async { model.confirmDeleteModule(module.id) }
                     } label: {
-                        Image(systemName: "trash")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Color.acPink)
+                        ACCharcoalIcon(glyph: .trash, size: 14, hovered: deleteHovered, tint: .rose)
                             .frame(width: 32, height: 32)
                             .background(
                                 RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -1110,8 +1335,7 @@ struct AttachmentsView: View {
                             confirmingClean = true
                         } label: {
                             HStack(spacing: 5) {
-                                Image(systemName: "trash")
-                                    .font(.system(size: 10.5, weight: .semibold))
+                                ACCharcoalIcon(glyph: .trash, size: 12.5, hovered: cleanHovering, tint: .rose)
                                 Text(model.localized("清除未使用"))
                                     .font(ACFont.tech(11.5, weight: .semibold))
                             }
@@ -1291,16 +1515,16 @@ struct AttachmentCard: View {
                         if let thumbnail {
                             Image(nsImage: thumbnail).resizable().scaledToFill()
                         } else {
-                            Image(systemName: MediaKinds.videos.contains(file.ext) ? "film" : "photo")
-                                .font(.system(size: 22, weight: .light))
-                                .foregroundStyle(Color.ink.opacity(0.28))
+                            ACCharcoalIcon(
+                                glyph: MediaKinds.videos.contains(file.ext) ? .film : .photo,
+                                size: 22,
+                                tint: .muted
+                            )
                         }
                     }
                     .overlay {
                         if MediaKinds.videos.contains(file.ext) {
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(ACPalette.rawCotton)
+                            ACCharcoalIcon(glyph: .film, size: 14, tint: .onAccent)
                                 .frame(width: 30, height: 30)
                                 .background(Circle().fill(Color.black.opacity(0.55)))
                         }
@@ -1501,9 +1725,7 @@ struct ClaudeSidebarColumn: View {
                     model.toggleSidebarPinned()
                     onNavigate?()
                 } label: {
-                    Image(systemName: "sidebar.left")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(toggleHovered ? Color.ink : Color.ink.opacity(0.60))
+                    ACCharcoalIcon(glyph: .sidebar, size: 15.5, hovered: toggleHovered)
                         .frame(width: 28, height: 28)
                         .background(
                             RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -1533,9 +1755,7 @@ struct ClaudeSidebarColumn: View {
                         Circle()
                             .fill(Color.acPink)
                             .frame(width: 20, height: 20)
-                        Image(systemName: "plus")
-                            .font(.system(size: 10.5, weight: .bold))
-                            .foregroundStyle(ACPalette.onAccent)
+                        ACCharcoalIcon(glyph: .plus, size: 11.5, lineWidth: 1.9, tint: .onAccent)
                     }
                 } action: {
                     model.newPageFromEditor()
@@ -1549,10 +1769,13 @@ struct ClaudeSidebarColumn: View {
                     active: model.showingSearch,
                     prominent: false
                 ) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 13.5, weight: .regular))
-                        .foregroundStyle(model.showingSearch ? Color.acPink : Color.ink.opacity(0.62))
-                        .frame(width: 20)
+                    ACCharcoalIcon(
+                        glyph: .search,
+                        size: 15,
+                        active: model.showingSearch,
+                        hovered: hoveredAction == "search"
+                    )
+                    .frame(width: 20)
                 } action: {
                     model.showingJump = false
                     model.showingSearch = true
@@ -1566,10 +1789,13 @@ struct ClaudeSidebarColumn: View {
                     active: model.showingClip,
                     prominent: false
                 ) {
-                    Image(systemName: "tray.and.arrow.down")
-                        .font(.system(size: 13.5, weight: .regular))
-                        .foregroundStyle(model.showingClip ? Color.acPink : Color.ink.opacity(0.62))
-                        .frame(width: 20)
+                    ACCharcoalIcon(
+                        glyph: .inboxTray,
+                        size: 15,
+                        active: model.showingClip,
+                        hovered: hoveredAction == "clip"
+                    )
+                    .frame(width: 20)
                 } action: {
                     model.showingClip = true
                     onNavigate?()
@@ -1589,9 +1815,7 @@ struct ClaudeSidebarColumn: View {
                         Button {
                             editingModule = .new
                         } label: {
-                            Image(systemName: "plus")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(addModuleHovered ? Color.ink : Color.ink.opacity(0.44))
+                            ACCharcoalIcon(glyph: .plus, size: 12.5, hovered: addModuleHovered)
                                 .frame(width: 22, height: 22)
                                 .background(
                                     RoundedRectangle(cornerRadius: 5, style: .continuous)
@@ -1643,8 +1867,7 @@ struct ClaudeSidebarColumn: View {
                 } label: {
                     let hovered = hoveredFooterKey == "settings"
                     HStack(spacing: 6) {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 12.5, weight: .medium))
+                        ACCharcoalIcon(glyph: .sliders, size: 14, hovered: hovered)
                         Text(model.localized("设置"))
                             .font(.system(size: 12.5, weight: .medium))
                             .lineLimit(1)
@@ -1669,7 +1892,7 @@ struct ClaudeSidebarColumn: View {
                 HStack(spacing: 2) {
                     footerUtilityButton(
                         key: "blindbox",
-                        symbol: "dice",
+                        glyph: .dice,
                         helpText: model.localized("盲盒漫游"),
                         active: blindBoxState.isOpen
                     ) {
@@ -1681,7 +1904,7 @@ struct ClaudeSidebarColumn: View {
 
                     footerUtilityButton(
                         key: "stickers",
-                        symbol: "sparkles.rectangle.stack",
+                        glyph: .sticker,
                         helpText: model.localized("贴纸库…"),
                         active: model.showingStickerLibrary
                     ) {
@@ -1691,7 +1914,7 @@ struct ClaudeSidebarColumn: View {
 
                     footerUtilityButton(
                         key: "trash",
-                        symbol: "trash",
+                        glyph: .trash,
                         helpText: model.localized("垃圾桶"),
                         active: model.showingTrash
                     ) {
@@ -1783,6 +2006,7 @@ struct ClaudeSidebarColumn: View {
         let isModuleActive = isModuleHome && (model.activeSectionPath == nil || !isExpanded || sections.isEmpty)
         let isHover = hoveredModuleID == mod.id
         let chevronHover = hoveredChevronID == mod.id
+        let kindStr = mod.kind == .books ? "books" : (mod.kind == .attachments ? "attachments" : "pages")
 
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 0) {
@@ -1801,10 +2025,13 @@ struct ClaudeSidebarColumn: View {
                     }
                 } label: {
                     HStack(spacing: 9) {
-                        Image(systemName: ModuleStyle.symbol(mod.icon))
-                            .font(.system(size: 13.5, weight: isModuleActive ? .semibold : .regular))
-                            .foregroundStyle(isModuleActive ? Color.acPink : Color.ink.opacity(0.58))
-                            .frame(width: 20)
+                        ACCharcoalIcon(
+                            glyph: ACCharcoalGlyph.forModule(folder: mod.folder, icon: mod.icon, kindString: kindStr),
+                            size: 15.5,
+                            active: isModuleActive,
+                            hovered: isHover
+                        )
+                        .frame(width: 20)
 
                         Text(mod.name)
                             .font(.system(size: 13.5, weight: isModuleActive ? .semibold : .regular))
@@ -1829,11 +2056,14 @@ struct ClaudeSidebarColumn: View {
                             }
                         }
                     } label: {
-                        Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(chevronHover ? Color.ink.opacity(0.75) : Color.ink.opacity(0.38))
-                            .frame(width: 22, height: 26)
-                            .contentShape(Rectangle())
+                        ACCharcoalIcon(
+                            glyph: isExpanded ? .chevronDown : .chevronRight,
+                            size: 11,
+                            hovered: chevronHover,
+                            tint: .muted
+                        )
+                        .frame(width: 22, height: 26)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .onHover { hoveredChevronID = $0 ? mod.id : (hoveredChevronID == mod.id ? nil : hoveredChevronID) }
@@ -1953,11 +2183,14 @@ struct ClaudeSidebarColumn: View {
             onNavigate?()
         } label: {
             HStack(spacing: 7) {
-                if isPageActive {
-                    Circle()
-                        .fill(Color.acPink)
-                        .frame(width: 4.5, height: 4.5)
-                }
+                ACCharcoalIcon(
+                    glyph: .pageDoc,
+                    size: 13.5,
+                    active: isPageActive,
+                    hovered: hovered,
+                    tint: isPageActive ? .ink : .muted
+                )
+                .frame(width: 18)
                 Text(AppModel.editableName(entry))
                     .font(.system(size: 13, weight: isPageActive ? .medium : .regular))
                     .foregroundStyle(isPageActive ? Color.ink : (hovered ? Color.ink.opacity(0.90) : Color.ink.opacity(0.72)))
@@ -1983,16 +2216,14 @@ struct ClaudeSidebarColumn: View {
     @ViewBuilder
     private func footerUtilityButton(
         key: String,
-        symbol: String,
+        glyph: ACCharcoalGlyph,
         helpText: String,
         active: Bool,
         action: @escaping () -> Void
     ) -> some View {
         let hovered = hoveredFooterKey == key
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(active ? Color.acPink : (hovered ? Color.ink : Color.ink.opacity(0.58)))
+            ACCharcoalIcon(glyph: glyph, size: 15, active: active, hovered: hovered)
                 .frame(width: 28, height: 28)
                 .background(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)

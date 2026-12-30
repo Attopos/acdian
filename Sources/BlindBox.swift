@@ -239,9 +239,7 @@ struct BlindBoxCardView: View {
                             .id(stampID)
                     }
                     Button { onClose() } label: {
-                        Image(systemName:"xmark")
-                            .font(.system(size:10.5,weight:.semibold))
-                            .foregroundStyle(Color.ink.opacity(closeHovering ? 0.88 : 0.56))
+                        ACCharcoalIcon(glyph:.close,size:12,hovered:closeHovering)
                             .frame(width:26,height:26)
                             .background(Circle().fill(Color.ink.opacity(closeHovering ? 0.09 : 0.045)))
                             .contentShape(Circle())
@@ -311,7 +309,7 @@ struct BlindBoxCardView: View {
                     Button {
                         shuffle(card:card,direction:1)
                     } label: {
-                        ACHandIcon(kind:.swap,size:15,lineWidth:1.6,active:false,hovered:shuffleActive,inverted:false)
+                        ACCharcoalIcon(glyph:.swap,size:15,lineWidth:1.6,hovered:shuffleActive)
                             .frame(width:36,height:32)
                             .background(btnShape.fill(Color.ink.opacity(shuffleActive ? 0.085 : 0.04)))
                             .overlay(btnShape.strokeBorder(Color.ink.opacity(0.09),lineWidth:0.8))
@@ -332,9 +330,7 @@ struct BlindBoxCardView: View {
                         onClose()
                         onOpen(target)
                     } label: {
-                        Image(systemName:"arrow.up.right")
-                            .font(.system(size:12.5,weight:.semibold))
-                            .foregroundStyle(ACPalette.onAccent)
+                        ACCharcoalIcon(glyph:.arrowUpRight,size:14,tint:.onAccent)
                             .frame(width:38,height:32)
                             .background(btnShape.fill(ACPalette.accentFill))
                             .shadow(color:.black.opacity(openHovering ? 0.14 : 0.08),radius:8,x:0,y:3)
@@ -376,7 +372,7 @@ struct BlindBoxCardView: View {
                 }
                 .overlay(alignment:.topTrailing) {
                     if dragReady && !isFlipping {
-                        ACHandIcon(kind:.swap,size:22,strokeColor:.acPink)
+                        ACCharcoalIcon(glyph:.swap,size:22,tint:.rose)
                             .padding(.top,56)
                             .padding(.trailing,14)
                             .transition(.scale(scale:0.9).combined(with:.opacity))
@@ -452,9 +448,7 @@ struct BlindBoxCardView: View {
                             .id(stampID)
                     }
                     Button { onClose() } label: {
-                        Image(systemName:"xmark")
-                            .font(.system(size:10.5,weight:.semibold))
-                            .foregroundStyle(Color.ink.opacity(0.68))
+                        ACCharcoalIcon(glyph:.close,size:12.5)
                             .frame(width:28,height:28)
                             .background(Circle().fill(Color.ink.opacity(0.06)))
                             .frame(width:44,height:44)
@@ -495,7 +489,7 @@ struct BlindBoxCardView: View {
                     Button {
                         shuffle(card:card,direction:1)
                     } label: {
-                        ACHandIcon(kind:.swap,size:15,lineWidth:1.6)
+                        ACCharcoalIcon(glyph:.swap,size:15,lineWidth:1.6)
                             .frame(width:40,height:34)
                             .background(btnShape.fill(Color.ink.opacity(0.045)))
                             .overlay(btnShape.strokeBorder(Color.ink.opacity(0.09),lineWidth:0.8))
@@ -517,9 +511,7 @@ struct BlindBoxCardView: View {
                         onClose()
                         onOpen(target)
                     } label: {
-                        Image(systemName:"arrow.up.right")
-                            .font(.system(size:13,weight:.semibold))
-                            .foregroundStyle(ACPalette.onAccent)
+                        ACCharcoalIcon(glyph:.arrowUpRight,size:14.5,tint:.onAccent)
                             .frame(width:42,height:34)
                             .background(btnShape.fill(ACPalette.accentFill))
                             .shadow(color:.black.opacity(0.08),radius:8,x:0,y:3)
@@ -784,9 +776,7 @@ struct BlindBoxButton: View {
         Button {
             withAnimation(ACPaperMotion.sheetTurn) { state.toggle() }
         } label: {
-            Image(systemName:"cube")
-                .font(.system(size:13,weight:.medium))
-                .foregroundStyle(state.isOpen ? Color.acPink : (hovering ? Color.ink : Color.ink.opacity(0.66)))
+            ACCharcoalIcon(glyph:.dice,size:15,active:state.isOpen,hovered:hovering)
                 .frame(width:28,height:28)
                 .background(btnShape.fill(state.isOpen ? Color.ink.opacity(0.08) : (hovering ? Color.wash : .clear)))
                 .contentShape(btnShape)

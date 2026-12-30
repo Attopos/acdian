@@ -51,9 +51,7 @@ struct IOSBookLibraryScreen: View {
                             let p = min(1,max(0,(y - 6) / 48))
                             let ready = p > 0.9
                             VStack(spacing:6) {
-                                Image(systemName:"magnifyingglass")
-                                    .font(.system(size:16,weight:.semibold))
-                                    .foregroundStyle(ready ? Color.acPink : Color.ink.opacity(0.68))
+                                ACCharcoalIcon(glyph:.search,size:17,active:ready,tint:ready ? .rose : .muted)
                                     .scaleEffect(0.84 + p * 0.22)
                                 ACBrushUnderlineView(height:5,animatedDraw:false,seed:0x3C71E2A9)
                                     .frame(width:88)
@@ -99,9 +97,7 @@ struct IOSBookLibraryScreen: View {
                                 ACCutoutArtView(motif:.openSpread,polarity:.whiteOnRose,cornerRadius:18)
                                     .frame(width:104,height:104)
                                 Button { importing = true } label: {
-                                    Image(systemName:"plus")
-                                        .font(.system(size:18,weight:.semibold))
-                                        .foregroundStyle(ACPalette.onAccent)
+                                    ACCharcoalIcon(glyph:.plus,size:17,tint:.onAccent)
                                         .frame(width:48,height:42)
                                         .background(
                                             RoundedRectangle(cornerRadius:12,style:.continuous)
@@ -163,7 +159,7 @@ struct IOSBookLibraryScreen: View {
                         .ignoresSafeArea()
                     VStack(spacing:12) {
                         ACSpriteLoopView(kind:.pages,height:112,fps:6.0)
-                        ACHandIcon(kind:.plus,size:22,strokeColor:.acPink)
+                        ACCharcoalIcon(glyph:.plus,size:22,tint:.rose)
                     }
                 }
                 .transition(.opacity)
@@ -187,7 +183,7 @@ struct IOSBookLibraryScreen: View {
                     ACPressSpinner(size:15)
                 } else {
                     Button { importing = true } label: {
-                        ACHandIcon(kind:.plus,size:17)
+                        ACCharcoalIcon(glyph:.plus,size:17)
                     }
                     .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
                     .accessibilityLabel(model.localized("导入电子书"))
@@ -238,9 +234,7 @@ struct IOSBookLibraryScreen: View {
     private var librarySearchBar: some View {
         HStack(spacing:10) {
             HStack(spacing:8) {
-                Image(systemName:"magnifyingglass")
-                    .font(.system(size:13.5,weight:.medium))
-                    .foregroundStyle(searchFocused ? Color.acPink : Color.ink.opacity(0.50))
+                ACCharcoalIcon(glyph:.search,size:15,active:searchFocused,tint:searchFocused ? .rose : .muted)
                 TextField(model.localized("搜索书名或作者…"),text:$query)
                     .font(.editorial(15,weight:.regular))
                     .foregroundStyle(Color.ink)
@@ -250,9 +244,10 @@ struct IOSBookLibraryScreen: View {
                     .textInputAutocapitalization(.never)
                 if !query.isEmpty {
                     Button { query = "" } label: {
-                        Image(systemName:"xmark.circle.fill")
-                            .font(.system(size:14))
-                            .foregroundStyle(Color.ink.opacity(0.42))
+                        ACCharcoalIcon(glyph:.close,size:11.5,tint:.muted)
+                            .frame(width:24,height:24)
+                            .background(Circle().fill(Color.ink.opacity(0.06)))
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                 }
@@ -270,9 +265,7 @@ struct IOSBookLibraryScreen: View {
 
             if showingSearch {
                 Button { closeSearch() } label: {
-                    Image(systemName:"xmark")
-                        .font(.system(size:12.5,weight:.semibold))
-                        .foregroundStyle(Color.ink.opacity(0.72))
+                    ACCharcoalIcon(glyph:.close,size:13.5)
                         .frame(width:38,height:38)
                         .background(
                             RoundedRectangle(cornerRadius:11,style:.continuous)

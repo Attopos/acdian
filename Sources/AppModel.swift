@@ -3308,6 +3308,66 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         return result
     }
 
+    struct ModuleDeskEntry: Identifiable {
+        let id: String
+        let title: String
+        let meta: String?
+        let entry: VaultEntry?
+        let rawWorkspacePage: String?
+        let workspaceSource: String?
+    }
+
+    func moduleDeskEntries(for module: PageModule, limit: Int = 3) -> [ModuleDeskEntry] {
+        guard let index, module.kind == .pages else { return [] }
+        if let home = module.home,
+           home.hasSuffix("." + ComponentStore.fileExtension),
+           let homeFile = index.files.first(where: { $0.relativePath == home }),
+           let wsDoc = memo("ws:" + homeFile.relativePath, { WorkspaceDocument.read(homeFile.url)?.mergingUnlisted(from:index.files) }) {
+            let items = wsDoc.unifiedItems(for:homeFile,model:self,needle:"")
+                .sorted { $0.groupOrder == $1.groupOrder ? $0.order < $1.order : $0.groupOrder < $1.groupOrder }
+            return Array(items.prefix(limit)).map { item in
+                let raw = item.page ?? ""
+                let resolved = raw.isEmpty ? nil : WorkspaceDocument.resolveEntry(raw,in:index.files,source:wsDoc.source)
+                let metaText = !item.status.isEmpty ? item.status : (item.domain.isEmpty ? nil : item.domain)
+                return ModuleDeskEntry(
+                    id:item.id,
+                    title:item.title,
+                    meta:metaText,
+                    entry:resolved,
+                    rawWorkspacePage:raw.isEmpty ? nil : raw,
+                    workspaceSource:wsDoc.source
+                )
+            }
+        }
+        let prefix = module.folder + "/"
+        let pages = index.files
+            .filter { $0.relativePath.hasPrefix(prefix) && $0.ext == "md" }
+            .sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
+        return Array(pages.prefix(limit)).map { page in
+            let rel = String(page.relativePath.dropFirst(prefix.count))
+            let sub = rel.contains("/") ? String(rel.split(separator:"/").first ?? "") : nil
+            let authorVal = author(for:page.relativePath)
+            let metaText = (authorVal?.isEmpty == false) ? authorVal : sub
+            return ModuleDeskEntry(
+                id:page.id,
+                title:Self.editableName(page),
+                meta:metaText,
+                entry:page,
+                rawWorkspacePage:nil,
+                workspaceSource:nil
+            )
+        }
+    }
+
+    func openModuleDeskEntry(_ item: ModuleDeskEntry) {
+        if let entry = item.entry {
+            open(entry)
+        } else if let raw = item.rawWorkspacePage,
+                  let resolved = WorkspaceDocument.resolveEntry(raw,in:index?.files,source:item.workspaceSource) {
+            open(resolved)
+        }
+    }
+
     func moduleLatestPreview(for module: PageModule) -> String? {
         guard let index else { return nil }
         switch module.kind {
