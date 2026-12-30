@@ -20,6 +20,7 @@ enum ACLayout {
     static let editorColumnWidth: CGFloat = 876
     static let edgeTriggerWidth = 14.0
     static let drawerWidth: CGFloat = 268
+    static let moduleRailWidth: CGFloat = 108
     static let grid: CGFloat = 8
 }
 
@@ -671,7 +672,7 @@ enum ACCutoutRenderer {
         }
     }
 
-    private static func makeCGImage(motif: ACCutoutMotif, polarity: ACCutoutPolarity, pixelW: Int, pixelH: Int, dark: Bool, frameless: Bool) -> CGImage? {
+    private static func makeCGImage(motif: ACCutoutMotif, polarity: ACCutoutPolarity, pixelW: Int, pixelH: Int, dark: Bool, frameless: Bool, zoom: CGFloat = 1.0) -> CGImage? {
         guard pixelW > 2, pixelH > 2, let cs = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         guard let ctx = CGContext(
             data: nil, width: pixelW, height: pixelH, bitsPerComponent: 8, bytesPerRow: 0,
@@ -712,7 +713,7 @@ enum ACCutoutRenderer {
         }
 
         let side = min(CGFloat(pixelW), CGFloat(pixelH))
-        let unit = side / 640.0
+        let unit = (side / 640.0) * max(0.5, zoom)
         let ox = (CGFloat(pixelW) - 640.0 * unit) * 0.5
         let oy = (CGFloat(pixelH) - 640.0 * unit) * 0.5
         ctx.saveGState()
@@ -745,16 +746,17 @@ enum ACCutoutRenderer {
     #if os(macOS)
     private static let imageCache: NSCache<NSString, NSImage> = {
         let c = NSCache<NSString, NSImage>()
-        c.countLimit = 180
+        c.countLimit = 220
         return c
     }()
 
-    static func image(motif: ACCutoutMotif, polarity: ACCutoutPolarity, pointSize: CGSize, dark: Bool, frameless: Bool = false) -> NSImage? {
+    static func image(motif: ACCutoutMotif, polarity: ACCutoutPolarity, pointSize: CGSize, dark: Bool, frameless: Bool = false, zoom: CGFloat = 1.0) -> NSImage? {
         let w = max(24, Int(round(pointSize.width)))
         let h = max(24, Int(round(pointSize.height)))
-        let key = "\(motif.rawValue)|\(polarity.rawValue)|\(w)x\(h)|\(dark ? 1 : 0)|\(frameless ? 1 : 0)" as NSString
+        let z = Int(round(zoom * 100))
+        let key = "\(motif.rawValue)|\(polarity.rawValue)|\(w)x\(h)|\(dark ? 1 : 0)|\(frameless ? 1 : 0)|\(z)" as NSString
         if let hit = imageCache.object(forKey: key) { return hit }
-        guard let cg = makeCGImage(motif: motif, polarity: polarity, pixelW: w * 2, pixelH: h * 2, dark: dark, frameless: frameless) else { return nil }
+        guard let cg = makeCGImage(motif: motif, polarity: polarity, pixelW: w * 2, pixelH: h * 2, dark: dark, frameless: frameless, zoom: zoom) else { return nil }
         let ns = NSImage(cgImage: cg, size: NSSize(width: w, height: h))
         imageCache.setObject(ns, forKey: key)
         return ns
@@ -771,16 +773,17 @@ enum ACCutoutRenderer {
     #else
     private static let imageCache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
-        c.countLimit = 180
+        c.countLimit = 220
         return c
     }()
 
-    static func image(motif: ACCutoutMotif, polarity: ACCutoutPolarity, pointSize: CGSize, dark: Bool, frameless: Bool = false) -> UIImage? {
+    static func image(motif: ACCutoutMotif, polarity: ACCutoutPolarity, pointSize: CGSize, dark: Bool, frameless: Bool = false, zoom: CGFloat = 1.0) -> UIImage? {
         let w = max(24, Int(round(pointSize.width)))
         let h = max(24, Int(round(pointSize.height)))
-        let key = "\(motif.rawValue)|\(polarity.rawValue)|\(w)x\(h)|\(dark ? 1 : 0)|\(frameless ? 1 : 0)" as NSString
+        let z = Int(round(zoom * 100))
+        let key = "\(motif.rawValue)|\(polarity.rawValue)|\(w)x\(h)|\(dark ? 1 : 0)|\(frameless ? 1 : 0)|\(z)" as NSString
         if let hit = imageCache.object(forKey: key) { return hit }
-        guard let cg = makeCGImage(motif: motif, polarity: polarity, pixelW: w * 2, pixelH: h * 2, dark: dark, frameless: frameless) else { return nil }
+        guard let cg = makeCGImage(motif: motif, polarity: polarity, pixelW: w * 2, pixelH: h * 2, dark: dark, frameless: frameless, zoom: zoom) else { return nil }
         let ui = UIImage(cgImage: cg, scale: 2, orientation: .up)
         imageCache.setObject(ui, forKey: key)
         return ui
@@ -802,6 +805,7 @@ struct ACCutoutArtView: View {
     var polarity: ACCutoutPolarity = .whiteOnRose
     var cornerRadius: CGFloat = 0
     var frameless: Bool = false
+    var zoom: CGFloat = 1.0
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -810,14 +814,14 @@ struct ACCutoutArtView: View {
             let sz = CGSize(width: max(32, geo.size.width), height: max(32, geo.size.height))
             Group {
                 #if os(macOS)
-                if let img = ACCutoutRenderer.image(motif: motif, polarity: polarity, pointSize: sz, dark: dark, frameless: frameless) {
+                if let img = ACCutoutRenderer.image(motif: motif, polarity: polarity, pointSize: sz, dark: dark, frameless: frameless, zoom: zoom) {
                     Image(nsImage: img)
                         .resizable()
                         .interpolation(.high)
                         .scaledToFill()
                 }
                 #else
-                if let img = ACCutoutRenderer.image(motif: motif, polarity: polarity, pointSize: sz, dark: dark, frameless: frameless) {
+                if let img = ACCutoutRenderer.image(motif: motif, polarity: polarity, pointSize: sz, dark: dark, frameless: frameless, zoom: zoom) {
                     Image(uiImage: img)
                         .resizable()
                         .interpolation(.high)

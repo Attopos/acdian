@@ -693,47 +693,66 @@ struct SidebarList: View {
                 }
             } else {
                 if model.activeModule == nil {
-                    Section(model.localized("模块")) {
+                    Section {
                         let shown = model.presentModules.filter { !$0.hidden || showHidden }
-                        ForEach(shown) { module in
-                            let kindString = module.kind == .books ? "books" : (module.kind == .attachments ? "attachments" : "pages")
-                            let spec = ACCutoutMotif.forModule(folder:module.folder,icon:module.icon,kindString:kindString)
-                            Button { model.enterModule(module.id) } label: {
-                                HStack(spacing:10) {
-                                    ACCutoutArtView(motif:spec.motif,polarity:spec.polarity,cornerRadius:5.5)
-                                        .frame(width:22,height:22)
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius:5.5,style:.continuous)
-                                                .strokeBorder(Color.ink.opacity(0.09),lineWidth:0.65)
+                        LazyVGrid(
+                            columns: [
+                                GridItem(.flexible(), spacing: 10, alignment: .top),
+                                GridItem(.flexible(), spacing: 10, alignment: .top)
+                            ],
+                            spacing: 14
+                        ) {
+                            ForEach(Array(shown.enumerated()), id: \.element.id) { idx, module in
+                                let kindString = module.kind == .books ? "books" : (module.kind == .attachments ? "attachments" : "pages")
+                                let spec = ACCutoutMotif.forModule(folder: module.folder, icon: module.icon, kindString: kindString, index: idx)
+                                let tileShape = RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                Button { model.enterModule(module.id) } label: {
+                                    VStack(spacing: 5) {
+                                        ACCutoutArtView(
+                                            motif: spec.motif,
+                                            polarity: spec.polarity,
+                                            cornerRadius: 13,
+                                            zoom: 1.36
                                         )
-                                    Text(module.name)
-                                        .foregroundStyle(Color.ink)
-                                        .lineLimit(1)
-                                    Spacer(minLength:0)
+                                        .frame(width: 56, height: 56)
+                                        .overlay(
+                                            tileShape.strokeBorder(Color.ink.opacity(0.09), lineWidth: 0.75)
+                                        )
+                                        .shadow(color: .black.opacity(0.04), radius: 5, x: 0, y: 2)
+
+                                        Text(module.name)
+                                            .font(ACFont.tech(10, weight: .regular))
+                                            .foregroundStyle(Color.ink.opacity(0.42))
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.75)
+                                            .multilineTextAlignment(.center)
+                                            .frame(maxWidth: .infinity)
+                                    }
+                                    .padding(.vertical, 2)
+                                    .contentShape(Rectangle())
                                 }
-                                .padding(.vertical,1)
-                                .contentShape(Rectangle())
-                            }
-                            .opacity(module.hidden ? 0.45 : 1)
-                            .contextMenu {
-                                Button { sheet = .module(module) } label: { Label(model.localized("编辑模块…"),systemImage:"slider.horizontal.3") }
-                                Button { model.setModuleHidden(module.id,!module.hidden) } label: { Label(module.hidden ? model.localized("取消隐藏") : model.localized("隐藏"),systemImage:module.hidden ? "eye" : "eye.slash") }
-                                Button(role:.destructive) { model.removeModule(module.id) } label: { Label(model.localized("从模块中移除（保留文件夹）"),systemImage:"minus.circle") }
-                                if module.kind == .pages && !module.readOnly {
-                                    Button(role:.destructive) { model.confirmDeleteModule(module.id) } label: { Label(model.localized("删除模块…"),systemImage:"trash") }
+                                .buttonStyle(ACStampPressStyle(depth: 1.2, haptic: .light))
+                                .opacity(module.hidden ? 0.45 : 1)
+                                .contextMenu {
+                                    Button { sheet = .module(module) } label: { Label(model.localized("编辑模块…"), systemImage: "slider.horizontal.3") }
+                                    Button { model.setModuleHidden(module.id, !module.hidden) } label: { Label(module.hidden ? model.localized("取消隐藏") : model.localized("隐藏"), systemImage: module.hidden ? "eye" : "eye.slash") }
+                                    Button(role: .destructive) { model.removeModule(module.id) } label: { Label(model.localized("从模块中移除（保留文件夹）"), systemImage: "minus.circle") }
+                                    if module.kind == .pages && !module.readOnly {
+                                        Button(role: .destructive) { model.confirmDeleteModule(module.id) } label: { Label(model.localized("删除模块…"), systemImage: "trash") }
+                                    }
                                 }
+                                .accessibilityIdentifier("module-" + module.folder)
                             }
-                            .accessibilityIdentifier("module-" + module.folder)
                         }
-                        .onMove { from,to in
-                            guard let index = from.first else { return }
-                            model.moveModule(shown[index].id,before:to < shown.count ? shown[to].id : "")
-                        }
-                        if model.presentModules.contains(where:\.hidden) {
+                        .padding(.vertical, 6)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+
+                        if model.presentModules.contains(where: \.hidden) {
                             Button { showHidden.toggle() } label: {
                                 Label(
                                     model.language.number(model.presentModules.filter(\.hidden).count),
-                                    systemImage:showHidden ? "eye.slash" : "eye"
+                                    systemImage: showHidden ? "eye.slash" : "eye"
                                 )
                             }
                             .foregroundStyle(.secondary)

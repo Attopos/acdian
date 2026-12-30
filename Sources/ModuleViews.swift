@@ -1677,13 +1677,12 @@ struct ModuleDrawerOverlay: View {
     }
 
     private func moduleRows(modules: [PageModule]) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .center, spacing: 9) {
             ForEach(modules) { mod in
                 let isHover = hoveredID == mod.id
                 let isActive = model.activeModuleID == mod.id
                 FolioSlipNode(
                     module: mod,
-                    rowHeight: 38,
                     active: isActive,
                     hovered: isHover
                 ) {
@@ -1702,15 +1701,15 @@ struct ModuleDrawerOverlay: View {
                 }
             }
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 14)
-        .padding(.vertical, 16)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity)
     }
 
     var body: some View {
         let modules = model.presentModules.filter { !$0.hidden }
         if !modules.isEmpty {
-            let panelW: CGFloat = ACLayout.drawerWidth
+            let panelW: CGFloat = ACLayout.moduleRailWidth
             VStack(spacing: 0) {
                 if topInset > 0 {
                     Color.clear
@@ -1736,7 +1735,7 @@ struct ModuleDrawerOverlay: View {
 
                         if mounted {
                             Color.black
-                                .opacity((colorScheme == .dark ? 0.34 : 0.09) * Double(openProgress))
+                                .opacity((colorScheme == .dark ? 0.24 : 0.055) * Double(openProgress))
                                 .ignoresSafeArea()
                                 .allowsHitTesting(false)
 
@@ -1849,7 +1848,6 @@ struct ModuleDrawerOverlay: View {
 private struct FolioSlipNode: View {
     @Environment(\.colorScheme) private var colorScheme
     let module: PageModule
-    let rowHeight: CGFloat
     let active: Bool
     let hovered: Bool
     let action: () -> Void
@@ -1862,54 +1860,49 @@ private struct FolioSlipNode: View {
             icon: module.icon,
             kindString: module.kind == .books ? "books" : (module.kind == .attachments ? "attachments" : "pages")
         )
-        let rowShape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        let tileShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         Button(action: action) {
-            HStack(spacing: 10) {
+            VStack(spacing: 4) {
                 ACCutoutArtView(
                     motif: spec.motif,
                     polarity: active ? .whiteOnRose : .roseOnWhite,
-                    cornerRadius: 5.5
+                    cornerRadius: 12,
+                    zoom: 1.36
                 )
-                .frame(width: 22, height: 22)
+                .frame(width: 46, height: 46)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                        .strokeBorder(Color.ink.opacity(active ? 0.0 : 0.10), lineWidth: 0.7)
+                    tileShape.strokeBorder(
+                        active ? Color.acPink.opacity(0.45) : Color.ink.opacity(isHover ? 0.20 : 0.09),
+                        lineWidth: active ? 1.15 : 0.75
+                    )
                 )
+                .shadow(
+                    color: .black.opacity(active ? (dark ? 0.30 : 0.11) : (isHover ? (dark ? 0.22 : 0.07) : 0.025)),
+                    radius: active ? 8 : (isHover ? 6 : 3),
+                    x: 0,
+                    y: active ? 3 : 1
+                )
+                .scaleEffect(isHover ? 1.045 : 1.0)
+                .offset(y: isHover ? -1 : 0)
 
                 Text(module.name)
-                    .font(.editorial(14.5, weight: active ? .semibold : .medium))
-                    .foregroundStyle(active || isHover ? Color.ink : Color.ink.opacity(0.84))
+                    .font(ACFont.tech(9.5, weight: .regular))
+                    .tracking(0.1)
+                    .foregroundStyle(Color.ink.opacity(active ? 0.56 : (isHover ? 0.48 : 0.34)))
                     .lineLimit(1)
-                    .truncationMode(.tail)
-
-                Spacer(minLength: 6)
-
-                if active {
-                    Circle()
-                        .fill(Color.acPink)
-                        .frame(width: 5, height: 5)
-                }
+                    .minimumScaleFactor(0.74)
+                    .multilineTextAlignment(.center)
+                    .frame(width: 92)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
-            .background {
-                if active {
-                    rowShape.fill(Color.ink.opacity(dark ? 0.11 : 0.065))
-                } else if isHover {
-                    rowShape.fill(Color.wash)
-                }
-            }
-            .overlay {
-                if active {
-                    rowShape.strokeBorder(Color.ink.opacity(0.08), lineWidth: 0.75)
-                }
-            }
+            .padding(.vertical, 2)
+            .frame(maxWidth: .infinity)
             .animation(ACMotion.gentle, value: isHover)
             .animation(ACMotion.gentle, value: active)
-            .contentShape(rowShape)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ACStampPressStyle(depth: 1.2))
+        .help(module.name)
+        .accessibilityLabel(module.name)
     }
 }
 
