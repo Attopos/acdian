@@ -51,6 +51,7 @@ import AppKit
                 }.keyboardShortcut("i",modifiers:[.command,.shift]).disabled(focusedEntry?.ext != "md" || focusedReadOnly)
             }
             CommandMenu(model.localized("视图")) {
+                Button(model.localized("显示或隐藏侧边栏")) { model.toggleSidebarPinned() }.keyboardShortcut("\\",modifiers:[.command])
                 Button(model.localized(model.focusMode ? "退出沉浸模式" : "沉浸阅读模式")) { model.toggleFocusMode() }.keyboardShortcut("\\",modifiers:[.command,.shift])
                 Picker(model.localized("外观"),selection:$model.appearance) { ForEach(AppAppearance.allCases) { Text(model.localized($0.title)).tag($0) } }
                 Divider()

@@ -539,7 +539,15 @@ struct ContentView: View {
         return TabStrip.height
     }
     var body: some View {
-        VStack(spacing:0) {
+        HStack(spacing:0) {
+            if model.sidebarPinned && !model.focusMode {
+                ClaudeSidebarColumn(isDocked:true)
+                    .frame(width:ACLayout.claudeSidebarWidth)
+                Rectangle()
+                    .fill(Color.ink.opacity(0.08))
+                    .frame(width:0.75)
+                    .ignoresSafeArea()
+            }
             ZStack {
                 if model.selected != nil, !model.showingTrash, !model.showingMarket {
                     pageColumns
@@ -558,11 +566,13 @@ struct ContentView: View {
                 }
             }
             .animation(ACPaperMotion.sheetTurn,value:stageKey)
-        }.frame(maxWidth:.infinity,maxHeight:.infinity)
+            .frame(maxWidth:.infinity,maxHeight:.infinity)
+        }
+        .frame(maxWidth:.infinity,maxHeight:.infinity)
         .ignoresSafeArea(.container,edges:.top)
         .overlay(alignment:.leading) {
-            if !model.focusMode && !model.imageViewerOpen {
-                ModuleDrawerOverlay(topInset:drawerTopInset)
+            if !model.sidebarPinned && !model.focusMode && !model.imageViewerOpen {
+                ClaudeFloatingSidebarOverlay(topInset:drawerTopInset)
             }
         }
         .overlay {
@@ -814,7 +824,7 @@ struct ContentView: View {
             }
             else if let split {
                 if !model.focusMode {
-                    SplitTabBar(entry:split,atWindowEdge:atWindowEdge).frame(height:TabStrip.height)
+                    SplitTabBar(entry:split,atWindowEdge:atWindowEdge && !model.sidebarPinned).frame(height:TabStrip.height)
                         .modifier(ChromeFadeModifier(chrome:model.chrome,slide:true))
                 }
                 SplitPane(entry:split)
@@ -846,67 +856,126 @@ struct TabStrip: View {
     var atWindowEdge = true
     @State private var hoveredID: UUID?
     @State private var brandHovering = false
+    @State private var sidebarToggleHovering = false
+    @State private var outlineHovering = false
     static let height: CGFloat = ACLayout.topbarHeight
     static let gap: CGFloat = 12
     var body: some View {
         let borderless = model.tabs.isEmpty
+        let showLeftControls = !model.sidebarPinned
+        let showOutlineButton = model.selected?.ext == "md" && !model.headings.isEmpty && !model.showingTrash && !model.showingMarket
         GeometryReader { geometry in
-            let leading: CGFloat = !atWindowEdge || model.fullScreen ? 16 : 82
-            let logoReserve: CGFloat = 64
-            let rightReserve: CGFloat = 156
-            let count = CGFloat(model.tabs.count)
+            let leading: CGFloat = (model.sidebarPinned && atWindowEdge) ? 14 : (!atWindowEdge || model.fullScreen ? 14 : 80)
+            let leftReserve: CGFloat = showLeftControls ? (borderless ? 64 : 82) : 0
+            let rightReserve: CGFloat = showOutlineButton ? 88 : 16
+            let count = CGFloat(max(1, model.tabs.count))
             let tabGap: CGFloat = 4
-            let gapTotal = max(0, count - 1) * tabGap
-            let room = max(ChromeTab.minWidth,geometry.size.width - leading - logoReserve - 20 - rightReserve - gapTotal)
-            let width = borderless ? 0 : min(ChromeTab.maxWidth,max(ChromeTab.minWidth,room / count))
+            let gapTotal = max(0, CGFloat(model.tabs.count - 1)) * tabGap
+            let room = max(ChromeTab.minWidth, geometry.size.width - leading - leftReserve - rightReserve - gapTotal)
+            let width = borderless ? 0 : min(ChromeTab.maxWidth, max(ChromeTab.minWidth, room / count))
             let activeID: UUID? = model.selected != nil && !model.showingTrash && !model.showingMarket ? model.activeTabID : nil
-            HStack(alignment:.center,spacing:0) {
-                Button {
-                    model.splitFocused = false
-                    if let id = model.activeModuleID { model.showModuleHome(id) } else { model.goHome() }
-                } label: {
-                    BrandMark(size:26,style:model.iconStyle)
-                        .scaleEffect(brandHovering ? 1.05 : 1)
-                        .frame(width:32,height:32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .onHover { brandHovering = $0 }
-                .animation(ACMotion.gentle,value:brandHovering)
-                .help("ACdian")
-                .padding(.trailing,10)
-                if !borderless {
-                    Rectangle()
-                        .fill(Color.ink.opacity(0.11))
-                        .frame(width:1,height:16)
-                        .padding(.trailing,10)
-                }
-                HStack(alignment:.center,spacing:tabGap) {
-                    ForEach(model.tabs) { tab in
-                        TabButton(tab:tab,active:tab.id == activeID,dimmed:model.splitEntry != nil && model.splitFocused,separator:false,width:width,hovered:$hoveredID)
-                            .zIndex(tab.id == activeID ? 2 : tab.id == hoveredID ? 1 : 0)
+            HStack(alignment: .center, spacing: 0) {
+                if showLeftControls {
+                    Button {
+                        model.splitFocused = false
+                        model.goHome()
+                    } label: {
+                        BrandMark(size: 23, style: model.iconStyle)
+                            .scaleEffect(brandHovering ? 1.05 : 1)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { brandHovering = $0 }
+                    .animation(ACMotion.gentle, value: brandHovering)
+                    .help("ACdian")
+                    .padding(.trailing, 4)
+
+                    Button {
+                        model.toggleSidebarPinned()
+                    } label: {
+                        Image(systemName: "sidebar.left")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(sidebarToggleHovering ? Color.ink : Color.ink.opacity(0.62))
+                            .frame(width: 28, height: 28)
+                            .background(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(sidebarToggleHovering ? Color.wash : Color.clear)
+                            )
+                            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { sidebarToggleHovering = $0 }
+                    .animation(ACMotion.gentle, value: sidebarToggleHovering)
+                    .help(model.localized("固定侧边栏") + " ⌘\\")
+                    .accessibilityLabel(model.localized("固定侧边栏"))
+
+                    if !borderless {
+                        Rectangle()
+                            .fill(Color.ink.opacity(0.11))
+                            .frame(width: 1, height: 15)
+                            .padding(.leading, 8)
+                            .padding(.trailing, 10)
                     }
                 }
-                .frame(maxHeight:.infinity,alignment:.center)
-                Spacer(minLength:12)
-                HStack(spacing:5) {
-                    QuickClipButton().frame(width:28,height:28)
-                    BlindBoxButton().frame(width:28,height:28)
-                    StickerLibraryButton().frame(width:28,height:28)
-                    SettingsButton().frame(width:28,height:28)
+
+                if !borderless {
+                    HStack(alignment: .center, spacing: tabGap) {
+                        ForEach(model.tabs) { tab in
+                            TabButton(tab: tab, active: tab.id == activeID, dimmed: model.splitEntry != nil && model.splitFocused, separator: false, width: width, hovered: $hoveredID)
+                                .zIndex(tab.id == activeID ? 2 : tab.id == hoveredID ? 1 : 0)
+                        }
+                    }
+                    .frame(maxHeight: .infinity, alignment: .center)
                 }
-                .padding(.trailing,16)
+
+                Spacer(minLength: 8)
+
+                if showOutlineButton {
+                    Button {
+                        if !model.showOutline {
+                            model.showOutline = true
+                            DispatchQueue.main.async {
+                                NotificationCenter.default.post(name: Notification.Name("acdianToggleOutlineDrawer"), object: nil)
+                            }
+                        } else {
+                            NotificationCenter.default.post(name: Notification.Name("acdianToggleOutlineDrawer"), object: nil)
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "list.bullet.indent")
+                                .font(.system(size: 11.5, weight: .medium))
+                            Text(model.localized("目录"))
+                                .font(.system(size: 12, weight: .medium))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(outlineHovering ? Color.ink : Color.ink.opacity(0.66))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(outlineHovering ? Color.wash : Color.clear)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { outlineHovering = $0 }
+                    .animation(ACMotion.gentle, value: outlineHovering)
+                    .help(model.localized("显示或隐藏目录") + " ⇧⌘L")
+                    .accessibilityLabel(model.localized("目录"))
+                    .padding(.trailing, 14)
+                }
             }
-            .padding(.leading,leading)
-            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
+            .padding(.leading, leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
         .background {
             if borderless {
                 Color.clear
             } else {
-                ZStack(alignment:.bottom) {
+                ZStack(alignment: .bottom) {
                     Color.canvas.opacity(0.65)
-                    Rectangle().fill(Color.ink.opacity(0.075)).frame(height:0.75)
+                    Rectangle().fill(Color.ink.opacity(0.075)).frame(height: 0.75)
                 }
             }
         }
@@ -1343,46 +1412,6 @@ private struct TrashIndexRow: View {
     }
 }
 
-struct QuickClipButton: View {
-    @EnvironmentObject var model: AppModel
-    @State private var hovering = false
-    var body: some View {
-        let btnShape = RoundedRectangle(cornerRadius:7,style:.continuous)
-        Button { model.showingClip.toggle() } label: {
-            Image(systemName:"scissors")
-                .font(.system(size:13,weight:.medium))
-                .foregroundStyle(model.showingClip ? Color.acPink : (hovering ? Color.ink : Color.ink.opacity(0.66)))
-                .frame(width:28,height:28)
-                .background(btnShape.fill(model.showingClip ? Color.ink.opacity(0.08) : (hovering ? Color.wash : .clear)))
-                .contentShape(btnShape)
-        }
-        .buttonStyle(ACStampPressStyle(depth:1.2))
-        .onHover { hovering = $0 }
-        .help(model.localized("快捷剪藏") + " ⇧⌘V")
-        .accessibilityLabel(model.localized("快捷剪藏"))
-    }
-}
-
-struct SettingsButton: View {
-    @EnvironmentObject var model: AppModel
-    @Environment(\.openSettings) private var openSettings
-    @State private var hovering = false
-    var body: some View {
-        let btnShape = RoundedRectangle(cornerRadius:7,style:.continuous)
-        let active = model.showingSettings
-        Button { openSettings() } label: {
-            Image(systemName:"slider.horizontal.3")
-                .font(.system(size:13,weight:.medium))
-                .foregroundStyle(active ? Color.acPink : (hovering ? Color.ink : Color.ink.opacity(0.66)))
-                .frame(width:28,height:28)
-                .background(btnShape.fill(active ? Color.ink.opacity(0.08) : (hovering ? Color.wash : .clear)))
-                .contentShape(btnShape)
-        }
-        .buttonStyle(ACStampPressStyle(depth:1.2))
-        .onHover { hovering = $0 }
-        .help(model.localized("设置") + " ⌘,").accessibilityLabel(model.localized("设置")).accessibilityIdentifier("settingsButton")
-    }
-}
 struct SettingsPanel: View {
     enum Section: String, CaseIterable, Identifiable {
         case general, ai, shortcuts
@@ -2258,7 +2287,7 @@ struct OutlineSidebarOverlay: View {
     }
 
     var body: some View {
-        let drawerWidth: CGFloat = ACLayout.drawerWidth + 24
+        let drawerWidth: CGFloat = ACLayout.outlineWidth
         ZStack(alignment:.trailing) {
             Color.clear
                 .frame(width:ACLayout.edgeTriggerWidth,height:min(max(120,height - 80),720))
@@ -2294,6 +2323,15 @@ struct OutlineSidebarOverlay: View {
             }
         }
         .frame(maxHeight:.infinity,alignment:.trailing)
+        .onReceive(NotificationCenter.default.publisher(for:Notification.Name("acdianToggleOutlineDrawer"))) { _ in
+            guard model.activeOverlay == nil && !model.editingStickers else { return }
+            cancelClose()
+            if open {
+                closeImmediately()
+            } else {
+                open = true
+            }
+        }
         .onChange(of:open) { _, isOpen in
             let token = UUID()
             animToken = token
@@ -2379,69 +2417,72 @@ struct OutlineSidebarOverlay: View {
 private struct OutlineSidebarPanel: View {
     @ObservedObject var model: AppModel
     @ObservedObject var chrome: EditorChromeState
-    @Environment(\.colorScheme) private var colorScheme
     let title: String
     @Binding var hovered: Int?
     private struct Row { let index: Int; let title: String; let level: Int }
     private var rows: [Row] {
         [Row(index:-1,title:title.isEmpty ? model.localized("新建页面") : title,level:1)]
-        + model.headings.enumerated().map { Row(index:$0.offset,title:$0.element.title,level:$0.element.level + 1) }
+        + model.headings.enumerated().map { Row(index:$0.offset,title:$0.element.title,level:$0.element.level) }
     }
 
     var body: some View {
-        let dark = colorScheme == .dark
-        BookScrollView(accent:Color.acPink,inset:10,trailing:4) {
-            VStack(alignment:.leading,spacing:2) {
-                ForEach(rows,id:\.index) { row in
-                    let active = row.index == chrome.activeHeading
-                    let isHover = hovered == row.index && !active
-                    Button {
-                        model.anchor = row.index < 0 ? "#" : "#heading-index:\(row.index)"
-                        model.activeHeading = row.index
-                    } label: {
-                        HStack(spacing:8) {
-                            Group {
+        VStack(alignment:.leading,spacing:0) {
+            Text(model.localized("目录"))
+                .font(.system(size:11,weight:.medium))
+                .foregroundStyle(Color.ink.opacity(0.44))
+                .padding(.horizontal,16)
+                .padding(.top,14)
+                .padding(.bottom,8)
+
+            BookScrollView(accent:Color.acPink,inset:8,trailing:3) {
+                VStack(alignment:.leading,spacing:0) {
+                    ForEach(rows,id:\.index) { row in
+                        let active = row.index == chrome.activeHeading
+                        let isHover = hovered == row.index && !active
+                        let indent: CGFloat = row.level <= 2 ? 0 : 10
+                        Button {
+                            model.anchor = row.index < 0 ? "#" : "#heading-index:\(row.index)"
+                            model.activeHeading = row.index
+                        } label: {
+                            HStack(spacing:0) {
+                                Text(row.title)
+                                    .font(.system(size:12.5,weight:active ? .medium : .regular))
+                                    .foregroundStyle(active ? Color.ink : (isHover ? Color.ink.opacity(0.88) : Color.ink.opacity(0.60)))
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                Spacer(minLength:4)
+                            }
+                            .padding(.leading,11 + indent)
+                            .padding(.trailing,10)
+                            .padding(.vertical,5.5)
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                            .overlay(alignment:.leading) {
                                 if active {
-                                    Circle()
+                                    Capsule(style:.continuous)
                                         .fill(Color.acPink)
-                                        .frame(width:5,height:5)
-                                } else {
-                                    Circle()
-                                        .fill(Color.ink.opacity(isHover ? 0.36 : (row.level <= 2 ? 0.18 : 0.10)))
-                                        .frame(width:row.level <= 2 ? 4 : 3,height:row.level <= 2 ? 4 : 3)
+                                        .frame(width:2)
+                                        .padding(.vertical,2.5)
+                                        .offset(x:-0.5)
                                 }
                             }
-                            .frame(width:8,alignment:.center)
-                            Text(row.title)
-                                .font(.editorial(13.5,weight:active ? .semibold : .regular))
-                                .foregroundStyle(active ? Color.ink : (isHover ? Color.ink.opacity(0.92) : Color.ink.opacity(0.68)))
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                            Spacer(minLength:4)
+                            .contentShape(Rectangle())
                         }
-                        .padding(.leading,11 + CGFloat(max(0,row.level - 2)) * 11)
-                        .padding(.trailing,11)
-                        .padding(.vertical,7.5)
-                        .frame(maxWidth:.infinity,alignment:.leading)
-                        .background {
-                            if active {
-                                RoundedRectangle(cornerRadius:8,style:.continuous)
-                                    .fill(Color.ink.opacity(dark ? 0.11 : 0.065))
-                            } else if isHover {
-                                RoundedRectangle(cornerRadius:8,style:.continuous)
-                                    .fill(Color.wash)
-                            }
+                        .buttonStyle(.plain)
+                        .onHover {
+                            hovered = $0 ? row.index : (hovered == row.index ? nil : hovered)
                         }
-                        .contentShape(RoundedRectangle(cornerRadius:8,style:.continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .onHover {
-                        hovered = $0 ? row.index : (hovered == row.index ? nil : hovered)
                     }
                 }
+                .overlay(alignment:.leading) {
+                    Rectangle()
+                        .fill(Color.ink.opacity(0.09))
+                        .frame(width:1)
+                        .padding(.vertical,3)
+                }
+                .padding(.leading,16)
+                .padding(.trailing,10)
+                .padding(.bottom,16)
             }
-            .padding(.horizontal,14)
-            .padding(.vertical,16)
         }
     }
 }

@@ -73,9 +73,8 @@ struct LauncherView: View {
     @State private var findQuery = ""
     @FocusState private var findFocused: Bool
     private let columns = [
-        GridItem(.flexible(), spacing: 16, alignment: .top),
-        GridItem(.flexible(), spacing: 16, alignment: .top),
-        GridItem(.flexible(), spacing: 16, alignment: .top)
+        GridItem(.flexible(), spacing: 14, alignment: .top),
+        GridItem(.flexible(), spacing: 14, alignment: .top)
     ]
 
     private func filteredVaultHits(query: String) -> [VaultEntry] {
@@ -125,7 +124,7 @@ struct LauncherView: View {
                 }
 
                 if !shown.isEmpty || needle.isEmpty {
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
                         ForEach(Array(shown.enumerated()), id: \.element.id) { idx, module in
                             ModuleTile(module: module, slotIndex: idx) { editing = .edit(module) }
                                 .opacity(module.hidden ? 0.42 : 1)
@@ -150,13 +149,15 @@ struct LauncherView: View {
 
                         if needle.isEmpty {
                             Button { editing = .new } label: {
-                                ACHandIcon(
-                                    kind: .plus,
-                                    size: 19,
-                                    lineWidth: 1.65,
-                                    strokeColor: addHovering ? Color.acPink : Color.ink.opacity(0.42)
-                                )
-                                .frame(height: 152)
+                                HStack(spacing: 8) {
+                                    Image(systemName: "plus")
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                    Text(model.localized("新建模块"))
+                                        .font(.system(size: 13.5, weight: .medium))
+                                        .lineLimit(1)
+                                }
+                                .foregroundStyle(addHovering ? Color.acPink : Color.ink.opacity(0.56))
+                                .frame(height: 74)
                                 .frame(maxWidth: .infinity)
                                 .background(
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -281,33 +282,48 @@ struct ModuleTile: View {
             kindString: kindString,
             index: slotIndex
         )
+        let preview = model.moduleLatestPreview(for: module)
         Button { model.enterModule(module.id) } label: {
-            VStack(alignment: .leading, spacing: 0) {
-                ACCutoutArtView(motif: spec.motif, polarity: spec.polarity)
-                    .frame(height: 104)
-                    .frame(maxWidth: .infinity)
+            HStack(alignment: .center, spacing: 13) {
+                ACCutoutArtView(motif: spec.motif, polarity: spec.polarity, cornerRadius: 10, zoom: 1.34)
+                    .frame(width: 44, height: 44)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color.ink.opacity(0.08), lineWidth: 0.75)
+                    )
 
-                HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(module.name)
-                        .font(.editorial(15.5, weight: .semibold))
+                        .font(.editorial(16, weight: .semibold))
                         .foregroundStyle(Color.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
 
-                    Spacer(minLength: 4)
-
-                    if isActive {
-                        Circle()
-                            .fill(Color.acPink)
-                            .frame(width: 6, height: 6)
+                    if let preview, !preview.isEmpty {
+                        Text(preview)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(Color.ink.opacity(0.48))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                 }
-                .padding(.horizontal, 14)
-                .frame(height: 48)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(ACPalette.surfaceCard)
+
+                Spacer(minLength: 4)
+
+                if isActive {
+                    Circle()
+                        .fill(Color.acPink)
+                        .frame(width: 6, height: 6)
+                }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.horizontal, 15)
+            .frame(height: 74)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(ACPalette.surfaceCard)
+            )
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(
@@ -316,14 +332,14 @@ struct ModuleTile: View {
                     )
             )
             .shadow(
-                color: .black.opacity(hovering ? 0.08 : 0.025),
-                radius: hovering ? 16 : 6,
+                color: .black.opacity(hovering ? 0.06 : 0.02),
+                radius: hovering ? 12 : 5,
                 x: 0,
-                y: hovering ? 5 : 2
+                y: hovering ? 4 : 1.5
             )
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        .buttonStyle(ACStampPressStyle(depth: 2))
+        .buttonStyle(ACStampPressStyle(depth: 1.8))
         .help(module.folder)
         .onHover { hover in withAnimation(ACMotion.gentle) { hovering = hover } }
         .contextMenu {
@@ -1417,649 +1433,669 @@ struct VideoPane: NSViewRepresentable {
     }
 }
 
-struct ModuleDrawerOverlay: View {
-    var topInset: CGFloat = TabStrip.height
+struct ClaudeSidebarColumn: View {
+    var isDocked: Bool = true
+    var onNavigate: (() -> Void)? = nil
     @EnvironmentObject var model: AppModel
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var open = false
-    @State private var mounted = false
-    @State private var openProgress: CGFloat = 0
-    @State private var foldToken = UUID()
-    @State private var hoverEdge = false
-    @State private var hoverPanel = false
-    @State private var hoveredID: String?
-    @State private var inspectedModuleID: String?
-    @State private var expandedTreeKeys: Set<String> = []
-    @State private var drawerBooks: [BookItem] = []
-    @State private var closeTask: DispatchWorkItem?
-    @State private var openWork: DispatchWorkItem?
-    @State private var inspectWork: DispatchWorkItem?
+    @Environment(\.openSettings) private var openSettings
+    @ObservedObject private var blindBoxState = BlindBoxOverlayState.shared
+    @State private var expandedModuleIDs: Set<String> = []
     @State private var editingModule: ModuleEditorTarget?
+    @State private var brandHovered = false
+    @State private var toggleHovered = false
+    @State private var hoveredAction: String?
+    @State private var addModuleHovered = false
+    @State private var hoveredModuleID: String?
+    @State private var hoveredChevronID: String?
+    @State private var hoveredSectionID: String?
+    @State private var hoveredRecentPath: String?
+    @State private var hoveredFooterKey: String?
 
-    private static let detailColumnWidth: CGFloat = 232
-    private static let readableExts: Set<String> = ["md", "html", "pdf", "acdian"]
-
-    private struct WorkspaceCategoryNode: Identifiable {
-        struct Leaf: Identifiable {
-            let id: String
-            let title: String
-            let rawPage: String
-            let resolved: VaultEntry?
-        }
-        let id: String
-        let title: String
-        let treeKey: String
-        let items: [Leaf]
-    }
-
-    private struct FolderTreeNode: Identifiable {
-        let entry: VaultEntry
-        let children: [FolderTreeNode]
-        var id: String { entry.relativePath }
-        var isDirectory: Bool { entry.isDirectory }
-    }
-
-    private enum DetailTreeKind {
-        case workspace(source: String, categories: [WorkspaceCategoryNode])
-        case folder(nodes: [FolderTreeNode])
-        case attachments
-        case books
-        case empty
-    }
-
-    private func workspaceDocument(for homeFile: VaultEntry) -> WorkspaceDocument? {
-        model.memo("drawerWs:\(homeFile.relativePath):\(homeFile.modified?.timeIntervalSince1970 ?? 0)") {
-            WorkspaceDocument.read(homeFile.url)?.mergingUnlisted(from: model.index?.files ?? [])
-        }
-    }
-
-    private func buildWorkspaceCategories(for mod: PageModule, wsDoc: WorkspaceDocument) -> [WorkspaceCategoryNode] {
-        var nodes: [WorkspaceCategoryNode] = []
-        for group in wsDoc.groups where !group.title.isEmpty {
-            let leaves: [WorkspaceCategoryNode.Leaf] = group.items.compactMap { card in
-                guard let raw = card.page, !raw.isEmpty else { return nil }
-                let resolved = WorkspaceDocument.resolveEntry(raw, in: model.index?.files, source: wsDoc.source)
-                return WorkspaceCategoryNode.Leaf(
-                    id: "g:\(group.id):\(card.id)",
-                    title: card.title,
-                    rawPage: raw,
-                    resolved: resolved
-                )
-            }
-            guard !leaves.isEmpty else { continue }
-            nodes.append(WorkspaceCategoryNode(
-                id: "wg:\(group.id)",
-                title: group.title,
-                treeKey: "ws:\(mod.id):\(group.title)",
-                items: leaves
-            ))
-        }
-        for section in wsDoc.sections where !section.title.isEmpty {
-            let leaves: [WorkspaceCategoryNode.Leaf] = section.items.compactMap { asset in
-                guard !asset.page.isEmpty else { return nil }
-                let resolved = WorkspaceDocument.resolveEntry(asset.page, in: model.index?.files, source: wsDoc.source)
-                return WorkspaceCategoryNode.Leaf(
-                    id: "s:\(section.id):\(asset.id)",
-                    title: asset.title,
-                    rawPage: asset.page,
-                    resolved: resolved
-                )
-            }
-            guard !leaves.isEmpty else { continue }
-            nodes.append(WorkspaceCategoryNode(
-                id: "ws:\(section.id)",
-                title: section.title,
-                treeKey: "ws:\(mod.id):\(section.title)",
-                items: leaves
-            ))
-        }
-        return nodes
-    }
-
-    private func buildFolderNodes(entries: [VaultEntry], home: String?) -> [FolderTreeNode] {
-        var result: [FolderTreeNode] = []
-        for entry in entries {
-            guard !entry.name.hasPrefix("."), entry.relativePath != home else { continue }
-            if entry.isDirectory {
-                let rawChildren = entry.children ?? []
-                let subNodes = buildFolderNodes(entries: rawChildren, home: home)
-                let isEmptyUserFolder = rawChildren.allSatisfy { $0.name.hasPrefix(".") }
-                if !subNodes.isEmpty || isEmptyUserFolder {
-                    result.append(FolderTreeNode(entry: entry, children: subNodes))
-                }
-            } else if Self.readableExts.contains(entry.ext) {
-                result.append(FolderTreeNode(entry: entry, children: []))
-            }
-        }
-        return result
-    }
-
-    private func detailKind(for mod: PageModule) -> DetailTreeKind {
-        switch mod.kind {
-        case .attachments:
-            return .attachments
-        case .books:
-            return drawerBooks.isEmpty ? .empty : .books
-        case .pages:
-            if let home = mod.home,
-               home.hasSuffix("." + ComponentStore.fileExtension),
-               let homeFile = model.index?.files.first(where: { $0.relativePath == home }),
-               let wsDoc = workspaceDocument(for: homeFile) {
-                let categories = buildWorkspaceCategories(for: mod, wsDoc: wsDoc)
-                return categories.isEmpty ? .empty : .workspace(source: wsDoc.source, categories: categories)
-            }
-            let children = AppModel.entry(mod.folder, in: model.index?.entries ?? [])?.children ?? []
-            let nodes = buildFolderNodes(entries: children, home: mod.home)
-            return nodes.isEmpty ? .empty : .folder(nodes: nodes)
-        }
-    }
-
-    private func syncInspectedState(modules: [PageModule], resetInspected: Bool) {
-        let targetID = model.activeModuleID ?? modules.first?.id
-        if resetInspected || inspectedModuleID == nil || !modules.contains(where: { $0.id == inspectedModuleID }) {
-            inspectedModuleID = targetID
-        }
+    private func syncExpandedForActiveModule() {
+        let modules = model.presentModules.filter { !$0.hidden }
         guard let activeID = model.activeModuleID,
-              let mod = modules.first(where: { $0.id == activeID }) else { return }
-        autoExpandAncestors(for: mod)
-    }
-
-    private func autoExpandAncestors(for mod: PageModule) {
-        switch detailKind(for: mod) {
-        case .workspace(_, let categories):
-            if model.activeModuleID == mod.id, let sec = model.activeSectionPath, !sec.isEmpty {
-                expandedTreeKeys.insert("ws:\(mod.id):\(sec)")
-            }
-            if let selPath = model.selected?.relativePath {
-                for cat in categories where cat.items.contains(where: { $0.resolved?.relativePath == selPath }) {
-                    expandedTreeKeys.insert(cat.treeKey)
-                }
-            }
-        case .folder:
-            let prefix = mod.folder + "/"
-            if model.activeModuleID == mod.id, let sec = model.activeSectionPath, !sec.isEmpty {
-                var acc = mod.folder
-                for part in sec.split(separator: "/") {
-                    acc += "/" + part
-                    expandedTreeKeys.insert("dir:" + acc)
-                }
-            }
-            if let selPath = model.selected?.relativePath, selPath.hasPrefix(prefix) {
-                var acc = mod.folder
-                for part in selPath.dropFirst(prefix.count).split(separator: "/").dropLast() {
-                    acc += "/" + part
-                    expandedTreeKeys.insert("dir:" + acc)
-                }
-            }
-        case .attachments, .books, .empty:
-            break
-        }
-    }
-
-    private func toggleTreeKey(_ key: String) {
-        withAnimation(ACMotion.silk) {
-            if expandedTreeKeys.contains(key) {
-                expandedTreeKeys.remove(key)
-            } else {
-                expandedTreeKeys.insert(key)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func drawerSheet(
-        modules: [PageModule],
-        inspected: PageModule?,
-        detail: DetailTreeKind,
-        hasSecondColumn: Bool,
-        panelW: CGFloat
-    ) -> some View {
-        let dark = colorScheme == .dark
-        ZStack(alignment: .topLeading) {
-            PaperSurface()
-                .overlay(Color.rail.opacity(0.45))
-                .frame(width: panelW)
-                .clipped()
-                .overlay(alignment: .trailing) {
-                    Rectangle()
-                        .fill(Color.ink.opacity(0.09))
-                        .frame(width: 0.8)
-                }
-                .shadow(color: .black.opacity(dark ? 0.38 : 0.08), radius: 22, x: 6, y: 0)
-
-            HStack(alignment: .top, spacing: 0) {
-                BookScrollView(accent: Color.acPink, inset: 10, trailing: 3) {
-                    moduleRows(modules: modules, inspectedID: inspected?.id)
-                }
-                .frame(width: ACLayout.moduleRailWidth)
-
-                if hasSecondColumn, let inspected {
-                    detailColumn(for: inspected, detail: detail)
-                        .frame(width: Self.detailColumnWidth)
-                        .overlay(alignment: .leading) {
-                            Rectangle()
-                                .fill(Color.ink.opacity(0.075))
-                                .frame(width: 0.75)
-                        }
-                        .transition(.opacity)
-                }
-            }
-            .frame(width: panelW, alignment: .leading)
-        }
-        .frame(width: panelW)
-        .frame(maxHeight: .infinity, alignment: .leading)
-    }
-
-    private func moduleRows(modules: [PageModule], inspectedID: String?) -> some View {
-        VStack(alignment: .center, spacing: 9) {
-            ForEach(modules) { mod in
-                let isHover = hoveredID == mod.id || (inspectedID == mod.id && model.activeModuleID != mod.id)
-                let isActive = model.activeModuleID == mod.id
-                FolioSlipNode(
-                    module: mod,
-                    active: isActive,
-                    hovered: isHover
-                ) {
-                    inspectWork?.cancel()
-                    inspectWork = nil
-                    model.splitFocused = false
-                    model.showModuleHome(mod.id, section: nil)
-                    closeImmediately()
-                }
-                .overlay {
-                    RightClickCatcher {
-                        closeImmediately()
-                        editingModule = .edit(mod)
-                    }
-                }
-                .onHover { inside in
-                    hoveredID = inside ? mod.id : (hoveredID == mod.id ? nil : hoveredID)
-                    inspectWork?.cancel()
-                    inspectWork = nil
-                    if inside {
-                        if inspectedModuleID == nil {
-                            inspectedModuleID = mod.id
-                        } else if inspectedModuleID != mod.id {
-                            let target = mod.id
-                            let work = DispatchWorkItem {
-                                guard hoveredID == target else { return }
-                                withAnimation(ACMotion.silk) {
-                                    inspectedModuleID = target
-                                }
-                            }
-                            inspectWork = work
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06, execute: work)
-                        }
-                    }
-                }
-            }
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 14)
-        .frame(maxWidth: .infinity)
-    }
-
-    private func detailColumn(for inspected: PageModule, detail: DetailTreeKind) -> some View {
-        let isModuleHomeActive = model.activeModuleID == inspected.id
-            && model.selected == nil
-            && !model.showingTrash
-            && !model.showingMarket
-        let isAllActive: Bool = {
-            if inspected.kind == .attachments {
-                let s = model.activeSectionPath
-                return isModuleHomeActive && (s == nil || !["images", "videos", "unused"].contains(s!))
-            }
-            return isModuleHomeActive && model.activeSectionPath == nil
-        }()
-
-        return VStack(alignment: .leading, spacing: 0) {
-            Text(inspected.name)
-                .font(ACFont.tech(10.5, weight: .semibold))
-                .tracking(0.3)
-                .foregroundStyle(Color.ink.opacity(0.42))
-                .lineLimit(1)
-                .padding(.horizontal, 14)
-                .padding(.top, 16)
-                .padding(.bottom, 6)
-
-            BookScrollView(accent: Color.acPink, inset: 8, trailing: 3) {
-                VStack(alignment: .leading, spacing: 2) {
-                    DrawerScopeRow(
-                        title: model.localized("全部"),
-                        active: isAllActive
-                    ) {
-                        model.splitFocused = false
-                        model.showModuleHome(inspected.id, section: nil)
-                        closeImmediately()
-                    }
-
-                    switch detail {
-                    case .workspace(let source, let categories):
-                        ForEach(categories) { cat in
-                            workspaceCategoryBranch(cat, moduleID: inspected.id, source: source)
-                        }
-
-                    case .folder(let nodes):
-                        ForEach(nodes) { node in
-                            folderTreeBranch(node, inspected: inspected)
-                        }
-
-                    case .attachments:
-                        ForEach([
-                            ("images", model.localized("图片")),
-                            ("videos", model.localized("视频")),
-                            ("unused", model.localized("未被引用"))
-                        ], id: \.0) { scopeKey, label in
-                            DrawerScopeRow(
-                                title: label,
-                                active: isModuleHomeActive && model.activeSectionPath == scopeKey
-                            ) {
-                                model.splitFocused = false
-                                model.showModuleHome(inspected.id, section: scopeKey)
-                                closeImmediately()
-                            }
-                        }
-
-                    case .books:
-                        ForEach(drawerBooks) { book in
-                            DrawerLeafRow(
-                                title: book.title,
-                                active: model.selected?.relativePath == book.relativePath
-                                    && !model.showingTrash
-                                    && !model.showingMarket
-                            ) {
-                                model.splitFocused = false
-                                model.openBook(book.relativePath)
-                                closeImmediately()
-                            }
-                        }
-
-                    case .empty:
-                        EmptyView()
-                    }
-                }
-                .padding(.horizontal, 8)
-                .padding(.top, 2)
-                .padding(.bottom, 16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .id(inspected.id)
-    }
-
-    @ViewBuilder
-    private func workspaceCategoryBranch(
-        _ category: WorkspaceCategoryNode,
-        moduleID: String,
-        source: String
-    ) -> some View {
-        let isExpanded = expandedTreeKeys.contains(category.treeKey)
-        let isActive = model.activeModuleID == moduleID
-            && model.selected == nil
-            && model.activeSectionPath == category.title
-            && !model.showingTrash
-            && !model.showingMarket
-
-        VStack(alignment: .leading, spacing: 1) {
-            DrawerExpandableRow(
-                title: category.title,
-                expanded: isExpanded,
-                hasChildren: !category.items.isEmpty,
-                active: isActive,
-                onToggle: { toggleTreeKey(category.treeKey) },
-                onSelect: {
-                    model.splitFocused = false
-                    model.showModuleHome(moduleID, section: category.title)
-                    closeImmediately()
-                }
-            )
-
-            if isExpanded && !category.items.isEmpty {
-                VStack(alignment: .leading, spacing: 1) {
-                    ForEach(category.items) { leaf in
-                        let resolved = leaf.resolved
-                            ?? WorkspaceDocument.resolveEntry(leaf.rawPage, in: model.index?.files, source: source)
-                        let leafActive = resolved != nil
-                            && model.selected?.relativePath == resolved?.relativePath
-                            && !model.showingTrash
-                            && !model.showingMarket
-                        DrawerLeafRow(
-                            title: leaf.title,
-                            active: leafActive,
-                            enabled: resolved != nil
-                        ) {
-                            guard let entry = resolved else { return }
-                            model.splitFocused = false
-                            model.open(entry)
-                            closeImmediately()
-                        }
-                    }
-                }
-                .padding(.leading, 8)
-                .overlay(alignment: .leading) {
-                    Rectangle()
-                        .fill(Color.ink.opacity(0.11))
-                        .frame(width: 1)
-                        .padding(.vertical, 3)
-                }
-                .padding(.leading, 14)
-            }
-        }
-    }
-
-    private func folderTreeBranch(_ node: FolderTreeNode, inspected: PageModule) -> AnyView {
-        if node.isDirectory {
-            let key = "dir:" + node.entry.relativePath
-            let isExpanded = expandedTreeKeys.contains(key)
-            let prefixCount = inspected.folder.count + 1
-            let subpath = node.entry.relativePath.hasPrefix(inspected.folder + "/")
-                ? String(node.entry.relativePath.dropFirst(prefixCount))
-                : node.entry.name
-            let isActive = model.activeModuleID == inspected.id
-                && model.selected == nil
-                && model.activeSectionPath == subpath
-                && !model.showingTrash
-                && !model.showingMarket
-
-            return AnyView(
-                VStack(alignment: .leading, spacing: 1) {
-                    DrawerExpandableRow(
-                        title: node.entry.name,
-                        expanded: isExpanded,
-                        hasChildren: !node.children.isEmpty,
-                        active: isActive,
-                        onToggle: { toggleTreeKey(key) },
-                        onSelect: {
-                            model.splitFocused = false
-                            model.showModuleHome(inspected.id, section: subpath)
-                            closeImmediately()
-                        }
-                    )
-
-                    if isExpanded && !node.children.isEmpty {
-                        VStack(alignment: .leading, spacing: 1) {
-                            ForEach(node.children) { child in
-                                folderTreeBranch(child, inspected: inspected)
-                            }
-                        }
-                        .padding(.leading, 8)
-                        .overlay(alignment: .leading) {
-                            Rectangle()
-                                .fill(Color.ink.opacity(0.11))
-                                .frame(width: 1)
-                                .padding(.vertical, 3)
-                        }
-                        .padding(.leading, 14)
-                    }
-                }
-            )
-        } else {
-            let isActive = model.selected?.relativePath == node.entry.relativePath
-                && !model.showingTrash
-                && !model.showingMarket
-            return AnyView(
-                DrawerLeafRow(
-                    title: AppModel.editableName(node.entry),
-                    active: isActive
-                ) {
-                    model.splitFocused = false
-                    model.open(node.entry)
-                    closeImmediately()
-                }
-            )
-        }
-    }
-
-    private func reloadDrawerBooks() async {
-        guard let root = model.index?.root else {
-            drawerBooks = []
+              let mod = modules.first(where: { $0.id == activeID }) else {
+            expandedModuleIDs = []
             return
         }
-        let found = await Task.detached(priority: .userInitiated) {
-            BookStore.libraryBooks(root: root)
-        }.value
-        if !Task.isCancelled {
-            drawerBooks = found
+        let sections = model.moduleFirstLevelSections(for: mod)
+        if model.activeSectionPath != nil && !sections.isEmpty {
+            expandedModuleIDs = [activeID]
+        } else if sections.count >= 1 && sections.count <= 6 {
+            expandedModuleIDs = [activeID]
+        } else {
+            expandedModuleIDs = []
         }
     }
 
     var body: some View {
         let modules = model.presentModules.filter { !$0.hidden }
-        if !modules.isEmpty {
-            let inspected = modules.first(where: { $0.id == (inspectedModuleID ?? model.activeModuleID) }) ?? modules.first
-            let detail = inspected.map { detailKind(for: $0) } ?? .empty
-            let hasSecondColumn: Bool = {
-                if case .empty = detail { return false }
-                return inspected != nil
-            }()
-            let panelW: CGFloat = hasSecondColumn
-                ? (ACLayout.moduleRailWidth + Self.detailColumnWidth)
-                : ACLayout.moduleRailWidth
+        let recents = model.recentSidebarPages(limit: 6)
+        let headerLeading: CGFloat = isDocked ? (model.fullScreen ? 14 : 78) : 14
 
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 6) {
+                Button {
+                    model.splitFocused = false
+                    model.goHome()
+                    onNavigate?()
+                } label: {
+                    HStack(spacing: 8) {
+                        BrandMark(size: 22, style: model.iconStyle)
+                        Text("ACdian")
+                            .font(.editorial(15.5, weight: .semibold))
+                            .tracking(-0.3)
+                            .foregroundStyle(Color.ink)
+                            .lineLimit(1)
+                    }
+                    .opacity(brandHovered ? 0.84 : 1.0)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { brandHovered = $0 }
+                .animation(ACMotion.gentle, value: brandHovered)
+
+                Spacer(minLength: 4)
+
+                Button {
+                    model.toggleSidebarPinned()
+                    onNavigate?()
+                } label: {
+                    Image(systemName: "sidebar.left")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(toggleHovered ? Color.ink : Color.ink.opacity(0.60))
+                        .frame(width: 28, height: 28)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(Color.ink.opacity(toggleHovered ? 0.055 : 0))
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .onHover { toggleHovered = $0 }
+                .animation(ACMotion.gentle, value: toggleHovered)
+                .help(model.localized(isDocked ? "收起侧边栏" : "固定侧边栏") + " ⌘\\")
+                .accessibilityLabel(model.localized(isDocked ? "收起侧边栏" : "固定侧边栏"))
+            }
+            .padding(.leading, headerLeading)
+            .padding(.trailing, 10)
+            .frame(height: TabStrip.height)
+
+            VStack(alignment: .leading, spacing: 2) {
+                quickActionRow(
+                    key: "new",
+                    title: model.localized("新建页面"),
+                    shortcut: "⌘N",
+                    active: false,
+                    prominent: true
+                ) {
+                    ZStack {
+                        Circle()
+                            .fill(Color.acPink)
+                            .frame(width: 20, height: 20)
+                        Image(systemName: "plus")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundStyle(ACPalette.onAccent)
+                    }
+                } action: {
+                    model.newPageFromEditor()
+                    onNavigate?()
+                }
+
+                quickActionRow(
+                    key: "search",
+                    title: model.localized("搜索"),
+                    shortcut: "⇧⌘F",
+                    active: model.showingSearch,
+                    prominent: false
+                ) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 13.5, weight: .regular))
+                        .foregroundStyle(model.showingSearch ? Color.acPink : Color.ink.opacity(0.62))
+                        .frame(width: 20)
+                } action: {
+                    model.showingJump = false
+                    model.showingSearch = true
+                    onNavigate?()
+                }
+
+                quickActionRow(
+                    key: "clip",
+                    title: model.localized("快捷剪藏"),
+                    shortcut: "⇧⌘V",
+                    active: model.showingClip,
+                    prominent: false
+                ) {
+                    Image(systemName: "tray.and.arrow.down")
+                        .font(.system(size: 13.5, weight: .regular))
+                        .foregroundStyle(model.showingClip ? Color.acPink : Color.ink.opacity(0.62))
+                        .frame(width: 20)
+                } action: {
+                    model.showingClip = true
+                    onNavigate?()
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 6)
+            .padding(.bottom, 8)
+
+            BookScrollView(accent: Color.acPink, inset: 8, trailing: 2) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .center, spacing: 4) {
+                        Text(model.localized("空间"))
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color.ink.opacity(0.44))
+                        Spacer(minLength: 4)
+                        Button {
+                            editingModule = .new
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(addModuleHovered ? Color.ink : Color.ink.opacity(0.44))
+                                .frame(width: 22, height: 22)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                        .fill(Color.ink.opacity(addModuleHovered ? 0.055 : 0))
+                                )
+                                .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .onHover { addModuleHovered = $0 }
+                        .animation(ACMotion.gentle, value: addModuleHovered)
+                        .help(model.localized("新建模块"))
+                        .accessibilityLabel(model.localized("新建模块"))
+                    }
+                    .padding(.leading, 8)
+                    .padding(.trailing, 4)
+                    .padding(.top, 4)
+                    .padding(.bottom, 4)
+
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        ForEach(modules) { mod in
+                            moduleRowBlock(for: mod)
+                        }
+                    }
+
+                    if !recents.isEmpty {
+                        Text(model.localized("最近"))
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color.ink.opacity(0.44))
+                            .padding(.horizontal, 8)
+                            .padding(.top, 14)
+                            .padding(.bottom, 4)
+
+                        VStack(alignment: .leading, spacing: 1.5) {
+                            ForEach(recents) { entry in
+                                recentPageRow(for: entry)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            HStack(alignment: .center, spacing: 4) {
+                Button {
+                    openSettings()
+                    onNavigate?()
+                } label: {
+                    let hovered = hoveredFooterKey == "settings"
+                    HStack(spacing: 6) {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 12.5, weight: .medium))
+                        Text(model.localized("设置"))
+                            .font(.system(size: 12.5, weight: .medium))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(hovered ? Color.ink : Color.ink.opacity(0.68))
+                    .padding(.horizontal, 8)
+                    .frame(height: 28)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(Color.ink.opacity(hovered ? 0.05 : 0))
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .onHover { hoveredFooterKey = $0 ? "settings" : (hoveredFooterKey == "settings" ? nil : hoveredFooterKey) }
+                .animation(ACMotion.gentle, value: hoveredFooterKey == "settings")
+                .help(model.localized("设置") + " ⌘,")
+                .accessibilityLabel(model.localized("设置"))
+
+                Spacer(minLength: 4)
+
+                HStack(spacing: 2) {
+                    footerUtilityButton(
+                        key: "blindbox",
+                        symbol: "dice",
+                        helpText: model.localized("盲盒漫游"),
+                        active: blindBoxState.isOpen
+                    ) {
+                        withAnimation(ACPaperMotion.sheetTurn) {
+                            blindBoxState.toggle()
+                        }
+                        onNavigate?()
+                    }
+
+                    footerUtilityButton(
+                        key: "stickers",
+                        symbol: "sparkles.rectangle.stack",
+                        helpText: model.localized("贴纸库…"),
+                        active: model.showingStickerLibrary
+                    ) {
+                        model.openStickerLibrary()
+                        onNavigate?()
+                    }
+
+                    footerUtilityButton(
+                        key: "trash",
+                        symbol: "trash",
+                        helpText: model.localized("垃圾桶"),
+                        active: model.showingTrash
+                    ) {
+                        model.showTrash()
+                        onNavigate?()
+                    }
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(Color.ink.opacity(0.08))
+                    .frame(height: 0.75)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color.rail.opacity(isDocked ? 0.46 : 0))
+        .onAppear {
+            syncExpandedForActiveModule()
+        }
+        .onChange(of: model.index == nil) { wasNil, isNil in
+            if wasNil && !isNil && expandedModuleIDs.isEmpty {
+                syncExpandedForActiveModule()
+            }
+        }
+        .onChange(of: model.activeModuleID) { _, _ in
+            withAnimation(ACMotion.silk) {
+                syncExpandedForActiveModule()
+            }
+        }
+        .onChange(of: model.activeSectionPath) { _, nextSection in
+            if nextSection != nil, let activeID = model.activeModuleID {
+                withAnimation(ACMotion.silk) {
+                    _ = expandedModuleIDs.insert(activeID)
+                }
+            }
+        }
+        .sheet(item: $editingModule) { target in
+            ModuleEditor(target: target).environmentObject(model)
+        }
+    }
+
+    @ViewBuilder
+    private func quickActionRow<Icon: View>(
+        key: String,
+        title: String,
+        shortcut: String,
+        active: Bool,
+        prominent: Bool,
+        @ViewBuilder icon: () -> Icon,
+        action: @escaping () -> Void
+    ) -> some View {
+        let hovered = hoveredAction == key
+        Button(action: action) {
+            HStack(spacing: 9) {
+                icon()
+                Text(title)
+                    .font(.system(size: 13.5, weight: (prominent || active) ? .medium : .regular))
+                    .foregroundStyle((prominent || active) ? Color.ink : Color.ink.opacity(0.84))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if hovered {
+                    Text(shortcut)
+                        .font(ACFont.tech(10.5, weight: .medium))
+                        .foregroundStyle(Color.ink.opacity(0.40))
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 30)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.ink.opacity(active ? 0.068 : (hovered ? 0.042 : 0)))
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hoveredAction = $0 ? key : (hoveredAction == key ? nil : hoveredAction) }
+        .animation(ACMotion.gentle, value: hovered)
+    }
+
+    @ViewBuilder
+    private func moduleRowBlock(for mod: PageModule) -> some View {
+        let sections = model.moduleFirstLevelSections(for: mod)
+        let isExpanded = expandedModuleIDs.contains(mod.id)
+        let isModuleHome = !model.showingTrash && !model.showingMarket && model.selected == nil && model.activeModuleID == mod.id
+        let isModuleActive = isModuleHome && (model.activeSectionPath == nil || !isExpanded || sections.isEmpty)
+        let isHover = hoveredModuleID == mod.id
+        let chevronHover = hoveredChevronID == mod.id
+
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 0) {
+                Button {
+                    model.splitFocused = false
+                    if isModuleHome && model.activeSectionPath == nil && expandedModuleIDs.contains(mod.id) {
+                        withAnimation(ACMotion.silk) {
+                            _ = expandedModuleIDs.remove(mod.id)
+                        }
+                    } else {
+                        model.showModuleHome(mod.id, section: nil)
+                        withAnimation(ACMotion.silk) {
+                            expandedModuleIDs = (sections.count >= 1 && sections.count <= 6) ? [mod.id] : []
+                        }
+                        onNavigate?()
+                    }
+                } label: {
+                    HStack(spacing: 9) {
+                        Image(systemName: ModuleStyle.symbol(mod.icon))
+                            .font(.system(size: 13.5, weight: isModuleActive ? .semibold : .regular))
+                            .foregroundStyle(isModuleActive ? Color.acPink : Color.ink.opacity(0.58))
+                            .frame(width: 20)
+
+                        Text(mod.name)
+                            .font(.system(size: 13.5, weight: isModuleActive ? .semibold : .regular))
+                            .foregroundStyle(isModuleActive ? Color.ink : Color.ink.opacity(0.82))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+
+                        Spacer(minLength: 0)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if !sections.isEmpty {
+                    Button {
+                        withAnimation(ACMotion.silk) {
+                            if expandedModuleIDs.contains(mod.id) {
+                                expandedModuleIDs.remove(mod.id)
+                            } else {
+                                expandedModuleIDs.insert(mod.id)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(chevronHover ? Color.ink.opacity(0.75) : Color.ink.opacity(0.38))
+                            .frame(width: 22, height: 26)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { hoveredChevronID = $0 ? mod.id : (hoveredChevronID == mod.id ? nil : hoveredChevronID) }
+                }
+            }
+            .padding(.leading, 8)
+            .padding(.trailing, sections.isEmpty ? 8 : 4)
+            .frame(height: 30)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.ink.opacity(isModuleActive ? 0.068 : (isHover ? 0.038 : 0)))
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .onHover { hoveredModuleID = $0 ? mod.id : (hoveredModuleID == mod.id ? nil : hoveredModuleID) }
+            .animation(ACMotion.gentle, value: isHover)
+            .contextMenu {
+                Button {
+                    model.splitFocused = false
+                    model.showModuleHome(mod.id, section: nil)
+                    onNavigate?()
+                } label: {
+                    Label(model.localized("打开"), systemImage: "arrow.up.forward.app")
+                }
+                Button {
+                    editingModule = .edit(mod)
+                } label: {
+                    Label(model.localized("编辑模块…"), systemImage: "slider.horizontal.3")
+                }
+                Button {
+                    model.setModuleHidden(mod.id, !mod.hidden)
+                } label: {
+                    Label(mod.hidden ? model.localized("取消隐藏") : model.localized("隐藏"), systemImage: mod.hidden ? "eye" : "eye.slash")
+                }
+                Divider()
+                Button {
+                    if let root = model.index?.root {
+                        NSWorkspace.shared.activateFileViewerSelecting([root.appendingPathComponent(mod.folder)])
+                    }
+                } label: {
+                    Label(model.localized("在 Finder 中显示"), systemImage: "folder")
+                }
+                Button(role: .destructive) {
+                    model.removeModule(mod.id)
+                } label: {
+                    Label(model.localized("从模块中移除（保留文件夹）"), systemImage: "minus.circle")
+                }
+                if mod.kind == .pages && !mod.readOnly {
+                    Button(role: .destructive) {
+                        model.confirmDeleteModule(mod.id)
+                    } label: {
+                        Label(model.localized("删除模块…"), systemImage: "trash")
+                    }
+                }
+            }
+
+            if isExpanded && !sections.isEmpty {
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(sections) { sec in
+                        let secID = "\(mod.id)::\(sec.key)"
+                        let isSecActive = isModuleHome && model.activeSectionPath == sec.key
+                        let secHover = hoveredSectionID == secID
+                        Button {
+                            model.splitFocused = false
+                            model.showModuleHome(mod.id, section: sec.key)
+                            onNavigate?()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(sec.title)
+                                    .font(.system(size: 12.5, weight: isSecActive ? .semibold : .regular))
+                                    .foregroundStyle(isSecActive ? Color.acPink : (secHover ? Color.ink.opacity(0.88) : Color.ink.opacity(0.62)))
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 8)
+                            .frame(height: 26)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(Color.ink.opacity(secHover && !isSecActive ? 0.032 : 0))
+                            )
+                            .overlay(alignment: .leading) {
+                                if isSecActive {
+                                    Capsule(style: .continuous)
+                                        .fill(Color.acPink)
+                                        .frame(width: 2, height: 14)
+                                        .offset(x: -10.5)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .onHover { hoveredSectionID = $0 ? secID : (hoveredSectionID == secID ? nil : hoveredSectionID) }
+                        .animation(ACMotion.gentle, value: secHover)
+                    }
+                }
+                .padding(.leading, 10)
+                .overlay(alignment: .leading) {
+                    Rectangle()
+                        .fill(Color.ink.opacity(0.10))
+                        .frame(width: 1)
+                        .padding(.vertical, 3)
+                }
+                .padding(.leading, 19)
+                .padding(.vertical, 2)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func recentPageRow(for entry: VaultEntry) -> some View {
+        let isPageActive = !model.showingTrash && !model.showingMarket && model.selected?.relativePath == entry.relativePath
+        let hovered = hoveredRecentPath == entry.relativePath
+        Button {
+            model.splitFocused = false
+            model.open(entry)
+            onNavigate?()
+        } label: {
+            HStack(spacing: 7) {
+                if isPageActive {
+                    Circle()
+                        .fill(Color.acPink)
+                        .frame(width: 4.5, height: 4.5)
+                }
+                Text(AppModel.editableName(entry))
+                    .font(.system(size: 13, weight: isPageActive ? .medium : .regular))
+                    .foregroundStyle(isPageActive ? Color.ink : (hovered ? Color.ink.opacity(0.90) : Color.ink.opacity(0.72)))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 28)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.ink.opacity(isPageActive ? 0.068 : (hovered ? 0.036 : 0)))
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hoveredRecentPath = $0 ? entry.relativePath : (hoveredRecentPath == entry.relativePath ? nil : hoveredRecentPath) }
+        .animation(ACMotion.gentle, value: hovered)
+        .help(entry.relativePath)
+    }
+
+    @ViewBuilder
+    private func footerUtilityButton(
+        key: String,
+        symbol: String,
+        helpText: String,
+        active: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        let hovered = hoveredFooterKey == key
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(active ? Color.acPink : (hovered ? Color.ink : Color.ink.opacity(0.58)))
+                .frame(width: 28, height: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color.ink.opacity(active ? 0.068 : (hovered ? 0.05 : 0)))
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hoveredFooterKey = $0 ? key : (hoveredFooterKey == key ? nil : hoveredFooterKey) }
+        .animation(ACMotion.gentle, value: hovered)
+        .help(helpText)
+        .accessibilityLabel(helpText)
+    }
+}
+
+struct ClaudeFloatingSidebarOverlay: View {
+    var topInset: CGFloat = TabStrip.height
+    @EnvironmentObject var model: AppModel
+    @ObservedObject private var blindBoxState = BlindBoxOverlayState.shared
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var open = false
+    @State private var hoverEdge = false
+    @State private var hoverPanel = false
+    @State private var closeTask: DispatchWorkItem?
+
+    var body: some View {
+        let dark = colorScheme == .dark
+        let cardShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+
+        ZStack(alignment: .leading) {
             VStack(spacing: 0) {
                 if topInset > 0 {
                     Color.clear
                         .frame(height: topInset)
                         .allowsHitTesting(false)
                 }
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Color.clear
-                            .frame(width: ACLayout.edgeTriggerWidth, height: min(max(120, geo.size.height - 80), 720))
-                            .contentShape(Rectangle())
-                            .overlay(alignment: .leading) {
-                                Capsule(style: .continuous)
-                                    .fill(Color.ink.opacity(open ? 0 : 0.18))
-                                    .frame(width: 3, height: 28)
-                                    .padding(.leading, 3.5)
-                                    .animation(ACMotion.gentle, value: open)
-                            }
-                            .onHover { inside in
-                                hoverEdge = inside
-                                syncHover()
-                            }
+                Color.clear
+                    .frame(width: 12)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .overlay(alignment: .leading) {
+                        Capsule(style: .continuous)
+                            .fill(Color.ink.opacity(open ? 0 : 0.16))
+                            .frame(width: 3, height: 26)
+                            .padding(.leading, 3.5)
+                            .animation(ACMotion.gentle, value: open)
+                    }
+                    .onHover { inside in
+                        hoverEdge = inside
+                        syncHover()
+                    }
+            }
 
-                        if mounted {
-                            Color.black
-                                .opacity((colorScheme == .dark ? 0.24 : 0.055) * Double(openProgress))
-                                .ignoresSafeArea()
-                                .allowsHitTesting(false)
-
-                            ACPaperPullOutDrawer(
-                                progress: openProgress,
-                                edge: .leading,
-                                bodyWidth: panelW,
-                                tornOverhang: 0,
-                                height: geo.size.height
-                            ) {
-                                drawerSheet(
-                                    modules: modules,
-                                    inspected: inspected,
-                                    detail: detail,
-                                    hasSecondColumn: hasSecondColumn,
-                                    panelW: panelW
-                                )
-                            }
-                            .frame(width: panelW, height: geo.size.height, alignment: .leading)
-                            .animation(ACMotion.silk, value: panelW)
-                            .contentShape(Rectangle())
-                            .allowsHitTesting(open)
-                            .onHover { inside in
-                                hoverPanel = inside
-                                syncHover()
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                }
-            }
-            .ignoresSafeArea(.container, edges: .top)
-            .task(id: "\(model.index?.root.path ?? "")-\(model.bookLibraryRevision)") {
-                await reloadDrawerBooks()
-            }
-            .onChange(of: open) { _, isOpen in
-                let token = UUID()
-                foldToken = token
-                openWork?.cancel()
-                openWork = nil
-                if isOpen {
-                    syncInspectedState(modules: modules, resetInspected: true)
-                    Task { await reloadDrawerBooks() }
-                    mounted = true
-                    let work = DispatchWorkItem {
-                        guard foldToken == token, open else { return }
-                        withAnimation(ACPaperMotion.sheetPull) {
-                            openProgress = 1
-                        }
-                    }
-                    openWork = work
-                    DispatchQueue.main.async(execute: work)
-                } else {
-                    inspectWork?.cancel()
-                    inspectWork = nil
-                    withAnimation(ACPaperMotion.sheetPull) {
-                        openProgress = 0
-                    } completion: {
-                        if foldToken == token && !open {
-                            mounted = false
-                        }
+            ClaudeSidebarColumn(isDocked: false, onNavigate: closeImmediately)
+                .frame(width: ACLayout.claudeSidebarWidth)
+                .frame(maxHeight: .infinity)
+                .background {
+                    ZStack {
+                        PaperSurface()
+                        Color.rail.opacity(0.65)
                     }
                 }
-            }
-            .onChange(of: model.activeModuleID) { _, _ in
-                syncInspectedState(modules: modules, resetInspected: true)
-            }
-            .onChange(of: model.selected?.relativePath) { _, _ in
-                syncInspectedState(modules: modules, resetInspected: false)
-            }
-            .onChange(of: model.activeSectionPath) { _, _ in
-                syncInspectedState(modules: modules, resetInspected: false)
-            }
-            .onChange(of: model.activeOverlay != nil || model.editingStickers) { _, blocked in
-                if blocked && open {
-                    closeImmediately()
+                .clipShape(cardShape)
+                .overlay(
+                    cardShape
+                        .strokeBorder(Color.ink.opacity(0.10), lineWidth: 0.85)
+                )
+                .shadow(
+                    color: .black.opacity(open ? (dark ? 0.42 : 0.10) : 0),
+                    radius: 22,
+                    x: 6,
+                    y: 4
+                )
+                .padding(.leading, 8)
+                .padding(.top, max(8, topInset + 4))
+                .padding(.bottom, 10)
+                .offset(x: open ? 0 : -(ACLayout.claudeSidebarWidth + 24))
+                .opacity(open ? 1 : 0)
+                .allowsHitTesting(open)
+                .onHover { inside in
+                    hoverPanel = inside
+                    syncHover()
                 }
+                .animation(ACPaperMotion.sheetPull, value: open)
+        }
+        .frame(maxHeight: .infinity, alignment: .leading)
+        .ignoresSafeArea(.container, edges: .top)
+        .onChange(of: model.activeOverlay != nil || model.editingStickers || blindBoxState.isOpen) { _, blocked in
+            if blocked && open {
+                closeImmediately()
             }
-            .onDisappear {
-                cancelClose()
-                openWork?.cancel()
-                openWork = nil
-                inspectWork?.cancel()
-                inspectWork = nil
-                open = false
-                mounted = false
-                openProgress = 0
-                hoverEdge = false
-                hoverPanel = false
-                hoveredID = nil
-            }
-            .sheet(item: $editingModule) { target in ModuleEditor(target: target).environmentObject(model) }
+        }
+        .onDisappear {
+            cancelClose()
+            open = false
+            hoverEdge = false
+            hoverPanel = false
         }
     }
 
     private func syncHover() {
         if hoverEdge || hoverPanel {
-            guard model.activeOverlay == nil && !model.editingStickers else { return }
+            guard model.activeOverlay == nil && !model.editingStickers && !blindBoxState.isOpen else { return }
             cancelClose()
             if !open { open = true }
         } else {
@@ -2076,249 +2112,17 @@ struct ModuleDrawerOverlay: View {
         cancelClose()
         let task = DispatchWorkItem {
             guard !hoverEdge && !hoverPanel else { return }
-            openWork?.cancel()
-            openWork = nil
-            inspectWork?.cancel()
-            inspectWork = nil
+            if NSApp.keyWindow?.attachedSheet != nil { return }
             open = false
-            hoveredID = nil
         }
         closeTask = task
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24, execute: task)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: task)
     }
 
     private func closeImmediately() {
         cancelClose()
-        openWork?.cancel()
-        openWork = nil
-        inspectWork?.cancel()
-        inspectWork = nil
         hoverEdge = false
         hoverPanel = false
         open = false
-        hoveredID = nil
-    }
-}
-
-private struct DrawerScopeRow: View {
-    let title: String
-    let active: Bool
-    let action: () -> Void
-    @State private var hovered = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Text(title)
-                    .font(.system(size: 12.5, weight: active ? .semibold : .medium))
-                    .foregroundStyle(active ? Color.ink : Color.ink.opacity(hovered ? 0.90 : 0.72))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 0)
-            }
-            .padding(.leading, 10)
-            .padding(.trailing, 8)
-            .padding(.vertical, 6)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.ink.opacity(active ? 0.06 : (hovered ? 0.036 : 0)))
-            )
-            .overlay(alignment: .leading) {
-                if active {
-                    Capsule(style: .continuous)
-                        .fill(Color.acPink)
-                        .frame(width: 2, height: 14)
-                }
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .onHover { hovered = $0 }
-        .animation(ACMotion.gentle, value: hovered)
-    }
-}
-
-private struct DrawerExpandableRow: View {
-    let title: String
-    let expanded: Bool
-    let hasChildren: Bool
-    let active: Bool
-    let onToggle: () -> Void
-    let onSelect: () -> Void
-    @State private var hovered = false
-    @State private var chevronHovered = false
-
-    var body: some View {
-        HStack(spacing: 2) {
-            if hasChildren {
-                Button(action: onToggle) {
-                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(chevronHovered ? Color.acPink : Color.ink.opacity(0.42))
-                        .frame(width: 18, height: 24)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .onHover { chevronHovered = $0 }
-            } else {
-                Color.clear.frame(width: 18, height: 24)
-            }
-
-            Button(action: onSelect) {
-                HStack(spacing: 6) {
-                    Text(title)
-                        .font(.system(size: 12.5, weight: active ? .semibold : .medium))
-                        .foregroundStyle(active ? Color.ink : Color.ink.opacity(hovered ? 0.92 : 0.76))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Spacer(minLength: 0)
-                }
-                .padding(.vertical, 5.5)
-                .padding(.trailing, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.leading, 4)
-        .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Color.ink.opacity(active ? 0.06 : (hovered ? 0.036 : 0)))
-        )
-        .overlay(alignment: .leading) {
-            if active {
-                Capsule(style: .continuous)
-                    .fill(Color.acPink)
-                    .frame(width: 2, height: 14)
-            }
-        }
-        .onHover { hovered = $0 }
-        .animation(ACMotion.gentle, value: hovered)
-    }
-}
-
-private struct DrawerLeafRow: View {
-    let title: String
-    let active: Bool
-    var enabled: Bool = true
-    let action: () -> Void
-    @State private var hovered = false
-
-    var body: some View {
-        let lit = hovered && enabled
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Text(title)
-                    .font(.system(size: 12, weight: active ? .semibold : .regular))
-                    .foregroundStyle(
-                        active
-                            ? Color.ink
-                            : Color.ink.opacity(enabled ? (lit ? 0.90 : 0.65) : 0.35)
-                    )
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 0)
-            }
-            .padding(.leading, 10)
-            .padding(.trailing, 8)
-            .padding(.vertical, 5)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.ink.opacity(active ? 0.06 : (lit ? 0.034 : 0)))
-            )
-            .overlay(alignment: .leading) {
-                if active {
-                    Capsule(style: .continuous)
-                        .fill(Color.acPink)
-                        .frame(width: 2, height: 13)
-                }
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .onHover { hovered = $0 }
-        .animation(ACMotion.gentle, value: lit)
-    }
-}
-
-private struct FolioSlipNode: View {
-    @Environment(\.colorScheme) private var colorScheme
-    let module: PageModule
-    let active: Bool
-    let hovered: Bool
-    let action: () -> Void
-
-    var body: some View {
-        let dark = colorScheme == .dark
-        let isHover = hovered && !active
-        let spec = ACCutoutMotif.forModule(
-            folder: module.folder,
-            icon: module.icon,
-            kindString: module.kind == .books ? "books" : (module.kind == .attachments ? "attachments" : "pages")
-        )
-        let tileShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        Button(action: action) {
-            VStack(spacing: 4) {
-                ACCutoutArtView(
-                    motif: spec.motif,
-                    polarity: active ? .whiteOnRose : .roseOnWhite,
-                    cornerRadius: 12,
-                    zoom: 1.36
-                )
-                .frame(width: 46, height: 46)
-                .overlay(
-                    tileShape.strokeBorder(
-                        active ? Color.acPink.opacity(0.45) : Color.ink.opacity(isHover ? 0.20 : 0.09),
-                        lineWidth: active ? 1.15 : 0.75
-                    )
-                )
-                .shadow(
-                    color: .black.opacity(active ? (dark ? 0.30 : 0.11) : (isHover ? (dark ? 0.22 : 0.07) : 0.025)),
-                    radius: active ? 8 : (isHover ? 6 : 3),
-                    x: 0,
-                    y: active ? 3 : 1
-                )
-                .scaleEffect(isHover ? 1.045 : 1.0)
-                .offset(y: isHover ? -1 : 0)
-
-                Text(module.name)
-                    .font(ACFont.tech(9.5, weight: .regular))
-                    .tracking(0.1)
-                    .foregroundStyle(Color.ink.opacity(active ? 0.56 : (isHover ? 0.48 : 0.34)))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.74)
-                    .multilineTextAlignment(.center)
-                    .frame(width: 92)
-            }
-            .padding(.vertical, 2)
-            .frame(maxWidth: .infinity)
-            .animation(ACMotion.gentle, value: isHover)
-            .animation(ACMotion.gentle, value: active)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(ACStampPressStyle(depth: 1.2))
-        .help(module.name)
-        .accessibilityLabel(module.name)
-    }
-}
-
-private struct RightClickCatcher: NSViewRepresentable {
-    let action: () -> Void
-    func makeNSView(context: Context) -> CatcherView {
-        let view = CatcherView()
-        view.action = action
-        return view
-    }
-    func updateNSView(_ nsView: CatcherView, context: Context) { nsView.action = action }
-    final class CatcherView: NSView {
-        var action: () -> Void = {}
-        override func hitTest(_ point: NSPoint) -> NSView? {
-            guard let event = NSApp.currentEvent, event.type == .rightMouseDown || event.type == .rightMouseUp else { return nil }
-            return super.hitTest(point)
-        }
-        override func rightMouseDown(with event: NSEvent) { action() }
     }
 }

@@ -354,6 +354,14 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @Published var showOutline = true
     @Published var imageViewerOpen = false
     @Published var showSidebar = false
+    @Published var sidebarPinned: Bool = (UserDefaults.standard.object(forKey:"acdian.sidebarPinned") as? Bool) ?? true {
+        didSet { UserDefaults.standard.set(sidebarPinned,forKey:"acdian.sidebarPinned") }
+    }
+    func toggleSidebarPinned() {
+        withAnimation(.timingCurve(0.22,1,0.36,1,duration:0.28)) {
+            sidebarPinned.toggle()
+        }
+    }
     @Published var focusMode = false
     var chromeOpacity: Double {
         get { chrome.chromeOpacity }
@@ -3176,6 +3184,157 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         if activeModuleID == id, showingHome || modules.first(where: { $0.id == id })?.home.map(moduleHomes.contains) != true { enterModule(nil) }
         else { enterModule(id) }
     }
+    struct ModuleSubSection: Identifiable, Equatable {
+        let key: String
+        let title: String
+        var id: String { key }
+    }
+
+    func moduleFirstLevelSections(for module: PageModule) -> [ModuleSubSection] {
+        switch module.kind {
+        case .books:
+            return []
+        case .attachments:
+            return [
+                ModuleSubSection(key:"images",title:localized("图片")),
+                ModuleSubSection(key:"videos",title:localized("视频")),
+                ModuleSubSection(key:"unused",title:localized("未被引用"))
+            ]
+        case .pages:
+            guard let index else { return [] }
+            if let home = module.home,
+               home.hasSuffix("." + ComponentStore.fileExtension),
+               let homeFile = index.files.first(where: { $0.relativePath == home }),
+               let comp = memo("compKind:\(homeFile.relativePath):\(homeFile.size):\(homeFile.modified?.timeIntervalSince1970 ?? 0)", { ComponentStore.read(homeFile.url)?.component }),
+               comp == .workspace,
+               let wsDoc = memo("ws:" + homeFile.relativePath, { WorkspaceDocument.read(homeFile.url)?.mergingUnlisted(from:index.files) }) {
+                let items = wsDoc.unifiedItems(for:homeFile,model:self,needle:"")
+                    .sorted { $0.groupOrder == $1.groupOrder ? $0.order < $1.order : $0.groupOrder < $1.groupOrder }
+                var seen = Set<String>()
+                var result: [ModuleSubSection] = []
+                for item in items where !item.domain.isEmpty {
+                    if seen.insert(item.domain).inserted {
+                        result.append(ModuleSubSection(key:item.domain,title:item.domain))
+                    }
+                }
+                return result
+            }
+            return memo("firstSections:\(module.folder):\(indexGeneration)") {
+                let prefix = module.folder + "/"
+                let mdPages = index.files.filter { $0.relativePath.hasPrefix(prefix) && $0.ext == "md" }
+                var latestByFolder: [String: Date] = [:]
+                for page in mdPages {
+                    let tail = String(page.relativePath.dropFirst(prefix.count))
+                    if let slash = tail.firstIndex(of:"/") {
+                        let first = String(tail[..<slash])
+                        if !first.isEmpty && !first.hasPrefix(".") {
+                            let mod = page.modified ?? .distantPast
+                            if mod > (latestByFolder[first] ?? .distantPast) {
+                                latestByFolder[first] = mod
+                            }
+                        }
+                    }
+                }
+                if let dirChildren = Self.entry(module.folder,in:index.entries)?.children {
+                    for child in dirChildren where child.isDirectory && !child.name.hasPrefix(".") && !componentHiddenFolders.contains(child.relativePath) {
+                        if latestByFolder[child.name] == nil {
+                            let hasVisible = (child.children ?? []).contains { !$0.name.hasPrefix(".") }
+                            let isEmptyUserDir = (child.children ?? []).allSatisfy { $0.name.hasPrefix(".") }
+                            if hasVisible || isEmptyUserDir {
+                                latestByFolder[child.name] = child.modified ?? .distantPast
+                            }
+                        }
+                    }
+                }
+                let sortedByRecency = latestByFolder.keys.sorted {
+                    let da = latestByFolder[$0] ?? .distantPast
+                    let db = latestByFolder[$1] ?? .distantPast
+                    if da != db { return da > db }
+                    return $0.localizedStandardCompare($1) == .orderedAscending
+                }
+                let explicit = PageOrganizer.loadOrder(root:index.root)[module.folder]
+                let arranged = PageOrganizer.arrange(sortedByRecency,names:explicit,name:{ $0 })
+                return arranged.map { ModuleSubSection(key:$0,title:$0) }
+            }
+        }
+    }
+
+    func recentSidebarPages(limit: Int = 6) -> [VaultEntry] {
+        guard let index else { return [] }
+        let byPath: [String: VaultEntry] = memo("filesByPath:\(indexGeneration)") {
+            Dictionary(uniqueKeysWithValues:index.files.map { ($0.relativePath, $0) })
+        }
+        let hiddenPrefixes = modules.filter(\.hidden).map { $0.folder + "/" }
+        let homes = moduleHomes
+        let attachPrefix = attachmentsFolder + "/"
+        let allowedExts: Set<String> = ["md", "pdf", "epub"]
+
+        func isEligible(_ entry: VaultEntry) -> Bool {
+            guard allowedExts.contains(entry.ext) else { return false }
+            guard !entry.name.hasPrefix(".") else { return false }
+            guard !homes.contains(entry.relativePath) else { return false }
+            if entry.relativePath.hasPrefix(attachPrefix) && entry.ext != "epub" && entry.ext != "pdf" { return false }
+            if entry.relativePath.hasPrefix(StickerStore.folderPath + "/") { return false }
+            for hp in hiddenPrefixes where entry.relativePath.hasPrefix(hp) { return false }
+            return true
+        }
+
+        var result: [VaultEntry] = []
+        var seen = Set<String>()
+
+        func push(_ entry: VaultEntry?) {
+            guard let entry, result.count < limit, isEligible(entry), seen.insert(entry.relativePath).inserted else { return }
+            result.append(entry)
+        }
+
+        push(selected)
+        for tab in tabs.reversed() {
+            if let p = tab.path { push(byPath[p]) }
+        }
+        for path in backHistory.reversed() {
+            push(byPath[path])
+        }
+        if result.count < limit {
+            let recentModified: [VaultEntry] = memo("recentModifiedDocs:\(indexGeneration)") {
+                index.files
+                    .filter(isEligible)
+                    .sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
+            }
+            for item in recentModified {
+                push(item)
+                if result.count >= limit { break }
+            }
+        }
+        return result
+    }
+
+    func moduleLatestPreview(for module: PageModule) -> String? {
+        guard let index else { return nil }
+        switch module.kind {
+        case .books:
+            return nil
+        case .attachments:
+            return nil
+        case .pages:
+            if let home = module.home,
+               home.hasSuffix("." + ComponentStore.fileExtension),
+               let homeFile = index.files.first(where: { $0.relativePath == home }),
+               let wsDoc = memo("ws:" + homeFile.relativePath, { WorkspaceDocument.read(homeFile.url)?.mergingUnlisted(from:index.files) }) {
+                let items = wsDoc.unifiedItems(for:homeFile,model:self,needle:"")
+                    .sorted { $0.groupOrder == $1.groupOrder ? $0.order < $1.order : $0.groupOrder < $1.groupOrder }
+                let topTitles = items.prefix(2).map(\.title).filter { !$0.isEmpty }
+                return topTitles.isEmpty ? nil : topTitles.joined(separator:" · ")
+            }
+            return memo("latestPreview:\(module.folder):\(indexGeneration)") {
+                let prefix = module.folder + "/"
+                let latest = index.files
+                    .filter { $0.relativePath.hasPrefix(prefix) && $0.ext == "md" }
+                    .max { ($0.modified ?? .distantPast) < ($1.modified ?? .distantPast) }
+                return latest.map(Self.editableName)
+            }
+        }
+    }
+
     func showModuleHome(_ id: String, section: String? = nil, completion: (() -> Void)? = nil) {
         openID = UUID(); historyStep = nil
         withEditorSnapshot {

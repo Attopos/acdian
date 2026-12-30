@@ -486,7 +486,13 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         "速记": ("Voice", "Voz"),
         "随笔": ("Essay", "Ensayo"),
         "已加入后台抓取": ("Queued for background clip", "En cola en segundo plano"),
-        "剪藏完成": ("Clipped & summarized", "Recortado y resumido")
+        "剪藏完成": ("Clipped & summarized", "Recortado y resumido"),
+        "空间": ("Spaces", "Espacios"),
+        "最近": ("Recents", "Recientes"),
+        "显示或隐藏侧边栏": ("Toggle Sidebar", "Mostrar u ocultar barra lateral"),
+        "收起侧边栏": ("Collapse Sidebar", "Ocultar barra lateral"),
+        "固定侧边栏": ("Pin Sidebar", "Fijar barra lateral"),
+        "盲盒漫游": ("Random Note", "Nota aleatoria")
     ]
 }
 

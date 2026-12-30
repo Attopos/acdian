@@ -20,9 +20,8 @@ struct IOSLauncherView: View {
     var body: some View {
         let isCompact = sizeClass == .compact
         let columns = [
-            GridItem(.flexible(),spacing:14,alignment:.top),
-            GridItem(.flexible(),spacing:14,alignment:.top),
-            GridItem(.flexible(),spacing:14,alignment:.top)
+            GridItem(.flexible(),spacing:14),
+            GridItem(.flexible(),spacing:14)
         ]
         let present = model.presentModules
         let hidden = present.filter(\.hidden)
@@ -78,26 +77,16 @@ struct IOSLauncherView: View {
                             } else {
                                 launcherMasthead(isCompact:false)
 
-                                LazyVGrid(columns:columns,alignment:.leading,spacing:16) {
+                                LazyVGrid(columns:columns,alignment:.leading,spacing:12) {
                                     ForEach(Array(shown.enumerated()),id:\.element.id) { idx, module in
-                                        regularModuleCard(module:module,slotIndex:idx)
+                                        projectModuleCard(module:module,slotIndex:idx,isCompact:false)
                                     }
 
-                                    addModuleTile(height:146)
+                                    addModuleTile(isCompact:false)
                                 }
 
                                 if !hidden.isEmpty {
-                                    Button {
-                                        withAnimation(.easeInOut(duration:0.16)) { showHidden.toggle() }
-                                    } label: {
-                                        HStack(spacing:5) {
-                                            Image(systemName:showHidden ? "eye.slash" : "eye")
-                                            Text(model.language.number(hidden.count))
-                                        }
-                                        .font(ACFont.tech(11,weight:.medium))
-                                        .foregroundStyle(Color.ink.opacity(0.50))
-                                    }
-                                    .buttonStyle(.plain)
+                                    hiddenModulesToggle(hiddenCount:hidden.count)
                                 }
                             }
                         }
@@ -149,110 +138,100 @@ struct IOSLauncherView: View {
         }
     }
 
-    private func addModuleTile(height: CGFloat) -> some View {
-        Button { sheet = .module(nil) } label: {
-            Image(systemName:"plus")
-                .font(.system(size:19,weight:.medium))
-                .foregroundStyle(Color.ink.opacity(0.42))
-                .frame(maxWidth:.infinity,minHeight:height,maxHeight:height)
-                .background(
-                    RoundedRectangle(cornerRadius:13,style:.continuous)
-                        .fill(Color.ink.opacity(0.02))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius:13,style:.continuous)
-                        .strokeBorder(Color.ink.opacity(0.16),style:StrokeStyle(lineWidth:1.0,dash:[5,5]))
-                )
-                .contentShape(RoundedRectangle(cornerRadius:13,style:.continuous))
+    private func addModuleTile(isCompact: Bool) -> some View {
+        let height: CGFloat = isCompact ? 56 : 74
+        let cardShape = RoundedRectangle(cornerRadius:12,style:.continuous)
+        return Button { sheet = .module(nil) } label: {
+            HStack(spacing:8) {
+                Image(systemName:"plus")
+                    .font(.system(size:14,weight:.semibold))
+                Text(model.localized("新建模块"))
+                    .font(.system(size:14,weight:.medium))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(Color.ink.opacity(0.56))
+            .frame(maxWidth:.infinity,minHeight:height,maxHeight:height)
+            .background(cardShape.fill(Color.ink.opacity(0.02)))
+            .overlay(
+                cardShape.strokeBorder(Color.ink.opacity(0.15),style:StrokeStyle(lineWidth:0.9,dash:[5,5]))
+            )
+            .contentShape(cardShape)
         }
-        .buttonStyle(ACStampPressStyle(depth:1.5))
+        .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
         .accessibilityLabel(model.localized("新建模块"))
         .accessibilityIdentifier("newModule")
+    }
+
+    private func hiddenModulesToggle(hiddenCount: Int) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration:0.16)) { showHidden.toggle() }
+        } label: {
+            HStack(spacing:6) {
+                Image(systemName:showHidden ? "eye.slash" : "eye")
+                    .font(.system(size:12,weight:.medium))
+                Text(showHidden ? model.localized("收起已隐藏的模块") : model.localized("显示已隐藏的模块 (%@)",model.language.number(hiddenCount)))
+                    .font(.system(size:12.5,weight:.regular))
+            }
+            .foregroundStyle(Color.ink.opacity(0.50))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func moduleKindString(_ module: PageModule) -> String {
         module.kind == .books ? "books" : (module.kind == .attachments ? "attachments" : "pages")
     }
 
-    private func regularModuleCard(module: PageModule, slotIndex: Int) -> some View {
-        let isActive = model.activeModuleID == module.id
+    private func projectModuleCard(module: PageModule, slotIndex: Int, isCompact: Bool) -> some View {
+        let isActive = !model.showingTrash && model.activeModuleID == module.id
         let spec = ACCutoutMotif.forModule(folder:module.folder,icon:module.icon,kindString:moduleKindString(module),index:slotIndex)
+        let artSize: CGFloat = isCompact ? 42 : 44
+        let cardHeight: CGFloat = isCompact ? 68 : 74
+        let cardShape = RoundedRectangle(cornerRadius:12,style:.continuous)
+        let artShape = RoundedRectangle(cornerRadius:10,style:.continuous)
         return Button {
             model.enterModule(module.id)
         } label: {
-            VStack(alignment:.leading,spacing:0) {
-                ACCutoutArtView(motif:spec.motif,polarity:spec.polarity)
-                    .frame(height:100)
-                    .frame(maxWidth:.infinity)
+            HStack(spacing:isCompact ? 12 : 13) {
+                ACCutoutArtView(motif:spec.motif,polarity:spec.polarity,cornerRadius:10,zoom:1.34)
+                    .frame(width:artSize,height:artSize)
+                    .overlay(artShape.strokeBorder(Color.ink.opacity(0.08),lineWidth:0.75))
 
-                HStack(spacing:8) {
+                VStack(alignment:.leading,spacing:3) {
                     Text(module.name)
-                        .font(.editorial(15.5,weight:.semibold))
+                        .font(.editorial(isCompact ? 15.5 : 16,weight:.semibold))
                         .foregroundStyle(Color.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                    Spacer(minLength:0)
-                    if isActive {
-                        Circle()
-                            .fill(Color.acPink)
-                            .frame(width:6,height:6)
+                    if let preview = model.moduleLatestPreview(for:module), !preview.isEmpty {
+                        Text(preview)
+                            .font(.system(size:12.5))
+                            .foregroundStyle(Color.ink.opacity(0.48))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                 }
-                .padding(.horizontal,14)
-                .frame(height:46)
-                .frame(maxWidth:.infinity,alignment:.leading)
-                .background(ACPalette.surfaceCard)
-            }
-            .clipShape(RoundedRectangle(cornerRadius:12,style:.continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius:12,style:.continuous)
-                    .strokeBorder(isActive ? Color.acPink.opacity(0.42) : Color.ink.opacity(0.085),lineWidth:0.85)
-            )
-            .shadow(color:.black.opacity(0.03),radius:8,y:2)
-            .contentShape(RoundedRectangle(cornerRadius:12,style:.continuous))
-        }
-        .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
-        .opacity(module.hidden ? 0.45 : 1)
-        .contextMenu { moduleContextMenu(module) }
-        .accessibilityIdentifier("module-" + module.folder)
-    }
 
-    private func compactModuleCard(module: PageModule, slotIndex: Int) -> some View {
-        let isActive = model.activeModuleID == module.id
-        let spec = ACCutoutMotif.forModule(folder:module.folder,icon:module.icon,kindString:moduleKindString(module),index:slotIndex)
-        return Button {
-            model.enterModule(module.id)
-        } label: {
-            VStack(alignment:.leading,spacing:0) {
-                ACCutoutArtView(motif:spec.motif,polarity:spec.polarity)
-                    .frame(height:82)
-                    .frame(maxWidth:.infinity)
+                Spacer(minLength:4)
 
-                HStack(spacing:6) {
-                    Text(module.name)
-                        .font(.editorial(14.5,weight:.semibold))
-                        .foregroundStyle(Color.ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.86)
-                    Spacer(minLength:2)
-                    if isActive {
-                        Circle()
-                            .fill(Color.acPink)
-                            .frame(width:5.5,height:5.5)
-                    }
+                if isActive {
+                    Circle()
+                        .fill(Color.acPink)
+                        .frame(width:6,height:6)
+                } else if isCompact {
+                    Image(systemName:"chevron.right")
+                        .font(.system(size:11,weight:.semibold))
+                        .foregroundStyle(Color.ink.opacity(0.28))
                 }
-                .padding(.horizontal,12)
-                .frame(height:42)
-                .frame(maxWidth:.infinity,alignment:.leading)
-                .background(ACPalette.surfaceCard)
             }
-            .clipShape(RoundedRectangle(cornerRadius:12,style:.continuous))
+            .padding(.horizontal,isCompact ? 13 : 14)
+            .frame(maxWidth:.infinity,minHeight:cardHeight,maxHeight:cardHeight,alignment:.leading)
+            .background(cardShape.fill(ACPalette.surfaceCard))
             .overlay(
-                RoundedRectangle(cornerRadius:12,style:.continuous)
-                    .strokeBorder(isActive ? Color.acPink.opacity(0.42) : Color.ink.opacity(0.085),lineWidth:0.85)
+                cardShape.strokeBorder(isActive ? Color.acPink.opacity(0.42) : Color.ink.opacity(0.085),lineWidth:0.85)
             )
-            .shadow(color:.black.opacity(0.03),radius:7,y:2)
-            .contentShape(RoundedRectangle(cornerRadius:12,style:.continuous))
+            .shadow(color:.black.opacity(0.025),radius:7,y:2)
+            .contentShape(cardShape)
         }
         .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
         .opacity(module.hidden ? 0.45 : 1)
@@ -262,34 +241,20 @@ struct IOSLauncherView: View {
 
     @ViewBuilder
     private func compactLauncherBody(shown: [PageModule], hidden: [PageModule]) -> some View {
-        let gridColumns = [
-            GridItem(.flexible(),spacing:12,alignment:.top),
-            GridItem(.flexible(),spacing:12,alignment:.top)
-        ]
         VStack(alignment:.leading,spacing:16) {
             launcherMasthead(isCompact:true)
 
-            LazyVGrid(columns:gridColumns,spacing:12) {
+            VStack(spacing:10) {
                 ForEach(Array(shown.enumerated()),id:\.element.id) { idx, module in
-                    compactModuleCard(module:module,slotIndex:idx)
+                    projectModuleCard(module:module,slotIndex:idx,isCompact:true)
                 }
 
-                addModuleTile(height:124)
+                addModuleTile(isCompact:true)
             }
 
             if !hidden.isEmpty {
-                Button {
-                    withAnimation(.easeInOut(duration:0.16)) { showHidden.toggle() }
-                } label: {
-                    HStack(spacing:5) {
-                        Image(systemName:showHidden ? "eye.slash" : "eye")
-                        Text(model.language.number(hidden.count))
-                    }
-                    .font(ACFont.tech(11,weight:.medium))
-                    .foregroundStyle(Color.ink.opacity(0.50))
+                hiddenModulesToggle(hiddenCount:hidden.count)
                     .padding(.leading,2)
-                }
-                .buttonStyle(.plain)
             }
         }
         .padding(.bottom,72)

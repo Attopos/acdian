@@ -20,6 +20,8 @@ enum ACLayout {
     static let editorColumnWidth: CGFloat = 876
     static let edgeTriggerWidth = 14.0
     static let drawerWidth: CGFloat = 268
+    static let claudeSidebarWidth: CGFloat = 236
+    static let outlineWidth: CGFloat = 216
     static let moduleRailWidth: CGFloat = 108
     static let grid: CGFloat = 8
 }
