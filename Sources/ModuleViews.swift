@@ -559,12 +559,10 @@ struct ModuleHomeView: View {
     }
     private func modulePageRow(_ page: VaultEntry, accent: Color) -> some View {
         let author: String? = page.ext == "md" ? model.author(for: page.relativePath) : nil
-        let activePath = model.selected?.relativePath ?? model.lastReadPage(in: module)?.relativePath
         return EditorialIndexRow(
             title:AppModel.editableName(page),
             accent:accent,
             byline:author,
-            active:page.relativePath == activePath,
             onOpen:{ model.open(page) }
         )
             .contextMenu {
@@ -997,49 +995,39 @@ struct EditorialIndexRow: View {
     let title: String
     let accent: Color
     var byline: String? = nil
-    var active: Bool = false
     var enabled: Bool = true
     let onOpen: () -> Void
     @State private var hovered = false
 
     var body: some View {
         let lit = hovered && enabled
-        let iconColor: Color? = active ? Color.acPink : (lit ? Color.ink : nil)
-        let ruleColor: Color = active ? Color.acPink : (lit ? Color.ink.opacity(0.78) : Color.faint)
-        let ruleHeight: CGFloat = active ? 1.5 : (lit ? 1.25 : 0.75)
         Button(action:onOpen) {
             HStack(spacing:10) {
-                ACHandIcon(kind:.pageDoc,size:14.5,lineWidth:active ? 1.7 : 1.5,active:false,hovered:false,strokeColor:iconColor)
+                ACHandIcon(kind:.pageDoc,size:14.5,lineWidth:1.5,active:false,hovered:false,strokeColor:lit ? Color.ink : nil)
                     .frame(width:16,alignment:.center)
                 Text(title)
-                    .font(.editorial(15,weight:active ? .bold : (lit ? .medium : .regular)))
-                    .foregroundStyle(active || lit ? Color.ink : Color.ink.opacity(0.84))
+                    .font(.editorial(15,weight:lit ? .medium : .regular))
+                    .foregroundStyle(lit ? Color.ink : Color.ink.opacity(0.84))
                     .lineLimit(1)
                     .truncationMode(.tail)
                 if let byline, !byline.isEmpty {
                     Text("· \(byline)")
                         .font(ACFont.tech(10.5))
-                        .foregroundStyle(Color.ink.opacity(active ? 0.64 : (lit ? 0.66 : 0.44)))
+                        .foregroundStyle(Color.ink.opacity(lit ? 0.66 : 0.44))
                         .lineLimit(1)
                         .fixedSize()
                 }
                 Spacer(minLength:8)
-                if active {
-                    Rectangle()
-                        .fill(Color.acPink)
-                        .frame(width:4.5,height:4.5)
-                }
             }
             .padding(.vertical,9)
             .padding(.horizontal,4)
             .background(Color.clear)
             .overlay(alignment:.bottom) {
                 Rectangle()
-                    .fill(ruleColor)
-                    .frame(height:ruleHeight)
+                    .fill(lit ? Color.ink.opacity(0.78) : Color.faint)
+                    .frame(height:lit ? 1.25 : 0.75)
             }
             .animation(ACMotion.gentle,value:lit)
-            .animation(ACMotion.gentle,value:active)
             .frame(maxWidth:.infinity,alignment:.leading)
             .contentShape(Rectangle())
         }

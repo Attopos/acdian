@@ -168,9 +168,7 @@ struct WorkspaceView: View {
     }
 
     private func workspaceItemRow(_ item: EntryItem, accent: Color) -> some View {
-        let resolvedPath = item.page.flatMap { resolveEntry($0)?.relativePath }
-        let isActive = resolvedPath != nil && resolvedPath == model.selected?.relativePath
-        return EditorialIndexRow(title:item.title,accent:accent,active:isActive,enabled:!(item.page ?? "").isEmpty) {
+        EditorialIndexRow(title:item.title,accent:accent,enabled:!(item.page ?? "").isEmpty) {
             if let page = item.page, !page.isEmpty { openPath(page) }
         }
         .contextMenu {
