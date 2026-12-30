@@ -39,6 +39,8 @@ private struct IOSWorkspaceContent: View {
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var query = ""
+    @State private var commandText = ""
+    @State private var clipConfirmed = false
     @State private var showFindBar = false
     @State private var selectedDomain: String?
     @FocusState private var findFocused: Bool
@@ -55,7 +57,10 @@ private struct IOSWorkspaceContent: View {
 
     var body: some View {
         if let doc = document {
-            let needle = showFindBar ? AppModel.searchFold(query.trimmingCharacters(in: .whitespaces)) : ""
+            let trimmedCmd = commandText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let inlineNeedle = IOSInlineCommandBar.looksLikeClipPayload(trimmedCmd) ? "" : AppModel.searchFold(trimmedCmd)
+            let findNeedle = showFindBar ? AppModel.searchFold(query.trimmingCharacters(in: .whitespaces)) : ""
+            let needle = !inlineNeedle.isEmpty ? inlineNeedle : findNeedle
             let allItems = doc.unifiedItems(for: file, model: model, needle: needle)
             let domains = uniqueDomains(allItems)
             let hasRoot = allItems.contains { $0.domain.isEmpty }
@@ -63,28 +68,36 @@ private struct IOSWorkspaceContent: View {
             let activeDomain = selectedDomain.flatMap { domains.contains($0) ? $0 : nil }
             let items = activeDomain == nil ? allItems : allItems.filter { $0.domain == activeDomain }
             let folder = file.relativePath.components(separatedBy: "/").first ?? model.activeModule?.folder ?? ""
-            let ownerModule = model.modules.first(where: { $0.folder == folder }) ?? model.activeModule
-            let totem = ACTotemKind.forModule(folder: ownerModule?.folder ?? folder, icon: ownerModule?.icon ?? "")
 
             GeometryReader { viewport in
                 let vw = viewport.size.width
                 let vh = viewport.size.height
                 let compact = isCompact || vw < 680
-                let colWidth: CGFloat = compact ? max(240, vw - 40) : min(max(340, vw - 88), 760)
+                let colWidth: CGFloat = compact ? max(240, vw - 40) : min(max(340, vw - 88), 780)
                 let textLeft: CGFloat = compact ? 20 : max(36, ((vw - colWidth) / 2).rounded(.down))
-                let maxFeatured = compact ? 2 : (colWidth >= 660 ? 3 : 2)
-                let featuredItems: [EntryItem] = needle.isEmpty
-                    ? Array(items.filter { !($0.page ?? "").isEmpty }.prefix(maxFeatured))
-                    : []
+                let writableItems = items.filter { !($0.page ?? "").isEmpty }
+                let maxFeatured = (needle.isEmpty && writableItems.count >= 2) ? min(3, writableItems.count) : 0
+                let featuredItems: [EntryItem] = Array(writableItems.prefix(maxFeatured))
                 let featuredIDs = Set(featuredItems.map(\.id))
                 let remainingItems = items.filter { !featuredIDs.contains($0.id) }
+                let artSpecs = resolveWorkspaceSpecs(for: featuredItems)
 
                 ScrollView {
-                    VStack(alignment: .leading, spacing: compact ? 20 : 26) {
-                        header(doc, activeDomain: activeDomain, totem: totem, compact: compact)
+                    VStack(alignment: .leading, spacing: compact ? 18 : 24) {
+                        VStack(alignment: .leading, spacing: 14) {
+                            header(doc, activeDomain: activeDomain, compact: compact)
 
-                        if showFilterBar {
-                            filterBar(domains: domains, activeDomain: activeDomain)
+                            IOSInlineCommandBar(
+                                text: $commandText,
+                                placeholder: localized("搜索笔记，或粘贴链接剪藏…"),
+                                confirmed: clipConfirmed
+                            ) {
+                                submitWorkspaceCommand(items: items, folder: folder)
+                            }
+
+                            if showFilterBar {
+                                filterBar(domains: domains, activeDomain: activeDomain)
+                            }
                         }
 
                         if items.isEmpty {
@@ -92,50 +105,39 @@ private struct IOSWorkspaceContent: View {
                         } else {
                             if !featuredItems.isEmpty {
                                 if compact {
-                                    VStack(spacing: 10) {
-                                        ForEach(featuredItems) { item in
-                                            featuredCard(for: item, source: doc.source, compact: true)
+                                    ScrollView(.horizontal, showsIndicators: false) {
+                                        HStack(alignment: .top, spacing: 12) {
+                                            ForEach(Array(featuredItems.enumerated()), id: \.element.id) { idx, item in
+                                                featuredCard(for: item, source: doc.source, artSpec: artSpecs[idx], compact: true)
+                                                    .frame(width: min(242, max(204, colWidth * 0.72)), height: 196)
+                                            }
                                         }
+                                        .padding(.vertical, 2)
                                     }
+                                    .scrollClipDisabled()
                                 } else {
-                                    HStack(alignment: .top, spacing: 12) {
-                                        ForEach(featuredItems) { item in
-                                            featuredCard(for: item, source: doc.source, compact: false)
+                                    HStack(alignment: .top, spacing: 14) {
+                                        ForEach(Array(featuredItems.enumerated()), id: \.element.id) { idx, item in
+                                            featuredCard(for: item, source: doc.source, artSpec: artSpecs[idx], compact: false)
                                         }
                                     }
+                                    .fixedSize(horizontal: false, vertical: true)
                                 }
                             }
 
                             if !remainingItems.isEmpty {
                                 let sections = buildSections(remainingItems, activeDomain: activeDomain)
-                                VStack(alignment: .leading, spacing: compact ? 22 : 26) {
+                                VStack(alignment: .leading, spacing: compact ? 20 : 24) {
                                     ForEach(sections) { section in
                                         VStack(alignment: .leading, spacing: 4) {
                                             if let heading = section.heading {
                                                 sectionHeader(title: heading)
                                             }
-                                            let twoCol = !compact && colWidth >= 560 && isCompactGrid(section.items.map(\.title))
-                                            if twoCol {
-                                                LazyVGrid(
-                                                    columns: [
-                                                        GridItem(.flexible(), spacing: 28, alignment: .leading),
-                                                        GridItem(.flexible(), spacing: 28, alignment: .leading)
-                                                    ],
-                                                    alignment: .leading,
-                                                    spacing: 0
-                                                ) {
-                                                    ForEach(section.items) { item in
-                                                        IOSWorkspaceIndexRow(title: item.title, isCompact: compact, enabled: !(item.page ?? "").isEmpty) {
-                                                            if let page = item.page, !page.isEmpty { openPath(page) }
-                                                        }
-                                                    }
-                                                }
-                                            } else {
-                                                LazyVStack(alignment: .leading, spacing: 0) {
-                                                    ForEach(section.items) { item in
-                                                        IOSWorkspaceIndexRow(title: item.title, isCompact: compact, enabled: !(item.page ?? "").isEmpty) {
-                                                            if let page = item.page, !page.isEmpty { openPath(page) }
-                                                        }
+                                            LazyVStack(alignment: .leading, spacing: 0) {
+                                                ForEach(section.items) { item in
+                                                    let meta = !item.date.isEmpty ? item.date : (activeDomain == nil && !item.domain.isEmpty ? item.domain : nil)
+                                                    IOSWorkspaceIndexRow(title: item.title, meta: meta, isCompact: compact, enabled: !(item.page ?? "").isEmpty) {
+                                                        if let page = item.page, !page.isEmpty { openPath(page) }
                                                     }
                                                 }
                                             }
@@ -147,7 +149,7 @@ private struct IOSWorkspaceContent: View {
                     }
                     .frame(width: colWidth, alignment: .leading)
                     .padding(.leading, textLeft)
-                    .padding(.top, (compact ? 20 : 38) + (showFindBar ? 56 : 0))
+                    .padding(.top, (compact ? 18 : 38) + (showFindBar ? 56 : 0))
                     .padding(.bottom, 96)
                     .frame(width: vw, alignment: .topLeading)
                     .frame(minHeight: vh, alignment: .topLeading)
@@ -191,6 +193,7 @@ private struct IOSWorkspaceContent: View {
             .onChange(of: fileID) { _, _ in
                 showFindBar = false
                 query = ""
+                commandText = ""
                 selectedDomain = nil
             }
         } else {
@@ -210,14 +213,47 @@ private struct IOSWorkspaceContent: View {
         }
     }
 
-    private func featuredCard(for item: EntryItem, source: String, compact: Bool) -> some View {
+    private func submitWorkspaceCommand(items: [EntryItem], folder: String) {
+        let trimmed = commandText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if IOSInlineCommandBar.looksLikeClipPayload(trimmed) {
+            let target = (!folder.isEmpty && !model.isReadOnly(folder)) ? folder : ShareClipConstants.inboxFolder
+            model.clipInput(trimmed, folder: target)
+            commandText = ""
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            withAnimation(ACMotion.gentle) { clipConfirmed = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                withAnimation(ACMotion.gentle) { clipConfirmed = false }
+            }
+            return
+        }
+        if let first = items.first, let page = first.page, !page.isEmpty {
+            commandText = ""
+            openPath(page)
+        }
+    }
+
+    private func resolveWorkspaceSpecs(for items: [EntryItem]) -> [(motif: ACCutoutMotif, polarity: ACCutoutPolarity)] {
+        var used = Set<ACCutoutMotif>()
+        return items.enumerated().map { idx, item in
+            ACCutoutMotif.forFeaturedCard(path: item.page ?? item.id, tag: item.domain, slot: idx, used: &used)
+        }
+    }
+
+    private func featuredCard(for item: EntryItem, source: String, artSpec: (motif: ACCutoutMotif, polarity: ACCutoutPolarity), compact: Bool) -> some View {
         let resolvedEntry = item.page.flatMap { WorkspaceDocument.resolveEntry($0, in: model.index?.files, source: source) }
-        let meta = !item.domain.isEmpty ? item.domain : (!item.date.isEmpty ? item.date : nil)
+        let tag = item.domain.isEmpty ? nil : item.domain
+        let dateText = item.date.isEmpty ? nil : item.date.uppercased()
+        let author = (resolvedEntry?.ext == "md") ? resolvedEntry.flatMap { model.author(for: $0.relativePath) } : nil
         return IOSFeaturedExcerptCard(
             model: model,
             entry: resolvedEntry,
             title: item.title,
-            meta: meta,
+            tag: tag,
+            dateText: dateText,
+            byline: author,
+            motif: artSpec.motif,
+            polarity: artSpec.polarity,
             isCompact: compact
         ) {
             if let page = item.page, !page.isEmpty { openPath(page) }
@@ -237,10 +273,14 @@ private struct IOSWorkspaceContent: View {
         findFocused = false
     }
 
-    private func header(_ doc: WorkspaceDocument, activeDomain: String?, totem: ACTotemKind, compact: Bool) -> some View {
-        HStack(alignment: .center, spacing: 14) {
-            ACTotemPlaque(kind: totem, size: 46)
-            ACPosterTitle(text: activeDomain ?? doc.title, size: compact ? 32 : 36)
+    private func header(_ doc: WorkspaceDocument, activeDomain: String?, compact: Bool) -> some View {
+        HStack(alignment: .center, spacing: 11) {
+            Text(activeDomain ?? doc.title)
+                .font(.editorial(compact ? 30 : 34, weight: .regular))
+                .tracking(-0.6)
+                .foregroundStyle(Color.ink)
+                .lineLimit(1)
+            ACMastheadMotif()
             Spacer(minLength: 8)
         }
     }
@@ -268,14 +308,14 @@ private struct IOSWorkspaceContent: View {
             action()
         } label: {
             Text(label)
-                .font(.system(size: 13, weight: active ? .semibold : .medium))
+                .font(.system(size: 12.5, weight: active ? .semibold : .medium))
                 .lineLimit(1)
-                .foregroundStyle(active ? ACPalette.rawCotton : Color.ink.opacity(0.72))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
+                .foregroundStyle(active ? Color.canvas : Color.ink.opacity(0.72))
+                .padding(.horizontal, 13.5)
+                .padding(.vertical, 6.5)
                 .background(
                     Capsule(style: .continuous)
-                        .fill(active ? ACPalette.mineralIndigoField : Color.ink.opacity(0.05))
+                        .fill(active ? Color.ink : ACPalette.surfaceCard)
                 )
                 .contentShape(Capsule(style: .continuous))
         }
@@ -400,22 +440,35 @@ private struct IOSWorkspaceContent: View {
 
 private struct IOSWorkspaceIndexRow: View {
     let title: String
+    var meta: String? = nil
     let isCompact: Bool
     let enabled: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(title)
-                    .font(.editorial(15.5, weight: .regular))
+                    .font(.editorial(15, weight: .regular))
                     .foregroundStyle(Color.ink.opacity(enabled ? 0.90 : 0.42))
                     .lineLimit(isCompact ? 2 : 1)
                     .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
+                Spacer(minLength: 8)
+                if let meta, !meta.isEmpty {
+                    Text(meta)
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundStyle(Color.ink.opacity(0.44))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
             }
-            .padding(.vertical, 8.5)
+            .padding(.vertical, 11)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(Color.ink.opacity(0.075))
+                    .frame(height: 0.65)
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(ACStampPressStyle(depth: 1.2, haptic: .light))

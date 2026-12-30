@@ -16,7 +16,7 @@ enum ACRadius {
 
 enum ACLayout {
     static let topbarHeight: CGFloat = 46
-    static let contentWidth: CGFloat = 760
+    static let contentWidth: CGFloat = 780
     static let editorColumnWidth: CGFloat = 876
     static let edgeTriggerWidth = 14.0
     static let drawerWidth: CGFloat = 268
@@ -38,57 +38,58 @@ enum ACPaperMotion {
 }
 
 enum ACPalette {
-    static let magentaLight: (Double, Double, Double) = (0.745, 0.231, 0.396)
-    static let magentaDark: (Double, Double, Double) = (0.886, 0.427, 0.573)
-    static let indigoLight: (Double, Double, Double) = (0.208, 0.290, 0.451)
-    static let indigoDark: (Double, Double, Double) = (0.557, 0.667, 0.843)
-    static let indigoFieldDark: (Double, Double, Double) = (0.165, 0.227, 0.349)
-    static let canvasLight: (Double, Double, Double) = (0.957, 0.937, 0.902)
-    static let canvasDark: (Double, Double, Double) = (0.098, 0.094, 0.086)
-    static let cardLight: (Double, Double, Double) = (0.982, 0.971, 0.949)
-    static let cardDark: (Double, Double, Double) = (0.137, 0.131, 0.120)
-    static let railLight: (Double, Double, Double) = (0.925, 0.900, 0.855)
-    static let railDark: (Double, Double, Double) = (0.125, 0.120, 0.110)
-    static let inkLight: (Double, Double, Double) = (0.122, 0.114, 0.102)
-    static let inkDark: (Double, Double, Double) = (0.929, 0.906, 0.863)
-    static let magentaHexLight = "#be3b65"
-    static let magentaHexDark = "#e26d92"
-    static let indigoHexLight = "#354a73"
-    static let indigoHexDark = "#8eaad7"
-    static let canvasHexLight = "#f4efe6"
-    static let canvasHexDark = "#191816"
-    static let pureCarbon = Color(red: 0.122, green: 0.114, blue: 0.102)
-    static let rawCotton = Color(red: 0.957, green: 0.937, blue: 0.902)
-    static let onAccent = Color(red: 0.984, green: 0.973, blue: 0.953)
-    static let accentFill = Color(red: 0.714, green: 0.216, blue: 0.376)
+    static let magentaLight: (Double, Double, Double) = (0.776, 0.286, 0.427)
+    static let magentaDark: (Double, Double, Double) = (0.875, 0.416, 0.549)
+    static let roseTileLight: (Double, Double, Double) = (0.776, 0.286, 0.427)
+    static let roseTileDark: (Double, Double, Double) = (0.722, 0.267, 0.400)
+    static let cutoutPaperLight: (Double, Double, Double) = (0.980, 0.973, 0.957)
+    static let cutoutPaperDark: (Double, Double, Double) = (0.949, 0.925, 0.902)
+    static let canvasLight: (Double, Double, Double) = (0.980, 0.973, 0.957)
+    static let canvasDark: (Double, Double, Double) = (0.086, 0.078, 0.082)
+    static let cardLight: (Double, Double, Double) = (0.953, 0.937, 0.914)
+    static let cardDark: (Double, Double, Double) = (0.129, 0.118, 0.125)
+    static let railLight: (Double, Double, Double) = (0.941, 0.922, 0.898)
+    static let railDark: (Double, Double, Double) = (0.114, 0.102, 0.110)
+    static let inkLight: (Double, Double, Double) = (0.106, 0.090, 0.094)
+    static let inkDark: (Double, Double, Double) = (0.957, 0.937, 0.918)
+    static let magentaHexLight = "#c6496d"
+    static let magentaHexDark = "#df6a8c"
+    static let canvasHexLight = "#faf8f4"
+    static let canvasHexDark = "#161415"
+    static let pureCarbon = Color(red: 0.106, green: 0.090, blue: 0.094)
+    static let rawCotton = Color(red: 0.980, green: 0.973, blue: 0.957)
+    static let onAccent = Color(red: 0.984, green: 0.976, blue: 0.965)
+    static let accentFill = Color(red: 0.745, green: 0.251, blue: 0.396)
 
     #if os(macOS)
+    static let roseField = Color(nsColor: NSColor(name: nil) {
+        $0.bestMatch(from: [.darkAqua, .aqua]) == .aqua
+            ? NSColor(red: roseTileLight.0, green: roseTileLight.1, blue: roseTileLight.2, alpha: 1)
+            : NSColor(red: roseTileDark.0, green: roseTileDark.1, blue: roseTileDark.2, alpha: 1)
+    })
     static let mineralIndigo = Color(nsColor: NSColor(name: nil) {
         $0.bestMatch(from: [.darkAqua, .aqua]) == .aqua
-            ? NSColor(red: indigoLight.0, green: indigoLight.1, blue: indigoLight.2, alpha: 1)
-            : NSColor(red: indigoDark.0, green: indigoDark.1, blue: indigoDark.2, alpha: 1)
+            ? NSColor(red: magentaLight.0, green: magentaLight.1, blue: magentaLight.2, alpha: 1)
+            : NSColor(red: magentaDark.0, green: magentaDark.1, blue: magentaDark.2, alpha: 1)
     })
-    static let mineralIndigoField = Color(nsColor: NSColor(name: nil) {
-        $0.bestMatch(from: [.darkAqua, .aqua]) == .aqua
-            ? NSColor(red: indigoLight.0, green: indigoLight.1, blue: indigoLight.2, alpha: 1)
-            : NSColor(red: indigoFieldDark.0, green: indigoFieldDark.1, blue: indigoFieldDark.2, alpha: 1)
-    })
+    static let mineralIndigoField = roseField
     static let surfaceCard = Color(nsColor: NSColor(name: nil) {
         $0.bestMatch(from: [.darkAqua, .aqua]) == .aqua
             ? NSColor(red: cardLight.0, green: cardLight.1, blue: cardLight.2, alpha: 1)
             : NSColor(red: cardDark.0, green: cardDark.1, blue: cardDark.2, alpha: 1)
     })
     #else
+    static let roseField = Color(uiColor: UIColor {
+        $0.userInterfaceStyle == .dark
+            ? UIColor(red: roseTileDark.0, green: roseTileDark.1, blue: roseTileDark.2, alpha: 1)
+            : UIColor(red: roseTileLight.0, green: roseTileLight.1, blue: roseTileLight.2, alpha: 1)
+    })
     static let mineralIndigo = Color(uiColor: UIColor {
         $0.userInterfaceStyle == .dark
-            ? UIColor(red: indigoDark.0, green: indigoDark.1, blue: indigoDark.2, alpha: 1)
-            : UIColor(red: indigoLight.0, green: indigoLight.1, blue: indigoLight.2, alpha: 1)
+            ? UIColor(red: magentaDark.0, green: magentaDark.1, blue: magentaDark.2, alpha: 1)
+            : UIColor(red: magentaLight.0, green: magentaLight.1, blue: magentaLight.2, alpha: 1)
     })
-    static let mineralIndigoField = Color(uiColor: UIColor {
-        $0.userInterfaceStyle == .dark
-            ? UIColor(red: indigoFieldDark.0, green: indigoFieldDark.1, blue: indigoFieldDark.2, alpha: 1)
-            : UIColor(red: indigoLight.0, green: indigoLight.1, blue: indigoLight.2, alpha: 1)
-    })
+    static let mineralIndigoField = roseField
     static let surfaceCard = Color(uiColor: UIColor {
         $0.userInterfaceStyle == .dark
             ? UIColor(red: cardDark.0, green: cardDark.1, blue: cardDark.2, alpha: 1)
@@ -97,39 +98,720 @@ enum ACPalette {
     #endif
 }
 
+enum ACCutoutPolarity: String, Hashable {
+    case whiteOnRose
+    case roseOnWhite
+
+    var inverted: ACCutoutPolarity {
+        self == .whiteOnRose ? .roseOnWhite : .whiteOnRose
+    }
+}
+
+enum ACCutoutMotif: String, CaseIterable, Hashable {
+    case paperPlane
+    case summitFlag
+    case symbolBridge
+    case dominoSpark
+    case atelierCurve
+    case terminalPrompt
+    case horizonOrbit
+    case specimenLoupe
+    case openSpread
+    case prismFrame
+    case constellation
+    case cityArch
+    case seedSprout
+    case balanceScale
+    case quoteFolio
+    case scissorsClip
+    case mysteryCube
+    case soundWave
+
+    static func forModule(folder: String, icon: String = "", index: Int? = nil) -> (motif: ACCutoutMotif, polarity: ACCutoutPolarity) {
+        let f = folder.lowercased()
+        let ic = icon.lowercased()
+        let motif: ACCutoutMotif
+        let basePolarity: ACCutoutPolarity
+        if f.contains("wander") || f.contains("wonder") || ic.contains("brain") || ic.contains("sparkles") {
+            motif = .paperPlane
+            basePolarity = .whiteOnRose
+        } else if f.contains("arena") || f.contains("goal") || ic.contains("target") || ic.contains("scope") || ic.contains("flame") {
+            motif = .summitFlag
+            basePolarity = .roseOnWhite
+        } else if f.contains("lang") || ic.contains("bubble") || ic.contains("character") || ic.contains("globe") {
+            motif = .symbolBridge
+            basePolarity = .whiteOnRose
+        } else if f.contains("teach") || ic.contains("graduation") {
+            motif = .dominoSpark
+            basePolarity = .roseOnWhite
+        } else if f.contains("design") || f.contains("art") || ic.contains("paint") {
+            motif = .atelierCurve
+            basePolarity = .whiteOnRose
+        } else if f.contains("cs") || f.contains("code") || ic.contains("terminal") || ic.contains("cpu") {
+            motif = .terminalPrompt
+            basePolarity = .roseOnWhite
+        } else if f.contains("atlas") || f.contains("anti") || ic.contains("map") || ic.contains("shield") {
+            motif = .horizonOrbit
+            basePolarity = .whiteOnRose
+        } else if f.contains("case") || ic.contains("lightbulb") || ic.contains("magnifying") {
+            motif = .specimenLoupe
+            basePolarity = .roseOnWhite
+        } else if f.contains("lib") || f.contains("book") || ic.contains("book") {
+            motif = .openSpread
+            basePolarity = .whiteOnRose
+        } else if f.contains("attach") || f.contains("media") || ic.contains("photo") {
+            motif = .prismFrame
+            basePolarity = .roseOnWhite
+        } else {
+            var h: UInt32 = 2166136261
+            for b in f.utf8 { h = (h ^ UInt32(b)) &* 16777619 }
+            let all = Self.allCases
+            motif = all[Int(h % UInt32(all.count))]
+            basePolarity = (h & 1) == 0 ? .whiteOnRose : .roseOnWhite
+        }
+        if let index {
+            return (motif, index.isMultiple(of: 2) ? .whiteOnRose : .roseOnWhite)
+        }
+        return (motif, basePolarity)
+    }
+
+    static func forFeaturedCard(path: String, tag: String?, slot: Int, used: inout Set<ACCutoutMotif>) -> (motif: ACCutoutMotif, polarity: ACCutoutPolarity) {
+        let t = (tag ?? "").lowercased()
+        let p = path.lowercased()
+        let candidates: [ACCutoutMotif]
+        if t.contains("ai") || t.contains("tech") || t.contains("agent") || p.contains("cs/") {
+            candidates = [.constellation, .terminalPrompt, .dominoSpark, .horizonOrbit]
+        } else if t.contains("city") || t.contains("society") || t.contains("urban") {
+            candidates = [.cityArch, .horizonOrbit, .balanceScale, .quoteFolio]
+        } else if t.contains("self") || t.contains("life") || t.contains("高性价比") {
+            candidates = [.seedSprout, .paperPlane, .openSpread, .atelierCurve]
+        } else if t.contains("money") || t.contains("market") || t.contains("fin") {
+            candidates = [.balanceScale, .summitFlag, .constellation, .cityArch]
+        } else if t.contains("lang") || t.contains("think") {
+            candidates = [.symbolBridge, .quoteFolio, .specimenLoupe, .seedSprout]
+        } else if t.contains("read") || t.contains("book") {
+            candidates = [.quoteFolio, .openSpread, .scissorsClip, .atelierCurve]
+        } else if t.contains("design") {
+            candidates = [.atelierCurve, .prismFrame, .cityArch, .constellation]
+        } else {
+            candidates = [.quoteFolio, .constellation, .seedSprout, .cityArch, .balanceScale, .atelierCurve, .horizonOrbit, .specimenLoupe, .openSpread]
+        }
+
+        var h: UInt32 = 2166136261
+        for b in path.utf8 { h = (h ^ UInt32(b)) &* 16777619 }
+        let offset = Int(h % UInt32(candidates.count))
+        var chosen: ACCutoutMotif?
+        for k in 0..<candidates.count {
+            let m = candidates[(offset + k) % candidates.count]
+            if !used.contains(m) {
+                chosen = m
+                break
+            }
+        }
+        if chosen == nil {
+            let all = Self.allCases
+            for k in 0..<all.count {
+                let m = all[(Int(h) + k) % all.count]
+                if !used.contains(m) {
+                    chosen = m
+                    break
+                }
+            }
+        }
+        let finalMotif = chosen ?? .quoteFolio
+        used.insert(finalMotif)
+        let polarity: ACCutoutPolarity = slot.isMultiple(of: 2) ? .whiteOnRose : .roseOnWhite
+        return (finalMotif, polarity)
+    }
+}
+
 enum ACTotemKind: String, CaseIterable {
-    case portal = "totem-portal"
-    case codex = "totem-codex"
-    case bird = "totem-bird"
-    case cairn = "totem-cairn"
-    case compass = "totem-compass"
-    case amphora = "totem-amphora"
+    case portal
+    case codex
+    case bird
+    case cairn
+    case compass
+    case amphora
+
+    var cutoutMotif: ACCutoutMotif {
+        switch self {
+        case .portal: return .paperPlane
+        case .codex: return .openSpread
+        case .bird: return .symbolBridge
+        case .cairn: return .terminalPrompt
+        case .compass: return .summitFlag
+        case .amphora: return .atelierCurve
+        }
+    }
 
     static func forModule(folder: String, icon: String = "") -> ACTotemKind {
         let f = folder.lowercased()
-        let ic = icon.lowercased()
-        if f.contains("wander") || f.contains("wonder") || ic.contains("brain") || ic.contains("sparkles") {
-            return .portal
+        if f.contains("wander") || f.contains("wonder") { return .portal }
+        if f.contains("lang") { return .bird }
+        if f.contains("lib") || f.contains("book") || f.contains("teach") { return .codex }
+        if f.contains("arena") { return .compass }
+        if f.contains("design") || f.contains("case") { return .amphora }
+        return .cairn
+    }
+}
+
+enum ACCutoutRenderer {
+    private struct SplitMix {
+        var state: UInt64
+        init(seed: UInt64) { self.state = seed &+ 0x9E3779B97F4A7C15 }
+        mutating func next() -> UInt64 {
+            var z = state
+            state = state &+ 0x9E3779B97F4A7C15
+            z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+            z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+            return z ^ (z >> 31)
         }
-        if f.contains("lang") || ic.contains("bubble") || ic.contains("character") || ic.contains("globe") {
-            return .bird
+        mutating func unit() -> CGFloat {
+            CGFloat(next() >> 11) / CGFloat(1 << 53)
         }
-        if f.contains("lib") || f.contains("book") || f.contains("teach") || ic.contains("book") || ic.contains("graduation") {
-            return .codex
+    }
+
+    private struct SmoothField {
+        let terms: [(fx: Double, fy: Double, phase: Double, amp: Double)]
+        init(seed: UInt64, scale: Double) {
+            var rng = SplitMix(seed: seed)
+            var list: [(Double, Double, Double, Double)] = []
+            let freqs: [Double] = [1.0, 1.9, 3.3, 5.7]
+            let amps: [Double] = [0.50, 0.28, 0.14, 0.08]
+            for i in 0..<freqs.count {
+                for _ in 0..<2 {
+                    let ang = Double(rng.unit()) * 2.0 * .pi
+                    let f = freqs[i] * scale
+                    let ph = Double(rng.unit()) * 2.0 * .pi
+                    list.append((cos(ang) * f, sin(ang) * f, ph, amps[i] * 0.5))
+                }
+            }
+            self.terms = list
         }
-        if f.contains("arena") || f.contains("goal") || ic.contains("target") || ic.contains("scope") || ic.contains("flame") {
-            return .compass
+        func eval(_ x: CGFloat, _ y: CGFloat) -> CGFloat {
+            var sum = 0.0
+            let dx = Double(x), dy = Double(y)
+            for t in terms {
+                sum += t.amp * sin(dx * t.fx + dy * t.fy + t.phase)
+            }
+            return CGFloat(sum)
         }
-        if f.contains("design") || f.contains("case") || f.contains("art") || ic.contains("paint") || ic.contains("lightbulb") {
-            return .amphora
+    }
+
+    private static func fbm1D(count: Int, seed: UInt64, freqs: [Double], amps: [Double]) -> [CGFloat] {
+        var rng = SplitMix(seed: seed)
+        let phases = freqs.map { _ in Double(rng.unit()) * 2.0 * .pi }
+        guard count > 1 else { return [0] }
+        return (0..<count).map { i in
+            let x = Double(i) / Double(count - 1)
+            var v = 0.0
+            for k in 0..<min(freqs.count, amps.count) {
+                v += amps[k] * sin(2.0 * .pi * freqs[k] * x + phases[k])
+            }
+            return CGFloat(v)
         }
-        if f.contains("cs") || f.contains("atlas") || f.contains("code") || ic.contains("terminal") || ic.contains("map") {
-            return .cairn
+    }
+
+    private static func catmullRom(_ pts: [CGPoint], samplesPerSeg: Int = 72) -> [CGPoint] {
+        guard pts.count >= 2 else { return pts }
+        if pts.count == 2 {
+            return (0...samplesPerSeg).map { k in
+                let t = CGFloat(k) / CGFloat(samplesPerSeg)
+                return CGPoint(x: pts[0].x + (pts[1].x - pts[0].x) * t, y: pts[0].y + (pts[1].y - pts[0].y) * t)
+            }
         }
-        var h: UInt32 = 2166136261
-        for b in f.utf8 { h = (h ^ UInt32(b)) &* 16777619 }
-        let all = Self.allCases
-        return all[Int(h % UInt32(all.count))]
+        let first = CGPoint(x: 2 * pts[0].x - pts[1].x, y: 2 * pts[0].y - pts[1].y)
+        let last = CGPoint(x: 2 * pts[pts.count - 1].x - pts[pts.count - 2].x, y: 2 * pts[pts.count - 1].y - pts[pts.count - 2].y)
+        let ext = [first] + pts + [last]
+        var out: [CGPoint] = []
+        out.reserveCapacity((ext.count - 3) * samplesPerSeg + 1)
+        for i in 1..<(ext.count - 2) {
+            let p0 = ext[i - 1], p1 = ext[i], p2 = ext[i + 1], p3 = ext[i + 2]
+            let end = (i == ext.count - 3) ? samplesPerSeg : (samplesPerSeg - 1)
+            for k in 0...end {
+                let t = CGFloat(k) / CGFloat(samplesPerSeg)
+                let t2 = t * t, t3 = t2 * t
+                let x = 0.5 * ((2 * p1.x) + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3)
+                let y = 0.5 * ((2 * p1.y) + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3)
+                out.append(CGPoint(x: x, y: y))
+            }
+        }
+        return out
+    }
+
+    private static func fillCutoutPath(_ ctx: CGContext, _ pts: [CGPoint], color: CGColor, seed: UInt64, wobble: CGFloat = 2.8, scale u: CGFloat) {
+        guard pts.count >= 3 else { return }
+        let fx = SmoothField(seed: seed &* 31 &+ 7, scale: Double(0.015 / max(u, 0.01)))
+        let fy = SmoothField(seed: seed &* 47 &+ 13, scale: Double(0.015 / max(u, 0.01)))
+        let path = CGMutablePath()
+        var started = false
+        for i in 0..<pts.count {
+            let a = pts[i]
+            let b = pts[(i + 1) % pts.count]
+            let dist = hypot(b.x - a.x, b.y - a.y)
+            let steps = max(2, Int(ceil(dist / max(3.5 * u, 1.0))))
+            for k in 0..<steps {
+                let t = CGFloat(k) / CGFloat(steps)
+                let px = a.x + (b.x - a.x) * t
+                let py = a.y + (b.y - a.y) * t
+                let wx = px + fx.eval(px, py) * wobble
+                let wy = py + fy.eval(px, py) * wobble
+                if !started {
+                    started = true
+                    path.move(to: CGPoint(x: wx, y: wy))
+                } else {
+                    path.addLine(to: CGPoint(x: wx, y: wy))
+                }
+            }
+        }
+        path.closeSubpath()
+        ctx.setFillColor(color)
+        ctx.addPath(path)
+        ctx.fillPath()
+    }
+
+    private static func fillCutoutOval(_ ctx: CGContext, cx: CGFloat, cy: CGFloat, rx: CGFloat, ry: CGFloat, rot: CGFloat = 0, color: CGColor, seed: UInt64, wobble: CGFloat = 2.8, scale u: CGFloat) {
+        let steps = 72
+        let ca = cos(rot), sa = sin(rot)
+        let pts: [CGPoint] = (0..<steps).map { k in
+            let a = CGFloat(k) / CGFloat(steps) * 2.0 * .pi
+            let lx = rx * cos(a), ly = ry * sin(a)
+            return CGPoint(x: cx + lx * ca - ly * sa, y: cy + lx * sa + ly * ca)
+        }
+        fillCutoutPath(ctx, pts, color: color, seed: seed, wobble: wobble, scale: u)
+    }
+
+    private static func fillCutoutRoundedRect(_ ctx: CGContext, cx: CGFloat, cy: CGFloat, w: CGFloat, h: CGFloat, corner: CGFloat, rot: CGFloat = 0, color: CGColor, seed: UInt64, wobble: CGFloat = 2.4, scale u: CGFloat) {
+        let hw = w * 0.5, hh = h * 0.5
+        let r = min(corner, min(hw, hh))
+        let corners: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
+            (hw - r, -hh + r, -.pi * 0.5, 0),
+            (hw - r, hh - r, 0, .pi * 0.5),
+            (-hw + r, hh - r, .pi * 0.5, .pi),
+            (-hw + r, -hh + r, .pi, .pi * 1.5)
+        ]
+        var pts: [CGPoint] = []
+        let ca = cos(rot), sa = sin(rot)
+        for (ox, oy, a0, a1) in corners {
+            for s in 0...6 {
+                let a = a0 + (a1 - a0) * CGFloat(s) / 6.0
+                let lx = ox + r * cos(a), ly = oy + r * sin(a)
+                pts.append(CGPoint(x: cx + lx * ca - ly * sa, y: cy + lx * sa + ly * ca))
+            }
+        }
+        fillCutoutPath(ctx, pts, color: color, seed: seed, wobble: wobble, scale: u)
+    }
+
+    fileprivate static func drawRoughCharcoalStroke(_ ctx: CGContext, _ rawPts: [CGPoint], radii: [CGFloat], color: CGColor, bgColor: CGColor?, seed: UInt64, scale u: CGFloat) {
+        let baseCurve = catmullRom(rawPts, samplesPerSeg: 72)
+        let n = baseCurve.count
+        guard n >= 4 else { return }
+
+        let jx = fbm1D(count: n, seed: seed &* 19 &+ 11, freqs: [1, 2.4, 5.5], amps: [0.58, 0.28, 0.14])
+        let jy = fbm1D(count: n, seed: seed &* 23 &+ 17, freqs: [1, 2.8, 6.2], amps: [0.58, 0.28, 0.14])
+        let curve: [CGPoint] = (0..<n).map { i in
+            CGPoint(x: baseCurve[i].x + jx[i] * 2.3 * u, y: baseCurve[i].y + jy[i] * 2.3 * u)
+        }
+
+        var s: [CGFloat] = [0]
+        var total: CGFloat = 0
+        for i in 1..<n {
+            total += hypot(curve[i].x - curve[i - 1].x, curve[i].y - curve[i - 1].y)
+            s.append(total)
+        }
+        let denom = max(total, 0.001)
+
+        let leftTooth = fbm1D(count: n, seed: seed &* 41 &+ 3, freqs: [3, 9, 23, 51, 89], amps: [0.34, 0.26, 0.20, 0.12, 0.08])
+        let rightTooth = fbm1D(count: n, seed: seed &* 53 &+ 9, freqs: [3, 10, 25, 53, 93], amps: [0.34, 0.26, 0.20, 0.12, 0.08])
+
+        var leftEdge: [CGPoint] = []
+        var rightEdge: [CGPoint] = []
+        var radAt: [CGFloat] = []
+        let m = max(radii.count - 1, 1)
+
+        for i in 0..<n {
+            let prev = curve[max(0, i - 1)]
+            let next = curve[min(n - 1, i + 1)]
+            let tx = next.x - prev.x, ty = next.y - prev.y
+            let tlen = max(hypot(tx, ty), 0.0001)
+            let nx = -ty / tlen, ny = tx / tlen
+
+            let uPos = (s[i] / denom) * CGFloat(m)
+            let idx = min(Int(uPos), radii.count - 1)
+            let idx2 = min(idx + 1, radii.count - 1)
+            let frac = uPos - CGFloat(idx)
+            let baseR = max(3.2 * u, radii[idx] * (1 - frac) + radii[idx2] * frac)
+            radAt.append(baseR)
+
+            let rl = max(2.4 * u, baseR * (1.0 + 0.27 * leftTooth[i]))
+            let rr = max(2.4 * u, baseR * (1.0 + 0.27 * rightTooth[i]))
+            leftEdge.append(CGPoint(x: curve[i].x + nx * rl, y: curve[i].y + ny * rl))
+            rightEdge.append(CGPoint(x: curve[i].x - nx * rr, y: curve[i].y - ny * rr))
+        }
+
+        let path = CGMutablePath()
+        path.move(to: leftEdge[0])
+        for i in 1..<n { path.addLine(to: leftEdge[i]) }
+        let endC = curve[n - 1]
+        let endR = hypot(leftEdge[n - 1].x - endC.x, leftEdge[n - 1].y - endC.y) * 0.92
+        let endA = atan2(leftEdge[n - 1].y - endC.y, leftEdge[n - 1].x - endC.x)
+        for k in 1...7 {
+            let a = endA - (.pi * CGFloat(k) / 8.0)
+            path.addLine(to: CGPoint(x: endC.x + endR * cos(a), y: endC.y + endR * sin(a)))
+        }
+        for i in stride(from: n - 1, through: 0, by: -1) { path.addLine(to: rightEdge[i]) }
+        let startC = curve[0]
+        let startR = hypot(rightEdge[0].x - startC.x, rightEdge[0].y - startC.y) * 0.92
+        let startA = atan2(rightEdge[0].y - startC.y, rightEdge[0].x - startC.x)
+        for k in 1...7 {
+            let a = startA - (.pi * CGFloat(k) / 8.0)
+            path.addLine(to: CGPoint(x: startC.x + startR * cos(a), y: startC.y + startR * sin(a)))
+        }
+        path.closeSubpath()
+
+        ctx.saveGState()
+        ctx.addPath(path)
+        ctx.setFillColor(color)
+        ctx.fillPath()
+
+        if let bgColor, let poreColor = bgColor.copy(alpha: 0.22) {
+            ctx.addPath(path)
+            ctx.clip()
+            var rng = SplitMix(seed: seed &* 131 &+ 19)
+            ctx.setFillColor(poreColor)
+            let poreCount = Int(total / max(8.0 * u, 1.5))
+            for _ in 0..<poreCount {
+                let idx = Int(rng.unit() * CGFloat(n - 1))
+                let r = radAt[idx]
+                let ang = rng.unit() * 2.0 * .pi
+                let dist = r * (0.45 + 0.50 * rng.unit())
+                let pr = (0.7 + 1.1 * rng.unit()) * u
+                let px = curve[idx].x + cos(ang) * dist
+                let py = curve[idx].y + sin(ang) * dist
+                ctx.fillEllipse(in: CGRect(x: px - pr, y: py - pr, width: 2 * pr, height: 2 * pr))
+            }
+        }
+        ctx.restoreGState()
+    }
+
+    private static func pt(_ x: CGFloat, _ y: CGFloat, _ u: CGFloat) -> CGPoint {
+        CGPoint(x: x * u, y: y * u)
+    }
+
+    static func drawMotif(_ motif: ACCutoutMotif, in ctx: CGContext, unit u: CGFloat, fg: CGColor, bg: CGColor?, ink: CGColor) {
+        switch motif {
+        case .paperPlane:
+            fillCutoutPath(ctx, [pt(448, 198, u), pt(258, 256, u), pt(318, 294, u)], color: fg, seed: 101, wobble: 2.2 * u, scale: u)
+            fillCutoutPath(ctx, [pt(448, 206, u), pt(334, 306, u), pt(368, 356, u)], color: fg, seed: 102, wobble: 2.2 * u, scale: u)
+            drawRoughCharcoalStroke(ctx, [
+                pt(184, 430, u), pt(222, 376, u), pt(274, 356, u), pt(296, 396, u),
+                pt(256, 418, u), pt(236, 378, u), pt(266, 330, u), pt(314, 314, u)
+            ], radii: [3.6 * u, 6.8 * u, 8.6 * u, 5.4 * u, 4.4 * u, 7.2 * u, 8.4 * u, 3.8 * u], color: ink, bgColor: bg, seed: 1001, scale: u)
+
+        case .summitFlag:
+            fillCutoutRoundedRect(ctx, cx: 244 * u, cy: 382 * u, w: 86 * u, h: 120 * u, corner: 8 * u, color: fg, seed: 201, wobble: 2.5 * u, scale: u)
+            fillCutoutRoundedRect(ctx, cx: 350 * u, cy: 342 * u, w: 92 * u, h: 200 * u, corner: 8 * u, color: fg, seed: 202, wobble: 2.5 * u, scale: u)
+            drawRoughCharcoalStroke(ctx, [pt(348, 244, u), pt(346, 152, u)], radii: [5.4 * u, 6.8 * u, 4.6 * u], color: ink, bgColor: bg, seed: 2001, scale: u)
+            drawRoughCharcoalStroke(ctx, [pt(350, 156, u), pt(398, 174, u), pt(444, 158, u), pt(396, 204, u), pt(350, 198, u)], radii: [4.8 * u, 8.6 * u, 5.2 * u, 7.8 * u, 4.4 * u], color: ink, bgColor: bg, seed: 2002, scale: u)
+
+        case .symbolBridge:
+            fillCutoutRoundedRect(ctx, cx: 238 * u, cy: 256 * u, w: 118 * u, h: 118 * u, corner: 16 * u, rot: -0.10, color: fg, seed: 301, wobble: 2.6 * u, scale: u)
+            fillCutoutOval(ctx, cx: 406 * u, cy: 376 * u, rx: 64 * u, ry: 62 * u, color: fg, seed: 302, wobble: 2.6 * u, scale: u)
+            drawRoughCharcoalStroke(ctx, [
+                pt(244, 258, u), pt(336, 224, u), pt(362, 294, u), pt(296, 336, u), pt(326, 396, u), pt(406, 376, u)
+            ], radii: [4.2 * u, 8.8 * u, 6.4 * u, 5.6 * u, 8.4 * u, 4.2 * u], color: ink, bgColor: bg, seed: 3001, scale: u)
+
+        case .dominoSpark:
+            fillCutoutRoundedRect(ctx, cx: 222 * u, cy: 356 * u, w: 54 * u, h: 148 * u, corner: 8 * u, rot: 0.16, color: fg, seed: 401, wobble: 2.4 * u, scale: u)
+            fillCutoutRoundedRect(ctx, cx: 318 * u, cy: 358 * u, w: 54 * u, h: 148 * u, corner: 8 * u, rot: 0.36, color: fg, seed: 402, wobble: 2.4 * u, scale: u)
+            fillCutoutOval(ctx, cx: 438 * u, cy: 256 * u, rx: 32 * u, ry: 31 * u, color: fg, seed: 403, wobble: 2.2 * u, scale: u)
+            drawRoughCharcoalStroke(ctx, [pt(232, 280, u), pt(274, 218, u), pt(336, 284, u)], radii: [4.0 * u, 8.4 * u, 4.2 * u], color: ink, bgColor: bg, seed: 4001, scale: u)
+            drawRoughCharcoalStroke(ctx, [pt(336, 284, u), pt(376, 198, u), pt(434, 246, u)], radii: [4.2 * u, 8.6 * u, 4.0 * u], color: ink, bgColor: bg, seed: 4002, scale: u)
+
+        case .atelierCurve:
+            fillCutoutRoundedRect(ctx, cx: 286 * u, cy: 336 * u, w: 158 * u, h: 186 * u, corner: 12 * u, rot: -0.09, color: fg, seed: 501, wobble: 2.6 * u, scale: u)
+            fillCutoutOval(ctx, cx: 394 * u, cy: 236 * u, rx: 54 * u, ry: 52 * u, color: fg, seed: 502, wobble: 2.6 * u, scale: u)
+            drawRoughCharcoalStroke(ctx, [
+                pt(214, 396, u), pt(274, 258, u), pt(328, 368, u), pt(406, 358, u)
+            ], radii: [4.0 * u, 9.2 * u, 7.4 * u, 4.2 * u], color: ink, bgColor: bg, seed: 5001, scale: u)
+
+        case .terminalPrompt:
+            fillCutoutRoundedRect(ctx, cx: 336 * u, cy: 320 * u, w: 214 * u, h: 176 * u, corner: 16 * u, color: fg, seed: 601, wobble: 2.8 * u, scale: u)
+            drawRoughCharcoalStroke(ctx, [pt(196, 274, u), pt(266, 320, u), pt(196, 366, u)], radii: [4.4 * u, 9.0 * u, 4.4 * u], color: ink, bgColor: bg, seed: 6001, scale: u)
+            drawRoughCharcoalStroke(ctx, [pt(306, 364, u), pt(352, 363, u), pt(396, 364, u)], radii: [4.6 * u, 8.2 * u, 4.6 * u], color: ink, bgColor: bg, seed: 6002, scale: u)
+
+        case .horizonOrbit:
+            fillCutoutPath(ctx, [pt(186, 412, u), pt(274, 224, u), pt(338, 314, u), pt(394, 250, u), pt(458, 412, u)], color: fg, seed: 701, wobble: 2.6 * u, scale: u)
+            drawRoughCharcoalStroke(ctx, [
+                pt(208, 304, u), pt(164, 354, u), pt(268, 386, u), pt(424, 344, u), pt(472, 282, u), pt(418, 258, u)
+            ], radii: [3.4 * u, 6.6 * u, 9.4 * u, 7.8 * u, 5.2 * u, 3.4 * u], color: ink, bgColor: bg, seed: 7001, scale: u)
+            fillCutoutOval(ctx, cx: 396 * u, cy: 186 * u, rx: 11 * u, ry: 11 * u, color: ink, seed: 7002, wobble: 1.5 * u, scale: u)
+
+        case .specimenLoupe:
+            fillCutoutRoundedRect(ctx, cx: 266 * u, cy: 292 * u, w: 124 * u, h: 158 * u, corner: 10 * u, rot: -0.08, color: fg, seed: 801, wobble: 2.6 * u, scale: u)
+            fillCutoutRoundedRect(ctx, cx: 376 * u, cy: 332 * u, w: 96 * u, h: 124 * u, corner: 10 * u, rot: 0.10, color: fg, seed: 802, wobble: 2.6 * u, scale: u)
+            drawRoughCharcoalStroke(ctx, [
+                pt(378, 376, u), pt(318, 392, u), pt(272, 344, u), pt(286, 278, u),
+                pt(350, 264, u), pt(396, 312, u), pt(378, 376, u)
+            ], radii: [5.2 * u, 7.8 * u, 8.8 * u, 6.4 * u, 7.6 * u, 8.4 * u, 5.2 * u], color: ink, bgColor: bg, seed: 8001, scale: u)
+            drawRoughCharcoalStroke(ctx, [pt(382, 380, u), pt(414, 412, u), pt(444, 442, u)], radii: [5.6 * u, 8.8 * u, 6.8 * u], color: ink, bgColor: bg, seed: 8002, scale: u)
+
+        case .openSpread:
+            fillCutoutPath(ctx, [pt(174, 218, u), pt(308, 242, u), pt(308, 408, u), pt(174, 384, u)], color: fg, seed: 901, wobble: 2.6 * u, scale: u)
+            fillCutoutPath(ctx, [pt(332, 242, u), pt(466, 218, u), pt(466, 384, u), pt(332, 408, u)], color: fg, seed: 902, wobble: 2.6 * u, scale: u)
+            drawRoughCharcoalStroke(ctx, [pt(208, 286, u), pt(236, 300, u), pt(274, 292, u)], radii: [3.6 * u, 6.8 * u, 3.6 * u], color: ink, bgColor: bg, seed: 9001, scale: u)
+            drawRoughCharcoalStroke(ctx, [pt(208, 332, u), pt(242, 346, u), pt(276, 338, u)], radii: [3.6 * u, 6.6 * u, 3.6 * u], color: ink, bgColor: bg, seed: 9002, scale: u)
+            drawRoughCharcoalStroke(ctx, [pt(320, 246, u), pt(320, 396, u), pt(302, 456, u)], radii: [3.8 * u, 7.6 * u, 5.4 * u], color: ink, bgColor: bg, seed: 9003, scale: u)
+
+        case .prismFrame:
+            fillCutoutRoundedRect(ctx, cx: 318 * u, cy: 326 * u, w: 236 * u, h: 178 * u, corner: 14 * u, rot: -0.05, color: fg, seed: 1001, wobble: 2.6 * u, scale: u)
+            drawRoughCharcoalStroke(ctx, [pt(184, 376, u), pt(258, 306, u), pt(328, 352, u), pt(392, 296, u), pt(456, 354, u)], radii: [4.0 * u, 8.6 * u, 5.8 * u, 8.4 * u, 4.0 * u], color: ink, bgColor: bg, seed: 10001, scale: u)
+            fillCutoutOval(ctx, cx: 382 * u, cy: 204 * u, rx: 16 * u, ry: 15 * u, color: ink, seed: 10002, wobble: 2.0 * u, scale: u)
+
+        case .constellation:
+            fillCutoutOval(ctx, cx: 232 * u, cy: 246 * u, rx: 52 * u, ry: 50 * u, color: fg, seed: 1101, wobble: 2.6 * u, scale: u)
+            fillCutoutPath(ctx, [pt(404, 198, u), pt(462, 296, u), pt(346, 296, u)], color: fg, seed: 1102, wobble: 2.4 * u, scale: u)
+            fillCutoutRoundedRect(ctx, cx: 318 * u, cy: 404 * u, w: 116 * u, h: 82 * u, corner: 10 * u, color: fg, seed: 1103, wobble: 2.4 * u, scale: u)
+            let a = pt(232, 246, u), b = pt(404, 260, u), c = pt(318, 404, u)
+            drawRoughCharcoalStroke(ctx, [a, pt(318, 242, u), b], radii: [4.2 * u, 8.4 * u, 4.2 * u], color: ink, bgColor: bg, seed: 11001, scale: u)
+            drawRoughCharcoalStroke(ctx, [a, pt(266, 332, u), c], radii: [4.2 * u, 8.2 * u, 4.2 * u], color: ink, bgColor: bg, seed: 11002, scale: u)
+            for (i, node) in [a, b, c].enumerated() {
+                fillCutoutOval(ctx, cx: node.x, cy: node.y, rx: 12 * u, ry: 12 * u, color: ink, seed: UInt64(11010 + i), wobble: 1.6 * u, scale: u)
+            }
+
+        case .cityArch:
+            var gate: [CGPoint] = [pt(186, 220, u), pt(454, 220, u), pt(454, 412, u), pt(382, 412, u)]
+            for k in 0...24 {
+                let a = -(.pi * CGFloat(k) / 24.0)
+                gate.append(pt(320 + 62 * cos(a), 412 + 78 * sin(a), u))
+            }
+            gate.append(pt(186, 412, u))
+            fillCutoutPath(ctx, gate, color: fg, seed: 1201, wobble: 2.6 * u, scale: u)
+            drawRoughCharcoalStroke(ctx, [pt(320, 356, u), pt(304, 408, u), pt(354, 444, u), pt(254, 468, u)], radii: [3.6 * u, 6.8 * u, 8.8 * u, 4.2 * u], color: ink, bgColor: bg, seed: 12001, scale: u)
+
+        case .seedSprout:
+            fillCutoutOval(ctx, cx: 274 * u, cy: 408 * u, rx: 78 * u, ry: 44 * u, rot: -0.10, color: fg, seed: 1301, wobble: 2.6 * u, scale: u)
+            fillCutoutOval(ctx, cx: 386 * u, cy: 232 * u, rx: 56 * u, ry: 34 * u, rot: -0.45, color: fg, seed: 1302, wobble: 2.4 * u, scale: u)
+            drawRoughCharcoalStroke(ctx, [pt(274, 404, u), pt(266, 314, u), pt(314, 250, u), pt(378, 236, u)], radii: [4.2 * u, 8.8 * u, 7.2 * u, 3.8 * u], color: ink, bgColor: bg, seed: 13001, scale: u)
+
+        case .balanceScale:
+            fillCutoutPath(ctx, [pt(320, 298, u), pt(376, 424, u), pt(264, 424, u)], color: fg, seed: 1401, wobble: 2.5 * u, scale: u)
+            fillCutoutOval(ctx, cx: 204 * u, cy: 294 * u, rx: 40 * u, ry: 39 * u, color: fg, seed: 1402, wobble: 2.4 * u, scale: u)
+            fillCutoutOval(ctx, cx: 436 * u, cy: 232 * u, rx: 28 * u, ry: 27 * u, color: fg, seed: 1403, wobble: 2.2 * u, scale: u)
+            drawRoughCharcoalStroke(ctx, [pt(174, 326, u), pt(320, 292, u), pt(458, 256, u)], radii: [4.4 * u, 9.0 * u, 4.2 * u], color: ink, bgColor: bg, seed: 14001, scale: u)
+
+        case .quoteFolio:
+            fillCutoutPath(ctx, [pt(220, 182, u), pt(372, 182, u), pt(418, 228, u), pt(418, 448, u), pt(220, 448, u)], color: fg, seed: 1501, wobble: 2.8 * u, scale: u)
+            drawRoughCharcoalStroke(ctx, [pt(436, 242, u), pt(438, 356, u), pt(434, 466, u), pt(326, 468, u), pt(238, 466, u)], radii: [3.8 * u, 7.6 * u, 9.0 * u, 7.4 * u, 3.8 * u], color: ink, bgColor: bg, seed: 15001, scale: u)
+            drawRoughCharcoalStroke(ctx, [pt(264, 294, u), pt(294, 312, u), pt(326, 292, u), pt(362, 308, u)], radii: [3.8 * u, 7.2 * u, 4.8 * u, 3.8 * u], color: ink, bgColor: bg, seed: 15002, scale: u)
+            drawRoughCharcoalStroke(ctx, [pt(264, 358, u), pt(298, 376, u), pt(334, 356, u), pt(368, 372, u)], radii: [3.8 * u, 7.0 * u, 4.6 * u, 3.8 * u], color: ink, bgColor: bg, seed: 15003, scale: u)
+
+        case .scissorsClip:
+            fillCutoutRoundedRect(ctx, cx: 248 * u, cy: 320 * u, w: 126 * u, h: 206 * u, corner: 10 * u, rot: -0.09, color: fg, seed: 1601, wobble: 2.6 * u, scale: u)
+            fillCutoutRoundedRect(ctx, cx: 344 * u, cy: 252 * u, w: 46 * u, h: 102 * u, corner: 7 * u, rot: 0.14, color: fg, seed: 1602, wobble: 2.2 * u, scale: u)
+            drawRoughCharcoalStroke(ctx, [pt(268, 304, u), pt(354, 338, u), pt(428, 308, u), pt(454, 274, u), pt(418, 266, u), pt(406, 304, u)], radii: [3.8 * u, 8.2 * u, 5.6 * u, 6.8 * u, 5.6 * u, 4.0 * u], color: ink, bgColor: bg, seed: 16001, scale: u)
+            drawRoughCharcoalStroke(ctx, [pt(272, 366, u), pt(354, 338, u), pt(426, 372, u), pt(452, 408, u), pt(414, 412, u), pt(404, 372, u)], radii: [3.8 * u, 8.2 * u, 5.6 * u, 6.8 * u, 5.6 * u, 4.0 * u], color: ink, bgColor: bg, seed: 16002, scale: u)
+
+        case .mysteryCube:
+            fillCutoutRoundedRect(ctx, cx: 320 * u, cy: 382 * u, w: 176 * u, h: 118 * u, corner: 10 * u, color: fg, seed: 1701, wobble: 2.6 * u, scale: u)
+            fillCutoutRoundedRect(ctx, cx: 326 * u, cy: 272 * u, w: 194 * u, h: 42 * u, corner: 8 * u, rot: -0.14, color: fg, seed: 1702, wobble: 2.4 * u, scale: u)
+            drawRoughCharcoalStroke(ctx, [pt(320, 258, u), pt(300, 198, u), pt(352, 166, u), pt(376, 206, u), pt(336, 218, u)], radii: [4.0 * u, 8.4 * u, 7.6 * u, 5.8 * u, 3.8 * u], color: ink, bgColor: bg, seed: 17001, scale: u)
+
+        case .soundWave:
+            fillCutoutOval(ctx, cx: 262 * u, cy: 320 * u, rx: 68 * u, ry: 92 * u, color: fg, seed: 1801, wobble: 2.8 * u, scale: u)
+            drawRoughCharcoalStroke(ctx, [pt(366, 276, u), pt(368, 320, u), pt(366, 364, u)], radii: [4.2 * u, 8.2 * u, 4.2 * u], color: ink, bgColor: bg, seed: 18001, scale: u)
+            drawRoughCharcoalStroke(ctx, [pt(412, 224, u), pt(416, 320, u), pt(412, 416, u)], radii: [4.4 * u, 9.2 * u, 4.4 * u], color: ink, bgColor: bg, seed: 18002, scale: u)
+            drawRoughCharcoalStroke(ctx, [pt(458, 260, u), pt(460, 320, u), pt(458, 380, u)], radii: [4.0 * u, 7.8 * u, 4.0 * u], color: ink, bgColor: bg, seed: 18003, scale: u)
+        }
+    }
+
+    private static func makeCGImage(motif: ACCutoutMotif, polarity: ACCutoutPolarity, pixelW: Int, pixelH: Int, dark: Bool, frameless: Bool) -> CGImage? {
+        guard pixelW > 2, pixelH > 2, let cs = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        guard let ctx = CGContext(
+            data: nil, width: pixelW, height: pixelH, bitsPerComponent: 8, bytesPerRow: 0,
+            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+
+        ctx.translateBy(x: 0, y: CGFloat(pixelH))
+        ctx.scaleBy(x: 1, y: -1)
+
+        let roseT = dark ? ACPalette.roseTileDark : ACPalette.roseTileLight
+        let paperT = dark ? ACPalette.cutoutPaperDark : ACPalette.cutoutPaperLight
+        let roseCG = CGColor(srgbRed: roseT.0, green: roseT.1, blue: roseT.2, alpha: 1.0)
+        let paperCG = CGColor(srgbRed: paperT.0, green: paperT.1, blue: paperT.2, alpha: 1.0)
+        let darkCardCG = CGColor(srgbRed: 0.165, green: 0.148, blue: 0.157, alpha: 1.0)
+        let charcoalCG = CGColor(srgbRed: 0.106, green: 0.090, blue: 0.094, alpha: 1.0)
+        let lightInkCG = CGColor(srgbRed: 0.957, green: 0.937, blue: 0.918, alpha: 1.0)
+
+        let bgCG: CGColor
+        let fgCG: CGColor
+        let strokeCG: CGColor
+        if polarity == .whiteOnRose {
+            bgCG = roseCG
+            fgCG = paperCG
+            strokeCG = charcoalCG
+        } else if dark {
+            bgCG = frameless ? CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0) : darkCardCG
+            fgCG = CGColor(srgbRed: ACPalette.magentaDark.0, green: ACPalette.magentaDark.1, blue: ACPalette.magentaDark.2, alpha: 1.0)
+            strokeCG = lightInkCG
+        } else {
+            bgCG = paperCG
+            fgCG = roseCG
+            strokeCG = charcoalCG
+        }
+
+        if !frameless {
+            ctx.setFillColor(bgCG)
+            ctx.fill(CGRect(x: 0, y: 0, width: CGFloat(pixelW), height: CGFloat(pixelH)))
+        }
+
+        let side = min(CGFloat(pixelW), CGFloat(pixelH))
+        let unit = side / 640.0
+        let ox = (CGFloat(pixelW) - 640.0 * unit) * 0.5
+        let oy = (CGFloat(pixelH) - 640.0 * unit) * 0.5
+        ctx.saveGState()
+        ctx.translateBy(x: ox, y: oy)
+        drawMotif(motif, in: ctx, unit: unit, fg: fgCG, bg: frameless ? nil : bgCG, ink: strokeCG)
+        ctx.restoreGState()
+        return ctx.makeImage()
+    }
+
+    static func makeMastheadCGImage(pixelW: Int, pixelH: Int, dark: Bool) -> CGImage? {
+        guard pixelW > 2, pixelH > 2, let cs = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        guard let ctx = CGContext(
+            data: nil, width: pixelW, height: pixelH, bitsPerComponent: 8, bytesPerRow: 0,
+            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        ctx.translateBy(x: 0, y: CGFloat(pixelH))
+        ctx.scaleBy(x: 1, y: -1)
+
+        let roseT = dark ? ACPalette.magentaDark : ACPalette.magentaLight
+        let inkT = dark ? ACPalette.inkDark : ACPalette.inkLight
+        let roseCG = CGColor(srgbRed: roseT.0, green: roseT.1, blue: roseT.2, alpha: 1.0)
+        let inkCG = CGColor(srgbRed: inkT.0, green: inkT.1, blue: inkT.2, alpha: 1.0)
+        let u = min(CGFloat(pixelW) / 140.0, CGFloat(pixelH) / 88.0)
+        fillCutoutOval(ctx, cx: 88 * u, cy: 26 * u, rx: 14 * u, ry: 13.5 * u, color: roseCG, seed: 71, wobble: 1.2 * u, scale: u)
+        drawRoughCharcoalStroke(ctx, [CGPoint(x: 14 * u, y: 60 * u), CGPoint(x: 42 * u, y: 50 * u), CGPoint(x: 68 * u, y: 66 * u)], radii: [1.8 * u, 3.1 * u, 2.0 * u], color: inkCG, bgColor: nil, seed: 72, scale: u * 0.48)
+        drawRoughCharcoalStroke(ctx, [CGPoint(x: 68 * u, y: 66 * u), CGPoint(x: 96 * u, y: 50 * u), CGPoint(x: 124 * u, y: 58 * u)], radii: [2.0 * u, 3.1 * u, 1.8 * u], color: inkCG, bgColor: nil, seed: 73, scale: u * 0.48)
+        return ctx.makeImage()
+    }
+
+    #if os(macOS)
+    private static let imageCache: NSCache<NSString, NSImage> = {
+        let c = NSCache<NSString, NSImage>()
+        c.countLimit = 180
+        return c
+    }()
+
+    static func image(motif: ACCutoutMotif, polarity: ACCutoutPolarity, pointSize: CGSize, dark: Bool, frameless: Bool = false) -> NSImage? {
+        let w = max(24, Int(round(pointSize.width)))
+        let h = max(24, Int(round(pointSize.height)))
+        let key = "\(motif.rawValue)|\(polarity.rawValue)|\(w)x\(h)|\(dark ? 1 : 0)|\(frameless ? 1 : 0)" as NSString
+        if let hit = imageCache.object(forKey: key) { return hit }
+        guard let cg = makeCGImage(motif: motif, polarity: polarity, pixelW: w * 2, pixelH: h * 2, dark: dark, frameless: frameless) else { return nil }
+        let ns = NSImage(cgImage: cg, size: NSSize(width: w, height: h))
+        imageCache.setObject(ns, forKey: key)
+        return ns
+    }
+
+    static func mastheadImage(dark: Bool) -> NSImage? {
+        let key = "masthead|\(dark ? 1 : 0)" as NSString
+        if let hit = imageCache.object(forKey: key) { return hit }
+        guard let cg = makeMastheadCGImage(pixelW: 112, pixelH: 70, dark: dark) else { return nil }
+        let ns = NSImage(cgImage: cg, size: NSSize(width: 56, height: 35))
+        imageCache.setObject(ns, forKey: key)
+        return ns
+    }
+    #else
+    private static let imageCache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.countLimit = 180
+        return c
+    }()
+
+    static func image(motif: ACCutoutMotif, polarity: ACCutoutPolarity, pointSize: CGSize, dark: Bool, frameless: Bool = false) -> UIImage? {
+        let w = max(24, Int(round(pointSize.width)))
+        let h = max(24, Int(round(pointSize.height)))
+        let key = "\(motif.rawValue)|\(polarity.rawValue)|\(w)x\(h)|\(dark ? 1 : 0)|\(frameless ? 1 : 0)" as NSString
+        if let hit = imageCache.object(forKey: key) { return hit }
+        guard let cg = makeCGImage(motif: motif, polarity: polarity, pixelW: w * 2, pixelH: h * 2, dark: dark, frameless: frameless) else { return nil }
+        let ui = UIImage(cgImage: cg, scale: 2, orientation: .up)
+        imageCache.setObject(ui, forKey: key)
+        return ui
+    }
+
+    static func mastheadImage(dark: Bool) -> UIImage? {
+        let key = "masthead|\(dark ? 1 : 0)" as NSString
+        if let hit = imageCache.object(forKey: key) { return hit }
+        guard let cg = makeMastheadCGImage(pixelW: 112, pixelH: 70, dark: dark) else { return nil }
+        let ui = UIImage(cgImage: cg, scale: 2, orientation: .up)
+        imageCache.setObject(ui, forKey: key)
+        return ui
+    }
+    #endif
+}
+
+struct ACCutoutArtView: View {
+    let motif: ACCutoutMotif
+    var polarity: ACCutoutPolarity = .whiteOnRose
+    var cornerRadius: CGFloat = 0
+    var frameless: Bool = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let dark = colorScheme == .dark
+        GeometryReader { geo in
+            let sz = CGSize(width: max(32, geo.size.width), height: max(32, geo.size.height))
+            Group {
+                #if os(macOS)
+                if let img = ACCutoutRenderer.image(motif: motif, polarity: polarity, pointSize: sz, dark: dark, frameless: frameless) {
+                    Image(nsImage: img)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFill()
+                }
+                #else
+                if let img = ACCutoutRenderer.image(motif: motif, polarity: polarity, pointSize: sz, dark: dark, frameless: frameless) {
+                    Image(uiImage: img)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFill()
+                }
+                #endif
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
+        }
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .allowsHitTesting(false)
+    }
+}
+
+struct ACMastheadMotif: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let dark = colorScheme == .dark
+        Group {
+            #if os(macOS)
+            if let img = ACCutoutRenderer.mastheadImage(dark: dark) {
+                Image(nsImage: img)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+            }
+            #else
+            if let img = ACCutoutRenderer.mastheadImage(dark: dark) {
+                Image(uiImage: img)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+            }
+            #endif
+        }
+        .frame(width: 46, height: 29)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -138,6 +820,15 @@ enum ACSpriteAnimationKind: String {
     case eye = "anim-eye"
     case pages = "anim-pages"
     case birds = "anim-birds"
+
+    var cutoutMotif: ACCutoutMotif {
+        switch self {
+        case .leap: return .paperPlane
+        case .eye: return .specimenLoupe
+        case .pages: return .quoteFolio
+        case .birds: return .scissorsClip
+        }
+    }
 }
 
 enum ACSignalKind: String {
@@ -145,6 +836,15 @@ enum ACSignalKind: String {
     case portal = "signal-portal"
     case stack = "signal-stack"
     case wave = "signal-wave"
+
+    var cutoutMotif: ACCutoutMotif {
+        switch self {
+        case .hands: return .symbolBridge
+        case .portal: return .horizonOrbit
+        case .stack: return .openSpread
+        case .wave: return .soundWave
+        }
+    }
 }
 
 enum ACSpotKind: String {
@@ -152,6 +852,15 @@ enum ACSpotKind: String {
     case emptyLibrary = "collage-reader"
     case blindBox = "collage-blindbox"
     case archiveCrane = "collage-monitors"
+
+    var cutoutMotif: ACCutoutMotif {
+        switch self {
+        case .emptyPage: return .quoteFolio
+        case .emptyLibrary: return .openSpread
+        case .blindBox: return .mysteryCube
+        case .archiveCrane: return .scissorsClip
+        }
+    }
 }
 
 enum ACCollageKind: String {
@@ -198,24 +907,6 @@ enum ACPrintAssets {
         return loadImage(name, ext: "jpg", pointSize: NSSize(width: 256, height: 256))
     }
 
-    static func spotImage(_ kind: ACSpotKind, dark: Bool) -> NSImage? {
-        loadImage(kind.rawValue, ext: "png")
-    }
-
-    static func collageImage(_ kind: ACCollageKind) -> NSImage? {
-        loadImage(kind.rawValue, ext: "png")
-    }
-
-    static func tornStrip(_ style: ACTornStripStyle) -> NSImage? {
-        let size = style == .pink ? NSSize(width: 340, height: 73.5) : NSSize(width: 340, height: 100)
-        return loadImage(style.rawValue, ext: "png", pointSize: size)
-    }
-
-    static func tornVerticalEdge(dark: Bool) -> NSImage? {
-        let name = dark ? "torn-edge-dark" : "torn-edge-light"
-        return loadImage(name, ext: "png")
-    }
-
     static func brushUnderline(dark: Bool) -> NSImage? {
         let name = dark ? "brush-underline-dark" : "brush-underline-pink"
         return loadImage(name, ext: "png")
@@ -224,23 +915,6 @@ enum ACPrintAssets {
     static func brushCheck(dark: Bool) -> NSImage? {
         let name = dark ? "brush-check-dark" : "brush-check-pink"
         return loadImage(name, ext: "png")
-    }
-
-    static func animFrame(_ kind: ACSpriteAnimationKind, index: Int, dark: Bool) -> NSImage? {
-        let clamped = ((index % 4) + 4) % 4 + 1
-        let suffix = dark ? "dark" : "light"
-        return loadImage("\(kind.rawValue)-\(clamped)-\(suffix)", ext: "png")
-    }
-
-    static func signalImage(_ kind: ACSignalKind, dark: Bool) -> NSImage? {
-        let suffix = dark ? "dark" : "light"
-        return loadImage("\(kind.rawValue)-\(suffix)", ext: "png")
-    }
-
-    static func totemImage(_ kind: ACTotemKind) -> NSImage? {
-        guard let img = loadImage(kind.rawValue, ext: "png") else { return nil }
-        img.isTemplate = true
-        return img
     }
 
     private static func loadImage(_ name: String, ext: String, pointSize: NSSize? = nil) -> NSImage? {
@@ -267,23 +941,6 @@ enum ACPrintAssets {
         return loadImage(name, ext: "jpg", scale: 2)
     }
 
-    static func spotImage(_ kind: ACSpotKind, dark: Bool) -> UIImage? {
-        loadImage(kind.rawValue, ext: "png", scale: 2)
-    }
-
-    static func collageImage(_ kind: ACCollageKind) -> UIImage? {
-        loadImage(kind.rawValue, ext: "png", scale: 2)
-    }
-
-    static func tornStrip(_ style: ACTornStripStyle) -> UIImage? {
-        loadImage(style.rawValue, ext: "png", scale: 2)
-    }
-
-    static func tornVerticalEdge(dark: Bool) -> UIImage? {
-        let name = dark ? "torn-edge-dark" : "torn-edge-light"
-        return loadImage(name, ext: "png", scale: 2)
-    }
-
     static func brushUnderline(dark: Bool) -> UIImage? {
         let name = dark ? "brush-underline-dark" : "brush-underline-pink"
         return loadImage(name, ext: "png", scale: 2)
@@ -292,21 +949,6 @@ enum ACPrintAssets {
     static func brushCheck(dark: Bool) -> UIImage? {
         let name = dark ? "brush-check-dark" : "brush-check-pink"
         return loadImage(name, ext: "png", scale: 2)
-    }
-
-    static func animFrame(_ kind: ACSpriteAnimationKind, index: Int, dark: Bool) -> UIImage? {
-        let clamped = ((index % 4) + 4) % 4 + 1
-        let suffix = dark ? "dark" : "light"
-        return loadImage("\(kind.rawValue)-\(clamped)-\(suffix)", ext: "png", scale: 2)
-    }
-
-    static func signalImage(_ kind: ACSignalKind, dark: Bool) -> UIImage? {
-        let suffix = dark ? "dark" : "light"
-        return loadImage("\(kind.rawValue)-\(suffix)", ext: "png", scale: 2)
-    }
-
-    static func totemImage(_ kind: ACTotemKind) -> UIImage? {
-        loadImage(kind.rawValue, ext: "png", scale: 2)?.withRenderingMode(.alwaysTemplate)
     }
 
     private static func loadImage(_ name: String, ext: String, scale: CGFloat? = nil) -> UIImage? {
@@ -335,31 +977,11 @@ enum ACPrintAssets {
 struct ACTotemMark: View {
     let kind: ACTotemKind
     var size: CGFloat = 40
-    var color: Color = ACPalette.mineralIndigo
+    var color: Color = Color.acPink
 
     var body: some View {
-        Group {
-            #if os(macOS)
-            if let img = ACPrintAssets.totemImage(kind) {
-                Image(nsImage: img)
-                    .renderingMode(.template)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-            }
-            #else
-            if let img = ACPrintAssets.totemImage(kind) {
-                Image(uiImage: img)
-                    .renderingMode(.template)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-            }
-            #endif
-        }
-        .foregroundStyle(color)
-        .frame(width: size, height: size)
-        .allowsHitTesting(false)
+        ACCutoutArtView(motif: kind.cutoutMotif, polarity: .roseOnWhite, cornerRadius: round(size * 0.24), frameless: true)
+            .frame(width: size, height: size)
     }
 }
 
@@ -370,17 +992,12 @@ struct ACTotemPlaque: View {
 
     var body: some View {
         let radius = round(size * 0.24)
-        ZStack {
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(indigoField ? ACPalette.mineralIndigoField : Color.rail.opacity(0.75))
-            ACTotemMark(
-                kind: kind,
-                size: round(size * 0.66),
-                color: indigoField ? ACPalette.rawCotton : ACPalette.mineralIndigo
-            )
-        }
+        ACCutoutArtView(
+            motif: kind.cutoutMotif,
+            polarity: indigoField ? .whiteOnRose : .roseOnWhite,
+            cornerRadius: radius
+        )
         .frame(width: size, height: size)
-        .allowsHitTesting(false)
     }
 }
 
@@ -569,16 +1186,13 @@ struct ACSpotIllustration: View {
     var height: CGFloat = 104
 
     var body: some View {
-        switch kind {
-        case .emptyPage:
-            ACSpriteLoopView(kind: .pages, height: height, fps: 5.0)
-        case .emptyLibrary:
-            ACSignalArtwork(kind: .stack, height: height)
-        case .blindBox:
-            ACSpriteLoopView(kind: .birds, height: height, fps: 5.5)
-        case .archiveCrane:
-            ACSpriteLoopView(kind: .leap, height: height, fps: 5.5)
-        }
+        ACCutoutArtView(
+            motif: kind.cutoutMotif,
+            polarity: kind == .blindBox ? .whiteOnRose : .roseOnWhite,
+            cornerRadius: round(height * 0.20),
+            frameless: kind != .blindBox
+        )
+        .frame(width: height, height: height)
     }
 }
 
@@ -669,7 +1283,6 @@ struct ACTornPaperBackground: View {
     var tearRight: Bool = true
     var tearLeft: Bool = false
     var animatedTear: Bool = false
-    @Environment(\.colorScheme) private var colorScheme
 
     private var resolvedFill: Color {
         if let stripStyle {
@@ -750,7 +1363,7 @@ struct ACDoubleRule: View {
     var color: Color = .ink
     var body: some View {
         Rectangle()
-            .fill(color.opacity(0.09))
+            .fill(color.opacity(0.08))
             .frame(height: 0.8)
     }
 }
@@ -922,11 +1535,10 @@ struct ACHandEmptyPageView: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 16) {
-                ACTotemPlaque(kind: .portal, size: 78)
-                    .scaleEffect(hovered ? 1.03 : 1.0)
-            }
-            .contentShape(Rectangle())
+            ACCutoutArtView(motif: .quoteFolio, polarity: .whiteOnRose, cornerRadius: 18)
+                .frame(width: 112, height: 112)
+                .scaleEffect(hovered ? 1.03 : 1.0)
+                .shadow(color: .black.opacity(hovered ? 0.08 : 0.03), radius: 14, y: 4)
         }
         .buttonStyle(ACStampPressStyle())
         .onHover { hovered = $0 }
@@ -986,16 +1598,21 @@ struct ACPressSpinner: View {
     @State private var phase = false
 
     var body: some View {
-        Circle()
-            .trim(from: 0.14, to: 0.82)
-            .stroke(Color.acPink, style: StrokeStyle(lineWidth: max(1.6, size * 0.13), lineCap: .round))
-            .frame(width: size, height: size)
-            .rotationEffect(.degrees(phase ? 360 : 0))
-            .onAppear {
-                withAnimation(.linear(duration: 0.85).repeatForever(autoreverses: false)) {
-                    phase = true
-                }
+        ZStack {
+            Circle()
+                .fill(Color.acPink.opacity(0.22))
+                .frame(width: size * 0.48, height: size * 0.48)
+            Circle()
+                .trim(from: 0.14, to: 0.80)
+                .stroke(Color.acPink, style: StrokeStyle(lineWidth: max(1.6, size * 0.13), lineCap: .round))
+                .frame(width: size, height: size)
+                .rotationEffect(.degrees(phase ? 360 : 0))
+        }
+        .onAppear {
+            withAnimation(.linear(duration: 0.85).repeatForever(autoreverses: false)) {
+                phase = true
             }
+        }
     }
 }
 
@@ -1041,52 +1658,55 @@ enum ACFeedbackVisual: Equatable {
 
 struct ACDispatchToastView: View {
     let visual: ACFeedbackVisual
-    @State private var eyePulse = false
+    @State private var pulse = false
 
     var body: some View {
         Group {
             switch visual {
             case .birdsCheck:
                 ZStack(alignment: .bottomTrailing) {
-                    ACSpriteLoopView(kind: .birds, height: 56, fps: 6.5, echoOnHover: false)
+                    ACCutoutArtView(motif: .scissorsClip, polarity: .whiteOnRose, cornerRadius: 12)
+                        .frame(width: 46, height: 46)
                     ACBrushCheckView(size: 16, animated: true)
-                        .offset(x: 2, y: 2)
+                        .offset(x: 4, y: 4)
                 }
             case .eyeLoop:
-                ACSpriteLoopView(kind: .eye, height: 50, fps: 6.0, echoOnHover: false)
-                    .scaleEffect(eyePulse ? 1.04 : 0.96)
-                    .opacity(eyePulse ? 1.0 : 0.84)
+                ACCutoutArtView(motif: .paperPlane, polarity: .whiteOnRose, cornerRadius: 12)
+                    .frame(width: 44, height: 44)
+                    .scaleEffect(pulse ? 1.04 : 0.96)
+                    .opacity(pulse ? 1.0 : 0.84)
                     .onAppear {
-                        withAnimation(.easeInOut(duration: 1.25).repeatForever(autoreverses: true)) {
-                            eyePulse = true
+                        withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) {
+                            pulse = true
                         }
                     }
             case .birdsCount(let n):
-                HStack(alignment: .bottom, spacing: 2) {
-                    ACSpriteLoopView(kind: .birds, height: 54, fps: 6.5, echoOnHover: false)
+                HStack(alignment: .center, spacing: 6) {
+                    ACCutoutArtView(motif: .scissorsClip, polarity: .whiteOnRose, cornerRadius: 10)
+                        .frame(width: 38, height: 38)
                     Text("+\(n)")
                         .font(ACFont.tech(12, weight: .bold))
                         .foregroundStyle(Color.acPink)
-                        .padding(.bottom, 5)
                 }
             case .pagesFile(let name):
-                HStack(alignment: .center, spacing: 6) {
-                    ACSpriteLoopView(kind: .pages, height: 44, fps: 6.0, echoOnHover: false)
+                HStack(alignment: .center, spacing: 8) {
+                    ACCutoutArtView(motif: .quoteFolio, polarity: .whiteOnRose, cornerRadius: 9)
+                        .frame(width: 34, height: 34)
                     Text(name)
-                        .font(ACFont.tech(11, weight: .semibold))
-                        .foregroundStyle(Color.ink.opacity(0.76))
+                        .font(ACFont.tech(11.5, weight: .semibold))
+                        .foregroundStyle(Color.ink.opacity(0.80))
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .frame(maxWidth: 200, alignment: .leading)
                 }
                 .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background { ACSoftPaperMist(spread: 22, centerOpacity: 0.78) }
+                .padding(.vertical, 5)
+                .background { ACSoftPaperMist(spread: 22, centerOpacity: 0.82) }
             case .error(let message):
                 HStack(alignment: .center, spacing: 8) {
-                    Rectangle()
+                    Capsule()
                         .fill(Color.acPink)
-                        .frame(width: 2.5)
+                        .frame(width: 3)
                     Text(message)
                         .font(ACFont.tech(11.5, weight: .semibold))
                         .foregroundStyle(Color.acPink)
@@ -1098,7 +1718,7 @@ struct ACDispatchToastView: View {
                 .frame(maxWidth: 280, alignment: .trailing)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background { ACSoftPaperMist(spread: 22, centerOpacity: 0.84) }
+                .background { ACSoftPaperMist(spread: 22, centerOpacity: 0.86) }
             }
         }
     }
@@ -1169,7 +1789,9 @@ struct ACPrintSheetHeader: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack(alignment: .center, spacing: 10) {
-                ACPosterTitle(text: title, size: 20, weight: .semibold, animateOverprint: false)
+                Text(title)
+                    .font(.editorial(21, weight: .semibold))
+                    .foregroundStyle(Color.ink)
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 if let onClose {
@@ -1189,7 +1811,7 @@ struct ACPrintSheetHeader: View {
                 }
             }
             Rectangle()
-                .fill(Color.ink.opacity(0.08))
+                .fill(Color.ink.opacity(0.075))
                 .frame(height: 0.8)
         }
         .padding(.horizontal, 20)
@@ -1199,127 +1821,83 @@ struct ACPrintSheetHeader: View {
 }
 
 extension Font {
-    static func poster(_ size: CGFloat, weight: Font.Weight = .bold) -> Font {
-        .system(size: size, weight: weight, design: .default)
+    static func poster(_ size: CGFloat, weight: Font.Weight = .semibold) -> Font {
+        #if os(macOS)
+        let mapped: NSFont.Weight
+        switch weight {
+        case .ultraLight: mapped = .ultraLight
+        case .thin: mapped = .thin
+        case .light: mapped = .light
+        case .regular: mapped = .regular
+        case .medium: mapped = .medium
+        case .semibold: mapped = .semibold
+        case .bold: mapped = .bold
+        case .heavy: mapped = .heavy
+        case .black: mapped = .black
+        default: mapped = .semibold
+        }
+        return .editorial(size, weight: mapped)
+        #else
+        let mapped: UIFont.Weight
+        switch weight {
+        case .ultraLight: mapped = .ultraLight
+        case .thin: mapped = .thin
+        case .light: mapped = .light
+        case .regular: mapped = .regular
+        case .medium: mapped = .medium
+        case .semibold: mapped = .semibold
+        case .bold: mapped = .bold
+        case .heavy: mapped = .heavy
+        case .black: mapped = .black
+        default: mapped = .semibold
+        }
+        return .editorial(size, weight: mapped)
+        #endif
     }
 }
 
 struct ACPosterTitle: View {
     let text: String
-    var size: CGFloat = 40
-    var weight: Font.Weight = .bold
+    var size: CGFloat = 34
+    var weight: Font.Weight = .semibold
     var color: Color = Color.ink
     var onDarkSurface: Bool? = nil
     var animateOverprint: Bool = true
 
     var body: some View {
-        let lineLead = max(-1.2, -size * 0.018)
         Text(text)
-            .font(.poster(size, weight: weight))
-            .tracking(-size * 0.035)
-            .lineSpacing(lineLead)
+            .font(.poster(size, weight: weight == .bold || weight == .heavy ? .semibold : weight))
+            .tracking(-size * 0.018)
             .foregroundStyle(color)
     }
 }
 
 struct ACSpriteLoopView: View {
     let kind: ACSpriteAnimationKind
-    var height: CGFloat = 112
+    var height: CGFloat = 96
     var fps: Double = 5.5
     var paused: Bool = false
     var onDarkSurface: Bool? = nil
     var echoOnHover: Bool = true
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var hovering = false
-    @State private var isVisible = false
-    @State private var settle: CGFloat = 0
-    @State private var showEcho = false
-    @State private var echoToken = UUID()
+    @State private var breathing = false
 
     var body: some View {
-        let dark = onDarkSurface ?? (colorScheme == .dark)
-        let rate = max(1.0, fps)
-        let interval = 1.0 / rate
-        let active = !paused && !reduceMotion && isVisible
-        let shift = settle * 7.0 + (hovering ? 3.5 : 0)
-        let echoOp = Double(min(1, settle * 0.45 + (hovering ? 0.28 : 0)))
-        let renderEcho = showEcho || (echoOnHover && hovering && !reduceMotion)
-        Group {
-            if active {
-                TimelineView(.periodic(from: .distantPast, by: interval)) { context in
-                    let idx = Int(floor(context.date.timeIntervalSinceReferenceDate * rate)) & 3
-                    spriteComposite(index: idx, dark: dark, renderEcho: renderEcho, echoOp: echoOp, shift: shift)
-                }
-            } else {
-                spriteComposite(index: 0, dark: dark, renderEcho: renderEcho, echoOp: echoOp, shift: shift)
-            }
-        }
-        .frame(height: height)
-        .onHover { inside in
-            guard echoOnHover, !reduceMotion else { return }
-            withAnimation(ACPaperMotion.ticketTug) { hovering = inside }
-        }
+        let side = max(36, height)
+        ACCutoutArtView(
+            motif: kind.cutoutMotif,
+            polarity: .roseOnWhite,
+            cornerRadius: round(side * 0.22),
+            frameless: true
+        )
+        .frame(width: side, height: side)
+        .scaleEffect(!paused && !reduceMotion && breathing ? 1.035 : 0.985)
         .onAppear {
-            isVisible = true
-            guard !reduceMotion else {
-                settle = 0
-                showEcho = false
-                return
-            }
-            let token = UUID()
-            echoToken = token
-            showEcho = true
-            settle = 1
-            DispatchQueue.main.async {
-                withAnimation(.spring(response: 0.44, dampingFraction: 0.78)) {
-                    settle = 0
-                } completion: {
-                    if echoToken == token { showEcho = false }
-                }
+            guard !paused, !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 1.35).repeatForever(autoreverses: true)) {
+                breathing = true
             }
         }
-        .onDisappear {
-            isVisible = false
-            hovering = false
-        }
-    }
-
-    @ViewBuilder
-    private func spriteComposite(index: Int, dark: Bool, renderEcho: Bool, echoOp: Double, shift: CGFloat) -> some View {
-        ZStack {
-            if renderEcho {
-                frameView(index: index, dark: dark)
-                    .opacity(echoOp)
-                    .offset(x: -shift, y: shift * 0.25)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-            frameView(index: index, dark: dark)
-        }
-    }
-
-    @ViewBuilder
-    private func frameView(index: Int, dark: Bool) -> some View {
-        #if os(macOS)
-        if let img = ACPrintAssets.animFrame(kind, index: index, dark: dark) {
-            Image(nsImage: img)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(height: height)
-                .blendMode(dark ? .normal : .multiply)
-        }
-        #else
-        if let img = ACPrintAssets.animFrame(kind, index: index, dark: dark) {
-            Image(uiImage: img)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(height: height)
-                .blendMode(dark ? .normal : .multiply)
-        }
-        #endif
     }
 }
 
@@ -1328,68 +1906,16 @@ struct ACSignalArtwork: View {
     var height: CGFloat = 104
     var onDarkSurface: Bool? = nil
     var animateEntry: Bool = true
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var settle: CGFloat = 0
-    @State private var showEcho = false
-    @State private var echoToken = UUID()
 
     var body: some View {
-        let dark = onDarkSurface ?? (colorScheme == .dark)
-        ZStack {
-            if showEcho {
-                artImage(dark: dark)
-                    .opacity(Double(settle * 0.42))
-                    .offset(x: -settle * 7, y: settle * 2)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-            artImage(dark: dark)
-                .scaleEffect(!animateEntry || reduceMotion ? 1 : (1 - settle * 0.06))
-                .opacity(!animateEntry || reduceMotion ? 1 : Double(1 - settle * 0.35))
-        }
-        .frame(height: height)
-        .onAppear {
-            guard animateEntry, !reduceMotion else {
-                settle = 0
-                showEcho = false
-                return
-            }
-            let token = UUID()
-            echoToken = token
-            showEcho = true
-            settle = 1
-            DispatchQueue.main.async {
-                withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
-                    settle = 0
-                } completion: {
-                    if echoToken == token { showEcho = false }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func artImage(dark: Bool) -> some View {
-        #if os(macOS)
-        if let img = ACPrintAssets.signalImage(kind, dark: dark) {
-            Image(nsImage: img)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(height: height)
-                .blendMode(dark ? .normal : .multiply)
-        }
-        #else
-        if let img = ACPrintAssets.signalImage(kind, dark: dark) {
-            Image(uiImage: img)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(height: height)
-                .blendMode(dark ? .normal : .multiply)
-        }
-        #endif
+        let side = max(44, height)
+        ACCutoutArtView(
+            motif: kind.cutoutMotif,
+            polarity: .roseOnWhite,
+            cornerRadius: round(side * 0.22),
+            frameless: true
+        )
+        .frame(width: side, height: side)
     }
 }
 

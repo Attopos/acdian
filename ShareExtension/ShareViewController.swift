@@ -308,26 +308,26 @@ private struct ShareOverlayView: View {
 
     private var paperColor: Color {
         scheme == .dark
-            ? Color(red: 0.098, green: 0.094, blue: 0.086)
-            : Color(red: 0.957, green: 0.937, blue: 0.902)
+            ? Color(red: 0.086, green: 0.078, blue: 0.082)
+            : Color(red: 0.980, green: 0.973, blue: 0.957)
     }
 
     private var cardColor: Color {
         scheme == .dark
-            ? Color(red: 0.137, green: 0.131, blue: 0.120)
-            : Color(red: 0.982, green: 0.971, blue: 0.949)
+            ? Color(red: 0.129, green: 0.118, blue: 0.125)
+            : Color(red: 0.953, green: 0.937, blue: 0.914)
     }
 
     private var inkColor: Color {
         scheme == .dark
-            ? Color(red: 0.929, green: 0.906, blue: 0.863)
-            : Color(red: 0.122, green: 0.114, blue: 0.102)
+            ? Color(red: 0.957, green: 0.937, blue: 0.918)
+            : Color(red: 0.106, green: 0.090, blue: 0.094)
     }
 
     private var magenta: Color {
         scheme == .dark
-            ? Color(red: 0.886, green: 0.427, blue: 0.573)
-            : Color(red: 0.745, green: 0.231, blue: 0.396)
+            ? Color(red: 0.875, green: 0.416, blue: 0.549)
+            : Color(red: 0.776, green: 0.286, blue: 0.427)
     }
 
     var body: some View {

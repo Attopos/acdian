@@ -584,7 +584,8 @@ private struct TemplatePickerSheet: View {
                     if templates.isEmpty {
                         VStack(spacing:12) {
                             Spacer()
-                            ACCollageCutout(kind:.nibPen,height:86,animateEntry:true)
+                            ACCutoutArtView(motif:.quoteFolio,polarity:.whiteOnRose,cornerRadius:16)
+                                .frame(width:92,height:92)
                             Spacer()
                         }
                     } else {
@@ -1882,7 +1883,8 @@ struct AttachmentPreview: View {
                 ZStack {
                     PaperSurface()
                     VStack(spacing:16) {
-                        ACCollageCutout(kind:.crumpled,height:80,animateEntry:true)
+                        ACCutoutArtView(motif:.horizonOrbit,polarity:.whiteOnRose,cornerRadius:16)
+                            .frame(width:88,height:88)
                         Button {
                             retryToken += 1
                         } label: {

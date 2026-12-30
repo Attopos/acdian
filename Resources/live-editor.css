@@ -1,4 +1,4 @@
-:root { --editor-font-size:16px; --list-dot:color-mix(in srgb,var(--pink) 75%,#ede7dc); --poster-font:-apple-system,BlinkMacSystemFont,"Helvetica Neue","PingFang SC",sans-serif; --editorial-font:ui-serif,"New York","Noto Serif SC","Source Han Serif SC","Songti SC",Georgia,"PingFang SC",serif; }
+:root { --editor-font-size:16px; --list-dot:color-mix(in srgb,var(--pink) 75%,#f4efea); --poster-font:-apple-system,BlinkMacSystemFont,"Helvetica Neue","PingFang SC",sans-serif; --editorial-font:ui-serif,"New York","Noto Serif SC","Source Han Serif SC","Songti SC",Georgia,"PingFang SC",serif; }
 html.light { --list-dot:var(--pink); }
 html.wide-page { --column:min(1260px,calc(100% - 32px)); }
 html,body { height:100%; margin:0; }
@@ -88,7 +88,7 @@ html.light .cm-editor .cm-task-widget input[type="checkbox"]:checked::after { ba
 .cm-editor .cm-live-link.cm-broken-link { color:color-mix(in srgb,var(--accent-text) 72%,var(--muted)); text-decoration-style:dashed; text-decoration-color:color-mix(in srgb,var(--accent-text) 52%,transparent); opacity:.86; }
 .cm-editor .cm-live-link.cm-broken-link:hover { opacity:1; text-decoration-color:var(--accent-text); }
 .cm-editor .cm-live-tag { display:inline-block; padding:0 .56em; margin:0 1px; border-radius:999px; font-family:var(--code-font); font-size:.80em; font-weight:600; line-height:1.55; color:var(--text-strong); background:color-mix(in srgb,var(--pink) 16%,transparent); border:1px solid color-mix(in srgb,var(--pink) 36%,transparent); cursor:pointer; transition:background .12s,color .12s; }
-.cm-editor .cm-live-tag:hover { background:var(--pink); color:#191816; }
+.cm-editor .cm-live-tag:hover { background:var(--pink); color:#faf8f4; }
 .cm-editor .cm-list-indent { display:inline-block; overflow:hidden; vertical-align:top; white-space:pre; }
 .cm-editor .cm-jump-flash { animation:cm-jump-flash 1.4s ease-out; border-radius:4px; }
 @keyframes cm-jump-flash { 0%,30% { background:var(--selected-bg); } 100% { background:transparent; } }

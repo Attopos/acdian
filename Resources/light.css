@@ -1,14 +1,14 @@
 html.light {
   color-scheme: light;
-  --background: #f4efe6;
-  --surface: #faf7f1;
-  --raised: #ebe4d8;
-  --border: rgba(31, 29, 26, 0.10);
-  --text: #272420;
-  --muted: #6e685f;
-  --pink: #be3b65;
-  --text-strong: #1f1d1a;
-  --text-soft: #38342f;
+  --background: #faf8f4;
+  --surface: #f3efe9;
+  --raised: #eae4dc;
+  --border: rgba(27, 23, 24, 0.09);
+  --text: #242021;
+  --muted: #6f6768;
+  --pink: #c6496d;
+  --text-strong: #1b1718;
+  --text-soft: #363032;
   --subtle: #6e685f;
   --faint: #8a8379;
   --marker: #8a8379;
@@ -25,11 +25,11 @@ html.light {
   --code-bg: #ebe5da;
   --code-block-text: #1f1d1a;
   --quote-text: #4f4a43;
-  --mark-bg: color-mix(in srgb, var(--pink) 18%, #f4efe6);
-  --mark-text: #1f1d1a;
-  --selected-bg: color-mix(in srgb, var(--pink) 18%, transparent);
-  --editor-selection: color-mix(in srgb, var(--pink) 18%, transparent);
-  --ai-accent: #354a73;
+  --mark-bg: color-mix(in srgb, var(--pink) 16%, #faf8f4);
+  --mark-text: #1b1718;
+  --selected-bg: color-mix(in srgb, var(--pink) 17%, transparent);
+  --editor-selection: color-mix(in srgb, var(--pink) 17%, transparent);
+  --ai-accent: var(--pink);
   --divider-selected: color-mix(in srgb, var(--pink) 28%, transparent);
   --scrollbar: rgba(31, 29, 26, 0.18);
   --rule: rgba(31, 29, 26, 0.14);
@@ -94,7 +94,7 @@ html.light .cm-editor .cm-tok-keyword { color: var(--pink); }
 html.light .cm-editor .cm-tok-string { color: #256f46; }
 html.light .cm-editor .cm-tok-comment { color: var(--faint); }
 html.light .cm-editor .cm-tok-number { color: #a86418; }
-html.light .cm-editor .cm-tok-function { color: #354a73; }
+html.light .cm-editor .cm-tok-function { color: #7e3d53; }
 html.light .cm-editor .cm-tok-type { color: #67469c; }
 html.light .cm-editor .cm-tok-property { color: #1a6d78; }
 html.light .cm-editor .cm-tok-tag { color: #256f46; }

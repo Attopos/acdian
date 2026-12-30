@@ -811,12 +811,12 @@ enum EPUBThemeMode: String, CaseIterable, Codable, Identifiable {
             return ("#EFE3CE","#362F29","#1F1B17","#8A7B68","rgba(54,47,41,0.12)",false)
         case .auto:
             return systemDark
-                ? (ACPalette.canvasHexDark,"#EDE7DC","#F4EFE6","#9A948A","rgba(237,231,220,0.11)",true)
-                : (ACPalette.canvasHexLight,"#1F1D1A","#171614","#6E685F","rgba(31,29,26,0.10)",false)
+                ? (ACPalette.canvasHexDark,"#E6E0DA","#F4EFEA","#9A928E","rgba(244,239,234,0.11)",true)
+                : (ACPalette.canvasHexLight,"#242021","#1B1718","#6F6768","rgba(27,23,24,0.10)",false)
         case .white:
-            return ("#FFFFFF","#1F1D1A","#171614","#6E6B66","rgba(31,29,26,0.09)",false)
+            return ("#FFFFFF","#242021","#1B1718","#6F6768","rgba(27,23,24,0.09)",false)
         case .night:
-            return (ACPalette.canvasHexDark,"#E6E0D5","#EDE7DC","#8C877E","rgba(237,231,220,0.10)",true)
+            return (ACPalette.canvasHexDark,"#E6E0DA","#F4EFEA","#8E8784","rgba(244,239,234,0.10)",true)
         }
     }
 }

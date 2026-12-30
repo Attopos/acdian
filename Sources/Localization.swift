@@ -472,6 +472,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         "快捷剪藏": ("Quick Clip", "Recorte rápido"),
         "粘贴链接或文本": ("Paste URL or text", "Pegar enlace o texto"),
         "粘贴链接或笔记…": ("Paste URL or note…", "Pegar enlace o nota…"),
+        "搜索笔记，或粘贴链接剪藏…": ("Search notes, or paste URL to clip…", "Buscar notas o pegar enlace para recortar…"),
         "粘贴": ("Paste", "Pegar"),
         "剪藏": ("Clip", "Recortar"),
         "已加入后台抓取": ("Queued for background clip", "En cola en segundo plano"),

@@ -1,15 +1,15 @@
 :root {
   color-scheme: dark;
-  --background: #191816;
-  --surface: #23211e;
-  --raised: #2b2824;
-  --border: rgba(237, 231, 220, 0.11);
-  --text: #e2dcd1;
-  --muted: #989288;
-  --pink: #e26d92;
+  --background: #161415;
+  --surface: #211e20;
+  --raised: #292528;
+  --border: rgba(244, 239, 234, 0.11);
+  --text: #e6e0da;
+  --muted: #9a928e;
+  --pink: #df6a8c;
   --pink-soft: color-mix(in srgb, var(--pink) 15%, transparent);
-  --text-strong: #ede7dc;
-  --text-soft: #d5cfc3;
+  --text-strong: #f4efea;
+  --text-soft: #d7d0ca;
   --subtle: #a8a298;
   --faint: #8f8980;
   --marker: #8f8980;
@@ -30,7 +30,7 @@
   --mark-text: #ede7dc;
   --selected-bg: color-mix(in srgb, var(--pink) 22%, transparent);
   --editor-selection: color-mix(in srgb, var(--pink) 20%, transparent);
-  --ai-accent: #8eaad7;
+  --ai-accent: var(--pink);
   --divider-selected: color-mix(in srgb, var(--pink) 30%, transparent);
   --scrollbar: rgba(237, 231, 220, 0.18);
   --rule: rgba(237, 231, 220, 0.16);

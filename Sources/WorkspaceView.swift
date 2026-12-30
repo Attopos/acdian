@@ -4,6 +4,8 @@ struct WorkspaceView: View {
     @EnvironmentObject var model: AppModel
     let file: VaultEntry
     @State private var query = ""
+    @State private var commandText = ""
+    @State private var clipConfirmed = false
     @State private var showFindBar = false
     @State private var selectedDomain: String?
     @State private var selectedSub: String?
@@ -21,11 +23,13 @@ struct WorkspaceView: View {
 
     var body: some View {
         if let doc = document {
-            let needle = showFindBar ? AppModel.searchFold(query.trimmingCharacters(in: .whitespaces)) : ""
+            let trimmedCmd = commandText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let isClipCmd = StudioInlineCommandBar.looksLikeClipPayload(trimmedCmd)
+            let inlineNeedle = isClipCmd ? "" : AppModel.searchFold(trimmedCmd)
+            let findNeedle = showFindBar ? AppModel.searchFold(query.trimmingCharacters(in: .whitespaces)) : ""
+            let needle = !inlineNeedle.isEmpty ? inlineNeedle : findNeedle
             let accent = ModuleStyle.accentColor(model.moduleColor(for: file))
             let folder = file.relativePath.components(separatedBy: "/").first ?? model.activeModule?.folder ?? ""
-            let ownerIcon = model.modules.first(where: { $0.folder == folder })?.icon ?? ""
-            let totem = ACTotemKind.forModule(folder: folder, icon: ownerIcon)
             let allItems = doc.unifiedItems(for: file, model: model, needle: needle)
             let groups = buildDomainGroups(allItems)
             let hasRoot = allItems.contains { $0.domain.isEmpty }
@@ -35,13 +39,7 @@ struct WorkspaceView: View {
 
             let featuredCount: Int = {
                 guard needle.isEmpty, items.count >= 2 else { return 0 }
-                if activeDomain == nil {
-                    return min(3, items.count)
-                }
-                if items.count >= 3 {
-                    return min(2, items.count)
-                }
-                return 0
+                return min(3, items.count)
             }()
             let featuredItems = Array(items.prefix(featuredCount))
             let featuredIDs = Set(featuredItems.map(\.id))
@@ -49,17 +47,27 @@ struct WorkspaceView: View {
             let featuredTaskKey = featuredItems.compactMap(\.page).joined(separator: "|")
 
             GeometryReader { viewport in
-                let colWidth = min(max(360, viewport.size.width - 112), 740)
+                let colWidth = min(max(360, viewport.size.width - 112), 780)
                 let textLeft = max(48, ((viewport.size.width - colWidth) / 2).rounded(.down))
                 TrackedBookScrollView(state: scroll, accent: accent, inset: 22, trailing: 6) {
-                    VStack(alignment: .leading, spacing: 26) {
-                        VStack(alignment: .leading, spacing: 18) {
-                            HStack(alignment: .center, spacing: 16) {
-                                ACTotemPlaque(kind: totem, size: 52)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    ACPosterTitle(text: activeDomain ?? doc.title, size: 36, weight: .bold)
-                                }
+                    VStack(alignment: .leading, spacing: 22) {
+                        VStack(alignment: .leading, spacing: 16) {
+                            HStack(alignment: .center, spacing: 11) {
+                                Text(activeDomain ?? doc.title)
+                                    .font(.editorial(34, weight: .regular))
+                                    .tracking(-0.6)
+                                    .foregroundStyle(Color.ink)
+                                    .lineLimit(1)
+                                ACMastheadMotif()
                                 Spacer(minLength: 0)
+                            }
+
+                            StudioInlineCommandBar(
+                                text: $commandText,
+                                placeholder: model.localized("搜索笔记，或粘贴链接剪藏…"),
+                                confirmed: clipConfirmed
+                            ) {
+                                submitWorkspaceCommand(items: items, source: doc.source, folder: folder)
                             }
 
                             if hasRail {
@@ -78,45 +86,24 @@ struct WorkspaceView: View {
                             emptyState
                         } else {
                             let filterKey = "\(activeDomain ?? "")|\(needle)"
-                            VStack(alignment: .leading, spacing: 28) {
+                            VStack(alignment: .leading, spacing: 26) {
                                 if !featuredItems.isEmpty {
                                     featuredDeck(featuredItems, source: doc.source, activeDomain: activeDomain, colWidth: colWidth)
                                 }
 
                                 if !archiveItems.isEmpty {
                                     let sections = buildSections(archiveItems, activeDomain: activeDomain)
-                                    if !featuredItems.isEmpty && sections.count == 1 && sections[0].heading == nil {
-                                        Rectangle()
-                                            .fill(Color.ink.opacity(0.065))
-                                            .frame(height: 0.8)
-                                    }
-                                    VStack(alignment: .leading, spacing: 26) {
+                                    VStack(alignment: .leading, spacing: 22) {
                                         ForEach(sections) { section in
-                                            VStack(alignment: .leading, spacing: 6) {
+                                            VStack(alignment: .leading, spacing: 4) {
                                                 if let heading = section.heading {
                                                     EditorialSectionHeader(title: heading, count: section.items.count, accent: accent) {
                                                         withAnimation(ACMotion.silk) { selectedDomain = heading }
                                                     }
                                                 }
-                                                let compact = isCompactGrid(section.items.map(\.title))
-                                                if compact {
-                                                    LazyVGrid(
-                                                        columns: [
-                                                            GridItem(.flexible(), spacing: 32, alignment: .leading),
-                                                            GridItem(.flexible(), spacing: 32, alignment: .leading)
-                                                        ],
-                                                        alignment: .leading,
-                                                        spacing: 2
-                                                    ) {
-                                                        ForEach(section.items) { item in
-                                                            workspaceItemRow(item, source: doc.source, accent: accent)
-                                                        }
-                                                    }
-                                                } else {
-                                                    LazyVStack(alignment: .leading, spacing: 2) {
-                                                        ForEach(section.items) { item in
-                                                            workspaceItemRow(item, source: doc.source, accent: accent)
-                                                        }
+                                                LazyVStack(alignment: .leading, spacing: 0) {
+                                                    ForEach(section.items) { item in
+                                                        workspaceItemRow(item, source: doc.source, activeDomain: activeDomain, accent: accent)
                                                     }
                                                 }
                                             }
@@ -131,7 +118,7 @@ struct WorkspaceView: View {
                     }
                     .frame(width: colWidth, alignment: .leading)
                     .padding(.leading, textLeft)
-                    .padding(.top, 44)
+                    .padding(.top, 42)
                     .padding(.bottom, 120)
                     .frame(width: viewport.size.width, alignment: .topLeading)
                     .frame(minHeight: viewport.size.height, alignment: .topLeading)
@@ -180,6 +167,7 @@ struct WorkspaceView: View {
                 .onChange(of: file.id) { _, _ in
                     showFindBar = false
                     query = ""
+                    commandText = ""
                     selectedDomain = nil
                     selectedSub = nil
                     asyncExcerpts = [:]
@@ -204,40 +192,60 @@ struct WorkspaceView: View {
         let items: [EntryItem]
     }
 
+    private func submitWorkspaceCommand(items: [EntryItem], source: String?, folder: String) {
+        let trimmed = commandText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if StudioInlineCommandBar.looksLikeClipPayload(trimmed) {
+            let target = (!folder.isEmpty && !model.isReadOnly(folder)) ? folder : ShareClipConstants.inboxFolder
+            model.clipInput(trimmed, folder: target)
+            commandText = ""
+            withAnimation(ACMotion.gentle) { clipConfirmed = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                withAnimation(ACMotion.gentle) { clipConfirmed = false }
+            }
+            return
+        }
+        if let first = items.first, let page = first.page, !page.isEmpty {
+            commandText = ""
+            openPath(page, source: source)
+        }
+    }
+
     @ViewBuilder
     private func featuredDeck(_ items: [EntryItem], source: String?, activeDomain: String?, colWidth: CGFloat) -> some View {
-        if items.count == 3 && colWidth >= 520 {
-            VStack(alignment: .leading, spacing: 14) {
-                featuredCard(for: items[0], source: source, activeDomain: activeDomain, isLead: true, fillHeight: false)
-                HStack(alignment: .top, spacing: 14) {
-                    featuredCard(for: items[1], source: source, activeDomain: activeDomain, isLead: false, fillHeight: true)
-                    featuredCard(for: items[2], source: source, activeDomain: activeDomain, isLead: false, fillHeight: true)
+        let specs = resolveWorkspaceArtSpecs(for: items)
+        if items.count >= 2 && colWidth >= 560 {
+            HStack(alignment: .top, spacing: 16) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
+                    featuredCard(for: item, source: source, activeDomain: activeDomain, artSpec: specs[idx], fillHeight: true)
                 }
-                .fixedSize(horizontal: false, vertical: true)
-            }
-        } else if items.count == 2 && colWidth >= 520 {
-            HStack(alignment: .top, spacing: 14) {
-                featuredCard(for: items[0], source: source, activeDomain: activeDomain, isLead: false, fillHeight: true)
-                featuredCard(for: items[1], source: source, activeDomain: activeDomain, isLead: false, fillHeight: true)
             }
             .fixedSize(horizontal: false, vertical: true)
         } else {
-            VStack(alignment: .leading, spacing: 12) {
-                ForEach(items) { item in
-                    featuredCard(for: item, source: source, activeDomain: activeDomain, isLead: false, fillHeight: false)
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
+                    featuredCard(for: item, source: source, activeDomain: activeDomain, artSpec: specs[idx], fillHeight: false)
                 }
             }
         }
     }
 
-    private func featuredCard(for item: EntryItem, source: String?, activeDomain: String?, isLead: Bool, fillHeight: Bool) -> some View {
+    private func resolveWorkspaceArtSpecs(for items: [EntryItem]) -> [(motif: ACCutoutMotif, polarity: ACCutoutPolarity)] {
+        var used = Set<ACCutoutMotif>()
+        return items.enumerated().map { idx, item in
+            ACCutoutMotif.forFeaturedCard(path: item.page ?? item.id, tag: item.domain, slot: idx, used: &used)
+        }
+    }
+
+    private func featuredCard(for item: EntryItem, source: String?, activeDomain: String?, artSpec: (motif: ACCutoutMotif, polarity: ACCutoutPolarity), fillHeight: Bool) -> some View {
         let entry = item.page.flatMap { resolveEntry($0, source: source) }
-        let tag: String? = (activeDomain == nil && !item.domain.isEmpty) ? item.domain : nil
+        let tag: String? = item.domain.isEmpty ? nil : item.domain
+        let dateText: String? = item.date.isEmpty ? nil : item.date.uppercased()
         let author: String? = {
             if let entry, entry.ext == "md", let a = model.author(for: entry.relativePath), !a.isEmpty {
                 return a
             }
-            return item.date.isEmpty ? nil : item.date
+            return nil
         }()
         let excerpt: String? = {
             guard let entry, entry.ext == "md" else { return nil }
@@ -254,9 +262,11 @@ struct WorkspaceView: View {
         return StudioFeaturedCard(
             title: item.title,
             tag: tag,
+            dateText: dateText,
             byline: author,
             excerpt: excerpt,
-            isLead: isLead,
+            motif: artSpec.motif,
+            polarity: artSpec.polarity,
             fillHeight: fillHeight,
             enabled: canOpen,
             onOpen: {
@@ -306,13 +316,18 @@ struct WorkspaceView: View {
         }
     }
 
-    private func workspaceItemRow(_ item: EntryItem, source: String?, accent: Color) -> some View {
+    private func workspaceItemRow(_ item: EntryItem, source: String?, activeDomain: String?, accent: Color) -> some View {
         let entry = item.page.flatMap { resolveEntry($0, source: source) }
         let author = (entry?.ext == "md") ? entry.flatMap { model.author(for: $0.relativePath) } : nil
+        let meta: String? = {
+            if let author, !author.isEmpty { return author }
+            if !item.date.isEmpty { return item.date }
+            return (activeDomain == nil && !item.domain.isEmpty) ? item.domain : nil
+        }()
         return EditorialIndexRow(
             title: item.title,
             accent: accent,
-            byline: author,
+            byline: meta,
             enabled: !(item.page ?? "").isEmpty
         ) {
             if let page = item.page, !page.isEmpty { openPath(page, source: source) }

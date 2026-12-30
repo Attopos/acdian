@@ -69,77 +69,158 @@ struct LauncherView: View {
     @State private var showHidden = false
     @State private var dragging: String?
     @State private var addHovering = false
+    @State private var commandText = ""
+    @State private var clipConfirmed = false
     private let columns = [
+        GridItem(.flexible(), spacing: 16, alignment: .top),
         GridItem(.flexible(), spacing: 16, alignment: .top),
         GridItem(.flexible(), spacing: 16, alignment: .top)
     ]
 
+    private func filteredVaultHits(query: String) -> [VaultEntry] {
+        let needle = AppModel.searchFold(query.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !needle.isEmpty else { return [] }
+        let files = (model.index?.files ?? []).filter { $0.ext == "md" }
+        return Array(
+            files
+                .filter {
+                    AppModel.searchFold(AppModel.editableName($0)).contains(needle)
+                        || AppModel.searchFold($0.relativePath).contains(needle)
+                }
+                .sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
+                .prefix(12)
+        )
+    }
+
+    private func submitLauncherCommand() {
+        let trimmed = commandText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if StudioInlineCommandBar.looksLikeClipPayload(trimmed) {
+            model.clipInput(trimmed, folder: ShareClipConstants.inboxFolder)
+            commandText = ""
+            withAnimation(ACMotion.gentle) { clipConfirmed = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                withAnimation(ACMotion.gentle) { clipConfirmed = false }
+            }
+            return
+        }
+        if let topHit = filteredVaultHits(query: trimmed).first {
+            commandText = ""
+            model.open(topHit)
+        } else {
+            model.showingSearch = true
+        }
+    }
+
     var body: some View {
         let present = model.presentModules
         let hidden = present.filter(\.hidden)
-        let shown = present.filter { !$0.hidden || showHidden }
+        let baseShown = present.filter { !$0.hidden || showHidden }
+        let trimmed = commandText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isClip = StudioInlineCommandBar.looksLikeClipPayload(trimmed)
+        let needle = isClip ? "" : AppModel.searchFold(trimmed)
+        let shown = needle.isEmpty
+            ? baseShown
+            : baseShown.filter {
+                AppModel.searchFold($0.name).contains(needle) || AppModel.searchFold($0.folder).contains(needle)
+            }
+        let noteHits = isClip ? [] : filteredVaultHits(query: trimmed)
+
         BookScrollView(accent: Color.acPink, inset: 18, trailing: 6) {
-            VStack(alignment: .leading, spacing: 28) {
-                HStack(alignment: .center, spacing: 16) {
-                    ACTotemPlaque(kind: .portal, size: 54)
-                    ACPosterTitle(text: "ACdian", size: 40, weight: .bold)
-                    Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack(alignment: .center, spacing: 12) {
+                        Text("ACdian")
+                            .font(.editorial(36, weight: .regular))
+                            .tracking(-0.7)
+                            .foregroundStyle(Color.ink)
+                        ACMastheadMotif()
+                        Spacer(minLength: 0)
+                    }
+
+                    StudioInlineCommandBar(
+                        text: $commandText,
+                        placeholder: model.localized("搜索笔记，或粘贴链接剪藏…"),
+                        confirmed: clipConfirmed,
+                        onSubmit: submitLauncherCommand
+                    )
                 }
 
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
-                    ForEach(shown) { module in
-                        ModuleTile(module: module) { editing = .edit(module) }
-                            .opacity(module.hidden ? 0.42 : 1)
-                            .onDrag {
-                                dragging = module.id
-                                return NSItemProvider(object: ("acdian-module:" + module.id) as NSString)
-                            }
-                            .onDrop(of: [.text], isTargeted: nil) { providers in
-                                guard let provider = providers.first else { return false }
-                                let targetID = module.id
-                                _ = provider.loadObject(ofClass: NSString.self) { item, _ in
-                                    guard let str = item as? String, str.hasPrefix("acdian-module:") else { return }
-                                    let sourceID = String(str.dropFirst("acdian-module:".count))
-                                    DispatchQueue.main.async {
-                                        model.moveModule(sourceID, before: targetID)
-                                        dragging = nil
-                                    }
+                if !shown.isEmpty || needle.isEmpty {
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
+                        ForEach(Array(shown.enumerated()), id: \.element.id) { idx, module in
+                            ModuleTile(module: module, slotIndex: idx) { editing = .edit(module) }
+                                .opacity(module.hidden ? 0.42 : 1)
+                                .onDrag {
+                                    dragging = module.id
+                                    return NSItemProvider(object: ("acdian-module:" + module.id) as NSString)
                                 }
-                                return true
-                            }
-                    }
+                                .onDrop(of: [.text], isTargeted: nil) { providers in
+                                    guard let provider = providers.first else { return false }
+                                    let targetID = module.id
+                                    _ = provider.loadObject(ofClass: NSString.self) { item, _ in
+                                        guard let str = item as? String, str.hasPrefix("acdian-module:") else { return }
+                                        let sourceID = String(str.dropFirst("acdian-module:".count))
+                                        DispatchQueue.main.async {
+                                            model.moveModule(sourceID, before: targetID)
+                                            dragging = nil
+                                        }
+                                    }
+                                    return true
+                                }
+                        }
 
-                    Button { editing = .new } label: {
-                        ACHandIcon(
-                            kind: .plus,
-                            size: 19,
-                            lineWidth: 1.65,
-                            strokeColor: addHovering ? Color.acPink : Color.ink.opacity(0.42)
-                        )
-                        .frame(height: 82)
-                        .frame(maxWidth: .infinity)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(addHovering ? ACPalette.surfaceCard.opacity(0.75) : Color.ink.opacity(0.02))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(
-                                    addHovering ? Color.acPink.opacity(0.50) : Color.ink.opacity(0.15),
-                                    style: StrokeStyle(lineWidth: 1.0, dash: [5, 5])
+                        if needle.isEmpty {
+                            Button { editing = .new } label: {
+                                ACHandIcon(
+                                    kind: .plus,
+                                    size: 19,
+                                    lineWidth: 1.65,
+                                    strokeColor: addHovering ? Color.acPink : Color.ink.opacity(0.42)
                                 )
-                        )
-                        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .frame(height: 152)
+                                .frame(maxWidth: .infinity)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .fill(addHovering ? ACPalette.surfaceCard.opacity(0.75) : Color.ink.opacity(0.02))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .strokeBorder(
+                                            addHovering ? Color.acPink.opacity(0.50) : Color.ink.opacity(0.14),
+                                            style: StrokeStyle(lineWidth: 1.0, dash: [5, 5])
+                                        )
+                                )
+                                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
+                            .buttonStyle(ACStampPressStyle(depth: 1.5))
+                            .onHover { addHovering = $0 }
+                            .animation(ACMotion.gentle, value: addHovering)
+                            .help(model.localized("新建模块"))
+                            .accessibilityLabel(model.localized("新建模块"))
+                            .accessibilityIdentifier("newModule")
+                        }
                     }
-                    .buttonStyle(ACStampPressStyle(depth: 1.5))
-                    .onHover { addHovering = $0 }
-                    .animation(ACMotion.gentle, value: addHovering)
-                    .help(model.localized("新建模块"))
-                    .accessibilityLabel(model.localized("新建模块"))
-                    .accessibilityIdentifier("newModule")
                 }
 
-                if !hidden.isEmpty {
+                if !noteHits.isEmpty {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(noteHits) { hit in
+                            let folderLabel = hit.relativePath.components(separatedBy: "/").dropLast().joined(separator: " / ")
+                            EditorialIndexRow(
+                                title: AppModel.editableName(hit),
+                                accent: Color.acPink,
+                                byline: folderLabel,
+                                onOpen: {
+                                    commandText = ""
+                                    model.open(hit)
+                                }
+                            )
+                        }
+                    }
+                }
+
+                if !hidden.isEmpty && needle.isEmpty {
                     Button { withAnimation(.easeInOut(duration: 0.15)) { showHidden.toggle() } } label: {
                         HStack(spacing: 5) {
                             Image(systemName: showHidden ? "eye.slash" : "eye")
@@ -163,7 +244,7 @@ struct LauncherView: View {
             }
             .padding(.horizontal, 48)
             .padding(.vertical, 48)
-            .frame(maxWidth: 740 + 96, alignment: .leading)
+            .frame(maxWidth: 780 + 96, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
         .background(Color.clear)
@@ -174,60 +255,54 @@ struct LauncherView: View {
 struct ModuleTile: View {
     @EnvironmentObject var model: AppModel
     let module: PageModule
+    var slotIndex: Int? = nil
     let edit: () -> Void
     @State private var hovering = false
 
     var body: some View {
         let isActive = model.activeModuleID == module.id
-        let totem = ACTotemKind.forModule(folder: module.folder, icon: module.icon)
+        let spec = ACCutoutMotif.forModule(folder: module.folder, icon: module.icon, index: slotIndex)
         Button { model.enterModule(module.id) } label: {
-            HStack(spacing: 14) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill(isActive ? Color.acPink.opacity(0.11) : ACPalette.mineralIndigo.opacity(hovering ? 0.12 : 0.08))
-                    ACTotemMark(
-                        kind: totem,
-                        size: 34,
-                        color: isActive ? Color.acPink : ACPalette.mineralIndigo
-                    )
+            VStack(alignment: .leading, spacing: 0) {
+                ACCutoutArtView(motif: spec.motif, polarity: spec.polarity)
+                    .frame(height: 104)
+                    .frame(maxWidth: .infinity)
+
+                HStack(spacing: 8) {
+                    Text(module.name)
+                        .font(.editorial(15.5, weight: .semibold))
+                        .foregroundStyle(Color.ink)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+
+                    Spacer(minLength: 4)
+
+                    if isActive {
+                        Circle()
+                            .fill(Color.acPink)
+                            .frame(width: 6, height: 6)
+                    }
                 }
-                .frame(width: 46, height: 46)
-
-                Text(module.name)
-                    .font(.editorial(17.5, weight: .semibold))
-                    .foregroundStyle(Color.ink)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-
-                Spacer(minLength: 4)
-
-                if isActive {
-                    Circle()
-                        .fill(Color.acPink)
-                        .frame(width: 6, height: 6)
-                }
+                .padding(.horizontal, 14)
+                .frame(height: 48)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(ACPalette.surfaceCard)
             }
-            .padding(.horizontal, 16)
-            .frame(height: 82)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(ACPalette.surfaceCard)
-            )
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(
-                        isActive ? Color.acPink.opacity(0.38) : Color.ink.opacity(hovering ? 0.18 : 0.08),
+                        isActive ? Color.acPink.opacity(0.45) : Color.ink.opacity(hovering ? 0.18 : 0.085),
                         lineWidth: 0.85
                     )
             )
             .shadow(
-                color: .black.opacity(hovering ? 0.07 : 0.025),
+                color: .black.opacity(hovering ? 0.08 : 0.025),
                 radius: hovering ? 16 : 6,
                 x: 0,
-                y: hovering ? 4 : 2
+                y: hovering ? 5 : 2
             )
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(ACStampPressStyle(depth: 2))
         .help(module.folder)
@@ -439,13 +514,21 @@ struct ModuleHomeView: View {
     let module: PageModule
     @State private var selectedTop: String?
     @State private var selectedSub: String?
+    @State private var commandText = ""
+    @State private var clipConfirmed = false
     @State private var asyncExcerpts: [String: String] = [:]
     @StateObject private var scroll = BookScrollState()
+
+    private static let cardDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "MMM d"
+        return f
+    }()
 
     var body: some View {
         let prefix = module.folder + "/"
         let accent = ModuleStyle.accentColor(module.color)
-        let totem = ACTotemKind.forModule(folder: module.folder, icon: module.icon)
         let pages: [VaultEntry] = model.memo("pages:" + module.folder) {
             (model.index?.files ?? []).filter { $0.relativePath.hasPrefix(prefix) && $0.ext == "md" }
         }
@@ -465,22 +548,27 @@ struct ModuleHomeView: View {
                 groups.first { $0.name == top }?.children.contains { $0.name == sub } == true ? sub : nil
             }
         }
-        let visible = sorted.filter { page in
+        let trimmedCmd = commandText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isClipCmd = StudioInlineCommandBar.looksLikeClipPayload(trimmedCmd)
+        let needle = isClipCmd ? "" : AppModel.searchFold(trimmedCmd)
+
+        let categoryVisible = sorted.filter { page in
             guard let activeTop else { return true }
             let parts = pageParts(page, prefix: prefix)
             guard parts.first == activeTop else { return false }
             guard let activeSub else { return true }
             return parts.count > 1 && parts.dropFirst().joined(separator: " / ") == activeSub
         }
+        let visible = needle.isEmpty
+            ? categoryVisible
+            : categoryVisible.filter { page in
+                AppModel.searchFold(AppModel.editableName(page)).contains(needle)
+                    || AppModel.searchFold(page.relativePath).contains(needle)
+            }
+
         let featuredCount: Int = {
-            guard visible.count >= 2 else { return 0 }
-            if activeTop == nil && activeSub == nil {
-                return min(3, visible.count)
-            }
-            if visible.count >= 3 {
-                return min(2, visible.count)
-            }
-            return 0
+            guard needle.isEmpty, visible.count >= 2 else { return 0 }
+            return min(3, visible.count)
         }()
         let featuredPages = Array(visible.prefix(featuredCount))
         let featuredPaths = Set(featuredPages.map(\.relativePath))
@@ -488,17 +576,27 @@ struct ModuleHomeView: View {
         let featuredTaskKey = featuredPages.map(\.relativePath).joined(separator: "|")
 
         GeometryReader { viewport in
-            let colWidth = min(max(360, viewport.size.width - 112), 740)
+            let colWidth = min(max(360, viewport.size.width - 112), 780)
             let textLeft = max(48, ((viewport.size.width - colWidth) / 2).rounded(.down))
             TrackedBookScrollView(state: scroll, accent: accent, inset: 22, trailing: 6) {
-                VStack(alignment: .leading, spacing: 26) {
-                    VStack(alignment: .leading, spacing: 18) {
-                        HStack(alignment: .center, spacing: 16) {
-                            ACTotemPlaque(kind: totem, size: 52)
-                            VStack(alignment: .leading, spacing: 4) {
-                                ACPosterTitle(text: activeSub ?? activeTop ?? module.name, size: 36, weight: .bold)
-                            }
+                VStack(alignment: .leading, spacing: 22) {
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack(alignment: .center, spacing: 11) {
+                            Text(activeSub ?? activeTop ?? module.name)
+                                .font(.editorial(34, weight: .regular))
+                                .tracking(-0.6)
+                                .foregroundStyle(Color.ink)
+                                .lineLimit(1)
+                            ACMastheadMotif()
                             Spacer(minLength: 0)
+                        }
+
+                        StudioInlineCommandBar(
+                            text: $commandText,
+                            placeholder: model.localized("搜索笔记，或粘贴链接剪藏…"),
+                            confirmed: clipConfirmed
+                        ) {
+                            submitModuleCommand(visible: visible)
                         }
 
                         if hasRail {
@@ -514,60 +612,26 @@ struct ModuleHomeView: View {
                     }
 
                     if visible.isEmpty {
-                        ACHandEmptyPageView { model.newPageFromEditor() }
-                            .help(model.localized("新建页面 ⌘N"))
-                            .padding(.top, 28)
+                        if needle.isEmpty {
+                            ACHandEmptyPageView { model.newPageFromEditor() }
+                                .help(model.localized("新建页面 ⌘N"))
+                                .padding(.top, 28)
+                        } else {
+                            ACSignalArtwork(kind: .portal, height: 84)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 32)
+                        }
                     } else {
-                        let filterKey = "\(activeTop ?? "")|\(activeSub ?? "")"
-                        VStack(alignment: .leading, spacing: 28) {
+                        let filterKey = "\(activeTop ?? "")|\(activeSub ?? "")|\(needle)"
+                        VStack(alignment: .leading, spacing: 26) {
                             if !featuredPages.isEmpty {
                                 featuredDeck(featuredPages, prefix: prefix, activeTop: activeTop, activeSub: activeSub, colWidth: colWidth)
                             }
 
                             if !archivePages.isEmpty {
-                                let sections = buildSections(archivePages, prefix: prefix, activeTop: activeTop, activeSub: activeSub)
-                                if !featuredPages.isEmpty && sections.count == 1 && sections[0].heading == nil {
-                                    Rectangle()
-                                        .fill(Color.ink.opacity(0.065))
-                                        .frame(height: 0.8)
-                                }
-                                VStack(alignment: .leading, spacing: 26) {
-                                    ForEach(sections) { section in
-                                        VStack(alignment: .leading, spacing: 6) {
-                                            if let heading = section.heading {
-                                                EditorialSectionHeader(title: heading, count: section.pages.count, accent: accent) {
-                                                    withAnimation(ACMotion.silk) {
-                                                        if activeTop == nil {
-                                                            selectedTop = heading
-                                                            selectedSub = nil
-                                                        } else {
-                                                            selectedSub = heading
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            let compact = isCompactGrid(section.pages.map { AppModel.editableName($0) })
-                                            if compact {
-                                                LazyVGrid(
-                                                    columns: [
-                                                        GridItem(.flexible(), spacing: 32, alignment: .leading),
-                                                        GridItem(.flexible(), spacing: 32, alignment: .leading)
-                                                    ],
-                                                    alignment: .leading,
-                                                    spacing: 2
-                                                ) {
-                                                    ForEach(section.pages) { page in
-                                                        modulePageRow(page, accent: accent)
-                                                    }
-                                                }
-                                            } else {
-                                                LazyVStack(alignment: .leading, spacing: 2) {
-                                                    ForEach(section.pages) { page in
-                                                        modulePageRow(page, accent: accent)
-                                                    }
-                                                }
-                                            }
-                                        }
+                                LazyVStack(alignment: .leading, spacing: 0) {
+                                    ForEach(archivePages) { page in
+                                        modulePageRow(page, prefix: prefix, activeTop: activeTop, activeSub: activeSub, accent: accent)
                                     }
                                 }
                             }
@@ -579,7 +643,7 @@ struct ModuleHomeView: View {
                 }
                 .frame(width: colWidth, alignment: .leading)
                 .padding(.leading, textLeft)
-                .padding(.top, 44)
+                .padding(.top, 42)
                 .padding(.bottom, 120)
                 .frame(width: viewport.size.width, alignment: .topLeading)
                 .frame(minHeight: viewport.size.height, alignment: .topLeading)
@@ -609,61 +673,93 @@ struct ModuleHomeView: View {
             .onChange(of: module.id) { _, _ in
                 selectedTop = nil
                 selectedSub = nil
+                commandText = ""
                 asyncExcerpts = [:]
                 model.editingStickers = false
             }
         }
     }
 
-    private struct PageSection: Identifiable {
-        let id: String
-        let heading: String?
-        let pages: [VaultEntry]
+    private func submitModuleCommand(visible: [VaultEntry]) {
+        let trimmed = commandText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if StudioInlineCommandBar.looksLikeClipPayload(trimmed) {
+            let folder = module.readOnly ? ShareClipConstants.inboxFolder : module.folder
+            model.clipInput(trimmed, folder: folder)
+            commandText = ""
+            withAnimation(ACMotion.gentle) { clipConfirmed = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                withAnimation(ACMotion.gentle) { clipConfirmed = false }
+            }
+            return
+        }
+        if let first = visible.first {
+            commandText = ""
+            model.open(first)
+        }
     }
 
     @ViewBuilder
     private func featuredDeck(_ pages: [VaultEntry], prefix: String, activeTop: String?, activeSub: String?, colWidth: CGFloat) -> some View {
-        if pages.count == 3 && colWidth >= 520 {
-            VStack(alignment: .leading, spacing: 14) {
-                featuredCard(for: pages[0], prefix: prefix, activeTop: activeTop, activeSub: activeSub, isLead: true, fillHeight: false)
-                HStack(alignment: .top, spacing: 14) {
-                    featuredCard(for: pages[1], prefix: prefix, activeTop: activeTop, activeSub: activeSub, isLead: false, fillHeight: true)
-                    featuredCard(for: pages[2], prefix: prefix, activeTop: activeTop, activeSub: activeSub, isLead: false, fillHeight: true)
+        let specs = resolveCardArtSpecs(for: pages, prefix: prefix)
+        if pages.count >= 2 && colWidth >= 560 {
+            HStack(alignment: .top, spacing: 16) {
+                ForEach(Array(pages.enumerated()), id: \.element.id) { idx, page in
+                    featuredCard(
+                        for: page,
+                        prefix: prefix,
+                        activeTop: activeTop,
+                        activeSub: activeSub,
+                        artSpec: specs[idx],
+                        fillHeight: true
+                    )
                 }
-                .fixedSize(horizontal: false, vertical: true)
-            }
-        } else if pages.count == 2 && colWidth >= 520 {
-            HStack(alignment: .top, spacing: 14) {
-                featuredCard(for: pages[0], prefix: prefix, activeTop: activeTop, activeSub: activeSub, isLead: false, fillHeight: true)
-                featuredCard(for: pages[1], prefix: prefix, activeTop: activeTop, activeSub: activeSub, isLead: false, fillHeight: true)
             }
             .fixedSize(horizontal: false, vertical: true)
         } else {
-            VStack(alignment: .leading, spacing: 12) {
-                ForEach(pages) { page in
-                    featuredCard(for: page, prefix: prefix, activeTop: activeTop, activeSub: activeSub, isLead: false, fillHeight: false)
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(Array(pages.enumerated()), id: \.element.id) { idx, page in
+                    featuredCard(
+                        for: page,
+                        prefix: prefix,
+                        activeTop: activeTop,
+                        activeSub: activeSub,
+                        artSpec: specs[idx],
+                        fillHeight: false
+                    )
                 }
             }
         }
     }
 
-    private func featuredCard(for page: VaultEntry, prefix: String, activeTop: String?, activeSub: String?, isLead: Bool, fillHeight: Bool) -> some View {
+    private func resolveCardArtSpecs(for pages: [VaultEntry], prefix: String) -> [(motif: ACCutoutMotif, polarity: ACCutoutPolarity)] {
+        var used = Set<ACCutoutMotif>()
+        return pages.enumerated().map { idx, page in
+            let tag = pageParts(page, prefix: prefix).first
+            return ACCutoutMotif.forFeaturedCard(path: page.relativePath, tag: tag, slot: idx, used: &used)
+        }
+    }
+
+    private func featuredCard(for page: VaultEntry, prefix: String, activeTop: String?, activeSub: String?, artSpec: (motif: ACCutoutMotif, polarity: ACCutoutPolarity), fillHeight: Bool) -> some View {
         let parts = pageParts(page, prefix: prefix)
-        let tag: String? = {
-            if activeSub != nil { return nil }
+        let rawTag: String? = {
+            if activeSub != nil { return parts.last }
             if activeTop != nil {
-                return parts.count > 1 ? parts.dropFirst().joined(separator: " / ") : nil
+                return parts.count > 1 ? parts.dropFirst().joined(separator: " / ") : parts.first
             }
-            return parts.isEmpty ? nil : parts.joined(separator: " / ")
+            return parts.first
         }()
+        let dateLabel = page.modified.map { Self.cardDateFormatter.string(from: $0).uppercased() }
         let author = page.ext == "md" ? model.author(for: page.relativePath) : nil
         let excerpt = resolvedExcerpt(for: page.relativePath)
         return StudioFeaturedCard(
             title: AppModel.editableName(page),
-            tag: tag,
+            tag: rawTag,
+            dateText: dateLabel,
             byline: author,
             excerpt: excerpt,
-            isLead: isLead,
+            motif: artSpec.motif,
+            polarity: artSpec.polarity,
             fillHeight: fillHeight,
             onOpen: { model.open(page) }
         )
@@ -713,58 +809,33 @@ struct ModuleHomeView: View {
         }
     }
 
-    private func modulePageRow(_ page: VaultEntry, accent: Color) -> some View {
+    private func modulePageRow(_ page: VaultEntry, prefix: String, activeTop: String?, activeSub: String?, accent: Color) -> some View {
+        let parts = pageParts(page, prefix: prefix)
+        let cat: String? = {
+            if activeSub != nil { return nil }
+            if activeTop != nil {
+                return parts.count > 1 ? parts.dropFirst().joined(separator: " / ") : nil
+            }
+            return parts.first
+        }()
         let author: String? = page.ext == "md" ? model.author(for: page.relativePath) : nil
+        let meta: String? = {
+            let c = (cat?.isEmpty == false) ? cat : nil
+            let a = (author?.isEmpty == false) ? author : nil
+            switch (c, a) {
+            case let (.some(cv), .some(av)): return "\(cv) · \(av)"
+            case let (.some(cv), .none): return cv
+            case let (.none, .some(av)): return av
+            case (.none, .none): return nil
+            }
+        }()
         return EditorialIndexRow(
             title: AppModel.editableName(page),
             accent: accent,
-            byline: author,
+            byline: meta,
             onOpen: { model.open(page) }
         )
         .contextMenu { pageContextMenu(page) }
-    }
-
-    private func buildSections(_ pages: [VaultEntry], prefix: String, activeTop: String?, activeSub: String?) -> [PageSection] {
-        if activeSub != nil {
-            return [PageSection(id: "flat", heading: nil, pages: pages)]
-        }
-        var order: [String] = []
-        var buckets: [String: [VaultEntry]] = [:]
-        var rootPages: [VaultEntry] = []
-        for page in pages {
-            let parts = pageParts(page, prefix: prefix)
-            let key: String?
-            if activeTop == nil {
-                key = parts.first
-            } else {
-                key = parts.count > 1 ? parts.dropFirst().joined(separator: " / ") : nil
-            }
-            if let key, !key.isEmpty {
-                if buckets[key] == nil { order.append(key) }
-                buckets[key, default: []].append(page)
-            } else {
-                rootPages.append(page)
-            }
-        }
-        if order.isEmpty || (order.count == 1 && rootPages.isEmpty) {
-            return [PageSection(id: "flat", heading: nil, pages: pages)]
-        }
-        var result: [PageSection] = []
-        if !rootPages.isEmpty {
-            result.append(PageSection(id: "root", heading: nil, pages: rootPages))
-        }
-        for key in order {
-            if let list = buckets[key] {
-                result.append(PageSection(id: "s:" + key, heading: key, pages: list))
-            }
-        }
-        return result
-    }
-
-    private func isCompactGrid(_ titles: [String]) -> Bool {
-        guard titles.count >= 4 else { return false }
-        let shortCount = titles.filter { $0.count <= 14 }.count
-        return Double(shortCount) / Double(titles.count) >= 0.7
     }
 
     private func pageParts(_ page: VaultEntry, prefix: String) -> [String] {
@@ -896,6 +967,81 @@ struct StudioFilterBar: View {
     }
 }
 
+struct StudioInlineCommandBar: View {
+    @Binding var text: String
+    let placeholder: String
+    var confirmed: Bool = false
+    let onSubmit: () -> Void
+    @FocusState private var focused: Bool
+    @State private var sendHovered = false
+
+    static func looksLikeClipPayload(_ raw: String) -> Bool {
+        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return s.hasPrefix("http://") || s.hasPrefix("https://") || s.contains("https://mp.weixin.qq.com")
+    }
+
+    var body: some View {
+        let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        HStack(spacing: 8) {
+            TextField(placeholder, text: $text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13.5, weight: .regular))
+                .foregroundStyle(Color.ink)
+                .focused($focused)
+                .onSubmit(onSubmit)
+                .onExitCommand {
+                    text = ""
+                    focused = false
+                }
+
+            if hasText {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(Color.ink.opacity(0.46))
+                        .frame(width: 20, height: 20)
+                        .background(Circle().fill(Color.ink.opacity(0.06)))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            if confirmed {
+                ACBrushCheckView(size: 18, animated: true)
+                    .frame(width: 28, height: 28)
+            } else {
+                Button(action: onSubmit) {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(ACPalette.onAccent)
+                        .frame(width: 28, height: 28)
+                        .background(
+                            Circle()
+                                .fill(Color.acPink.opacity(hasText ? (sendHovered ? 0.88 : 1.0) : 0.72))
+                        )
+                        .contentShape(Circle())
+                }
+                .buttonStyle(ACStampPressStyle(depth: 1.2))
+                .onHover { sendHovered = $0 }
+            }
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 7)
+        .frame(height: 42)
+        .background(
+            Capsule(style: .continuous)
+                .fill(ACPalette.surfaceCard)
+        )
+        .overlay(
+            Capsule(style: .continuous)
+                .strokeBorder(focused ? Color.acPink.opacity(0.42) : Color.ink.opacity(0.10), lineWidth: 0.85)
+        )
+        .animation(ACMotion.gentle, value: focused)
+    }
+}
+
 private struct StudioFilterPill: View {
     let label: String
     let active: Bool
@@ -906,11 +1052,11 @@ private struct StudioFilterPill: View {
     var body: some View {
         Button(action: action) {
             Text(label)
-                .font(.system(size: secondary ? 12 : 13, weight: active ? .semibold : .medium))
+                .font(.system(size: secondary ? 12 : 12.5, weight: active ? .semibold : .medium))
                 .foregroundStyle(foregroundColor)
                 .lineLimit(1)
-                .padding(.horizontal, secondary ? 11 : 13.5)
-                .padding(.vertical, secondary ? 5 : 6.5)
+                .padding(.horizontal, secondary ? 11 : 13)
+                .padding(.vertical, secondary ? 5 : 6)
                 .background(
                     Capsule(style: .continuous)
                         .fill(backgroundFill)
@@ -918,7 +1064,7 @@ private struct StudioFilterPill: View {
                 .overlay {
                     if secondary && active {
                         Capsule(style: .continuous)
-                            .strokeBorder(Color.acPink.opacity(0.24), lineWidth: 0.75)
+                            .strokeBorder(Color.acPink.opacity(0.26), lineWidth: 0.75)
                     }
                 }
                 .contentShape(Capsule(style: .continuous))
@@ -931,24 +1077,27 @@ private struct StudioFilterPill: View {
 
     private var foregroundColor: Color {
         if secondary {
-            return active ? Color.acPink : Color.ink.opacity(hovered ? 0.88 : 0.68)
+            return active ? Color.acPink : Color.ink.opacity(hovered ? 0.88 : 0.66)
         }
-        return active ? ACPalette.rawCotton : Color.ink.opacity(hovered ? 0.92 : 0.76)
+        return active ? Color.canvas : Color.ink.opacity(hovered ? 0.92 : 0.72)
     }
 
     private var backgroundFill: Color {
         if secondary {
-            return active ? Color.acPink.opacity(0.14) : Color.ink.opacity(hovered ? 0.068 : 0.035)
+            return active ? Color.acPink.opacity(0.14) : Color.ink.opacity(hovered ? 0.068 : 0.038)
         }
-        return active ? ACPalette.mineralIndigoField : Color.ink.opacity(hovered ? 0.085 : 0.048)
+        return active ? Color.ink : ACPalette.surfaceCard.opacity(hovered ? 1.0 : 0.78)
     }
 }
 
 struct StudioFeaturedCard: View {
     let title: String
     var tag: String? = nil
+    var dateText: String? = nil
     var byline: String? = nil
     var excerpt: String? = nil
+    var motif: ACCutoutMotif = .quoteFolio
+    var polarity: ACCutoutPolarity = .whiteOnRose
     var isLead: Bool = false
     var fillHeight: Bool = false
     var enabled: Bool = true
@@ -958,72 +1107,73 @@ struct StudioFeaturedCard: View {
     var body: some View {
         let lit = hovered && enabled
         let cleanTag = (tag?.isEmpty == false) ? tag : nil
-        let cleanByline = (byline?.isEmpty == false) ? byline : nil
-        let cleanExcerpt = (excerpt?.isEmpty == false) ? excerpt : nil
+        let cleanDate = (dateText?.isEmpty == false) ? dateText : nil
+        let eyebrow: String? = {
+            switch (cleanTag, cleanDate) {
+            case let (.some(t), .some(d)): return "\(t.uppercased()) · \(d)"
+            case let (.some(t), .none): return t.uppercased()
+            case let (.none, .some(d)): return d
+            case (.none, .none): return nil
+            }
+        }()
+        let footerText: String? = {
+            if let b = byline, !b.isEmpty { return b }
+            if let e = excerpt, !e.isEmpty { return e }
+            return nil
+        }()
 
         Button(action: onOpen) {
-            VStack(alignment: .leading, spacing: 8) {
-                if cleanTag != nil || cleanByline != nil {
-                    HStack(spacing: 6) {
-                        if let cleanTag {
-                            Text(cleanTag)
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(ACPalette.mineralIndigo.opacity(0.85))
-                                .lineLimit(1)
-                        }
-                        if cleanTag != nil && cleanByline != nil {
-                            Text("·")
-                                .font(.system(size: 11.5, weight: .regular))
-                                .foregroundStyle(Color.ink.opacity(0.30))
-                        }
-                        if let cleanByline {
-                            Text(cleanByline)
-                                .font(.system(size: 11.5, weight: .regular))
-                                .foregroundStyle(Color.ink.opacity(0.48))
-                                .lineLimit(1)
-                        }
-                        Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 0) {
+                ACCutoutArtView(motif: motif, polarity: polarity)
+                    .frame(height: 118)
+                    .frame(maxWidth: .infinity)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    if let eyebrow {
+                        Text(eyebrow)
+                            .font(.system(size: 10, weight: .semibold))
+                            .tracking(0.45)
+                            .foregroundStyle(Color.ink.opacity(0.46))
+                            .lineLimit(1)
                     }
-                }
 
-                Text(title)
-                    .font(.editorial(isLead ? 18.5 : 17.5, weight: .semibold))
-                    .foregroundStyle(Color.ink.opacity(enabled ? 1.0 : 0.55))
-                    .lineSpacing(2.5)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-
-                if let cleanExcerpt {
-                    Text(cleanExcerpt)
-                        .font(.editorial(13.8, weight: .regular))
-                        .foregroundStyle(Color.ink.opacity(0.60))
-                        .lineSpacing(3.5)
+                    Text(title)
+                        .font(.editorial(15.5, weight: .semibold))
+                        .foregroundStyle(Color.ink.opacity(enabled ? 1.0 : 0.55))
+                        .lineSpacing(2)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
-                }
 
-                if fillHeight {
-                    Spacer(minLength: 0)
+                    if fillHeight {
+                        Spacer(minLength: 2)
+                    }
+
+                    if let footerText {
+                        Text(footerText)
+                            .font(.system(size: 11.5, weight: .regular))
+                            .foregroundStyle(Color.ink.opacity(0.48))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
                 }
+                .padding(.horizontal, 14)
+                .padding(.top, 12)
+                .padding(.bottom, 14)
+                .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
+                .background(ACPalette.surfaceCard)
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 16)
-            .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(ACPalette.surfaceCard)
-            )
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color.ink.opacity(lit ? 0.16 : 0.075), lineWidth: 0.85)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.ink.opacity(lit ? 0.18 : 0.085), lineWidth: 0.85)
             )
             .shadow(
-                color: .black.opacity(lit ? 0.07 : 0.025),
-                radius: lit ? 16 : 8,
+                color: .black.opacity(lit ? 0.08 : 0.025),
+                radius: lit ? 16 : 7,
                 x: 0,
                 y: lit ? 5 : 2
             )
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(ACStampPressStyle(depth: 1.5))
         .disabled(!enabled)
@@ -1043,13 +1193,13 @@ struct EditorialSectionHeader: View {
         Button(action: action) {
             HStack(alignment: .center, spacing: 6) {
                 Text(title)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .tracking(0.4)
-                    .foregroundStyle(hovered ? Color.acPink : ACPalette.mineralIndigo)
+                    .foregroundStyle(hovered ? Color.ink : Color.acPink)
                 Spacer(minLength: 0)
             }
             .padding(.top, 6)
-            .padding(.bottom, 3)
+            .padding(.bottom, 4)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1069,31 +1219,37 @@ struct EditorialIndexRow: View {
     var body: some View {
         let lit = hovered && enabled
         Button(action: onOpen) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
                 Text(title)
-                    .font(.editorial(15.5, weight: .regular))
-                    .foregroundStyle(lit ? Color.ink : Color.ink.opacity(enabled ? 0.86 : 0.45))
+                    .font(.editorial(15, weight: .regular))
+                    .foregroundStyle(lit ? Color.ink : Color.ink.opacity(enabled ? 0.88 : 0.45))
                     .lineLimit(1)
                     .truncationMode(.tail)
+
+                Spacer(minLength: 12)
 
                 if let byline, !byline.isEmpty {
                     Text(byline)
                         .font(.system(size: 12, weight: .regular))
-                        .foregroundStyle(Color.ink.opacity(lit ? 0.56 : 0.42))
+                        .foregroundStyle(Color.ink.opacity(lit ? 0.62 : 0.44))
                         .lineLimit(1)
-                        .fixedSize()
+                        .fixedSize(horizontal: true, vertical: false)
                 }
-
-                Spacer(minLength: 8)
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 8.5)
+            .padding(.vertical, 11)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(Color.ink.opacity(lit ? 0.045 : 0))
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.ink.opacity(lit ? 0.04 : 0))
             )
-            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(Color.ink.opacity(0.075))
+                    .frame(height: 0.65)
+                    .padding(.horizontal, 10)
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(ACStampPressStyle(depth: 1.5))
         .padding(.horizontal, -10)
@@ -1154,13 +1310,14 @@ struct AttachmentsView: View {
             }
         }
         let accent = ModuleStyle.accentColor(module.color)
-        let totem = ACTotemKind.forModule(folder: module.folder, icon: module.icon)
-
         BookScrollView(accent: accent, inset: 22, trailing: 6) {
             VStack(alignment: .leading, spacing: 24) {
-                HStack(alignment: .center, spacing: 16) {
-                    ACTotemPlaque(kind: totem, size: 52)
-                    ACPosterTitle(text: module.name, size: 36, weight: .bold)
+                HStack(alignment: .center, spacing: 11) {
+                    Text(module.name)
+                        .font(.editorial(34, weight: .regular))
+                        .tracking(-0.6)
+                        .foregroundStyle(Color.ink)
+                    ACMastheadMotif()
                     Spacer()
                     Text(ByteCountFormatter.string(fromByteCount: totalBytes, countStyle: .file).uppercased())
                         .font(ACFont.tech(11, weight: .medium))

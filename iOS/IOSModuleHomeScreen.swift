@@ -8,6 +8,8 @@ struct IOSLauncherView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var showHidden = false
     @State private var pullTriggered = false
+    @State private var commandText = ""
+    @State private var clipConfirmed = false
     @State private var searchNames: [VaultEntry] = []
     @State private var searchHits: [AppModel.SearchHit] = []
     @FocusState private var searchFocused: Bool
@@ -16,12 +18,49 @@ struct IOSLauncherView: View {
         searching?.wrappedValue ?? false
     }
 
+    private func submitLauncherCommand() {
+        let trimmed = commandText.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if IOSInlineCommandBar.looksLikeClipPayload(trimmed) {
+            model.clipInput(trimmed,folder:ShareClipConstants.inboxFolder)
+            commandText = ""
+            UIImpactFeedbackGenerator(style:.light).impactOccurred()
+            withAnimation(ACMotion.gentle) { clipConfirmed = true }
+            DispatchQueue.main.asyncAfter(deadline:.now() + 1.2) {
+                withAnimation(ACMotion.gentle) { clipConfirmed = false }
+            }
+            return
+        }
+        let needle = AppModel.searchFold(trimmed)
+        let files = (model.index?.files ?? []).filter { $0.ext == "md" }
+        if let hit = files
+            .filter({ AppModel.searchFold(AppModel.editableName($0)).contains(needle) || AppModel.searchFold($0.relativePath).contains(needle) })
+            .sorted(by:{ ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) })
+            .first {
+            commandText = ""
+            model.open(hit)
+        } else {
+            model.query = trimmed
+            commandText = ""
+            openSearch()
+        }
+    }
+
     var body: some View {
         let isCompact = sizeClass == .compact
-        let columns = [GridItem(.adaptive(minimum:220,maximum:380),spacing:14,alignment:.top)]
+        let columns = [
+            GridItem(.flexible(),spacing:14,alignment:.top),
+            GridItem(.flexible(),spacing:14,alignment:.top),
+            GridItem(.flexible(),spacing:14,alignment:.top)
+        ]
         let present = model.presentModules
         let hidden = present.filter(\.hidden)
-        let shown = present.filter { !$0.hidden || showHidden }
+        let baseShown = present.filter { !$0.hidden || showHidden }
+        let trimmedCmd = commandText.trimmingCharacters(in:.whitespacesAndNewlines)
+        let cmdNeedle = IOSInlineCommandBar.looksLikeClipPayload(trimmedCmd) ? "" : AppModel.searchFold(trimmedCmd)
+        let shown = cmdNeedle.isEmpty
+            ? baseShown
+            : baseShown.filter { AppModel.searchFold($0.name).contains(cmdNeedle) || AppModel.searchFold($0.folder).contains(cmdNeedle) }
         let hasQuery = isSearching && !model.query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
         ZStack {
             PaperSurface()
@@ -65,20 +104,30 @@ struct IOSLauncherView: View {
                                 .transition(.opacity.combined(with:.move(edge:.top)))
                         }
 
-                        VStack(alignment:.leading,spacing:isCompact ? 18 : 26) {
+                        VStack(alignment:.leading,spacing:isCompact ? 18 : 24) {
                             if hasQuery {
                                 launcherSearchResults
                             } else if isCompact {
-                                compactLauncherBody(present:present,hidden:hidden)
+                                compactLauncherBody(shown:shown,hidden:hidden,cmdNeedle:cmdNeedle)
                             } else {
-                                launcherMasthead(isCompact:false)
+                                VStack(alignment:.leading,spacing:16) {
+                                    launcherMasthead(isCompact:false)
+                                    IOSInlineCommandBar(
+                                        text:$commandText,
+                                        placeholder:model.localized("搜索笔记，或粘贴链接剪藏…"),
+                                        confirmed:clipConfirmed,
+                                        onSubmit:submitLauncherCommand
+                                    )
+                                }
 
-                                LazyVGrid(columns:columns,alignment:.leading,spacing:14) {
-                                    ForEach(shown) { module in
-                                        regularModuleCard(module:module)
+                                LazyVGrid(columns:columns,alignment:.leading,spacing:16) {
+                                    ForEach(Array(shown.enumerated()),id:\.element.id) { idx, module in
+                                        regularModuleCard(module:module,slotIndex:idx)
                                     }
 
-                                    addModuleTile(height:78)
+                                    if cmdNeedle.isEmpty {
+                                        addModuleTile(height:146)
+                                    }
                                 }
 
                                 if !hidden.isEmpty {
@@ -131,9 +180,12 @@ struct IOSLauncherView: View {
     }
 
     private func launcherMasthead(isCompact: Bool) -> some View {
-        HStack(alignment:.center,spacing:14) {
-            ACTotemPlaque(kind:.portal,size:46)
-            ACPosterTitle(text:"ACdian",size:isCompact ? 34 : 38)
+        HStack(alignment:.center,spacing:11) {
+            Text("ACdian")
+                .font(.editorial(isCompact ? 32 : 36,weight:.regular))
+                .tracking(-0.6)
+                .foregroundStyle(Color.ink)
+            ACMastheadMotif()
             Spacer(minLength:8)
         }
     }
@@ -159,44 +211,42 @@ struct IOSLauncherView: View {
         .accessibilityIdentifier("newModule")
     }
 
-    private func regularModuleCard(module: PageModule) -> some View {
+    private func regularModuleCard(module: PageModule, slotIndex: Int) -> some View {
         let isActive = model.activeModuleID == module.id
-        let totem = ACTotemKind.forModule(folder:module.folder,icon:module.icon)
+        let spec = ACCutoutMotif.forModule(folder:module.folder,icon:module.icon,index:slotIndex)
         return Button {
             model.enterModule(module.id)
         } label: {
-            HStack(spacing:14) {
-                ACTotemMark(kind:totem,size:26,color:ACPalette.mineralIndigo)
-                    .frame(width:38,height:38)
-                    .background(
-                        RoundedRectangle(cornerRadius:10,style:.continuous)
-                            .fill(Color.ink.opacity(0.04))
-                    )
-                Text(module.name)
-                    .font(.editorial(17,weight:.semibold))
-                    .foregroundStyle(Color.ink)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength:0)
-                if isActive {
-                    Circle()
-                        .fill(Color.acPink)
-                        .frame(width:6,height:6)
+            VStack(alignment:.leading,spacing:0) {
+                ACCutoutArtView(motif:spec.motif,polarity:spec.polarity)
+                    .frame(height:100)
+                    .frame(maxWidth:.infinity)
+
+                HStack(spacing:8) {
+                    Text(module.name)
+                        .font(.editorial(15.5,weight:.semibold))
+                        .foregroundStyle(Color.ink)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength:0)
+                    if isActive {
+                        Circle()
+                            .fill(Color.acPink)
+                            .frame(width:6,height:6)
+                    }
                 }
+                .padding(.horizontal,14)
+                .frame(height:46)
+                .frame(maxWidth:.infinity,alignment:.leading)
+                .background(ACPalette.surfaceCard)
             }
-            .padding(.horizontal,16)
-            .frame(height:78)
-            .frame(maxWidth:.infinity,alignment:.leading)
-            .background(
-                RoundedRectangle(cornerRadius:13,style:.continuous)
-                    .fill(ACPalette.surfaceCard)
-            )
+            .clipShape(RoundedRectangle(cornerRadius:12,style:.continuous))
             .overlay(
-                RoundedRectangle(cornerRadius:13,style:.continuous)
-                    .strokeBorder(isActive ? Color.acPink.opacity(0.38) : Color.ink.opacity(0.08),lineWidth:0.85)
+                RoundedRectangle(cornerRadius:12,style:.continuous)
+                    .strokeBorder(isActive ? Color.acPink.opacity(0.42) : Color.ink.opacity(0.085),lineWidth:0.85)
             )
-            .shadow(color:.black.opacity(0.035),radius:10,y:3)
-            .contentShape(RoundedRectangle(cornerRadius:13,style:.continuous))
+            .shadow(color:.black.opacity(0.03),radius:8,y:2)
+            .contentShape(RoundedRectangle(cornerRadius:12,style:.continuous))
         }
         .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
         .opacity(module.hidden ? 0.45 : 1)
@@ -205,39 +255,72 @@ struct IOSLauncherView: View {
     }
 
     @ViewBuilder
-    private func compactLauncherBody(present: [PageModule], hidden: [PageModule]) -> some View {
-        let visible = present.filter { !$0.hidden || showHidden }
-        let featured = pickFeatured(from:visible)
-        let featuredIDs = Set(featured.map(\.id))
-        let remaining = visible.filter { !featuredIDs.contains($0.id) }
-        let knowledge = remaining.filter { $0.kind == .pages && !$0.readOnly }
-        let utility = remaining.filter { $0.kind != .pages || $0.readOnly }
+    private func compactLauncherBody(shown: [PageModule], hidden: [PageModule], cmdNeedle: String) -> some View {
+        let gridColumns = [
+            GridItem(.flexible(),spacing:12,alignment:.top),
+            GridItem(.flexible(),spacing:12,alignment:.top)
+        ]
+        VStack(alignment:.leading,spacing:16) {
+            VStack(alignment:.leading,spacing:14) {
+                launcherMasthead(isCompact:true)
+                IOSInlineCommandBar(
+                    text:$commandText,
+                    placeholder:model.localized("搜索笔记，或粘贴链接剪藏…"),
+                    confirmed:clipConfirmed,
+                    onSubmit:submitLauncherCommand
+                )
+            }
 
-        VStack(alignment:.leading,spacing:14) {
-            launcherMasthead(isCompact:true)
-                .padding(.bottom,4)
+            LazyVGrid(columns:gridColumns,spacing:12) {
+                ForEach(Array(shown.enumerated()),id:\.element.id) { idx, module in
+                    let isActive = model.activeModuleID == module.id
+                    let spec = ACCutoutMotif.forModule(folder:module.folder,icon:module.icon,index:idx)
+                    Button {
+                        model.enterModule(module.id)
+                    } label: {
+                        VStack(alignment:.leading,spacing:0) {
+                            ACCutoutArtView(motif:spec.motif,polarity:spec.polarity)
+                                .frame(height:82)
+                                .frame(maxWidth:.infinity)
 
-            if !featured.isEmpty {
-                HStack(spacing:10) {
-                    ForEach(featured) { module in
-                        compactFeaturedCard(module)
+                            HStack(spacing:6) {
+                                Text(module.name)
+                                    .font(.editorial(14.5,weight:.semibold))
+                                    .foregroundStyle(Color.ink)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.86)
+                                Spacer(minLength:2)
+                                if isActive {
+                                    Circle()
+                                        .fill(Color.acPink)
+                                        .frame(width:5.5,height:5.5)
+                                }
+                            }
+                            .padding(.horizontal,12)
+                            .frame(height:42)
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                            .background(ACPalette.surfaceCard)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius:12,style:.continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius:12,style:.continuous)
+                                .strokeBorder(isActive ? Color.acPink.opacity(0.42) : Color.ink.opacity(0.085),lineWidth:0.85)
+                        )
+                        .shadow(color:.black.opacity(0.03),radius:7,y:2)
+                        .contentShape(RoundedRectangle(cornerRadius:12,style:.continuous))
                     }
+                    .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                    .opacity(module.hidden ? 0.45 : 1)
+                    .contextMenu { moduleContextMenu(module) }
+                    .accessibilityIdentifier("module-" + module.folder)
+                }
+
+                if cmdNeedle.isEmpty {
+                    addModuleTile(height:124)
                 }
             }
 
-            if !knowledge.isEmpty {
-                compactModuleGroup(knowledge,includeAddTile:utility.isEmpty)
-            }
-
-            if !utility.isEmpty {
-                compactModuleGroup(utility,includeAddTile:true)
-            }
-
-            if knowledge.isEmpty && utility.isEmpty {
-                compactModuleGroup([],includeAddTile:true)
-            }
-
-            if !hidden.isEmpty {
+            if !hidden.isEmpty && cmdNeedle.isEmpty {
                 Button {
                     withAnimation(.easeInOut(duration:0.16)) { showHidden.toggle() }
                 } label: {
@@ -253,118 +336,6 @@ struct IOSLauncherView: View {
             }
         }
         .padding(.bottom,72)
-    }
-
-    private func pickFeatured(from visible: [PageModule]) -> [PageModule] {
-        var result: [PageModule] = []
-        if let inbox = visible.first(where: { $0.folder.lowercased() == "wandering-wondering" })
-            ?? visible.first(where: { $0.kind == .pages && !$0.readOnly }) {
-            result.append(inbox)
-        }
-        if let books = visible.first(where: { m in m.kind == .books && !result.contains(where: { $0.id == m.id }) }) {
-            result.append(books)
-        } else if let second = visible.first(where: { m in m.kind == .pages && !m.readOnly && !result.contains(where: { $0.id == m.id }) }) {
-            result.append(second)
-        }
-        return result
-    }
-
-    private func compactFeaturedCard(_ module: PageModule) -> some View {
-        let isActive = model.activeModuleID == module.id
-        let totem = ACTotemKind.forModule(folder:module.folder,icon:module.icon)
-        return Button {
-            model.enterModule(module.id)
-        } label: {
-            VStack(alignment:.leading,spacing:10) {
-                HStack(spacing:6) {
-                    ACTotemMark(kind:totem,size:26,color:ACPalette.mineralIndigo)
-                    Spacer(minLength:4)
-                    if isActive {
-                        Circle()
-                            .fill(Color.acPink)
-                            .frame(width:5.5,height:5.5)
-                    }
-                }
-                Text(module.name)
-                    .font(.editorial(16,weight:.semibold))
-                    .foregroundStyle(Color.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.84)
-                    .frame(maxWidth:.infinity,alignment:.leading)
-            }
-            .padding(.horizontal,14)
-            .padding(.vertical,12)
-            .frame(maxWidth:.infinity,minHeight:84,maxHeight:84,alignment:.topLeading)
-            .background(
-                RoundedRectangle(cornerRadius:13,style:.continuous)
-                    .fill(ACPalette.surfaceCard)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius:13,style:.continuous)
-                    .strokeBorder(isActive ? Color.acPink.opacity(0.38) : Color.ink.opacity(0.08),lineWidth:0.85)
-            )
-            .shadow(color:.black.opacity(0.035),radius:10,y:3)
-            .contentShape(RoundedRectangle(cornerRadius:13,style:.continuous))
-        }
-        .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
-        .opacity(module.hidden ? 0.45 : 1)
-        .contextMenu { moduleContextMenu(module) }
-        .accessibilityIdentifier("module-" + module.folder)
-    }
-
-    private func compactModuleGroup(_ modules: [PageModule], includeAddTile: Bool = false) -> some View {
-        let gridColumns = [
-            GridItem(.flexible(),spacing:10,alignment:.top),
-            GridItem(.flexible(),spacing:10,alignment:.top)
-        ]
-        return LazyVGrid(columns:gridColumns,spacing:10) {
-            ForEach(modules) { module in
-                let isActive = model.activeModuleID == module.id
-                let totem = ACTotemKind.forModule(folder:module.folder,icon:module.icon)
-                Button {
-                    model.enterModule(module.id)
-                } label: {
-                    VStack(alignment:.leading,spacing:8) {
-                        HStack(spacing:5) {
-                            ACTotemMark(kind:totem,size:24,color:ACPalette.mineralIndigo)
-                            Spacer(minLength:4)
-                            if isActive {
-                                Circle()
-                                    .fill(Color.acPink)
-                                    .frame(width:5,height:5)
-                            }
-                        }
-                        Text(module.name)
-                            .font(.editorial(15,weight:.semibold))
-                            .foregroundStyle(Color.ink)
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.86)
-                            .multilineTextAlignment(.leading)
-                        Spacer(minLength:0)
-                    }
-                    .padding(.horizontal,13)
-                    .padding(.vertical,11)
-                    .frame(maxWidth:.infinity,minHeight:84,maxHeight:84,alignment:.topLeading)
-                    .background(
-                        RoundedRectangle(cornerRadius:13,style:.continuous)
-                            .fill(ACPalette.surfaceCard)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius:13,style:.continuous)
-                            .strokeBorder(isActive ? Color.acPink.opacity(0.38) : Color.ink.opacity(0.08),lineWidth:0.85)
-                    )
-                    .shadow(color:.black.opacity(0.03),radius:8,y:2)
-                    .contentShape(RoundedRectangle(cornerRadius:13,style:.continuous))
-                }
-                .buttonStyle(ACStampPressStyle(depth:1.5))
-                .opacity(module.hidden ? 0.45 : 1)
-                .contextMenu { moduleContextMenu(module) }
-                .accessibilityIdentifier("module-" + module.folder)
-            }
-            if includeAddTile {
-                addModuleTile(height:84)
-            }
-        }
     }
 
     @ViewBuilder
@@ -570,11 +541,79 @@ struct IOSLauncherView: View {
     }
 }
 
+struct IOSInlineCommandBar: View {
+    @Binding var text: String
+    let placeholder: String
+    var confirmed: Bool = false
+    let onSubmit: () -> Void
+    @FocusState private var focused: Bool
+
+    static func looksLikeClipPayload(_ raw: String) -> Bool {
+        let s = raw.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
+        return s.hasPrefix("http://") || s.hasPrefix("https://") || s.contains("https://mp.weixin.qq.com")
+    }
+
+    var body: some View {
+        let hasText = !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+        HStack(spacing:8) {
+            TextField(placeholder,text:$text)
+                .font(.system(size:14,weight:.regular))
+                .foregroundStyle(Color.ink)
+                .focused($focused)
+                .submitLabel(.go)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .onSubmit(onSubmit)
+
+            if hasText {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName:"xmark")
+                        .font(.system(size:9.5,weight:.bold))
+                        .foregroundStyle(Color.ink.opacity(0.46))
+                        .frame(width:22,height:22)
+                        .background(Circle().fill(Color.ink.opacity(0.06)))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            if confirmed {
+                ACBrushCheckView(size:18,animated:true)
+                    .frame(width:29,height:29)
+            } else {
+                Button(action:onSubmit) {
+                    Image(systemName:"arrow.up")
+                        .font(.system(size:12,weight:.bold))
+                        .foregroundStyle(ACPalette.onAccent)
+                        .frame(width:29,height:29)
+                        .background(Circle().fill(Color.acPink.opacity(hasText ? 1.0 : 0.72)))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(ACStampPressStyle(depth:1.2,haptic:.light))
+            }
+        }
+        .padding(.leading,15)
+        .padding(.trailing,7)
+        .frame(height:43)
+        .background(Capsule(style:.continuous).fill(ACPalette.surfaceCard))
+        .overlay(
+            Capsule(style:.continuous)
+                .strokeBorder(focused ? Color.acPink.opacity(0.42) : Color.ink.opacity(0.10),lineWidth:0.85)
+        )
+    }
+}
+
 struct IOSFeaturedExcerptCard: View {
     @ObservedObject var model: AppModel
     let entry: VaultEntry?
     let title: String
-    var meta: String? = nil
+    var tag: String? = nil
+    var dateText: String? = nil
+    var byline: String? = nil
+    var motif: ACCutoutMotif = .quoteFolio
+    var polarity: ACCutoutPolarity = .whiteOnRose
     let isCompact: Bool
     let action: () -> Void
     @State private var asyncExcerpt: String?
@@ -592,41 +631,63 @@ struct IOSFeaturedExcerptCard: View {
     }
 
     var body: some View {
+        let cleanTag = (tag?.isEmpty == false) ? tag : nil
+        let cleanDate = (dateText?.isEmpty == false) ? dateText : nil
+        let eyebrow: String? = {
+            switch (cleanTag, cleanDate) {
+            case let (.some(t), .some(d)): return "\(t.uppercased()) · \(d)"
+            case let (.some(t), .none): return t.uppercased()
+            case let (.none, .some(d)): return d
+            case (.none, .none): return nil
+            }
+        }()
+        let footerText: String? = {
+            if let b = byline, !b.isEmpty { return b }
+            return resolvedExcerpt
+        }()
+
         Button(action:action) {
-            VStack(alignment:.leading,spacing:7) {
-                if let meta, !meta.isEmpty {
-                    Text(meta)
-                        .font(ACFont.tech(10.5,weight:.medium))
-                        .foregroundStyle(ACPalette.mineralIndigo.opacity(0.85))
-                        .lineLimit(1)
-                }
-                Text(title)
-                    .font(.editorial(16.5,weight:.semibold))
-                    .foregroundStyle(Color.ink)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                if let excerpt = resolvedExcerpt {
-                    Text(excerpt)
-                        .font(.editorial(13.5,weight:.regular))
-                        .foregroundStyle(Color.ink.opacity(0.58))
-                        .lineSpacing(2)
+            VStack(alignment:.leading,spacing:0) {
+                ACCutoutArtView(motif:motif,polarity:polarity)
+                    .frame(height:isCompact ? 96 : 114)
+                    .frame(maxWidth:.infinity)
+
+                VStack(alignment:.leading,spacing:5) {
+                    if let eyebrow {
+                        Text(eyebrow)
+                            .font(.system(size:10,weight:.semibold))
+                            .tracking(0.45)
+                            .foregroundStyle(Color.ink.opacity(0.46))
+                            .lineLimit(1)
+                    }
+                    Text(title)
+                        .font(.editorial(isCompact ? 15 : 15.5,weight:.semibold))
+                        .foregroundStyle(Color.ink)
+                        .lineSpacing(1.5)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
+                    Spacer(minLength:2)
+                    if let footerText {
+                        Text(footerText)
+                            .font(.system(size:11.5,weight:.regular))
+                            .foregroundStyle(Color.ink.opacity(0.48))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
                 }
-                Spacer(minLength:0)
+                .padding(.horizontal,13)
+                .padding(.top,11)
+                .padding(.bottom,13)
+                .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                .background(ACPalette.surfaceCard)
             }
-            .padding(15)
-            .frame(maxWidth:.infinity,minHeight:isCompact ? 86 : 114,alignment:.topLeading)
-            .background(
-                RoundedRectangle(cornerRadius:13,style:.continuous)
-                    .fill(ACPalette.surfaceCard)
-            )
+            .clipShape(RoundedRectangle(cornerRadius:12,style:.continuous))
             .overlay(
-                RoundedRectangle(cornerRadius:13,style:.continuous)
-                    .strokeBorder(Color.ink.opacity(0.08),lineWidth:0.85)
+                RoundedRectangle(cornerRadius:12,style:.continuous)
+                    .strokeBorder(Color.ink.opacity(0.085),lineWidth:0.85)
             )
-            .shadow(color:.black.opacity(0.035),radius:10,y:3)
-            .contentShape(RoundedRectangle(cornerRadius:13,style:.continuous))
+            .shadow(color:.black.opacity(0.03),radius:8,y:2)
+            .contentShape(RoundedRectangle(cornerRadius:12,style:.continuous))
         }
         .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
         .task(id:entry?.id) {
@@ -637,7 +698,7 @@ struct IOSFeaturedExcerptCard: View {
             }
             let url = entry.url
             let loaded = await Task.detached(priority:.utility) {
-                AppModel.loadHeadExcerpt(at:url,maxChars:136)
+                AppModel.loadHeadExcerpt(at:url,maxChars:120)
             }.value
             if !Task.isCancelled {
                 asyncExcerpt = loaded
@@ -653,6 +714,15 @@ struct IOSModuleHomeView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var selectedTop: String?
     @State private var selectedSub: String?
+    @State private var commandText = ""
+    @State private var clipConfirmed = false
+
+    private static let cardDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier:"en_US_POSIX")
+        f.dateFormat = "MMM d"
+        return f
+    }()
 
     private struct SubtagChild: Identifiable {
         let name: String
@@ -667,10 +737,24 @@ struct IOSModuleHomeView: View {
         var id: String { name }
     }
 
-    private struct PageSection: Identifiable {
-        let id: String
-        let heading: String?
-        let pages: [VaultEntry]
+    private func submitModuleCommand(visible: [VaultEntry]) {
+        let trimmed = commandText.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if IOSInlineCommandBar.looksLikeClipPayload(trimmed) {
+            let folder = module.readOnly ? ShareClipConstants.inboxFolder : module.folder
+            model.clipInput(trimmed,folder:folder)
+            commandText = ""
+            UIImpactFeedbackGenerator(style:.light).impactOccurred()
+            withAnimation(ACMotion.gentle) { clipConfirmed = true }
+            DispatchQueue.main.asyncAfter(deadline:.now() + 1.2) {
+                withAnimation(ACMotion.gentle) { clipConfirmed = false }
+            }
+            return
+        }
+        if let first = visible.first {
+            commandText = ""
+            model.open(first)
+        }
     }
 
     var body: some View {
@@ -690,72 +774,75 @@ struct IOSModuleHomeView: View {
         let activeSub = activeGroup.flatMap { grp in
             selectedSub.flatMap { sub in grp.children.contains { $0.name == sub } ? sub : nil }
         }
-        let visible = sorted.filter { page in
+        let trimmedCmd = commandText.trimmingCharacters(in:.whitespacesAndNewlines)
+        let cmdNeedle = IOSInlineCommandBar.looksLikeClipPayload(trimmedCmd) ? "" : AppModel.searchFold(trimmedCmd)
+        let catVisible = sorted.filter { page in
             guard let activeTop else { return true }
             let parts = pageParts(page,prefix:prefix)
             guard parts.first == activeTop else { return false }
             guard let activeSub else { return true }
             return parts.count > 1 && parts.dropFirst().joined(separator:" / ") == activeSub
         }
-        let totem = ACTotemKind.forModule(folder:module.folder,icon:module.icon)
+        let visible = cmdNeedle.isEmpty
+            ? catVisible
+            : catVisible.filter {
+                AppModel.searchFold(AppModel.editableName($0)).contains(cmdNeedle)
+                    || AppModel.searchFold($0.relativePath).contains(cmdNeedle)
+            }
 
         return GeometryReader { viewport in
             let vw = viewport.size.width
             let vh = viewport.size.height
             let isCompact = sizeClass == .compact || vw < 680
-            let colWidth: CGFloat = isCompact ? max(240,vw - 40) : min(max(340,vw - 88),760)
+            let colWidth: CGFloat = isCompact ? max(240,vw - 40) : min(max(340,vw - 88),780)
             let textLeft: CGFloat = isCompact ? 20 : max(36,((vw - colWidth) / 2).rounded(.down))
-            let maxFeatured = isCompact ? 2 : (colWidth >= 660 ? 3 : 2)
+            let maxFeatured = (cmdNeedle.isEmpty && visible.count >= 2) ? min(3, visible.count) : 0
             let featuredPages = Array(visible.prefix(maxFeatured))
             let featuredIDs = Set(featuredPages.map(\.id))
             let remainingPages = visible.filter { !featuredIDs.contains($0.id) }
+            let artSpecs = resolveCardSpecs(for:featuredPages,prefix:prefix)
 
             ZStack(alignment:.topLeading) {
                 PaperSurface()
 
                 ScrollView {
-                    VStack(alignment:.leading,spacing:isCompact ? 20 : 26) {
-                        HStack(alignment:.center,spacing:14) {
-                            ACTotemPlaque(kind:totem,size:46)
-                            ACPosterTitle(text:activeSub ?? activeTop ?? module.name,size:isCompact ? 32 : 36)
-                            Spacer(minLength:8)
-                        }
+                    VStack(alignment:.leading,spacing:isCompact ? 18 : 24) {
+                        VStack(alignment:.leading,spacing:14) {
+                            HStack(alignment:.center,spacing:11) {
+                                Text(activeSub ?? activeTop ?? module.name)
+                                    .font(.editorial(isCompact ? 30 : 34,weight:.regular))
+                                    .tracking(-0.6)
+                                    .foregroundStyle(Color.ink)
+                                    .lineLimit(1)
+                                ACMastheadMotif()
+                                Spacer(minLength:8)
+                            }
 
-                        if hasFilter {
-                            VStack(alignment:.leading,spacing:8) {
-                                ScrollView(.horizontal,showsIndicators:false) {
-                                    HStack(spacing:8) {
-                                        filterPill(title:model.localized("全部"),active:activeTop == nil) {
-                                            withAnimation(ACMotion.silk) { selectedTop = nil; selectedSub = nil }
-                                        }
-                                        ForEach(groups) { grp in
-                                            filterPill(title:grp.name,active:activeTop == grp.name) {
-                                                withAnimation(ACMotion.silk) {
-                                                    if activeTop == grp.name && activeSub == nil {
-                                                        selectedTop = nil
-                                                        selectedSub = nil
-                                                    } else {
-                                                        selectedTop = grp.name
-                                                        selectedSub = nil
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    .padding(.vertical,2)
-                                }
-                                .scrollClipDisabled()
+                            IOSInlineCommandBar(
+                                text:$commandText,
+                                placeholder:model.localized("搜索笔记，或粘贴链接剪藏…"),
+                                confirmed:clipConfirmed
+                            ) {
+                                submitModuleCommand(visible:visible)
+                            }
 
-                                if let grp = activeGroup, !grp.children.isEmpty {
+                            if hasFilter {
+                                VStack(alignment:.leading,spacing:8) {
                                     ScrollView(.horizontal,showsIndicators:false) {
-                                        HStack(spacing:7) {
-                                            filterPill(title:model.localized("全部"),active:activeSub == nil,compact:true) {
-                                                withAnimation(ACMotion.silk) { selectedSub = nil }
+                                        HStack(spacing:8) {
+                                            filterPill(title:model.localized("全部"),active:activeTop == nil) {
+                                                withAnimation(ACMotion.silk) { selectedTop = nil; selectedSub = nil }
                                             }
-                                            ForEach(grp.children) { child in
-                                                filterPill(title:child.name,active:activeSub == child.name,compact:true) {
+                                            ForEach(groups) { grp in
+                                                filterPill(title:grp.name,active:activeTop == grp.name) {
                                                     withAnimation(ACMotion.silk) {
-                                                        selectedSub = activeSub == child.name ? nil : child.name
+                                                        if activeTop == grp.name && activeSub == nil {
+                                                            selectedTop = nil
+                                                            selectedSub = nil
+                                                        } else {
+                                                            selectedTop = grp.name
+                                                            selectedSub = nil
+                                                        }
                                                     }
                                                 }
                                             }
@@ -763,12 +850,31 @@ struct IOSModuleHomeView: View {
                                         .padding(.vertical,2)
                                     }
                                     .scrollClipDisabled()
+
+                                    if let grp = activeGroup, !grp.children.isEmpty {
+                                        ScrollView(.horizontal,showsIndicators:false) {
+                                            HStack(spacing:7) {
+                                                filterPill(title:model.localized("全部"),active:activeSub == nil,compact:true) {
+                                                    withAnimation(ACMotion.silk) { selectedSub = nil }
+                                                }
+                                                ForEach(grp.children) { child in
+                                                    filterPill(title:child.name,active:activeSub == child.name,compact:true) {
+                                                        withAnimation(ACMotion.silk) {
+                                                            selectedSub = activeSub == child.name ? nil : child.name
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            .padding(.vertical,2)
+                                        }
+                                        .scrollClipDisabled()
+                                    }
                                 }
                             }
                         }
 
                         if visible.isEmpty {
-                            if !module.readOnly {
+                            if cmdNeedle.isEmpty && !module.readOnly {
                                 ACHandEmptyPageView { model.newPageFromEditor() }
                                     .frame(maxWidth:.infinity)
                                     .padding(.top,28)
@@ -781,53 +887,30 @@ struct IOSModuleHomeView: View {
                         } else {
                             if !featuredPages.isEmpty {
                                 if isCompact {
-                                    VStack(spacing:10) {
-                                        ForEach(featuredPages) { page in
-                                            featuredCard(for:page,prefix:prefix,isCompact:true)
+                                    ScrollView(.horizontal,showsIndicators:false) {
+                                        HStack(alignment:.top,spacing:12) {
+                                            ForEach(Array(featuredPages.enumerated()),id:\.element.id) { idx, page in
+                                                featuredCard(for:page,prefix:prefix,artSpec:artSpecs[idx],isCompact:true)
+                                                    .frame(width:min(242,max(204,colWidth * 0.72)),height:196)
+                                            }
                                         }
+                                        .padding(.vertical,2)
                                     }
+                                    .scrollClipDisabled()
                                 } else {
-                                    HStack(alignment:.top,spacing:12) {
-                                        ForEach(featuredPages) { page in
-                                            featuredCard(for:page,prefix:prefix,isCompact:false)
+                                    HStack(alignment:.top,spacing:14) {
+                                        ForEach(Array(featuredPages.enumerated()),id:\.element.id) { idx, page in
+                                            featuredCard(for:page,prefix:prefix,artSpec:artSpecs[idx],isCompact:false)
                                         }
                                     }
+                                    .fixedSize(horizontal:false,vertical:true)
                                 }
                             }
 
                             if !remainingPages.isEmpty {
-                                let sections = buildSections(remainingPages,prefix:prefix,activeTop:activeTop,activeSub:activeSub)
-                                VStack(alignment:.leading,spacing:24) {
-                                    ForEach(sections) { section in
-                                        VStack(alignment:.leading,spacing:4) {
-                                            if let heading = section.heading {
-                                                Button {
-                                                    withAnimation(ACMotion.silk) {
-                                                        if activeTop == nil { selectedTop = heading; selectedSub = nil }
-                                                        else { selectedSub = heading }
-                                                    }
-                                                } label: {
-                                                    sectionHeader(heading:heading)
-                                                        .contentShape(Rectangle())
-                                                }
-                                                .buttonStyle(.plain)
-                                            }
-
-                                            let twoCol = !isCompact && colWidth >= 560 && isCompactGrid(section.pages.map { AppModel.editableName($0) })
-                                            if twoCol {
-                                                LazyVGrid(columns:[GridItem(.flexible(),spacing:28,alignment:.leading),GridItem(.flexible(),spacing:28,alignment:.leading)],alignment:.leading,spacing:0) {
-                                                    ForEach(section.pages) { page in
-                                                        modulePageRow(page,accent:accent)
-                                                    }
-                                                }
-                                            } else {
-                                                LazyVStack(alignment:.leading,spacing:0) {
-                                                    ForEach(section.pages) { page in
-                                                        modulePageRow(page,accent:accent)
-                                                    }
-                                                }
-                                            }
-                                        }
+                                LazyVStack(alignment:.leading,spacing:0) {
+                                    ForEach(remainingPages) { page in
+                                        modulePageRow(page,prefix:prefix,activeTop:activeTop,activeSub:activeSub,accent:accent)
                                     }
                                 }
                             }
@@ -835,7 +918,7 @@ struct IOSModuleHomeView: View {
                     }
                     .frame(width:colWidth,alignment:.leading)
                     .padding(.leading,textLeft)
-                    .padding(.top,isCompact ? 20 : 38)
+                    .padding(.top,isCompact ? 18 : 38)
                     .padding(.bottom,96)
                     .frame(width:vw,alignment:.topLeading)
                     .frame(minHeight:vh,alignment:.topLeading)
@@ -853,25 +936,39 @@ struct IOSModuleHomeView: View {
                         }
                     }
                 }
+                .scrollDismissesKeyboard(.interactively)
             }
         }
         .onChange(of:module.id) { _, _ in
             selectedTop = nil
             selectedSub = nil
+            commandText = ""
         }
     }
 
-    private func featuredCard(for page: VaultEntry, prefix: String, isCompact: Bool) -> some View {
+    private func resolveCardSpecs(for pages: [VaultEntry], prefix: String) -> [(motif: ACCutoutMotif, polarity: ACCutoutPolarity)] {
+        var used = Set<ACCutoutMotif>()
+        return pages.enumerated().map { idx, page in
+            let tag = pageParts(page,prefix:prefix).first
+            return ACCutoutMotif.forFeaturedCard(path:page.relativePath,tag:tag,slot:idx,used:&used)
+        }
+    }
+
+    private func featuredCard(for page: VaultEntry, prefix: String, artSpec: (motif: ACCutoutMotif, polarity: ACCutoutPolarity), isCompact: Bool) -> some View {
         let parts = pageParts(page,prefix:prefix)
-        let subtag = parts.isEmpty ? nil : parts.joined(separator:" / ")
+        let subtag = parts.first
+        let dateText = page.modified.map { Self.cardDateFormatter.string(from:$0).uppercased() }
         let author = page.ext == "md" ? model.author(for:page.relativePath) : nil
-        let meta = subtag ?? author
         let readOnly = model.isReadOnly(page.relativePath)
         return IOSFeaturedExcerptCard(
             model:model,
             entry:page,
             title:AppModel.editableName(page),
-            meta:meta,
+            tag:subtag,
+            dateText:dateText,
+            byline:author,
+            motif:artSpec.motif,
+            polarity:artSpec.polarity,
             isCompact:isCompact
         ) {
             model.open(page)
@@ -889,41 +986,47 @@ struct IOSModuleHomeView: View {
         }
     }
 
-    private func sectionHeader(heading: String) -> some View {
-        HStack(alignment:.firstTextBaseline,spacing:6) {
-            Text(heading)
-                .font(ACFont.tech(12,weight:.semibold))
-                .tracking(0.3)
-                .foregroundStyle(ACPalette.mineralIndigo)
-            Spacer(minLength:6)
-        }
-        .padding(.top,4)
-        .padding(.bottom,4)
-    }
-
     private func filterPill(title: String, active: Bool, compact: Bool = false, action: @escaping () -> Void) -> some View {
         Button {
             UISelectionFeedbackGenerator().selectionChanged()
             action()
         } label: {
             Text(title)
-                .font(.system(size:compact ? 12 : 13,weight:active ? .semibold : .medium))
-                .foregroundStyle(active ? ACPalette.rawCotton : Color.ink.opacity(0.72))
-                .padding(.horizontal,compact ? 11 : 14)
-                .padding(.vertical,compact ? 5.5 : 7)
+                .font(.system(size:compact ? 12 : 12.5,weight:active ? .semibold : .medium))
+                .foregroundStyle(compact ? (active ? Color.acPink : Color.ink.opacity(0.68)) : (active ? Color.canvas : Color.ink.opacity(0.72)))
+                .padding(.horizontal,compact ? 11 : 13.5)
+                .padding(.vertical,compact ? 5.5 : 6.5)
                 .background(
                     Capsule(style:.continuous)
-                        .fill(active ? ACPalette.mineralIndigoField : Color.ink.opacity(0.05))
+                        .fill(compact ? (active ? Color.acPink.opacity(0.14) : Color.ink.opacity(0.04)) : (active ? Color.ink : ACPalette.surfaceCard))
                 )
                 .contentShape(Capsule(style:.continuous))
         }
         .buttonStyle(ACStampPressStyle(depth:1.2,haptic:nil))
     }
 
-    private func modulePageRow(_ page: VaultEntry, accent: Color) -> some View {
+    private func modulePageRow(_ page: VaultEntry, prefix: String, activeTop: String?, activeSub: String?, accent: Color) -> some View {
+        let parts = pageParts(page,prefix:prefix)
+        let cat: String? = {
+            if activeSub != nil { return nil }
+            if activeTop != nil {
+                return parts.count > 1 ? parts.dropFirst().joined(separator:" / ") : nil
+            }
+            return parts.first
+        }()
         let author: String? = page.ext == "md" ? model.author(for:page.relativePath) : nil
+        let meta: String? = {
+            let c = (cat?.isEmpty == false) ? cat : nil
+            let a = (author?.isEmpty == false) ? author : nil
+            switch (c, a) {
+            case let (.some(cv), .some(av)): return "\(cv) · \(av)"
+            case let (.some(cv), .none): return cv
+            case let (.none, .some(av)): return av
+            case (.none, .none): return nil
+            }
+        }()
         let readOnly = model.isReadOnly(page.relativePath)
-        return IOSEditorialIndexRow(title:AppModel.editableName(page),byline:author,accent:accent) {
+        return IOSEditorialIndexRow(title:AppModel.editableName(page),byline:meta,accent:accent) {
             model.open(page)
         }
         .contextMenu {
@@ -967,44 +1070,6 @@ struct IOSModuleHomeView: View {
             return SubtagGroup(name:top,count:topCounts[top] ?? 0,children:children)
         }
     }
-
-    private func buildSections(_ pages: [VaultEntry], prefix: String, activeTop: String?, activeSub: String?) -> [PageSection] {
-        if activeSub != nil {
-            return [PageSection(id:"flat",heading:nil,pages:pages)]
-        }
-        var order: [String] = []
-        var buckets: [String:[VaultEntry]] = [:]
-        var rootPages: [VaultEntry] = []
-        for page in pages {
-            let parts = pageParts(page,prefix:prefix)
-            let key: String? = activeTop == nil ? parts.first : (parts.count > 1 ? parts.dropFirst().joined(separator:" / ") : nil)
-            if let key, !key.isEmpty {
-                if buckets[key] == nil { order.append(key) }
-                buckets[key,default:[]].append(page)
-            } else {
-                rootPages.append(page)
-            }
-        }
-        if order.isEmpty || (order.count == 1 && rootPages.isEmpty) {
-            return [PageSection(id:"flat",heading:nil,pages:pages)]
-        }
-        var res: [PageSection] = []
-        if !rootPages.isEmpty {
-            res.append(PageSection(id:"root",heading:nil,pages:rootPages))
-        }
-        for key in order {
-            if let list = buckets[key] {
-                res.append(PageSection(id:"s:" + key,heading:key,pages:list))
-            }
-        }
-        return res
-    }
-
-    private func isCompactGrid(_ titles: [String]) -> Bool {
-        guard titles.count >= 4 else { return false }
-        let shortCount = titles.filter { $0.count <= 14 }.count
-        return Double(shortCount) / Double(titles.count) >= 0.7
-    }
 }
 
 struct IOSEditorialIndexRow: View {
@@ -1015,24 +1080,28 @@ struct IOSEditorialIndexRow: View {
 
     var body: some View {
         Button(action:onOpen) {
-            HStack(alignment:.firstTextBaseline,spacing:8) {
+            HStack(alignment:.firstTextBaseline,spacing:12) {
                 Text(title)
-                    .font(.editorial(15.5,weight:.regular))
+                    .font(.editorial(15,weight:.regular))
                     .foregroundStyle(Color.ink.opacity(0.90))
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .layoutPriority(1)
+                Spacer(minLength:8)
                 if let byline, !byline.isEmpty {
                     Text(byline)
-                        .font(ACFont.tech(11))
-                        .foregroundStyle(Color.ink.opacity(0.42))
+                        .font(.system(size:12,weight:.regular))
+                        .foregroundStyle(Color.ink.opacity(0.44))
                         .lineLimit(1)
-                        .truncationMode(.tail)
+                        .fixedSize(horizontal:true,vertical:false)
                 }
-                Spacer(minLength:0)
             }
-            .padding(.vertical,8.5)
+            .padding(.vertical,11)
             .frame(maxWidth:.infinity,alignment:.leading)
+            .overlay(alignment:.bottom) {
+                Rectangle()
+                    .fill(Color.ink.opacity(0.075))
+                    .frame(height:0.65)
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(ACStampPressStyle(depth:1.2,haptic:.light))
