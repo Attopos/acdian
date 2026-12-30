@@ -219,8 +219,13 @@ struct WorkspaceEntryItem: Identifiable {
     let id: String
     let title: String
     let domain: String
+    let role: String?
+    let status: String
+    let summary: String?
+    let links: [WorkspaceLink]
     let page: String?
     let date: String
+    let groupOrder: Int
     let order: Int
     let haystack: String
 }
@@ -230,21 +235,50 @@ extension WorkspaceDocument {
         let base: [WorkspaceEntryItem] = model.memo("wsItems:\(file.relativePath):\(file.modified?.timeIntervalSince1970 ?? 0)") {
             var list: [WorkspaceEntryItem] = []
             var order = 0
+            var groupOrder = 0
             for group in groups {
+                groupOrder += 1
                 for card in group.items {
                     order += 1
-                    let parts = [card.title, group.title, card.role ?? "", card.summary ?? ""] + (card.tags ?? []) + (card.links ?? []).map(\.title)
-                    list.append(WorkspaceEntryItem(id:"g:\(group.id):\(card.id)",title:card.title,domain:group.title,page:card.page,date:card.date ?? "",order:order,haystack:AppModel.searchFold(parts.joined(separator:"\n"))))
+                    let parts = [card.title, group.title, card.role ?? "", card.status, card.summary ?? ""] + (card.tags ?? []) + (card.links ?? []).map(\.title)
+                    list.append(WorkspaceEntryItem(
+                        id: "g:\(group.id):\(card.id)",
+                        title: card.title,
+                        domain: group.title,
+                        role: card.role?.trimmingCharacters(in: .whitespacesAndNewlines),
+                        status: card.status.trimmingCharacters(in: .whitespacesAndNewlines),
+                        summary: card.summary?.trimmingCharacters(in: .whitespacesAndNewlines),
+                        links: card.links ?? [],
+                        page: card.page,
+                        date: card.date ?? "",
+                        groupOrder: groupOrder,
+                        order: order,
+                        haystack: AppModel.searchFold(parts.joined(separator: "\n"))
+                    ))
                 }
             }
             for section in sections {
+                groupOrder += 1
                 for asset in section.items {
                     order += 1
                     let parts = [asset.title, section.title, asset.subtitle ?? "", asset.badge ?? ""]
-                    list.append(WorkspaceEntryItem(id:"s:\(section.id):\(asset.id)",title:asset.title,domain:section.title,page:asset.page,date:"",order:order,haystack:AppModel.searchFold(parts.joined(separator:"\n"))))
+                    list.append(WorkspaceEntryItem(
+                        id: "s:\(section.id):\(asset.id)",
+                        title: asset.title,
+                        domain: section.title,
+                        role: asset.subtitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+                        status: (asset.badge ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+                        summary: nil,
+                        links: [],
+                        page: asset.page,
+                        date: "",
+                        groupOrder: groupOrder,
+                        order: order,
+                        haystack: AppModel.searchFold(parts.joined(separator: "\n"))
+                    ))
                 }
             }
-            return list.sorted { a, b in a.date != b.date ? a.date > b.date : a.order < b.order }
+            return list
         }
         return needle.isEmpty ? base : base.filter { $0.haystack.contains(needle) }
     }

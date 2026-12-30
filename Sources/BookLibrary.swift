@@ -1712,16 +1712,36 @@ struct BookLibraryPage: View {
     }
 
     private var masthead: some View {
-        HStack(alignment:.center,spacing:14) {
-            Text(model.localized("书库"))
-                .font(.editorial(34,weight:.regular))
-                .tracking(-0.6)
-                .foregroundStyle(Color.ink)
-                .lineLimit(1)
-            Spacer(minLength:12)
-            EditorialImportBookButton(helpText:model.localized("放一本书")) {
-                model.pickBooksForLibrary()
+        VStack(alignment:.leading,spacing:12) {
+            HStack(alignment:.bottom,spacing:14) {
+                Text(model.localized("书库"))
+                    .font(.editorial(35,weight:.regular))
+                    .tracking(-0.7)
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
+
+                Spacer(minLength:12)
+
+                HStack(alignment:.center,spacing:12) {
+                    ACCutoutArtView(
+                        motif:.openSpread,
+                        polarity:.roseOnWhite,
+                        frameless:true,
+                        zoom:1.34
+                    )
+                    .frame(width:74,height:58)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+
+                    EditorialImportBookButton(helpText:model.localized("放一本书")) {
+                        model.pickBooksForLibrary()
+                    }
+                }
             }
+
+            Rectangle()
+                .fill(Color.ink.opacity(0.09))
+                .frame(height:0.8)
         }
     }
 

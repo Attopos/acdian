@@ -417,7 +417,6 @@ struct AttachmentsGrid: View {
     @State private var usage: [String:[String]] = [:]
     @State private var addedDates: [String:Date] = [:]
     @State private var counted = false
-    @State private var filter: Filter = .all
     @State private var confirmingClean = false
     @State private var renamingEntry: VaultEntry?
     nonisolated private static func addedDate(of url: URL, modified: Date?) -> Date {
@@ -427,7 +426,16 @@ struct AttachmentsGrid: View {
     private static func isProtectedSubfolder(_ relativePath: String) -> Bool {
         relativePath.hasPrefix(StickerStore.folderPath + "/") || relativePath.hasPrefix(BookStore.folderPath + "/")
     }
+    private func scopeTitle(for filter: Filter) -> String? {
+        switch filter {
+        case .all: return nil
+        case .images: return model.localized("图片")
+        case .videos: return model.localized("视频")
+        case .unused: return model.localized("未被引用")
+        }
+    }
     var body: some View {
+        let isCompact = sizeClass == .compact
         let rawMedia: [VaultEntry] = model.memo("ios.mediaRaw:" + module.folder) {
             (model.index?.files ?? []).filter { $0.relativePath.hasPrefix(module.folder + "/") && MediaKinds.isMedia($0.ext) }
         }
@@ -443,7 +451,8 @@ struct AttachmentsGrid: View {
         let unusedFiles: [VaultEntry] = (counted && model.allPagesSearched)
             ? media.filter { usage[$0.relativePath] == nil && !Self.isProtectedSubfolder($0.relativePath) && !stickerFiles.contains($0.relativePath) }
             : []
-        let activeFilter: Filter = (filter == .unused && unusedFiles.isEmpty) ? .all : filter
+        let requestedFilter = Filter(rawValue:model.activeSectionPath ?? "") ?? .all
+        let activeFilter: Filter = (requestedFilter == .unused && unusedFiles.isEmpty) ? .all : requestedFilter
         let shown: [VaultEntry] = {
             switch activeFilter {
             case .all: return media
@@ -452,76 +461,37 @@ struct AttachmentsGrid: View {
             case .unused: return unusedFiles
             }
         }()
-        let filterOptions: [(Filter, String)] = [
-            (.all, model.localized("全部")),
-            (.images, model.localized("图片")),
-            (.videos, model.localized("视频"))
-        ] + (unusedFiles.isEmpty ? [] : [(.unused, model.localized("未被引用"))])
+        let activeScopeLabel = scopeTitle(for:activeFilter)
         return ZStack {
             PaperSurface()
             VStack(alignment:.leading,spacing:16) {
-                Group {
-                    if sizeClass != .compact {
-                        HStack(alignment:.center,spacing:12) {
-                            ACTotemPlaque(kind:ACTotemKind.forModule(folder:module.folder,icon:module.icon),size:42)
-                            ACPosterTitle(text:module.name,size:30)
-                            Text(sizeText)
-                                .font(ACFont.tech(11,weight:.medium))
-                                .foregroundStyle(Color.ink.opacity(0.55))
-                                .padding(.horizontal,9)
-                                .padding(.vertical,4)
-                                .background(Capsule(style:.continuous).fill(Color.ink.opacity(0.05)))
-                                .fixedSize()
-                            Spacer(minLength:4)
-                            if !unusedFiles.isEmpty {
-                                cleanUnusedButton(count:unusedFiles.count)
-                            }
+                VStack(alignment:.leading,spacing:12) {
+                    ACEditorialMasthead(
+                        title:activeScopeLabel ?? module.name,
+                        breadcrumb:activeScopeLabel != nil ? module.name : nil,
+                        motif:.prismFrame,
+                        compact:isCompact,
+                        onClearBreadcrumb:{
+                            withAnimation(ACMotion.silk) { model.activeSectionPath = nil }
                         }
-                    } else {
-                        HStack(alignment:.center,spacing:8) {
-                            Text(sizeText)
-                                .font(ACFont.tech(11,weight:.medium))
-                                .foregroundStyle(Color.ink.opacity(0.55))
-                                .padding(.horizontal,9)
-                                .padding(.vertical,4)
-                                .background(Capsule(style:.continuous).fill(Color.ink.opacity(0.05)))
-                                .fixedSize()
-                            Spacer(minLength:4)
-                            if !unusedFiles.isEmpty {
-                                cleanUnusedButton(count:unusedFiles.count)
-                            }
+                    )
+
+                    HStack(alignment:.center,spacing:8) {
+                        Text(sizeText)
+                            .font(ACFont.tech(11,weight:.medium))
+                            .foregroundStyle(Color.ink.opacity(0.52))
+                            .padding(.horizontal,9)
+                            .padding(.vertical,4)
+                            .background(Capsule(style:.continuous).fill(Color.ink.opacity(0.05)))
+                            .fixedSize()
+                        Spacer(minLength:4)
+                        if !unusedFiles.isEmpty {
+                            cleanUnusedButton(count:unusedFiles.count)
                         }
                     }
                 }
                 .padding(.horizontal,20)
-                .padding(.top,sizeClass == .compact ? 12 : 20)
-
-                ScrollView(.horizontal,showsIndicators:false) {
-                    HStack(spacing:8) {
-                        ForEach(filterOptions,id:\.0) { item in
-                            let selected = activeFilter == item.0
-                            Button {
-                                UISelectionFeedbackGenerator().selectionChanged()
-                                withAnimation(.easeInOut(duration:0.15)) { filter = item.0 }
-                            } label: {
-                                Text(item.1)
-                                    .font(.system(size:13,weight:selected ? .semibold : .medium))
-                                    .foregroundStyle(selected ? ACPalette.rawCotton : Color.ink.opacity(0.72))
-                                    .padding(.horizontal,14)
-                                    .padding(.vertical,7)
-                                    .background(
-                                        Capsule(style:.continuous)
-                                            .fill(selected ? ACPalette.mineralIndigoField : Color.ink.opacity(0.05))
-                                    )
-                                    .contentShape(Capsule(style:.continuous))
-                            }
-                            .buttonStyle(ACStampPressStyle(depth:1.2,haptic:nil))
-                        }
-                    }
-                    .padding(.horizontal,20)
-                    .padding(.vertical,2)
-                }
-                .scrollClipDisabled()
+                .padding(.top,isCompact ? 14 : 28)
 
                 if shown.isEmpty {
                     VStack(spacing:12) {

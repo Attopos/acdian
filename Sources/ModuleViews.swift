@@ -531,20 +531,25 @@ struct ModuleEditor: View {
 struct ModuleHomeView: View {
     @EnvironmentObject var model: AppModel
     let module: PageModule
-    @State private var selectedTop: String?
-    @State private var selectedSub: String?
     @State private var showFindBar = false
     @State private var findQuery = ""
-    @State private var asyncExcerpts: [String: String] = [:]
+    @State private var asyncTLDRs: [String: String] = [:]
     @StateObject private var scroll = BookScrollState()
     @FocusState private var findFocused: Bool
 
-    private static let cardDateFormatter: DateFormatter = {
+    private static let journalDateFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "MMM d"
         return f
     }()
+
+    private struct FolderSection: Identifiable {
+        let folderName: String
+        let nextSectionPath: String
+        let pages: [VaultEntry]
+        var id: String { nextSectionPath }
+    }
 
     private func closeFindBar() {
         withAnimation(ACMotion.silk) {
@@ -557,76 +562,62 @@ struct ModuleHomeView: View {
     var body: some View {
         let prefix = module.folder + "/"
         let accent = ModuleStyle.accentColor(module.color)
+        let moduleSpec = ACCutoutMotif.forModule(folder: module.folder, icon: module.icon, kindString: "pages")
         let pages: [VaultEntry] = model.memo("pages:" + module.folder) {
             (model.index?.files ?? []).filter { $0.relativePath.hasPrefix(prefix) && $0.ext == "md" }
         }
         let sorted: [VaultEntry] = model.memo("sorted:" + module.folder) {
-            Array(pages.sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }.prefix(200))
+            pages.sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
         }
-        let groups: [SubtagGroup] = model.memo("subtags:" + module.folder) {
-            buildSubtagGroups(sorted, prefix: prefix)
-        }
-        let hasRoot: Bool = model.memo("hasRoot:" + module.folder) {
-            sorted.contains { pageParts($0, prefix: prefix).isEmpty }
-        }
-        let hasRail = groups.count > 1 || (groups.count == 1 && (!groups[0].children.isEmpty || hasRoot))
-        let activeTop = selectedTop.flatMap { top in groups.contains { $0.name == top } ? top : nil }
-        let activeSub = activeTop.flatMap { top in
-            selectedSub.flatMap { sub in
-                groups.first { $0.name == top }?.children.contains { $0.name == sub } == true ? sub : nil
+        let rawSection = model.activeSectionPath?.trimmingCharacters(in: CharacterSet(charactersIn: "/").union(.whitespacesAndNewlines))
+        let activeSection: String? = {
+            guard let sec = rawSection, !sec.isEmpty else { return nil }
+            let folderPath = module.folder + "/" + sec
+            if AppModel.entry(folderPath, in: model.index?.entries ?? [])?.isDirectory == true {
+                return sec
             }
-        }
+            let subPrefix = folderPath + "/"
+            return sorted.contains(where: { $0.relativePath.hasPrefix(subPrefix) }) ? sec : nil
+        }()
+        let activeSectionDisplayTitle = activeSection?.replacingOccurrences(of: "/", with: " / ")
+        let scopeFolder = activeSection.map { module.folder + "/" + $0 } ?? module.folder
+        let scopePrefix = scopeFolder + "/"
         let needle = showFindBar ? AppModel.searchFold(findQuery.trimmingCharacters(in: .whitespacesAndNewlines)) : ""
 
-        let catVisible = sorted.filter { page in
-            guard let activeTop else { return true }
-            let parts = pageParts(page, prefix: prefix)
-            guard parts.first == activeTop else { return false }
-            guard let activeSub else { return true }
-            return parts.count > 1 && parts.dropFirst().joined(separator: " / ") == activeSub
-        }
+        let scopedPages = sorted.filter { $0.relativePath.hasPrefix(scopePrefix) }
         let visible = needle.isEmpty
-            ? catVisible
-            : catVisible.filter { page in
+            ? scopedPages
+            : scopedPages.filter { page in
                 AppModel.searchFold(AppModel.editableName(page)).contains(needle)
                     || AppModel.searchFold(page.relativePath).contains(needle)
             }
 
-        let featuredCount: Int = {
-            guard needle.isEmpty, visible.count >= 2 else { return 0 }
-            return min(3, visible.count)
-        }()
-        let featuredPages = Array(visible.prefix(featuredCount))
-        let featuredPaths = Set(featuredPages.map(\.relativePath))
-        let archivePages = visible.filter { !featuredPaths.contains($0.relativePath) }
-        let featuredTaskKey = featuredPages.map(\.relativePath).joined(separator: "|")
+        let explicitFolderOrder: [String]? = model.memo("folderOrder:\(scopeFolder)") {
+            guard let root = model.index?.root else { return nil }
+            return PageOrganizer.loadOrder(root: root)[scopeFolder]
+        }
+        let partitioned = partitionPages(
+            visible,
+            scopePrefix: scopePrefix,
+            activeSection: activeSection,
+            explicitOrder: explicitFolderOrder
+        )
+        let tldrTaskPages = Array(visible.prefix(96))
+        let tldrTaskKey = "\(module.id)|\(model.indexGeneration)|" + tldrTaskPages.map(\.relativePath).joined(separator: "|")
 
         GeometryReader { viewport in
             let colWidth = min(max(360, viewport.size.width - 112), 780)
             let textLeft = max(48, ((viewport.size.width - colWidth) / 2).rounded(.down))
             TrackedBookScrollView(state: scroll, accent: accent, inset: 22, trailing: 6) {
-                VStack(alignment: .leading, spacing: 22) {
-                    VStack(alignment: .leading, spacing: 16) {
-                        HStack(alignment: .center, spacing: 11) {
-                            Text(activeSub ?? activeTop ?? module.name)
-                                .font(.editorial(34, weight: .regular))
-                                .tracking(-0.6)
-                                .foregroundStyle(Color.ink)
-                                .lineLimit(1)
-                            Spacer(minLength: 0)
+                VStack(alignment: .leading, spacing: 24) {
+                    ACEditorialMasthead(
+                        title: activeSectionDisplayTitle ?? module.name,
+                        breadcrumb: activeSection != nil ? module.name : nil,
+                        motif: moduleSpec.motif,
+                        onClearBreadcrumb: {
+                            withAnimation(ACMotion.silk) { model.activeSectionPath = nil }
                         }
-
-                        if hasRail {
-                            StudioFilterBar(
-                                groups: groups,
-                                allLabel: model.localized("全部"),
-                                selectedTop: $selectedTop,
-                                selectedSub: $selectedSub,
-                                activeTop: activeTop,
-                                activeSub: activeSub
-                            )
-                        }
-                    }
+                    )
 
                     if visible.isEmpty {
                         if needle.isEmpty {
@@ -640,16 +631,38 @@ struct ModuleHomeView: View {
                                 .padding(.vertical, 32)
                         }
                     } else {
-                        let filterKey = "\(activeTop ?? "")|\(activeSub ?? "")|\(needle)"
-                        VStack(alignment: .leading, spacing: 26) {
-                            if !featuredPages.isEmpty {
-                                featuredDeck(featuredPages, prefix: prefix, activeTop: activeTop, activeSub: activeSub, colWidth: colWidth)
+                        let filterKey = "\(activeSection ?? "")|\(needle)"
+                        VStack(alignment: .leading, spacing: 24) {
+                            if !partitioned.direct.isEmpty {
+                                LazyVStack(alignment: .leading, spacing: 0) {
+                                    ForEach(partitioned.direct) { page in
+                                        journalRow(
+                                            page,
+                                            activeSection: activeSection,
+                                            isUngrouped: true,
+                                            hasSearchQuery: !needle.isEmpty
+                                        )
+                                    }
+                                }
                             }
 
-                            if !archivePages.isEmpty {
-                                LazyVStack(alignment: .leading, spacing: 0) {
-                                    ForEach(archivePages) { page in
-                                        modulePageRow(page, prefix: prefix, activeTop: activeTop, activeSub: activeSub, accent: accent)
+                            ForEach(partitioned.sections) { section in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    EditorialSectionHeader(title: section.folderName) {
+                                        withAnimation(ACMotion.silk) {
+                                            model.activeSectionPath = section.nextSectionPath
+                                        }
+                                    }
+
+                                    LazyVStack(alignment: .leading, spacing: 0) {
+                                        ForEach(section.pages) { page in
+                                            journalRow(
+                                                page,
+                                                activeSection: activeSection,
+                                                isUngrouped: false,
+                                                hasSearchQuery: !needle.isEmpty
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -676,8 +689,8 @@ struct ModuleHomeView: View {
                 }
             }
             .background(Color.clear)
-            .task(id: featuredTaskKey) {
-                await loadMissingExcerpts(for: featuredPages)
+            .task(id: tldrTaskKey) {
+                await loadMissingTLDRs(for: tldrTaskPages)
             }
             .contextMenu {
                 Button { model.openStickerLibrary() } label: { Label(model.localized("贴纸库…"), systemImage: "sparkles.rectangle.stack") }
@@ -721,92 +734,64 @@ struct ModuleHomeView: View {
                 DispatchQueue.main.async { findFocused = true }
             }
             .onChange(of: module.id) { _, _ in
-                selectedTop = nil
-                selectedSub = nil
                 showFindBar = false
                 findQuery = ""
-                asyncExcerpts = [:]
+                asyncTLDRs = [:]
                 model.editingStickers = false
             }
         }
     }
 
-    @ViewBuilder
-    private func featuredDeck(_ pages: [VaultEntry], prefix: String, activeTop: String?, activeSub: String?, colWidth: CGFloat) -> some View {
-        if pages.count >= 2 && colWidth >= 560 {
-            HStack(alignment: .top, spacing: 16) {
-                ForEach(Array(pages.enumerated()), id: \.element.id) { idx, page in
-                    featuredCard(
-                        for: page,
-                        index: idx,
-                        prefix: prefix,
-                        activeTop: activeTop,
-                        activeSub: activeSub,
-                        fillHeight: true
-                    )
+    private func partitionPages(
+        _ pages: [VaultEntry],
+        scopePrefix: String,
+        activeSection: String?,
+        explicitOrder: [String]?
+    ) -> (direct: [VaultEntry], sections: [FolderSection]) {
+        var direct: [VaultEntry] = []
+        var folderOrder: [String] = []
+        var buckets: [String: [VaultEntry]] = [:]
+
+        for page in pages {
+            let rel = String(page.relativePath.dropFirst(scopePrefix.count))
+            if let slash = rel.firstIndex(of: "/") {
+                let childFolder = String(rel[..<slash])
+                if !childFolder.isEmpty {
+                    if buckets[childFolder] == nil {
+                        folderOrder.append(childFolder)
+                    }
+                    buckets[childFolder, default: []].append(page)
+                } else {
+                    direct.append(page)
                 }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-        } else {
-            VStack(alignment: .leading, spacing: 14) {
-                ForEach(Array(pages.enumerated()), id: \.element.id) { idx, page in
-                    featuredCard(
-                        for: page,
-                        index: idx,
-                        prefix: prefix,
-                        activeTop: activeTop,
-                        activeSub: activeSub,
-                        fillHeight: false
-                    )
-                }
+            } else {
+                direct.append(page)
             }
         }
-    }
 
-    private func featuredCard(for page: VaultEntry, index idx: Int, prefix: String, activeTop: String?, activeSub: String?, fillHeight: Bool) -> some View {
-        let parts = pageParts(page, prefix: prefix)
-        let subtag: String? = {
-            if activeSub != nil { return parts.last }
-            if activeTop != nil {
-                return parts.count > 1 ? parts.dropFirst().joined(separator: " / ") : parts.first
-            }
-            return parts.first
-        }()
-        let role = model.semanticRole(for: page, subtag: subtag)
-        let polarity: ACCutoutPolarity = idx.isMultiple(of: 2) ? .whiteOnRose : .roseOnWhite
-        let roleBadge = model.localized(role.labelKey)
-        let dateLabel = page.modified.map { Self.cardDateFormatter.string(from: $0).uppercased() }
-        let author = page.ext == "md" ? model.author(for: page.relativePath) : nil
-        let excerpt = resolvedExcerpt(for: page.relativePath)
-        return StudioFeaturedCard(
-            title: AppModel.editableName(page),
-            tag: subtag,
-            roleBadge: roleBadge,
-            dateText: dateLabel,
-            byline: author,
-            excerpt: excerpt,
-            motif: role.motif,
-            polarity: polarity,
-            fillHeight: fillHeight,
-            onOpen: { model.open(page) }
-        )
-        .contextMenu { pageContextMenu(page) }
-    }
-
-    private func resolvedExcerpt(for relativePath: String) -> String? {
-        if let hit = model.cachedExcerpt(for: relativePath), !hit.isEmpty {
-            return hit
+        let orderedFolders = PageOrganizer.arrange(folderOrder, names: explicitOrder, name: { $0 })
+        let sections: [FolderSection] = orderedFolders.compactMap { folderName in
+            guard let list = buckets[folderName], !list.isEmpty else { return nil }
+            let nextPath = activeSection.map { $0 + "/" + folderName } ?? folderName
+            return FolderSection(folderName: folderName, nextSectionPath: nextPath, pages: list)
         }
-        if let loaded = asyncExcerpts[relativePath], !loaded.isEmpty {
-            return loaded
+        return (direct, sections)
+    }
+
+    private func resolvedTLDR(for relativePath: String) -> String? {
+        if let hit = model.cachedExplicitTLDR(for: relativePath) {
+            return hit.isEmpty ? nil : hit
+        }
+        if let loaded = asyncTLDRs[relativePath] {
+            return loaded.isEmpty ? nil : loaded
         }
         return nil
     }
 
-    private func loadMissingExcerpts(for pages: [VaultEntry]) async {
+    private func loadMissingTLDRs(for pages: [VaultEntry]) async {
         var misses: [(String, URL)] = []
         for page in pages where page.ext == "md" {
-            if model.cachedExcerpt(for: page.relativePath) == nil && asyncExcerpts[page.relativePath] == nil {
+            if model.cachedExplicitTLDR(for: page.relativePath) == nil && asyncTLDRs[page.relativePath] == nil {
                 misses.append((page.relativePath, page.url))
             }
         }
@@ -815,13 +800,13 @@ struct ModuleHomeView: View {
             var map: [String: String] = [:]
             for (path, url) in misses {
                 if Task.isCancelled { break }
-                map[path] = AppModel.loadHeadExcerpt(at: url, maxChars: 136) ?? ""
+                map[path] = AppModel.loadExplicitTLDR(at: url) ?? ""
             }
             return map
         }.value
         guard !Task.isCancelled else { return }
         for (path, text) in loaded {
-            asyncExcerpts[path] = text
+            asyncTLDRs[path] = text
         }
     }
 
@@ -836,306 +821,35 @@ struct ModuleHomeView: View {
         }
     }
 
-    private func modulePageRow(_ page: VaultEntry, prefix: String, activeTop: String?, activeSub: String?, accent: Color) -> some View {
-        let parts = pageParts(page, prefix: prefix)
-        let cat: String? = {
-            if activeSub != nil { return nil }
-            if activeTop != nil {
-                return parts.count > 1 ? parts.dropFirst().joined(separator: " / ") : nil
-            }
-            return parts.first
-        }()
-        let author: String? = page.ext == "md" ? model.author(for: page.relativePath) : nil
+    private func journalRow(
+        _ page: VaultEntry,
+        activeSection: String?,
+        isUngrouped: Bool,
+        hasSearchQuery: Bool
+    ) -> some View {
+        let author = (page.ext == "md" ? model.author(for: page.relativePath) : nil)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .nilIfEmpty
         let meta: String? = {
-            let c = (cat?.isEmpty == false) ? cat : nil
-            let a = (author?.isEmpty == false) ? author : nil
-            switch (c, a) {
-            case let (.some(cv), .some(av)): return "\(cv) · \(av)"
-            case let (.some(cv), .none): return cv
-            case let (.none, .some(av)): return av
-            case (.none, .none): return nil
+            if let author { return author }
+            if activeSection == nil && (isUngrouped || hasSearchQuery), let modified = page.modified {
+                return Self.journalDateFormatter.string(from: modified)
             }
+            return nil
         }()
-        return EditorialIndexRow(
+        let tldr = resolvedTLDR(for: page.relativePath)
+        return EditorialJournalRow(
             title: AppModel.editableName(page),
-            accent: accent,
             byline: meta,
+            tldr: tldr,
             onOpen: { model.open(page) }
         )
         .contextMenu { pageContextMenu(page) }
-    }
-
-    private func pageParts(_ page: VaultEntry, prefix: String) -> [String] {
-        Array(String(page.relativePath.dropFirst(prefix.count)).components(separatedBy: "/").dropLast()).filter { !$0.isEmpty }
-    }
-
-    private func buildSubtagGroups(_ pages: [VaultEntry], prefix: String) -> [SubtagGroup] {
-        var topOrder: [String] = []
-        var topCounts: [String: Int] = [:]
-        var childOrder: [String: [String]] = [:]
-        var childCounts: [String: [String: Int]] = [:]
-        for page in pages {
-            let parts = pageParts(page, prefix: prefix)
-            guard let top = parts.first else { continue }
-            if topCounts[top] == nil { topOrder.append(top) }
-            topCounts[top, default: 0] += 1
-            if parts.count > 1 {
-                let sub = parts.dropFirst().joined(separator: " / ")
-                if childCounts[top]?[sub] == nil { childOrder[top, default: []].append(sub) }
-                childCounts[top, default: [:]][sub, default: 0] += 1
-            }
-        }
-        return topOrder.map { top in
-            let children = (childOrder[top] ?? []).map { SubtagChild(name: $0, count: childCounts[top]?[$0] ?? 0) }
-            return SubtagGroup(name: top, count: topCounts[top] ?? 0, children: children)
-        }
-    }
-}
-
-struct SubtagChild: Identifiable {
-    let name: String
-    let count: Int
-    var id: String { name }
-}
-
-struct SubtagGroup: Identifiable {
-    let name: String
-    let count: Int
-    let children: [SubtagChild]
-    var id: String { name }
-}
-
-struct StudioFilterBar: View {
-    let groups: [SubtagGroup]
-    let allLabel: String
-    @Binding var selectedTop: String?
-    @Binding var selectedSub: String?
-    let activeTop: String?
-    let activeSub: String?
-
-    var body: some View {
-        let expandedGroup: SubtagGroup? = {
-            if let activeTop, let hit = groups.first(where: { $0.name == activeTop }), !hit.children.isEmpty {
-                return hit
-            }
-            if groups.count == 1 && !groups[0].children.isEmpty && activeTop == groups[0].name {
-                return groups[0]
-            }
-            return nil
-        }()
-
-        VStack(alignment: .leading, spacing: 8) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 7) {
-                    StudioFilterPill(
-                        label: allLabel,
-                        active: activeTop == nil && activeSub == nil,
-                        secondary: false
-                    ) {
-                        withAnimation(ACMotion.silk) {
-                            selectedTop = nil
-                            selectedSub = nil
-                        }
-                    }
-
-                    ForEach(groups) { group in
-                        let isTopActive = activeTop == group.name
-                        StudioFilterPill(
-                            label: group.name,
-                            active: isTopActive,
-                            secondary: false
-                        ) {
-                            withAnimation(ACMotion.silk) {
-                                if isTopActive && activeSub == nil {
-                                    selectedTop = nil
-                                    selectedSub = nil
-                                } else {
-                                    selectedTop = group.name
-                                    selectedSub = nil
-                                }
-                            }
-                        }
-                    }
-                }
-                .padding(.vertical, 1)
-                .suppressSystemScrollers()
-            }
-            .scrollIndicators(.hidden)
-
-            if let expandedGroup {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(expandedGroup.children) { child in
-                            let isSubActive = activeTop == expandedGroup.name && activeSub == child.name
-                            StudioFilterPill(
-                                label: child.name,
-                                active: isSubActive,
-                                secondary: true
-                            ) {
-                                withAnimation(ACMotion.silk) {
-                                    if isSubActive {
-                                        selectedTop = expandedGroup.name
-                                        selectedSub = nil
-                                    } else {
-                                        selectedTop = expandedGroup.name
-                                        selectedSub = child.name
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    .padding(.vertical, 1)
-                    .suppressSystemScrollers()
-                }
-                .scrollIndicators(.hidden)
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-        }
-    }
-}
-
-private struct StudioFilterPill: View {
-    let label: String
-    let active: Bool
-    let secondary: Bool
-    let action: () -> Void
-    @State private var hovered = false
-
-    var body: some View {
-        Button(action: action) {
-            Text(label)
-                .font(.system(size: secondary ? 12 : 12.5, weight: active ? .semibold : .medium))
-                .foregroundStyle(foregroundColor)
-                .lineLimit(1)
-                .padding(.horizontal, secondary ? 11 : 13)
-                .padding(.vertical, secondary ? 5 : 6)
-                .background(
-                    Capsule(style: .continuous)
-                        .fill(backgroundFill)
-                )
-                .overlay {
-                    if secondary && active {
-                        Capsule(style: .continuous)
-                            .strokeBorder(Color.acPink.opacity(0.26), lineWidth: 0.75)
-                    }
-                }
-                .contentShape(Capsule(style: .continuous))
-        }
-        .buttonStyle(ACStampPressStyle(depth: 1))
-        .onHover { hovered = $0 }
-        .animation(ACMotion.gentle, value: hovered)
-        .animation(ACMotion.gentle, value: active)
-    }
-
-    private var foregroundColor: Color {
-        if secondary {
-            return active ? Color.acPink : Color.ink.opacity(hovered ? 0.88 : 0.66)
-        }
-        return active ? Color.canvas : Color.ink.opacity(hovered ? 0.92 : 0.72)
-    }
-
-    private var backgroundFill: Color {
-        if secondary {
-            return active ? Color.acPink.opacity(0.14) : Color.ink.opacity(hovered ? 0.068 : 0.038)
-        }
-        return active ? Color.ink : ACPalette.surfaceCard.opacity(hovered ? 1.0 : 0.78)
-    }
-}
-
-struct StudioFeaturedCard: View {
-    let title: String
-    var tag: String? = nil
-    var roleBadge: String? = nil
-    var dateText: String? = nil
-    var byline: String? = nil
-    var excerpt: String? = nil
-    var motif: ACCutoutMotif = .quoteFolio
-    var polarity: ACCutoutPolarity = .whiteOnRose
-    var isLead: Bool = false
-    var fillHeight: Bool = false
-    var enabled: Bool = true
-    let onOpen: () -> Void
-    @State private var hovered = false
-
-    var body: some View {
-        let lit = hovered && enabled
-        let cleanTag = tag?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-        let cleanRole = roleBadge?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-        let cleanDate = dateText?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-        let eyebrow: String? = {
-            let parts = [cleanTag, cleanRole, cleanDate].compactMap { $0 }
-            return parts.isEmpty ? nil : parts.joined(separator: " · ")
-        }()
-        let footerText: String? = {
-            if let b = byline, !b.isEmpty { return b }
-            if let e = excerpt, !e.isEmpty { return e }
-            return nil
-        }()
-
-        Button(action: onOpen) {
-            VStack(alignment: .leading, spacing: 0) {
-                ACCutoutArtView(motif: motif, polarity: polarity)
-                    .frame(height: 118)
-                    .frame(maxWidth: .infinity)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    if let eyebrow {
-                        Text(eyebrow)
-                            .font(.system(size: 10, weight: .semibold))
-                            .tracking(0.45)
-                            .foregroundStyle(Color.ink.opacity(0.46))
-                            .lineLimit(1)
-                    }
-
-                    Text(title)
-                        .font(.editorial(15.5, weight: .semibold))
-                        .foregroundStyle(Color.ink.opacity(enabled ? 1.0 : 0.55))
-                        .lineSpacing(2)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-
-                    if fillHeight {
-                        Spacer(minLength: 2)
-                    }
-
-                    if let footerText {
-                        Text(footerText)
-                            .font(.system(size: 11.5, weight: .regular))
-                            .foregroundStyle(Color.ink.opacity(0.48))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
-                .padding(.bottom, 14)
-                .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
-                .background(ACPalette.surfaceCard)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Color.ink.opacity(lit ? 0.18 : 0.085), lineWidth: 0.85)
-            )
-            .shadow(
-                color: .black.opacity(lit ? 0.08 : 0.025),
-                radius: lit ? 16 : 7,
-                x: 0,
-                y: lit ? 5 : 2
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
-        .buttonStyle(ACStampPressStyle(depth: 1.5))
-        .disabled(!enabled)
-        .onHover { hovered = $0 }
-        .animation(ACMotion.gentle, value: lit)
     }
 }
 
 struct EditorialSectionHeader: View {
     let title: String
-    let count: Int
-    let accent: Color
     let action: () -> Void
     @State private var hovered = false
 
@@ -1143,8 +857,7 @@ struct EditorialSectionHeader: View {
         Button(action: action) {
             HStack(alignment: .center, spacing: 6) {
                 Text(title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .tracking(0.4)
+                    .font(.editorial(13, weight: .semibold))
                     .foregroundStyle(hovered ? Color.ink : Color.acPink)
                 Spacer(minLength: 0)
             }
@@ -1155,6 +868,69 @@ struct EditorialSectionHeader: View {
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
         .animation(ACMotion.gentle, value: hovered)
+    }
+}
+
+struct EditorialJournalRow: View {
+    let title: String
+    var byline: String? = nil
+    var tldr: String? = nil
+    var enabled: Bool = true
+    let onOpen: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        let lit = hovered && enabled
+        let cleanTLDR = tldr?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        Button(action: onOpen) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 14) {
+                    Text(title)
+                        .font(.editorial(15, weight: cleanTLDR != nil ? .medium : .regular))
+                        .foregroundStyle(lit ? Color.acPink : Color.ink.opacity(enabled ? 0.90 : 0.45))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+
+                    Spacer(minLength: 12)
+
+                    if let byline, !byline.isEmpty {
+                        Text(byline)
+                            .font(ACFont.tech(11.5, weight: .regular))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.ink.opacity(lit ? 0.58 : 0.42))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+
+                if let cleanTLDR {
+                    Text(cleanTLDR)
+                        .font(.system(size: 12.5, weight: .regular))
+                        .foregroundStyle(Color.ink.opacity(0.52))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, cleanTLDR != nil ? 11 : 10.5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.ink.opacity(lit ? 0.035 : 0))
+            )
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(Color.ink.opacity(0.07))
+                    .frame(height: 0.65)
+                    .padding(.horizontal, 10)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ACStampPressStyle(depth: 1.5))
+        .padding(.horizontal, -10)
+        .disabled(!enabled)
+        .onHover { hovered = $0 }
+        .animation(ACMotion.gentle, value: lit)
     }
 }
 
@@ -1172,7 +948,7 @@ struct EditorialIndexRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 14) {
                 Text(title)
                     .font(.editorial(15, weight: .regular))
-                    .foregroundStyle(lit ? Color.ink : Color.ink.opacity(enabled ? 0.88 : 0.45))
+                    .foregroundStyle(lit ? Color.acPink : Color.ink.opacity(enabled ? 0.88 : 0.45))
                     .lineLimit(1)
                     .truncationMode(.tail)
 
@@ -1180,22 +956,23 @@ struct EditorialIndexRow: View {
 
                 if let byline, !byline.isEmpty {
                     Text(byline)
-                        .font(.system(size: 12, weight: .regular))
-                        .foregroundStyle(Color.ink.opacity(lit ? 0.62 : 0.44))
+                        .font(ACFont.tech(11.5, weight: .regular))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.ink.opacity(lit ? 0.60 : 0.42))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                 }
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 11)
+            .padding(.vertical, 10.5)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.ink.opacity(lit ? 0.04 : 0))
+                    .fill(Color.ink.opacity(lit ? 0.035 : 0))
             )
             .overlay(alignment: .bottom) {
                 Rectangle()
-                    .fill(Color.ink.opacity(0.075))
+                    .fill(Color.ink.opacity(0.07))
                     .frame(height: 0.65)
                     .padding(.horizontal, 10)
             }
@@ -1219,7 +996,6 @@ struct AttachmentsView: View {
     @EnvironmentObject var model: AppModel
     let module: PageModule
     enum Filter: String, CaseIterable, Identifiable { case all, images, videos, unused; var id: String { rawValue } }
-    @State private var filter: Filter = .all
     @State private var usage: [String: [String]] = [:]
     @State private var addedDates: [String: Date] = [:]
     @State private var counted = false
@@ -1229,6 +1005,15 @@ struct AttachmentsView: View {
     @State private var filterQuery = ""
     @FocusState private var findFocused: Bool
     private let columns = [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 16, alignment: .top)]
+
+    private var activeFilter: Filter {
+        switch model.activeSectionPath {
+        case "images": return .images
+        case "videos": return .videos
+        case "unused": return .unused
+        default: return .all
+        }
+    }
 
     private nonisolated static func addedDate(of file: VaultEntry) -> Date {
         let vals = try? file.url.resourceValues(forKeys: [.addedToDirectoryDateKey, .creationDateKey, .contentModificationDateKey])
@@ -1248,6 +1033,7 @@ struct AttachmentsView: View {
     }
 
     var body: some View {
+        let filter = activeFilter
         let prefix = module.folder + "/"
         let rawMedia: [VaultEntry] = model.memo("rawMedia:" + module.folder) {
             (model.index?.files ?? []).filter { $0.relativePath.hasPrefix(prefix) && MediaKinds.isMedia($0.ext) }
@@ -1285,53 +1071,47 @@ struct AttachmentsView: View {
             }
         let accent = ModuleStyle.accentColor(module.color)
         BookScrollView(accent: accent, inset: 22, trailing: 6) {
-            VStack(alignment: .leading, spacing: 24) {
-                HStack(alignment: .center, spacing: 11) {
-                    Text(module.name)
-                        .font(.editorial(34, weight: .regular))
-                        .tracking(-0.6)
-                        .foregroundStyle(Color.ink)
-                    Spacer()
+            VStack(alignment: .leading, spacing: 20) {
+                ACEditorialMasthead(
+                    title: filter == .all ? module.name : title(filter),
+                    breadcrumb: filter == .all ? nil : module.name,
+                    motif: .prismFrame,
+                    onClearBreadcrumb: {
+                        withAnimation(ACMotion.silk) { model.activeSectionPath = nil }
+                    }
+                )
+
+                HStack(alignment: .center, spacing: 12) {
                     Text(ByteCountFormatter.string(fromByteCount: totalBytes, countStyle: .file).uppercased())
                         .font(ACFont.tech(11, weight: .medium))
                         .monospacedDigit()
-                        .foregroundStyle(Color.ink.opacity(0.52))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(
-                            Capsule(style: .continuous)
-                                .fill(Color.ink.opacity(0.045))
-                        )
-                }
+                        .foregroundStyle(Color.ink.opacity(0.46))
 
-                HStack(spacing: 12) {
-                    SettingsSegments(options: Filter.allCases, selection: filter, title: { title($0) }, choose: { filter = $0 }, accent: accent)
-                        .frame(maxWidth: 360)
-                    Spacer()
+                    Spacer(minLength: 8)
+
                     if !unusedFiles.isEmpty {
                         Button {
                             confirmingClean = true
                         } label: {
                             HStack(spacing: 5) {
                                 Image(systemName: "trash")
-                                    .font(.system(size: 11, weight: .semibold))
-                                Text("\(unusedFiles.count)")
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                Text(model.localized("清除未使用"))
                                     .font(ACFont.tech(11.5, weight: .semibold))
-                                    .monospacedDigit()
                             }
                             .foregroundStyle(Color.acPink)
-                            .padding(.horizontal, 13)
-                            .padding(.vertical, 7.5)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
                             .background(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(Color.acPink.opacity(cleanHovering ? 0.16 : 0.10))
+                                Capsule(style: .continuous)
+                                    .fill(Color.acPink.opacity(cleanHovering ? 0.15 : 0.09))
                             )
                             .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .strokeBorder(Color.acPink.opacity(cleanHovering ? 0.36 : 0.22), lineWidth: 0.85)
+                                Capsule(style: .continuous)
+                                    .strokeBorder(Color.acPink.opacity(cleanHovering ? 0.34 : 0.18), lineWidth: 0.8)
                             )
                             .animation(ACMotion.gentle, value: cleanHovering)
-                            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .contentShape(Capsule(style: .continuous))
                         }
                         .buttonStyle(ACStampPressStyle(depth: 1.2))
                         .onHover { cleanHovering = $0 }
@@ -1406,7 +1186,7 @@ struct AttachmentsView: View {
             } label: {
                 let bytes = Int64(unusedFiles.reduce(0) { $0 + $1.size })
                 let sizeStr = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-                Text("\(model.localized("移到垃圾桶")) (\(unusedFiles.count) · \(sizeStr))")
+                Text("\(model.localized("移到垃圾桶")) (\(sizeStr))")
             }
             Button(model.localized("取消"), role: .cancel) {}
         }
@@ -1648,12 +1428,192 @@ struct ModuleDrawerOverlay: View {
     @State private var hoverEdge = false
     @State private var hoverPanel = false
     @State private var hoveredID: String?
+    @State private var inspectedModuleID: String?
+    @State private var expandedTreeKeys: Set<String> = []
+    @State private var drawerBooks: [BookItem] = []
     @State private var closeTask: DispatchWorkItem?
     @State private var openWork: DispatchWorkItem?
+    @State private var inspectWork: DispatchWorkItem?
     @State private var editingModule: ModuleEditorTarget?
 
+    private static let detailColumnWidth: CGFloat = 232
+    private static let readableExts: Set<String> = ["md", "html", "pdf", "acdian"]
+
+    private struct WorkspaceCategoryNode: Identifiable {
+        struct Leaf: Identifiable {
+            let id: String
+            let title: String
+            let rawPage: String
+            let resolved: VaultEntry?
+        }
+        let id: String
+        let title: String
+        let treeKey: String
+        let items: [Leaf]
+    }
+
+    private struct FolderTreeNode: Identifiable {
+        let entry: VaultEntry
+        let children: [FolderTreeNode]
+        var id: String { entry.relativePath }
+        var isDirectory: Bool { entry.isDirectory }
+    }
+
+    private enum DetailTreeKind {
+        case workspace(source: String, categories: [WorkspaceCategoryNode])
+        case folder(nodes: [FolderTreeNode])
+        case attachments
+        case books
+        case empty
+    }
+
+    private func workspaceDocument(for homeFile: VaultEntry) -> WorkspaceDocument? {
+        model.memo("drawerWs:\(homeFile.relativePath):\(homeFile.modified?.timeIntervalSince1970 ?? 0)") {
+            WorkspaceDocument.read(homeFile.url)?.mergingUnlisted(from: model.index?.files ?? [])
+        }
+    }
+
+    private func buildWorkspaceCategories(for mod: PageModule, wsDoc: WorkspaceDocument) -> [WorkspaceCategoryNode] {
+        var nodes: [WorkspaceCategoryNode] = []
+        for group in wsDoc.groups where !group.title.isEmpty {
+            let leaves: [WorkspaceCategoryNode.Leaf] = group.items.compactMap { card in
+                guard let raw = card.page, !raw.isEmpty else { return nil }
+                let resolved = WorkspaceDocument.resolveEntry(raw, in: model.index?.files, source: wsDoc.source)
+                return WorkspaceCategoryNode.Leaf(
+                    id: "g:\(group.id):\(card.id)",
+                    title: card.title,
+                    rawPage: raw,
+                    resolved: resolved
+                )
+            }
+            guard !leaves.isEmpty else { continue }
+            nodes.append(WorkspaceCategoryNode(
+                id: "wg:\(group.id)",
+                title: group.title,
+                treeKey: "ws:\(mod.id):\(group.title)",
+                items: leaves
+            ))
+        }
+        for section in wsDoc.sections where !section.title.isEmpty {
+            let leaves: [WorkspaceCategoryNode.Leaf] = section.items.compactMap { asset in
+                guard !asset.page.isEmpty else { return nil }
+                let resolved = WorkspaceDocument.resolveEntry(asset.page, in: model.index?.files, source: wsDoc.source)
+                return WorkspaceCategoryNode.Leaf(
+                    id: "s:\(section.id):\(asset.id)",
+                    title: asset.title,
+                    rawPage: asset.page,
+                    resolved: resolved
+                )
+            }
+            guard !leaves.isEmpty else { continue }
+            nodes.append(WorkspaceCategoryNode(
+                id: "ws:\(section.id)",
+                title: section.title,
+                treeKey: "ws:\(mod.id):\(section.title)",
+                items: leaves
+            ))
+        }
+        return nodes
+    }
+
+    private func buildFolderNodes(entries: [VaultEntry], home: String?) -> [FolderTreeNode] {
+        var result: [FolderTreeNode] = []
+        for entry in entries {
+            guard !entry.name.hasPrefix("."), entry.relativePath != home else { continue }
+            if entry.isDirectory {
+                let rawChildren = entry.children ?? []
+                let subNodes = buildFolderNodes(entries: rawChildren, home: home)
+                let isEmptyUserFolder = rawChildren.allSatisfy { $0.name.hasPrefix(".") }
+                if !subNodes.isEmpty || isEmptyUserFolder {
+                    result.append(FolderTreeNode(entry: entry, children: subNodes))
+                }
+            } else if Self.readableExts.contains(entry.ext) {
+                result.append(FolderTreeNode(entry: entry, children: []))
+            }
+        }
+        return result
+    }
+
+    private func detailKind(for mod: PageModule) -> DetailTreeKind {
+        switch mod.kind {
+        case .attachments:
+            return .attachments
+        case .books:
+            return drawerBooks.isEmpty ? .empty : .books
+        case .pages:
+            if let home = mod.home,
+               home.hasSuffix("." + ComponentStore.fileExtension),
+               let homeFile = model.index?.files.first(where: { $0.relativePath == home }),
+               let wsDoc = workspaceDocument(for: homeFile) {
+                let categories = buildWorkspaceCategories(for: mod, wsDoc: wsDoc)
+                return categories.isEmpty ? .empty : .workspace(source: wsDoc.source, categories: categories)
+            }
+            let children = AppModel.entry(mod.folder, in: model.index?.entries ?? [])?.children ?? []
+            let nodes = buildFolderNodes(entries: children, home: mod.home)
+            return nodes.isEmpty ? .empty : .folder(nodes: nodes)
+        }
+    }
+
+    private func syncInspectedState(modules: [PageModule], resetInspected: Bool) {
+        let targetID = model.activeModuleID ?? modules.first?.id
+        if resetInspected || inspectedModuleID == nil || !modules.contains(where: { $0.id == inspectedModuleID }) {
+            inspectedModuleID = targetID
+        }
+        guard let activeID = model.activeModuleID,
+              let mod = modules.first(where: { $0.id == activeID }) else { return }
+        autoExpandAncestors(for: mod)
+    }
+
+    private func autoExpandAncestors(for mod: PageModule) {
+        switch detailKind(for: mod) {
+        case .workspace(_, let categories):
+            if model.activeModuleID == mod.id, let sec = model.activeSectionPath, !sec.isEmpty {
+                expandedTreeKeys.insert("ws:\(mod.id):\(sec)")
+            }
+            if let selPath = model.selected?.relativePath {
+                for cat in categories where cat.items.contains(where: { $0.resolved?.relativePath == selPath }) {
+                    expandedTreeKeys.insert(cat.treeKey)
+                }
+            }
+        case .folder:
+            let prefix = mod.folder + "/"
+            if model.activeModuleID == mod.id, let sec = model.activeSectionPath, !sec.isEmpty {
+                var acc = mod.folder
+                for part in sec.split(separator: "/") {
+                    acc += "/" + part
+                    expandedTreeKeys.insert("dir:" + acc)
+                }
+            }
+            if let selPath = model.selected?.relativePath, selPath.hasPrefix(prefix) {
+                var acc = mod.folder
+                for part in selPath.dropFirst(prefix.count).split(separator: "/").dropLast() {
+                    acc += "/" + part
+                    expandedTreeKeys.insert("dir:" + acc)
+                }
+            }
+        case .attachments, .books, .empty:
+            break
+        }
+    }
+
+    private func toggleTreeKey(_ key: String) {
+        withAnimation(ACMotion.silk) {
+            if expandedTreeKeys.contains(key) {
+                expandedTreeKeys.remove(key)
+            } else {
+                expandedTreeKeys.insert(key)
+            }
+        }
+    }
+
     @ViewBuilder
-    private func drawerSheet(modules: [PageModule], panelW: CGFloat) -> some View {
+    private func drawerSheet(
+        modules: [PageModule],
+        inspected: PageModule?,
+        detail: DetailTreeKind,
+        hasSecondColumn: Bool,
+        panelW: CGFloat
+    ) -> some View {
         let dark = colorScheme == .dark
         ZStack(alignment: .topLeading) {
             PaperSurface()
@@ -1667,27 +1627,43 @@ struct ModuleDrawerOverlay: View {
                 }
                 .shadow(color: .black.opacity(dark ? 0.38 : 0.08), radius: 22, x: 6, y: 0)
 
-            BookScrollView(accent: Color.acPink, inset: 10, trailing: 4) {
-                moduleRows(modules: modules)
+            HStack(alignment: .top, spacing: 0) {
+                BookScrollView(accent: Color.acPink, inset: 10, trailing: 3) {
+                    moduleRows(modules: modules, inspectedID: inspected?.id)
+                }
+                .frame(width: ACLayout.moduleRailWidth)
+
+                if hasSecondColumn, let inspected {
+                    detailColumn(for: inspected, detail: detail)
+                        .frame(width: Self.detailColumnWidth)
+                        .overlay(alignment: .leading) {
+                            Rectangle()
+                                .fill(Color.ink.opacity(0.075))
+                                .frame(width: 0.75)
+                        }
+                        .transition(.opacity)
+                }
             }
-            .frame(width: panelW)
+            .frame(width: panelW, alignment: .leading)
         }
         .frame(width: panelW)
         .frame(maxHeight: .infinity, alignment: .leading)
     }
 
-    private func moduleRows(modules: [PageModule]) -> some View {
+    private func moduleRows(modules: [PageModule], inspectedID: String?) -> some View {
         VStack(alignment: .center, spacing: 9) {
             ForEach(modules) { mod in
-                let isHover = hoveredID == mod.id
+                let isHover = hoveredID == mod.id || (inspectedID == mod.id && model.activeModuleID != mod.id)
                 let isActive = model.activeModuleID == mod.id
                 FolioSlipNode(
                     module: mod,
                     active: isActive,
                     hovered: isHover
                 ) {
+                    inspectWork?.cancel()
+                    inspectWork = nil
                     model.splitFocused = false
-                    model.showModuleHome(mod.id)
+                    model.showModuleHome(mod.id, section: nil)
                     closeImmediately()
                 }
                 .overlay {
@@ -1698,6 +1674,23 @@ struct ModuleDrawerOverlay: View {
                 }
                 .onHover { inside in
                     hoveredID = inside ? mod.id : (hoveredID == mod.id ? nil : hoveredID)
+                    inspectWork?.cancel()
+                    inspectWork = nil
+                    if inside {
+                        if inspectedModuleID == nil {
+                            inspectedModuleID = mod.id
+                        } else if inspectedModuleID != mod.id {
+                            let target = mod.id
+                            let work = DispatchWorkItem {
+                                guard hoveredID == target else { return }
+                                withAnimation(ACMotion.silk) {
+                                    inspectedModuleID = target
+                                }
+                            }
+                            inspectWork = work
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06, execute: work)
+                        }
+                    }
                 }
             }
         }
@@ -1706,10 +1699,243 @@ struct ModuleDrawerOverlay: View {
         .frame(maxWidth: .infinity)
     }
 
+    private func detailColumn(for inspected: PageModule, detail: DetailTreeKind) -> some View {
+        let isModuleHomeActive = model.activeModuleID == inspected.id
+            && model.selected == nil
+            && !model.showingTrash
+            && !model.showingMarket
+        let isAllActive: Bool = {
+            if inspected.kind == .attachments {
+                let s = model.activeSectionPath
+                return isModuleHomeActive && (s == nil || !["images", "videos", "unused"].contains(s!))
+            }
+            return isModuleHomeActive && model.activeSectionPath == nil
+        }()
+
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(inspected.name)
+                .font(ACFont.tech(10.5, weight: .semibold))
+                .tracking(0.3)
+                .foregroundStyle(Color.ink.opacity(0.42))
+                .lineLimit(1)
+                .padding(.horizontal, 14)
+                .padding(.top, 16)
+                .padding(.bottom, 6)
+
+            BookScrollView(accent: Color.acPink, inset: 8, trailing: 3) {
+                VStack(alignment: .leading, spacing: 2) {
+                    DrawerScopeRow(
+                        title: model.localized("全部"),
+                        active: isAllActive
+                    ) {
+                        model.splitFocused = false
+                        model.showModuleHome(inspected.id, section: nil)
+                        closeImmediately()
+                    }
+
+                    switch detail {
+                    case .workspace(let source, let categories):
+                        ForEach(categories) { cat in
+                            workspaceCategoryBranch(cat, moduleID: inspected.id, source: source)
+                        }
+
+                    case .folder(let nodes):
+                        ForEach(nodes) { node in
+                            folderTreeBranch(node, inspected: inspected)
+                        }
+
+                    case .attachments:
+                        ForEach([
+                            ("images", model.localized("图片")),
+                            ("videos", model.localized("视频")),
+                            ("unused", model.localized("未被引用"))
+                        ], id: \.0) { scopeKey, label in
+                            DrawerScopeRow(
+                                title: label,
+                                active: isModuleHomeActive && model.activeSectionPath == scopeKey
+                            ) {
+                                model.splitFocused = false
+                                model.showModuleHome(inspected.id, section: scopeKey)
+                                closeImmediately()
+                            }
+                        }
+
+                    case .books:
+                        ForEach(drawerBooks) { book in
+                            DrawerLeafRow(
+                                title: book.title,
+                                active: model.selected?.relativePath == book.relativePath
+                                    && !model.showingTrash
+                                    && !model.showingMarket
+                            ) {
+                                model.splitFocused = false
+                                model.openBook(book.relativePath)
+                                closeImmediately()
+                            }
+                        }
+
+                    case .empty:
+                        EmptyView()
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.top, 2)
+                .padding(.bottom, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .id(inspected.id)
+    }
+
+    @ViewBuilder
+    private func workspaceCategoryBranch(
+        _ category: WorkspaceCategoryNode,
+        moduleID: String,
+        source: String
+    ) -> some View {
+        let isExpanded = expandedTreeKeys.contains(category.treeKey)
+        let isActive = model.activeModuleID == moduleID
+            && model.selected == nil
+            && model.activeSectionPath == category.title
+            && !model.showingTrash
+            && !model.showingMarket
+
+        VStack(alignment: .leading, spacing: 1) {
+            DrawerExpandableRow(
+                title: category.title,
+                expanded: isExpanded,
+                hasChildren: !category.items.isEmpty,
+                active: isActive,
+                onToggle: { toggleTreeKey(category.treeKey) },
+                onSelect: {
+                    model.splitFocused = false
+                    model.showModuleHome(moduleID, section: category.title)
+                    closeImmediately()
+                }
+            )
+
+            if isExpanded && !category.items.isEmpty {
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(category.items) { leaf in
+                        let resolved = leaf.resolved
+                            ?? WorkspaceDocument.resolveEntry(leaf.rawPage, in: model.index?.files, source: source)
+                        let leafActive = resolved != nil
+                            && model.selected?.relativePath == resolved?.relativePath
+                            && !model.showingTrash
+                            && !model.showingMarket
+                        DrawerLeafRow(
+                            title: leaf.title,
+                            active: leafActive,
+                            enabled: resolved != nil
+                        ) {
+                            guard let entry = resolved else { return }
+                            model.splitFocused = false
+                            model.open(entry)
+                            closeImmediately()
+                        }
+                    }
+                }
+                .padding(.leading, 8)
+                .overlay(alignment: .leading) {
+                    Rectangle()
+                        .fill(Color.ink.opacity(0.11))
+                        .frame(width: 1)
+                        .padding(.vertical, 3)
+                }
+                .padding(.leading, 14)
+            }
+        }
+    }
+
+    private func folderTreeBranch(_ node: FolderTreeNode, inspected: PageModule) -> AnyView {
+        if node.isDirectory {
+            let key = "dir:" + node.entry.relativePath
+            let isExpanded = expandedTreeKeys.contains(key)
+            let prefixCount = inspected.folder.count + 1
+            let subpath = node.entry.relativePath.hasPrefix(inspected.folder + "/")
+                ? String(node.entry.relativePath.dropFirst(prefixCount))
+                : node.entry.name
+            let isActive = model.activeModuleID == inspected.id
+                && model.selected == nil
+                && model.activeSectionPath == subpath
+                && !model.showingTrash
+                && !model.showingMarket
+
+            return AnyView(
+                VStack(alignment: .leading, spacing: 1) {
+                    DrawerExpandableRow(
+                        title: node.entry.name,
+                        expanded: isExpanded,
+                        hasChildren: !node.children.isEmpty,
+                        active: isActive,
+                        onToggle: { toggleTreeKey(key) },
+                        onSelect: {
+                            model.splitFocused = false
+                            model.showModuleHome(inspected.id, section: subpath)
+                            closeImmediately()
+                        }
+                    )
+
+                    if isExpanded && !node.children.isEmpty {
+                        VStack(alignment: .leading, spacing: 1) {
+                            ForEach(node.children) { child in
+                                folderTreeBranch(child, inspected: inspected)
+                            }
+                        }
+                        .padding(.leading, 8)
+                        .overlay(alignment: .leading) {
+                            Rectangle()
+                                .fill(Color.ink.opacity(0.11))
+                                .frame(width: 1)
+                                .padding(.vertical, 3)
+                        }
+                        .padding(.leading, 14)
+                    }
+                }
+            )
+        } else {
+            let isActive = model.selected?.relativePath == node.entry.relativePath
+                && !model.showingTrash
+                && !model.showingMarket
+            return AnyView(
+                DrawerLeafRow(
+                    title: AppModel.editableName(node.entry),
+                    active: isActive
+                ) {
+                    model.splitFocused = false
+                    model.open(node.entry)
+                    closeImmediately()
+                }
+            )
+        }
+    }
+
+    private func reloadDrawerBooks() async {
+        guard let root = model.index?.root else {
+            drawerBooks = []
+            return
+        }
+        let found = await Task.detached(priority: .userInitiated) {
+            BookStore.libraryBooks(root: root)
+        }.value
+        if !Task.isCancelled {
+            drawerBooks = found
+        }
+    }
+
     var body: some View {
         let modules = model.presentModules.filter { !$0.hidden }
         if !modules.isEmpty {
-            let panelW: CGFloat = ACLayout.moduleRailWidth
+            let inspected = modules.first(where: { $0.id == (inspectedModuleID ?? model.activeModuleID) }) ?? modules.first
+            let detail = inspected.map { detailKind(for: $0) } ?? .empty
+            let hasSecondColumn: Bool = {
+                if case .empty = detail { return false }
+                return inspected != nil
+            }()
+            let panelW: CGFloat = hasSecondColumn
+                ? (ACLayout.moduleRailWidth + Self.detailColumnWidth)
+                : ACLayout.moduleRailWidth
+
             VStack(spacing: 0) {
                 if topInset > 0 {
                     Color.clear
@@ -1746,9 +1972,16 @@ struct ModuleDrawerOverlay: View {
                                 tornOverhang: 0,
                                 height: geo.size.height
                             ) {
-                                drawerSheet(modules: modules, panelW: panelW)
+                                drawerSheet(
+                                    modules: modules,
+                                    inspected: inspected,
+                                    detail: detail,
+                                    hasSecondColumn: hasSecondColumn,
+                                    panelW: panelW
+                                )
                             }
                             .frame(width: panelW, height: geo.size.height, alignment: .leading)
+                            .animation(ACMotion.silk, value: panelW)
                             .contentShape(Rectangle())
                             .allowsHitTesting(open)
                             .onHover { inside in
@@ -1761,12 +1994,17 @@ struct ModuleDrawerOverlay: View {
                 }
             }
             .ignoresSafeArea(.container, edges: .top)
+            .task(id: "\(model.index?.root.path ?? "")-\(model.bookLibraryRevision)") {
+                await reloadDrawerBooks()
+            }
             .onChange(of: open) { _, isOpen in
                 let token = UUID()
                 foldToken = token
                 openWork?.cancel()
                 openWork = nil
                 if isOpen {
+                    syncInspectedState(modules: modules, resetInspected: true)
+                    Task { await reloadDrawerBooks() }
                     mounted = true
                     let work = DispatchWorkItem {
                         guard foldToken == token, open else { return }
@@ -1777,6 +2015,8 @@ struct ModuleDrawerOverlay: View {
                     openWork = work
                     DispatchQueue.main.async(execute: work)
                 } else {
+                    inspectWork?.cancel()
+                    inspectWork = nil
                     withAnimation(ACPaperMotion.sheetPull) {
                         openProgress = 0
                     } completion: {
@@ -1785,6 +2025,15 @@ struct ModuleDrawerOverlay: View {
                         }
                     }
                 }
+            }
+            .onChange(of: model.activeModuleID) { _, _ in
+                syncInspectedState(modules: modules, resetInspected: true)
+            }
+            .onChange(of: model.selected?.relativePath) { _, _ in
+                syncInspectedState(modules: modules, resetInspected: false)
+            }
+            .onChange(of: model.activeSectionPath) { _, _ in
+                syncInspectedState(modules: modules, resetInspected: false)
             }
             .onChange(of: model.activeOverlay != nil || model.editingStickers) { _, blocked in
                 if blocked && open {
@@ -1795,6 +2044,8 @@ struct ModuleDrawerOverlay: View {
                 cancelClose()
                 openWork?.cancel()
                 openWork = nil
+                inspectWork?.cancel()
+                inspectWork = nil
                 open = false
                 mounted = false
                 openProgress = 0
@@ -1827,6 +2078,8 @@ struct ModuleDrawerOverlay: View {
             guard !hoverEdge && !hoverPanel else { return }
             openWork?.cancel()
             openWork = nil
+            inspectWork?.cancel()
+            inspectWork = nil
             open = false
             hoveredID = nil
         }
@@ -1838,10 +2091,156 @@ struct ModuleDrawerOverlay: View {
         cancelClose()
         openWork?.cancel()
         openWork = nil
+        inspectWork?.cancel()
+        inspectWork = nil
         hoverEdge = false
         hoverPanel = false
         open = false
         hoveredID = nil
+    }
+}
+
+private struct DrawerScopeRow: View {
+    let title: String
+    let active: Bool
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(title)
+                    .font(.system(size: 12.5, weight: active ? .semibold : .medium))
+                    .foregroundStyle(active ? Color.ink : Color.ink.opacity(hovered ? 0.90 : 0.72))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 10)
+            .padding(.trailing, 8)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.ink.opacity(active ? 0.06 : (hovered ? 0.036 : 0)))
+            )
+            .overlay(alignment: .leading) {
+                if active {
+                    Capsule(style: .continuous)
+                        .fill(Color.acPink)
+                        .frame(width: 2, height: 14)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .animation(ACMotion.gentle, value: hovered)
+    }
+}
+
+private struct DrawerExpandableRow: View {
+    let title: String
+    let expanded: Bool
+    let hasChildren: Bool
+    let active: Bool
+    let onToggle: () -> Void
+    let onSelect: () -> Void
+    @State private var hovered = false
+    @State private var chevronHovered = false
+
+    var body: some View {
+        HStack(spacing: 2) {
+            if hasChildren {
+                Button(action: onToggle) {
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(chevronHovered ? Color.acPink : Color.ink.opacity(0.42))
+                        .frame(width: 18, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { chevronHovered = $0 }
+            } else {
+                Color.clear.frame(width: 18, height: 24)
+            }
+
+            Button(action: onSelect) {
+                HStack(spacing: 6) {
+                    Text(title)
+                        .font(.system(size: 12.5, weight: active ? .semibold : .medium))
+                        .foregroundStyle(active ? Color.ink : Color.ink.opacity(hovered ? 0.92 : 0.76))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 5.5)
+                .padding(.trailing, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.leading, 4)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(Color.ink.opacity(active ? 0.06 : (hovered ? 0.036 : 0)))
+        )
+        .overlay(alignment: .leading) {
+            if active {
+                Capsule(style: .continuous)
+                    .fill(Color.acPink)
+                    .frame(width: 2, height: 14)
+            }
+        }
+        .onHover { hovered = $0 }
+        .animation(ACMotion.gentle, value: hovered)
+    }
+}
+
+private struct DrawerLeafRow: View {
+    let title: String
+    let active: Bool
+    var enabled: Bool = true
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        let lit = hovered && enabled
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Text(title)
+                    .font(.system(size: 12, weight: active ? .semibold : .regular))
+                    .foregroundStyle(
+                        active
+                            ? Color.ink
+                            : Color.ink.opacity(enabled ? (lit ? 0.90 : 0.65) : 0.35)
+                    )
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 10)
+            .padding(.trailing, 8)
+            .padding(.vertical, 5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.ink.opacity(active ? 0.06 : (lit ? 0.034 : 0)))
+            )
+            .overlay(alignment: .leading) {
+                if active {
+                    Capsule(style: .continuous)
+                        .fill(Color.acPink)
+                        .frame(width: 2, height: 13)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .onHover { hovered = $0 }
+        .animation(ACMotion.gentle, value: lit)
     }
 }
 

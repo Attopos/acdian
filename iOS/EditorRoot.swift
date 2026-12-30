@@ -642,7 +642,20 @@ struct SidebarList: View {
     @State private var searchScope: SearchScope = .all
     @State private var searchNames: [VaultEntry] = []
     @State private var searchHits: [AppModel.SearchHit] = []
+    @State private var expandedWorkspaceGroups: Set<String> = []
     @FocusState private var sidebarSearchFocused: Bool
+
+    private struct SidebarWorkspaceItem: Identifiable {
+        let id: String
+        let title: String
+        let entry: VaultEntry
+    }
+
+    private struct SidebarWorkspaceBucket: Identifiable {
+        let id: String
+        let title: String
+        let items: [SidebarWorkspaceItem]
+    }
 
     private var canCreatePage: Bool {
         if model.showingTrash { return false }
@@ -759,21 +772,120 @@ struct SidebarList: View {
                         }
                     }
                 } else if let module = model.activeModule,
-                          (module.kind == .pages || (module.home != nil && model.index?.files.contains(where: { $0.relativePath == module.home }) == true)) {
+                          module.kind == .attachments {
+                    let isAllActive = !model.showingTrash && model.selected == nil && model.activeSectionPath == nil
                     Section {
                         Button {
-                            model.showModuleHome(module.id)
+                            model.showModuleHome(module.id,section:nil)
                             compactColumn = .detail
                         } label: {
-                            Label {
-                                Text(model.localized("主页")).foregroundStyle(Color.ink)
-                            } icon: {
-                                Image(systemName:"house").foregroundStyle(ModuleStyle.accentColor(module.color))
+                            HStack(spacing:8) {
+                                Image(systemName:"square.grid.2x2")
+                                    .font(.system(size:12.5,weight:isAllActive ? .semibold : .regular))
+                                    .foregroundStyle(isAllActive ? Color.acPink : Color.secondary.opacity(0.62))
+                                    .frame(width:16,alignment:.center)
+                                Text(model.localized("全部"))
+                                    .font(.system(size:14,weight:isAllActive ? .semibold : .regular))
+                                    .foregroundStyle(isAllActive ? Color.acPink : Color.ink)
+                                    .lineLimit(1)
+                                Spacer(minLength:0)
                             }
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+
+                        ForEach([
+                            ("images", model.localized("图片"), "photo"),
+                            ("videos", model.localized("视频"), "film"),
+                            ("unused", model.localized("未被引用"), "sparkles")
+                        ],id:\.0) { scopeKey, label, symbol in
+                            let active = !model.showingTrash && model.selected == nil && model.activeSectionPath == scopeKey
+                            Button {
+                                model.showModuleHome(module.id,section:scopeKey)
+                                compactColumn = .detail
+                            } label: {
+                                HStack(spacing:8) {
+                                    Image(systemName:symbol)
+                                        .font(.system(size:12.5,weight:active ? .semibold : .regular))
+                                        .foregroundStyle(active ? Color.acPink : Color.secondary.opacity(0.62))
+                                        .frame(width:16,alignment:.center)
+                                    Text(label)
+                                        .font(.system(size:14,weight:active ? .semibold : .regular))
+                                        .foregroundStyle(active ? Color.acPink : Color.ink)
+                                        .lineLimit(1)
+                                    Spacer(minLength:0)
+                                }
+                                .frame(maxWidth:.infinity,alignment:.leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
+                } else if let module = model.activeModule,
+                          let wsDoc = activeWorkspaceDocument(for:module) {
+                    let hierarchy = buildWorkspaceHierarchy(doc:wsDoc)
+                    let isAllActive = !model.showingTrash && model.selected == nil && model.activeSectionPath == nil
+                    Section {
+                        Button {
+                            model.showModuleHome(module.id,section:nil)
+                            compactColumn = .detail
+                        } label: {
+                            HStack(spacing:8) {
+                                Image(systemName:"square.grid.2x2")
+                                    .font(.system(size:12.5,weight:isAllActive ? .semibold : .regular))
+                                    .foregroundStyle(isAllActive ? Color.acPink : Color.secondary.opacity(0.62))
+                                    .frame(width:16,alignment:.center)
+                                Text(model.localized("全部"))
+                                    .font(.system(size:14,weight:isAllActive ? .semibold : .regular))
+                                    .foregroundStyle(isAllActive ? Color.acPink : Color.ink)
+                                    .lineLimit(1)
+                                Spacer(minLength:0)
+                            }
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+
+                        ForEach(hierarchy.buckets) { bucket in
+                            workspaceBucketRow(bucket,moduleID:module.id)
+                        }
+
+                        ForEach(hierarchy.unfiled) { item in
+                            workspaceItemRow(item)
+                        }
+                    }
+                } else {
+                    if let module = model.activeModule,
+                       (module.kind == .pages || (module.home != nil && model.index?.files.contains(where: { $0.relativePath == module.home }) == true)) {
+                        let isAllActive = !model.showingTrash && model.selected == nil && model.activeSectionPath == nil
+                        Section {
+                            Button {
+                                model.showModuleHome(module.id,section:nil)
+                                compactColumn = .detail
+                            } label: {
+                                HStack(spacing:8) {
+                                    Image(systemName:"square.grid.2x2")
+                                        .font(.system(size:12.5,weight:isAllActive ? .semibold : .regular))
+                                        .foregroundStyle(isAllActive ? Color.acPink : Color.secondary.opacity(0.62))
+                                        .frame(width:16,alignment:.center)
+                                    Text(model.localized("全部"))
+                                        .font(.system(size:14,weight:isAllActive ? .semibold : .regular))
+                                        .foregroundStyle(isAllActive ? Color.acPink : Color.ink)
+                                        .lineLimit(1)
+                                    Spacer(minLength:0)
+                                }
+                                .frame(maxWidth:.infinity,alignment:.leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    Section { OutlineGroup(rows,children:\.children) { entry in row(entry) } }
                 }
-                Section { OutlineGroup(rows,children:\.children) { entry in row(entry) } }
+                if model.activeModule == nil && !rows.isEmpty {
+                    Section { OutlineGroup(rows,children:\.children) { entry in row(entry) } }
+                }
                 if sizeClass == .compact {
                     Section {
                         Button { model.showTrash(); compactColumn = .detail } label: { Label(model.localized("垃圾桶"),systemImage:"trash").foregroundStyle(Color.ink) }
@@ -886,6 +998,9 @@ struct SidebarList: View {
         .refreshable { model.refresh() }
         .modifier(SidebarFooterModifier(enabled:sizeClass != .compact,model:model,sheet:$sheet,compactColumn:$compactColumn))
         .navigationTitle(model.activeModule?.name ?? model.localized("模块"))
+        .onChange(of:model.activeModuleID) { _, _ in
+            expandedWorkspaceGroups = []
+        }
         .onChange(of:searching,initial:true) { _, active in
             if active {
                 DispatchQueue.main.asyncAfter(deadline:.now() + 0.06) {
@@ -1027,27 +1142,209 @@ struct SidebarList: View {
         .buttonStyle(.plain)
     }
 
+    private func activeWorkspaceDocument(for module: PageModule) -> WorkspaceDocument? {
+        guard let home = module.home,
+              let wsFile = model.index?.files.first(where: { $0.relativePath == home }),
+              cachedComponentKind(for:wsFile,model:model) == .workspace else {
+            return nil
+        }
+        let stamp = "\(wsFile.size):\(wsFile.modified?.timeIntervalSince1970 ?? 0):\(model.indexGeneration)"
+        return model.memo("sidebarWs:\(wsFile.relativePath):\(stamp)") {
+            WorkspaceDocument.read(wsFile.url)?.mergingUnlisted(from:model.index?.files ?? [])
+        }
+    }
+
+    private func buildWorkspaceHierarchy(doc: WorkspaceDocument) -> (buckets: [SidebarWorkspaceBucket], unfiled: [SidebarWorkspaceItem]) {
+        let files = model.index?.files
+        var buckets: [SidebarWorkspaceBucket] = []
+        var unfiled: [SidebarWorkspaceItem] = []
+
+        for (gIdx, group) in doc.groups.enumerated() where !group.items.isEmpty {
+            var resolvedItems: [SidebarWorkspaceItem] = []
+            for (cIdx, card) in group.items.enumerated() {
+                let primary: VaultEntry? = {
+                    if let page = card.page, !page.isEmpty, let hit = doc.resolveEntry(page,in:files) {
+                        return hit
+                    }
+                    for link in card.links ?? [] where !link.page.isEmpty {
+                        if let hit = doc.resolveEntry(link.page,in:files) {
+                            return hit
+                        }
+                    }
+                    return nil
+                }()
+                if let entry = primary {
+                    resolvedItems.append(SidebarWorkspaceItem(
+                        id:"g:\(gIdx):\(cIdx):\(card.id)",
+                        title:card.title,
+                        entry:entry
+                    ))
+                }
+            }
+            if group.title.isEmpty {
+                unfiled.append(contentsOf:resolvedItems)
+            } else {
+                buckets.append(SidebarWorkspaceBucket(
+                    id:"wg:\(gIdx):\(group.id)",
+                    title:group.title,
+                    items:resolvedItems
+                ))
+            }
+        }
+
+        for (sIdx, section) in doc.sections.enumerated() where !section.items.isEmpty {
+            var resolvedItems: [SidebarWorkspaceItem] = []
+            for (aIdx, asset) in section.items.enumerated() where !asset.page.isEmpty {
+                if let entry = doc.resolveEntry(asset.page,in:files) {
+                    resolvedItems.append(SidebarWorkspaceItem(
+                        id:"s:\(sIdx):\(aIdx):\(asset.id)",
+                        title:asset.title,
+                        entry:entry
+                    ))
+                }
+            }
+            if section.title.isEmpty {
+                unfiled.append(contentsOf:resolvedItems)
+            } else {
+                buckets.append(SidebarWorkspaceBucket(
+                    id:"ws:\(sIdx):\(section.id)",
+                    title:section.title,
+                    items:resolvedItems
+                ))
+            }
+        }
+
+        return (buckets, unfiled)
+    }
+
+    private func workspaceExpandedBinding(for bucketID: String) -> Binding<Bool> {
+        Binding(
+            get:{ expandedWorkspaceGroups.contains(bucketID) },
+            set:{ isOpen in
+                if isOpen {
+                    expandedWorkspaceGroups.insert(bucketID)
+                } else {
+                    expandedWorkspaceGroups.remove(bucketID)
+                }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func workspaceBucketRow(_ bucket: SidebarWorkspaceBucket, moduleID: String) -> some View {
+        let isGroupActive = !model.showingTrash && model.selected == nil && model.activeSectionPath == bucket.title
+        let labelButton = Button {
+            model.showModuleHome(moduleID,section:bucket.title)
+            compactColumn = .detail
+        } label: {
+            HStack(spacing:8) {
+                Image(systemName:"folder")
+                    .font(.system(size:13,weight:isGroupActive ? .semibold : .medium))
+                    .foregroundStyle(isGroupActive ? Color.acPink : Color.secondary.opacity(0.68))
+                    .frame(width:16,alignment:.center)
+                Text(bucket.title)
+                    .font(.system(size:14,weight:isGroupActive ? .semibold : .regular))
+                    .foregroundStyle(isGroupActive ? Color.acPink : Color.ink)
+                    .lineLimit(1)
+                Spacer(minLength:0)
+            }
+            .frame(maxWidth:.infinity,alignment:.leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+
+        if bucket.items.isEmpty {
+            labelButton
+        } else {
+            DisclosureGroup(isExpanded:workspaceExpandedBinding(for:bucket.id)) {
+                ForEach(bucket.items) { item in
+                    workspaceItemRow(item)
+                }
+            } label: {
+                labelButton
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func workspaceItemRow(_ item: SidebarWorkspaceItem) -> some View {
+        let entry = item.entry
+        let isSelected = model.selected?.id == entry.id && !model.showingTrash
+        let accent = model.accentColor
+        let readOnly = model.isReadOnly(entry.relativePath)
+
+        Button {
+            model.open(entry)
+            compactColumn = .detail
+        } label: {
+            HStack(spacing:8) {
+                Image(systemName:entry.ext == "md" ? "doc.text" : "paperclip")
+                    .font(.system(size:12,weight:.regular))
+                    .foregroundStyle(isSelected ? accent : Color.secondary.opacity(0.46))
+                    .frame(width:16,alignment:.center)
+                Text(item.title)
+                    .font(.system(size:14,weight:isSelected ? .medium : .regular))
+                    .foregroundStyle(isSelected ? accent : Color.ink)
+                    .lineLimit(1)
+                Spacer(minLength:0)
+            }
+            .frame(maxWidth:.infinity,alignment:.leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("row-" + entry.relativePath)
+        .contextMenu {
+            if sizeClass != .compact, entry.ext == "md" {
+                Button { model.openInSplit(entry) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
+            }
+            if !readOnly {
+                Button { sheet = .rename(entry) } label: { Label(model.localized("重命名"),systemImage:"pencil") }
+                Button { sheet = .move(entry) } label: { Label(model.localized("移动到"),systemImage:"folder") }
+                Divider()
+                Button(role:.destructive) { model.delete(entry) } label: { Label(model.localized("移到垃圾桶"),systemImage:"trash") }
+            }
+        }
+    }
+
     @ViewBuilder private func row(_ entry: VaultEntry) -> some View {
         let name = entry.ext == "md" || entry.ext == ComponentStore.fileExtension ? (entry.name as NSString).deletingPathExtension : entry.name
         let isSelected = model.selected?.id == entry.id && !model.showingTrash
         let accent = model.accentColor
         let readOnly = model.isReadOnly(entry.relativePath)
         let author: String? = (!entry.isDirectory && entry.ext == "md") ? model.author(for:entry.relativePath) : nil
+        let folderSubpath: String? = {
+            guard entry.isDirectory,
+                  let module = model.activeModule,
+                  module.kind == .pages,
+                  module.home == nil,
+                  entry.relativePath.hasPrefix(module.folder + "/") else {
+                return nil
+            }
+            let sub = String(entry.relativePath.dropFirst(module.folder.count + 1))
+            return sub.isEmpty ? nil : sub
+        }()
+        let isFolderActive = folderSubpath != nil && !model.showingTrash && model.selected == nil && model.activeSectionPath == folderSubpath
+        let highlighted = isSelected || isFolderActive
 
         Button {
-            if !entry.isDirectory {
+            if entry.isDirectory {
+                if let module = model.activeModule, let subpath = folderSubpath {
+                    model.showModuleHome(module.id,section:subpath)
+                    compactColumn = .detail
+                }
+            } else {
                 model.open(entry)
                 compactColumn = .detail
             }
         } label: {
             HStack(spacing:8) {
                 Image(systemName:entry.isDirectory ? "folder" : entry.ext == "md" ? "doc.text" : entry.ext == ComponentStore.fileExtension ? "rectangle.grid.2x2" : "paperclip")
-                    .font(.system(size:entry.isDirectory ? 13 : 12,weight:entry.isDirectory ? .medium : .regular))
-                    .foregroundStyle(entry.isDirectory ? Color.secondary.opacity(0.68) : (isSelected ? accent : Color.secondary.opacity(0.46)))
+                    .font(.system(size:entry.isDirectory ? 13 : 12,weight:highlighted ? .semibold : (entry.isDirectory ? .medium : .regular)))
+                    .foregroundStyle(highlighted ? accent : (entry.isDirectory ? Color.secondary.opacity(0.68) : Color.secondary.opacity(0.46)))
                     .frame(width:16,alignment:.center)
                 Text(name)
-                    .font(.system(size:14,weight:isSelected ? .medium : .regular))
-                    .foregroundStyle(isSelected ? accent : Color.ink)
+                    .font(.system(size:14,weight:highlighted ? .semibold : .regular))
+                    .foregroundStyle(highlighted ? accent : Color.ink)
                     .lineLimit(1)
                 if let author, !author.isEmpty {
                     Text("· \(author)")
@@ -1058,7 +1355,10 @@ struct SidebarList: View {
                 }
                 Spacer(minLength:0)
             }
+            .frame(maxWidth:.infinity,alignment:.leading)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityIdentifier("row-" + entry.relativePath)
         .swipeActions(edge:.trailing,allowsFullSwipe:false) {
             if !readOnly {
@@ -1345,7 +1645,7 @@ private struct IOSCompactWorkspace: View {
                             if model.selected?.id == expectedSelectedID { syncPathFromModel(force:true) }
                             return
                         }
-                        model.showModuleHome(modID)
+                        model.showModuleHome(modID,section:model.activeModuleID == modID ? model.activeSectionPath : nil)
                     },onFailure:{
                         if model.selected?.id == expectedSelectedID { syncPathFromModel(force:true) }
                     })
@@ -1376,7 +1676,7 @@ private struct IOSCompactWorkspace: View {
             Group {
                 if module.kind == .attachments {
                     AttachmentsGrid(model:model,module:module)
-                        .navigationTitle(module.name)
+                        .navigationTitle("")
                         .navigationBarTitleDisplayMode(.inline)
                 } else if module.kind == .books {
                     IOSBookLibraryScreen(model:model)

@@ -3169,19 +3169,19 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             showModuleHome(id); return
         }
         guard activeModuleID != id else { return }
-        activeModuleID = id; query = ""
+        activeModuleID = id; activeSectionPath = nil; query = ""
     }
     func toggleModule(_ id: String) {
         let showingHome = selected == nil && !showingTrash && !showingMarket
         if activeModuleID == id, showingHome || modules.first(where: { $0.id == id })?.home.map(moduleHomes.contains) != true { enterModule(nil) }
         else { enterModule(id) }
     }
-    func showModuleHome(_ id: String, completion: (() -> Void)? = nil) {
+    func showModuleHome(_ id: String, section: String? = nil, completion: (() -> Void)? = nil) {
         openID = UUID(); historyStep = nil
         withEditorSnapshot {
             guard self.leavePage(), self.closeSplit() else { return }
             self.clearOpenDocument(); self.showingTrash = false; self.showingMarket = false; self.statusValue = .ready
-            self.activeModuleID = id; self.query = ""
+            self.activeModuleID = id; self.activeSectionPath = section; self.query = ""
             if self.modules.first(where: { $0.id == id })?.kind == .books {
                 self.bookLibraryRevision += 1
             }
@@ -4854,7 +4854,73 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
 
     private var excerptCache: (revision: Int, values: [String:String?]) = (-1,[:])
+    private var tldrCache: (revision: Int, values: [String:String?]) = (-1,[:])
     private var semanticRoleCache: (revision: Int, values: [String:ACSemanticNoteRole]) = (-1,[:])
+
+    @Published var activeSectionPath: String? = nil
+
+    func cachedExplicitTLDR(for path: String) -> String? {
+        if tldrCache.revision != searchRevision { tldrCache = (searchRevision, [:]) }
+        if let hit = tldrCache.values[path] { return hit }
+        guard let raw = searchCache[path] else { return nil }
+        let extracted = Self.extractExplicitTLDR(from: raw)
+        tldrCache.values[path] = extracted
+        return extracted
+    }
+
+    nonisolated static func loadExplicitTLDR(at url: URL, maxChars: Int = 128) -> String? {
+        guard !CloudFiles.isNotDownloaded(url),
+              let fh = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? fh.close() }
+        guard let data = try? fh.read(upToCount: 4096), !data.isEmpty else { return nil }
+        let str = String(decoding: data, as: UTF8.self)
+        return extractExplicitTLDR(from: str, maxChars: maxChars)
+    }
+
+    nonisolated static func extractExplicitTLDR(from raw: String, maxChars: Int = 128) -> String? {
+        let normalized = raw.replacingOccurrences(of: "\r\n", with: "\n")
+        let fm = ShareFrontmatter.parse(normalized)
+        for key in ["tldr", "summary", "description"] {
+            if let val = fm.values[key]?.trimmingCharacters(in: .whitespacesAndNewlines), !val.isEmpty {
+                let cleaned = cleanExcerptInline(val)
+                if !cleaned.isEmpty { return clampExcerpt(cleaned, maxChars: maxChars) }
+            }
+        }
+        let lines = fm.body.components(separatedBy: "\n")
+        var inFence = false
+        var calloutLines: [String] = []
+        var inTLDRCallout = false
+        for line in lines.prefix(60) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
+                inFence.toggle()
+                continue
+            }
+            if inFence { continue }
+            if !inTLDRCallout {
+                let lower = trimmed.lowercased()
+                if lower.hasPrefix("> [!tldr]") || lower.hasPrefix("> [!abstract]") || lower.hasPrefix("> [!summary]") {
+                    inTLDRCallout = true
+                    continue
+                }
+            } else if trimmed.hasPrefix(">") {
+                var content = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
+                if content.hasPrefix("- ") || content.hasPrefix("* ") {
+                    content = String(content.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+                }
+                content = content.replacingOccurrences(of: "核心结论：", with: "").replacingOccurrences(of: "核心结论:", with: "")
+                let cleaned = cleanExcerptInline(content)
+                if !cleaned.isEmpty { calloutLines.append(cleaned) }
+                if calloutLines.joined(separator: " ").count >= maxChars { break }
+            } else if !calloutLines.isEmpty {
+                break
+            } else {
+                inTLDRCallout = false
+            }
+        }
+        guard !calloutLines.isEmpty else { return nil }
+        return clampExcerpt(calloutLines.joined(separator: " · "), maxChars: maxChars)
+    }
 
     func semanticRole(for entry: VaultEntry, subtag: String? = nil) -> ACSemanticNoteRole {
         semanticRole(forPath: entry.relativePath, url: entry.url, subtag: subtag)

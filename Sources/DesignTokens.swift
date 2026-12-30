@@ -843,6 +843,69 @@ struct ACMastheadMotif: View {
     }
 }
 
+struct ACEditorialMasthead: View {
+    let title: String
+    var breadcrumb: String? = nil
+    var motif: ACCutoutMotif? = nil
+    var compact: Bool = false
+    var onClearBreadcrumb: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: compact ? 10 : 12) {
+            HStack(alignment: .bottom, spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let breadcrumb, !breadcrumb.isEmpty {
+                        if let onClearBreadcrumb {
+                            Button(action: onClearBreadcrumb) {
+                                HStack(spacing: 4) {
+                                    Text(breadcrumb)
+                                        .font(ACFont.tech(11.5, weight: .medium))
+                                        .tracking(0.3)
+                                    Text("/")
+                                        .font(ACFont.tech(11, weight: .regular))
+                                        .opacity(0.62)
+                                }
+                                .foregroundStyle(Color.acPink)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            Text("\(breadcrumb) /")
+                                .font(ACFont.tech(11.5, weight: .medium))
+                                .tracking(0.3)
+                                .foregroundStyle(Color.acPink)
+                        }
+                    }
+
+                    Text(title)
+                        .font(.editorial(compact ? 30 : 36, weight: .regular))
+                        .tracking(compact ? -0.55 : -0.75)
+                        .foregroundStyle(Color.ink)
+                        .lineLimit(2)
+                }
+
+                Spacer(minLength: 8)
+
+                if let motif {
+                    ACCutoutArtView(
+                        motif: motif,
+                        polarity: .roseOnWhite,
+                        frameless: true,
+                        zoom: 1.34
+                    )
+                    .frame(width: compact ? 64 : 80, height: compact ? 50 : 64)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
+
+            Rectangle()
+                .fill(Color.ink.opacity(0.09))
+                .frame(height: 0.8)
+        }
+    }
+}
+
 enum ACSpriteAnimationKind: String {
     case leap = "anim-leap"
     case eye = "anim-eye"

@@ -83,13 +83,11 @@ struct IOSBookLibraryScreen: View {
                                 .transition(.opacity.combined(with:.move(edge:.top)))
                         }
 
-                        HStack(alignment:.center,spacing:11) {
-                            Text(model.localized("书库"))
-                                .font(.editorial(isCompact ? 30 : 34,weight:.regular))
-                                .tracking(-0.6)
-                                .foregroundStyle(Color.ink)
-                            Spacer(minLength:8)
-                        }
+                        ACEditorialMasthead(
+                            title:model.localized("书库"),
+                            motif:.openSpread,
+                            compact:sizeClass == .compact
+                        )
                         .padding(.bottom,24)
 
                         if loading && books.isEmpty && !isImporting {

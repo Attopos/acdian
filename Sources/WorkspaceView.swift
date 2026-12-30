@@ -5,9 +5,6 @@ struct WorkspaceView: View {
     let file: VaultEntry
     @State private var query = ""
     @State private var showFindBar = false
-    @State private var selectedDomain: String?
-    @State private var selectedSub: String?
-    @State private var asyncExcerpts: [String: String] = [:]
     @StateObject private var scroll = BookScrollState()
     @FocusState private var findFocused: Bool
 
@@ -19,78 +16,76 @@ struct WorkspaceView: View {
 
     private typealias EntryItem = WorkspaceEntryItem
 
+    private struct DomainGroup: Identifiable {
+        let name: String
+        let groupOrder: Int
+        var id: String { name }
+    }
+
+    private struct ItemSection: Identifiable {
+        let id: String
+        let heading: String?
+        let groupOrder: Int
+        let items: [EntryItem]
+    }
+
     var body: some View {
         if let doc = document {
             let needle = showFindBar ? AppModel.searchFold(query.trimmingCharacters(in: .whitespacesAndNewlines)) : ""
             let accent = ModuleStyle.accentColor(model.moduleColor(for: file))
             let folder = file.relativePath.components(separatedBy: "/").first ?? model.activeModule?.folder ?? ""
-            let allItems = doc.unifiedItems(for: file, model: model, needle: needle)
-            let groups = buildDomainGroups(allItems)
-            let hasRoot = allItems.contains { $0.domain.isEmpty }
-            let hasRail = groups.count > 1 || (groups.count == 1 && hasRoot)
-            let activeDomain = selectedDomain.flatMap { top in groups.contains { $0.name == top } ? top : nil }
-            let visible = activeDomain == nil ? allItems : allItems.filter { $0.domain == activeDomain }
-
-            let featuredCount: Int = {
-                guard needle.isEmpty, visible.count >= 2 else { return 0 }
-                return min(3, visible.count)
-            }()
-            let featuredItems = Array(visible.prefix(featuredCount))
-            let featuredIDs = Set(featuredItems.map(\.id))
-            let archiveItems = visible.filter { !featuredIDs.contains($0.id) }
-            let featuredTaskKey = featuredItems.compactMap(\.page).joined(separator: "|")
+            let moduleMotif = ACCutoutMotif.forModule(
+                folder: folder,
+                icon: model.activeModule?.icon ?? "",
+                kindString: "pages"
+            ).motif
+            let baseItems = doc.unifiedItems(for: file, model: model, needle: "")
+            let groups = buildDomainGroups(baseItems)
+            let firstTitledGroupOrder = groups.first?.groupOrder ?? 1
+            let activeDomain = model.activeSectionPath.flatMap { sel in
+                groups.contains(where: { $0.name == sel }) ? sel : nil
+            }
+            let matchedItems = needle.isEmpty ? baseItems : doc.unifiedItems(for: file, model: model, needle: needle)
+            let visible = activeDomain == nil ? matchedItems : matchedItems.filter { $0.domain == activeDomain }
 
             GeometryReader { viewport in
                 let colWidth = min(max(360, viewport.size.width - 112), 780)
                 let textLeft = max(48, ((viewport.size.width - colWidth) / 2).rounded(.down))
                 TrackedBookScrollView(state: scroll, accent: accent, inset: 22, trailing: 6) {
-                    VStack(alignment: .leading, spacing: 22) {
-                        VStack(alignment: .leading, spacing: 16) {
-                            HStack(alignment: .center, spacing: 11) {
-                                Text(activeDomain ?? doc.title)
-                                    .font(.editorial(34, weight: .regular))
-                                    .tracking(-0.6)
-                                    .foregroundStyle(Color.ink)
-                                    .lineLimit(1)
-                                Spacer(minLength: 0)
+                    VStack(alignment: .leading, spacing: 24) {
+                        ACEditorialMasthead(
+                            title: activeDomain ?? doc.title,
+                            breadcrumb: activeDomain != nil ? doc.title : nil,
+                            motif: moduleMotif,
+                            onClearBreadcrumb: {
+                                withAnimation(ACMotion.silk) { model.activeSectionPath = nil }
                             }
-
-                            if hasRail {
-                                StudioFilterBar(
-                                    groups: groups,
-                                    allLabel: model.localized("全部"),
-                                    selectedTop: $selectedDomain,
-                                    selectedSub: $selectedSub,
-                                    activeTop: activeDomain,
-                                    activeSub: nil
-                                )
-                            }
-                        }
+                        )
 
                         if visible.isEmpty {
                             emptyState(hasQuery: !needle.isEmpty)
                         } else {
                             let filterKey = "\(activeDomain ?? "")|\(needle)"
-                            VStack(alignment: .leading, spacing: 26) {
-                                if !featuredItems.isEmpty {
-                                    featuredDeck(featuredItems, source: doc.source, activeDomain: activeDomain, colWidth: colWidth)
-                                }
+                            let sections = buildSections(visible, activeDomain: activeDomain)
+                            VStack(alignment: .leading, spacing: 24) {
+                                ForEach(sections) { section in
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        if activeDomain == nil, let heading = section.heading, !heading.isEmpty {
+                                            EditorialSectionHeader(title: heading) {
+                                                withAnimation(ACMotion.silk) {
+                                                    model.activeSectionPath = heading
+                                                }
+                                            }
+                                        }
 
-                                if !archiveItems.isEmpty {
-                                    let sections = buildSections(archiveItems, activeDomain: activeDomain)
-                                    VStack(alignment: .leading, spacing: 22) {
-                                        ForEach(sections) { section in
-                                            VStack(alignment: .leading, spacing: 4) {
-                                                if let heading = section.heading {
-                                                    EditorialSectionHeader(title: heading, count: section.items.count, accent: accent) {
-                                                        withAnimation(ACMotion.silk) { selectedDomain = heading }
-                                                    }
-                                                }
-                                                LazyVStack(alignment: .leading, spacing: 0) {
-                                                    ForEach(section.items) { item in
-                                                        workspaceItemRow(item, source: doc.source, activeDomain: activeDomain, accent: accent)
-                                                    }
-                                                }
+                                        LazyVStack(alignment: .leading, spacing: 0) {
+                                            ForEach(section.items) { item in
+                                                workspaceItemRow(
+                                                    item,
+                                                    source: doc.source,
+                                                    accent: accent,
+                                                    firstTitledGroupOrder: firstTitledGroupOrder
+                                                )
                                             }
                                         }
                                     }
@@ -120,9 +115,6 @@ struct WorkspaceView: View {
                     }
                 }
                 .background(Color.clear)
-                .task(id: featuredTaskKey) {
-                    await loadMissingExcerpts(for: featuredItems, source: doc.source)
-                }
                 .contextMenu {
                     if model.activeModule != nil {
                         Button { model.openStickerLibrary() } label: { Label(model.localized("贴纸库…"), systemImage: "sparkles.rectangle.stack") }
@@ -167,9 +159,6 @@ struct WorkspaceView: View {
                 .onChange(of: file.id) { _, _ in
                     showFindBar = false
                     query = ""
-                    selectedDomain = nil
-                    selectedSub = nil
-                    asyncExcerpts = [:]
                 }
             }
         } else {
@@ -185,102 +174,9 @@ struct WorkspaceView: View {
         }
     }
 
-    private struct ItemSection: Identifiable {
-        let id: String
-        let heading: String?
-        let items: [EntryItem]
-    }
-
     private func activate(_ item: EntryItem, source: String?) {
         if let page = item.page, !page.isEmpty {
             openPath(page, source: source)
-        }
-    }
-
-    @ViewBuilder
-    private func featuredDeck(_ items: [EntryItem], source: String?, activeDomain: String?, colWidth: CGFloat) -> some View {
-        if items.count >= 2 && colWidth >= 560 {
-            HStack(alignment: .top, spacing: 16) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
-                    featuredCard(for: item, index: idx, source: source, activeDomain: activeDomain, fillHeight: true)
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-        } else {
-            VStack(alignment: .leading, spacing: 14) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
-                    featuredCard(for: item, index: idx, source: source, activeDomain: activeDomain, fillHeight: false)
-                }
-            }
-        }
-    }
-
-    private func featuredCard(for item: EntryItem, index idx: Int, source: String?, activeDomain: String?, fillHeight: Bool) -> some View {
-        let entry = item.page.flatMap { resolveEntry($0, source: source) }
-        let domainTitle: String? = item.domain.isEmpty ? nil : item.domain
-        let role = entry.map { model.semanticRole(for: $0, subtag: domainTitle) }
-            ?? model.semanticRole(forPath: item.page ?? source ?? "", subtag: domainTitle)
-        let polarity: ACCutoutPolarity = idx.isMultiple(of: 2) ? .whiteOnRose : .roseOnWhite
-        let roleBadge: String? = domainTitle == nil ? model.localized(role.labelKey) : nil
-        let dateText: String? = item.date.isEmpty ? nil : item.date.uppercased()
-        let author: String? = {
-            if let entry, entry.ext == "md", let a = model.author(for: entry.relativePath), !a.isEmpty {
-                return a
-            }
-            return nil
-        }()
-        let excerpt: String? = {
-            guard let entry, entry.ext == "md" else { return nil }
-            if let hit = model.cachedExcerpt(for: entry.relativePath), !hit.isEmpty {
-                return hit
-            }
-            if let loaded = asyncExcerpts[entry.relativePath], !loaded.isEmpty {
-                return loaded
-            }
-            return nil
-        }()
-        let canOpen = !(item.page ?? "").isEmpty
-
-        return StudioFeaturedCard(
-            title: item.title,
-            tag: domainTitle,
-            roleBadge: roleBadge,
-            dateText: dateText,
-            byline: author,
-            excerpt: excerpt,
-            motif: role.motif,
-            polarity: polarity,
-            fillHeight: fillHeight,
-            enabled: canOpen,
-            onOpen: {
-                activate(item, source: source)
-            }
-        )
-        .contextMenu { itemContextMenu(item, source: source) }
-    }
-
-    private func loadMissingExcerpts(for items: [EntryItem], source: String?) async {
-        var misses: [(String, URL)] = []
-        for item in items {
-            guard let raw = item.page, !raw.isEmpty,
-                  let entry = resolveEntry(raw, source: source),
-                  entry.ext == "md" else { continue }
-            if model.cachedExcerpt(for: entry.relativePath) == nil && asyncExcerpts[entry.relativePath] == nil {
-                misses.append((entry.relativePath, entry.url))
-            }
-        }
-        guard !misses.isEmpty else { return }
-        let loaded: [String: String] = await Task.detached(priority: .userInitiated) {
-            var map: [String: String] = [:]
-            for (path, url) in misses {
-                if Task.isCancelled { break }
-                map[path] = AppModel.loadHeadExcerpt(at: url, maxChars: 136) ?? ""
-            }
-            return map
-        }.value
-        guard !Task.isCancelled else { return }
-        for (path, text) in loaded {
-            asyncExcerpts[path] = text
         }
     }
 
@@ -297,53 +193,132 @@ struct WorkspaceView: View {
         }
     }
 
-    private func workspaceItemRow(_ item: EntryItem, source: String?, activeDomain: String?, accent: Color) -> some View {
-        let entry = item.page.flatMap { resolveEntry($0, source: source) }
-        let author = (entry?.ext == "md") ? entry.flatMap { model.author(for: $0.relativePath) } : nil
-        let meta: String? = {
-            if let author, !author.isEmpty { return author }
-            if !item.date.isEmpty { return item.date }
-            return (activeDomain == nil && !item.domain.isEmpty) ? item.domain : nil
-        }()
-        return EditorialIndexRow(
-            title: item.title,
-            accent: accent,
-            byline: meta,
-            enabled: !(item.page ?? "").isEmpty
-        ) {
-            if let page = item.page, !page.isEmpty { openPath(page, source: source) }
+    @ViewBuilder
+    private func workspaceItemRow(
+        _ item: EntryItem,
+        source: String?,
+        accent: Color,
+        firstTitledGroupOrder: Int
+    ) -> some View {
+        let hasRichMeta = (item.role?.isEmpty == false)
+            || !item.status.isEmpty
+            || (item.summary?.isEmpty == false)
+            || !item.links.isEmpty
+        let shortDate = Self.formatShortDate(item.date)
+        let canOpen = !(item.page ?? "").isEmpty
+
+        if hasRichMeta {
+            let isRoseStatus = item.groupOrder == 1
+                || item.groupOrder == firstTitledGroupOrder
+                || item.status.contains("进行")
+                || item.status.contains("面")
+                || item.status.contains("等")
+                || item.status.localizedCaseInsensitiveContains("core")
+            WorkspaceDossierRow(
+                item: item,
+                shortDate: shortDate,
+                highlightStatus: isRoseStatus,
+                enabled: canOpen,
+                onOpen: { activate(item, source: source) },
+                onOpenLink: { rawPage in openPath(rawPage, source: source) }
+            )
+            .contextMenu { itemContextMenu(item, source: source) }
+        } else {
+            let entry = item.page.flatMap { resolveEntry($0, source: source) }
+            let author = (entry?.ext == "md") ? entry.flatMap { model.author(for: $0.relativePath) } : nil
+            let meta: String? = {
+                if let a = author?.trimmingCharacters(in: .whitespacesAndNewlines), !a.isEmpty {
+                    return a
+                }
+                return shortDate
+            }()
+            EditorialIndexRow(
+                title: item.title,
+                accent: accent,
+                byline: meta,
+                enabled: canOpen
+            ) {
+                activate(item, source: source)
+            }
+            .contextMenu { itemContextMenu(item, source: source) }
         }
-        .contextMenu { itemContextMenu(item, source: source) }
+    }
+
+    fileprivate static func formatShortDate(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let parts = trimmed.split(whereSeparator: { $0 == "-" || $0 == "/" || $0 == "." })
+        if parts.count == 3,
+           parts[0].count == 4,
+           let year = Int(parts[0]),
+           let month = Int(parts[1]),
+           let day = Int(parts[2]),
+           (1...12).contains(month),
+           (1...31).contains(day) {
+            let currentYear = Calendar.current.component(.year, from: Date())
+            if year == currentYear {
+                return String(format: "%02d-%02d", month, day)
+            }
+            return String(format: "%04d-%02d-%02d", year, month, day)
+        }
+        if parts.count == 2,
+           parts[0].count == 4,
+           let year = Int(parts[0]),
+           let month = Int(parts[1]),
+           (1...12).contains(month) {
+            return String(format: "%04d-%02d", year, month)
+        }
+        return trimmed
     }
 
     private func buildSections(_ items: [EntryItem], activeDomain: String?) -> [ItemSection] {
+        let ordered = items.sorted { a, b in
+            if a.groupOrder != b.groupOrder { return a.groupOrder < b.groupOrder }
+            return a.order < b.order
+        }
         if activeDomain != nil {
-            return [ItemSection(id: "flat", heading: nil, items: items)]
+            return [ItemSection(id: "flat", heading: nil, groupOrder: ordered.first?.groupOrder ?? 0, items: ordered)]
         }
-        var order: [String] = []
-        var buckets: [String: [EntryItem]] = [:]
-        var rootItems: [EntryItem] = []
-        for item in items {
-            if !item.domain.isEmpty {
-                if buckets[item.domain] == nil { order.append(item.domain) }
-                buckets[item.domain, default: []].append(item)
-            } else {
-                rootItems.append(item)
+
+        struct BucketKey: Hashable {
+            let groupOrder: Int
+            let domain: String
+        }
+
+        var keys: [BucketKey] = []
+        var buckets: [BucketKey: [EntryItem]] = [:]
+        for item in ordered {
+            let key = BucketKey(groupOrder: item.groupOrder, domain: item.domain)
+            if buckets[key] == nil {
+                keys.append(key)
+            }
+            buckets[key, default: []].append(item)
+        }
+
+        let sortedKeys = keys.sorted { $0.groupOrder < $1.groupOrder }
+        return sortedKeys.compactMap { key in
+            guard let list = buckets[key], !list.isEmpty else { return nil }
+            let heading = key.domain.isEmpty ? nil : key.domain
+            return ItemSection(
+                id: "s:\(key.groupOrder):\(key.domain)",
+                heading: heading,
+                groupOrder: key.groupOrder,
+                items: list
+            )
+        }
+    }
+
+    private func buildDomainGroups(_ items: [EntryItem]) -> [DomainGroup] {
+        var seen: [String: Int] = [:]
+        var ordered: [DomainGroup] = []
+        for item in items.sorted(by: { $0.groupOrder == $1.groupOrder ? $0.order < $1.order : $0.groupOrder < $1.groupOrder }) {
+            guard !item.domain.isEmpty else { continue }
+            if seen[item.domain] == nil {
+                seen[item.domain] = item.groupOrder
+                ordered.append(DomainGroup(name: item.domain, groupOrder: item.groupOrder))
             }
         }
-        if order.isEmpty || (order.count == 1 && rootItems.isEmpty) {
-            return [ItemSection(id: "flat", heading: nil, items: items)]
-        }
-        var result: [ItemSection] = []
-        if !rootItems.isEmpty {
-            result.append(ItemSection(id: "root", heading: nil, items: rootItems))
-        }
-        for key in order {
-            if let list = buckets[key] {
-                result.append(ItemSection(id: "s:" + key, heading: key, items: list))
-            }
-        }
-        return result
+        return ordered
     }
 
     private func closeFindBar() {
@@ -365,21 +340,142 @@ struct WorkspaceView: View {
         .padding(.vertical, 48)
     }
 
-    private func buildDomainGroups(_ items: [EntryItem]) -> [SubtagGroup] {
-        var order: [String] = []
-        var counts: [String: Int] = [:]
-        for item in items where !item.domain.isEmpty {
-            if counts[item.domain] == nil { order.append(item.domain) }
-            counts[item.domain, default: 0] += 1
-        }
-        return order.map { SubtagGroup(name: $0, count: counts[$0] ?? 0, children: []) }
-    }
-
     private func resolveEntry(_ raw: String, source: String?) -> VaultEntry? {
         WorkspaceDocument.resolveEntry(raw, in: model.index?.files, source: source)
     }
 
     private func openPath(_ raw: String, source: String?) {
         if let match = resolveEntry(raw, source: source) { model.open(match) }
+    }
+}
+
+private struct WorkspaceDossierRow: View {
+    let item: WorkspaceEntryItem
+    let shortDate: String?
+    let highlightStatus: Bool
+    let enabled: Bool
+    let onOpen: () -> Void
+    let onOpenLink: (String) -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        let lit = hovered && enabled
+        VStack(alignment: .leading, spacing: 6) {
+            Button(action: onOpen) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(item.title)
+                            .font(.editorial(15.5, weight: .semibold))
+                            .foregroundStyle(lit ? Color.acPink : Color.ink.opacity(enabled ? 1.0 : 0.55))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+
+                        if let role = item.role, !role.isEmpty {
+                            Text(role)
+                                .font(ACFont.tech(11.5))
+                                .foregroundStyle(Color.ink.opacity(0.48))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+
+                        Spacer(minLength: 8)
+
+                        if !item.status.isEmpty {
+                            Text(item.status)
+                                .font(ACFont.tech(10.5, weight: .semibold))
+                                .foregroundStyle(highlightStatus ? Color.acPink : Color.ink.opacity(0.58))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2.5)
+                                .background(
+                                    Capsule(style: .continuous)
+                                        .fill(highlightStatus ? Color.acPink.opacity(0.10) : Color.ink.opacity(0.055))
+                                )
+                        }
+
+                        if let shortDate, !shortDate.isEmpty {
+                            Text(shortDate)
+                                .font(ACFont.tech(11))
+                                .monospacedDigit()
+                                .foregroundStyle(Color.ink.opacity(0.38))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                    }
+
+                    if let summary = item.summary, !summary.isEmpty {
+                        Text(summary)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(Color.ink.opacity(0.54))
+                            .lineLimit(2)
+                            .lineSpacing(3)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!enabled)
+
+            if !item.links.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(item.links) { link in
+                        WorkspaceDossierLinkPill(title: link.title) {
+                            onOpenLink(link.page)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            if enabled { onOpen() }
+                        }
+                }
+                .padding(.top, 1)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.ink.opacity(lit ? 0.035 : 0))
+        )
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(Color.ink.opacity(0.07))
+                .frame(height: 0.65)
+                .padding(.horizontal, 10)
+        }
+        .padding(.horizontal, -10)
+        .onHover { hovered = $0 }
+        .animation(ACMotion.gentle, value: lit)
+    }
+}
+
+private struct WorkspaceDossierLinkPill: View {
+    let title: String
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Text("↗ " + title)
+                .font(ACFont.tech(10.5, weight: .medium))
+                .foregroundStyle(hovered ? Color.acPink : Color.ink.opacity(0.62))
+                .lineLimit(1)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3.5)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(hovered ? Color.acPink.opacity(0.10) : Color.ink.opacity(0.045))
+                )
+                .contentShape(Capsule(style: .continuous))
+        }
+        .buttonStyle(ACStampPressStyle(depth: 1))
+        .onHover { hovered = $0 }
+        .animation(ACMotion.gentle, value: hovered)
     }
 }
