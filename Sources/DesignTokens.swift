@@ -7,51 +7,130 @@ import UIKit
 #endif
 
 enum ACRadius {
-    static let sharp: CGFloat = 0
-    static let control: CGFloat = 2
-    static let surface: CGFloat = 4
+    static let sharp: CGFloat = 6
+    static let control: CGFloat = 9
+    static let surface: CGFloat = 12
+    static let card: CGFloat = 14
+    static let pill: CGFloat = 999
 }
 
 enum ACLayout {
     static let topbarHeight: CGFloat = 46
     static let contentWidth: CGFloat = 760
     static let editorColumnWidth: CGFloat = 876
-    static let edgeTriggerWidth: CGFloat = 14
-    static let drawerWidth: CGFloat = 276
+    static let edgeTriggerWidth = 14.0
+    static let drawerWidth: CGFloat = 268
     static let grid: CGFloat = 8
 }
 
 enum ACFont {
     static func tech(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight, design: .monospaced)
+        .system(size: size, weight: weight, design: .rounded)
     }
 }
 
 enum ACPaperMotion {
-    static let sheetTurn = Animation.spring(response: 0.38, dampingFraction: 0.84, blendDuration: 0.06)
-    static let sheetPull = Animation.timingCurve(0.16, 1.0, 0.30, 1.0, duration: 0.30)
-    static let flapUnfold = Animation.timingCurve(0.16, 1.0, 0.30, 1.0, duration: 0.30)
-    static let stampPress = Animation.spring(response: 0.20, dampingFraction: 0.78)
+    static let sheetTurn = Animation.spring(response: 0.36, dampingFraction: 0.88, blendDuration: 0.04)
+    static let sheetPull = Animation.timingCurve(0.18, 1.0, 0.28, 1.0, duration: 0.28)
+    static let flapUnfold = Animation.timingCurve(0.18, 1.0, 0.28, 1.0, duration: 0.28)
+    static let stampPress = Animation.easeOut(duration: 0.14)
     static let ticketTug = Animation.easeOut(duration: 0.16)
 }
 
 enum ACPalette {
-    static let magentaLight: (Double, Double, Double) = (0.847, 0.106, 0.408)
-    static let magentaDark: (Double, Double, Double) = (1.000, 0.231, 0.541)
-    static let canvasLight: (Double, Double, Double) = (0.937, 0.914, 0.863)
-    static let canvasDark: (Double, Double, Double) = (0.082, 0.067, 0.078)
-    static let railLight: (Double, Double, Double) = (0.898, 0.871, 0.816)
-    static let railDark: (Double, Double, Double) = (0.114, 0.092, 0.106)
-    static let inkLight: (Double, Double, Double) = (0.078, 0.071, 0.067)
-    static let inkDark: (Double, Double, Double) = (0.937, 0.914, 0.863)
-    static let magentaHexLight = "#d81b68"
-    static let magentaHexDark = "#ff3b8a"
-    static let canvasHexLight = "#efe9dc"
-    static let canvasHexDark = "#151114"
-    static let pureCarbon = Color(red: 0.078, green: 0.071, blue: 0.067)
-    static let rawCotton = Color(red: 0.937, green: 0.914, blue: 0.863)
-    static let onAccent = Color(red: 0.992, green: 0.980, blue: 0.957)
-    static let accentFill = Color(red: 0.808, green: 0.106, blue: 0.388)
+    static let magentaLight: (Double, Double, Double) = (0.745, 0.231, 0.396)
+    static let magentaDark: (Double, Double, Double) = (0.886, 0.427, 0.573)
+    static let indigoLight: (Double, Double, Double) = (0.208, 0.290, 0.451)
+    static let indigoDark: (Double, Double, Double) = (0.557, 0.667, 0.843)
+    static let indigoFieldDark: (Double, Double, Double) = (0.165, 0.227, 0.349)
+    static let canvasLight: (Double, Double, Double) = (0.957, 0.937, 0.902)
+    static let canvasDark: (Double, Double, Double) = (0.098, 0.094, 0.086)
+    static let cardLight: (Double, Double, Double) = (0.982, 0.971, 0.949)
+    static let cardDark: (Double, Double, Double) = (0.137, 0.131, 0.120)
+    static let railLight: (Double, Double, Double) = (0.925, 0.900, 0.855)
+    static let railDark: (Double, Double, Double) = (0.125, 0.120, 0.110)
+    static let inkLight: (Double, Double, Double) = (0.122, 0.114, 0.102)
+    static let inkDark: (Double, Double, Double) = (0.929, 0.906, 0.863)
+    static let magentaHexLight = "#be3b65"
+    static let magentaHexDark = "#e26d92"
+    static let indigoHexLight = "#354a73"
+    static let indigoHexDark = "#8eaad7"
+    static let canvasHexLight = "#f4efe6"
+    static let canvasHexDark = "#191816"
+    static let pureCarbon = Color(red: 0.122, green: 0.114, blue: 0.102)
+    static let rawCotton = Color(red: 0.957, green: 0.937, blue: 0.902)
+    static let onAccent = Color(red: 0.984, green: 0.973, blue: 0.953)
+    static let accentFill = Color(red: 0.714, green: 0.216, blue: 0.376)
+
+    #if os(macOS)
+    static let mineralIndigo = Color(nsColor: NSColor(name: nil) {
+        $0.bestMatch(from: [.darkAqua, .aqua]) == .aqua
+            ? NSColor(red: indigoLight.0, green: indigoLight.1, blue: indigoLight.2, alpha: 1)
+            : NSColor(red: indigoDark.0, green: indigoDark.1, blue: indigoDark.2, alpha: 1)
+    })
+    static let mineralIndigoField = Color(nsColor: NSColor(name: nil) {
+        $0.bestMatch(from: [.darkAqua, .aqua]) == .aqua
+            ? NSColor(red: indigoLight.0, green: indigoLight.1, blue: indigoLight.2, alpha: 1)
+            : NSColor(red: indigoFieldDark.0, green: indigoFieldDark.1, blue: indigoFieldDark.2, alpha: 1)
+    })
+    static let surfaceCard = Color(nsColor: NSColor(name: nil) {
+        $0.bestMatch(from: [.darkAqua, .aqua]) == .aqua
+            ? NSColor(red: cardLight.0, green: cardLight.1, blue: cardLight.2, alpha: 1)
+            : NSColor(red: cardDark.0, green: cardDark.1, blue: cardDark.2, alpha: 1)
+    })
+    #else
+    static let mineralIndigo = Color(uiColor: UIColor {
+        $0.userInterfaceStyle == .dark
+            ? UIColor(red: indigoDark.0, green: indigoDark.1, blue: indigoDark.2, alpha: 1)
+            : UIColor(red: indigoLight.0, green: indigoLight.1, blue: indigoLight.2, alpha: 1)
+    })
+    static let mineralIndigoField = Color(uiColor: UIColor {
+        $0.userInterfaceStyle == .dark
+            ? UIColor(red: indigoFieldDark.0, green: indigoFieldDark.1, blue: indigoFieldDark.2, alpha: 1)
+            : UIColor(red: indigoLight.0, green: indigoLight.1, blue: indigoLight.2, alpha: 1)
+    })
+    static let surfaceCard = Color(uiColor: UIColor {
+        $0.userInterfaceStyle == .dark
+            ? UIColor(red: cardDark.0, green: cardDark.1, blue: cardDark.2, alpha: 1)
+            : UIColor(red: cardLight.0, green: cardLight.1, blue: cardLight.2, alpha: 1)
+    })
+    #endif
+}
+
+enum ACTotemKind: String, CaseIterable {
+    case portal = "totem-portal"
+    case codex = "totem-codex"
+    case bird = "totem-bird"
+    case cairn = "totem-cairn"
+    case compass = "totem-compass"
+    case amphora = "totem-amphora"
+
+    static func forModule(folder: String, icon: String = "") -> ACTotemKind {
+        let f = folder.lowercased()
+        let ic = icon.lowercased()
+        if f.contains("wander") || f.contains("wonder") || ic.contains("brain") || ic.contains("sparkles") {
+            return .portal
+        }
+        if f.contains("lang") || ic.contains("bubble") || ic.contains("character") || ic.contains("globe") {
+            return .bird
+        }
+        if f.contains("lib") || f.contains("book") || f.contains("teach") || ic.contains("book") || ic.contains("graduation") {
+            return .codex
+        }
+        if f.contains("arena") || f.contains("goal") || ic.contains("target") || ic.contains("scope") || ic.contains("flame") {
+            return .compass
+        }
+        if f.contains("design") || f.contains("case") || f.contains("art") || ic.contains("paint") || ic.contains("lightbulb") {
+            return .amphora
+        }
+        if f.contains("cs") || f.contains("atlas") || f.contains("code") || ic.contains("terminal") || ic.contains("map") {
+            return .cairn
+        }
+        var h: UInt32 = 2166136261
+        for b in f.utf8 { h = (h ^ UInt32(b)) &* 16777619 }
+        let all = Self.allCases
+        return all[Int(h % UInt32(all.count))]
+    }
 }
 
 enum ACSpriteAnimationKind: String {
@@ -158,6 +237,12 @@ enum ACPrintAssets {
         return loadImage("\(kind.rawValue)-\(suffix)", ext: "png")
     }
 
+    static func totemImage(_ kind: ACTotemKind) -> NSImage? {
+        guard let img = loadImage(kind.rawValue, ext: "png") else { return nil }
+        img.isTemplate = true
+        return img
+    }
+
     private static func loadImage(_ name: String, ext: String, pointSize: NSSize? = nil) -> NSImage? {
         let key = "\(name).\(ext)"
         lock.lock()
@@ -220,6 +305,10 @@ enum ACPrintAssets {
         return loadImage("\(kind.rawValue)-\(suffix)", ext: "png", scale: 2)
     }
 
+    static func totemImage(_ kind: ACTotemKind) -> UIImage? {
+        loadImage(kind.rawValue, ext: "png", scale: 2)?.withRenderingMode(.alwaysTemplate)
+    }
+
     private static func loadImage(_ name: String, ext: String, scale: CGFloat? = nil) -> UIImage? {
         let key = "\(name).\(ext)"
         lock.lock()
@@ -243,45 +332,66 @@ enum ACPrintAssets {
     #endif
 }
 
+struct ACTotemMark: View {
+    let kind: ACTotemKind
+    var size: CGFloat = 40
+    var color: Color = ACPalette.mineralIndigo
+
+    var body: some View {
+        Group {
+            #if os(macOS)
+            if let img = ACPrintAssets.totemImage(kind) {
+                Image(nsImage: img)
+                    .renderingMode(.template)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+            }
+            #else
+            if let img = ACPrintAssets.totemImage(kind) {
+                Image(uiImage: img)
+                    .renderingMode(.template)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+            }
+            #endif
+        }
+        .foregroundStyle(color)
+        .frame(width: size, height: size)
+        .allowsHitTesting(false)
+    }
+}
+
+struct ACTotemPlaque: View {
+    let kind: ACTotemKind
+    var size: CGFloat = 52
+    var indigoField: Bool = true
+
+    var body: some View {
+        let radius = round(size * 0.24)
+        ZStack {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(indigoField ? ACPalette.mineralIndigoField : Color.rail.opacity(0.75))
+            ACTotemMark(
+                kind: kind,
+                size: round(size * 0.66),
+                color: indigoField ? ACPalette.rawCotton : ACPalette.mineralIndigo
+            )
+        }
+        .frame(width: size, height: size)
+        .allowsHitTesting(false)
+    }
+}
+
 struct ACCollageCutout: View {
     let kind: ACCollageKind
     var height: CGFloat = 104
     var shadow: Bool = true
     var animateEntry: Bool = false
-    @State private var settled = false
 
     var body: some View {
-        let s: CGFloat = (!animateEntry || settled) ? 1 : 0.92
-        let rot: Double = (!animateEntry || settled) ? 0 : -3.5
-        let op: Double = (!animateEntry || settled) ? 1 : 0
-        Group {
-            #if os(macOS)
-            if let img = ACPrintAssets.collageImage(kind) {
-                Image(nsImage: img)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .frame(height: height)
-                    .shadow(color: shadow ? .black.opacity(0.28) : .clear, radius: shadow ? 5 : 0, x: 2, y: 4)
-            }
-            #else
-            if let img = ACPrintAssets.collageImage(kind) {
-                Image(uiImage: img)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .frame(height: height)
-                    .shadow(color: shadow ? .black.opacity(0.24) : .clear, radius: shadow ? 4 : 0, x: 1.5, y: 3)
-            }
-            #endif
-        }
-        .scaleEffect(s)
-        .rotationEffect(.degrees(rot))
-        .opacity(op)
-        .onAppear {
-            guard animateEntry, !settled else { return }
-            withAnimation(ACPaperMotion.sheetTurn) { settled = true }
-        }
+        EmptyView()
     }
 }
 
@@ -289,43 +399,22 @@ struct ACBrushUnderlineView: View {
     var height: CGFloat = 8
     var animatedDraw: Bool = false
     var seed: UInt32 = 0x4E81B93D
-    @Environment(\.colorScheme) private var colorScheme
     @State private var progress: CGFloat = 0
 
     var body: some View {
-        let dark = colorScheme == .dark
         let shown = animatedDraw ? progress : 1
-        Group {
-            #if os(macOS)
-            if let img = ACPrintAssets.brushUnderline(dark: dark) {
-                Image(nsImage: img)
-                    .resizable()
-                    .interpolation(.high)
-            } else {
-                ACWildScribbleUnderline(color: Color.acPink, seed: seed, lineWidth: 2.2)
-            }
-            #else
-            if let img = ACPrintAssets.brushUnderline(dark: dark) {
-                Image(uiImage: img)
-                    .resizable()
-                    .interpolation(.high)
-            } else {
-                ACWildScribbleUnderline(color: Color.acPink, seed: seed, lineWidth: 2.2)
-            }
-            #endif
+        let barHeight = min(2.2, max(1.6, height * 0.34))
+        GeometryReader { geo in
+            Capsule(style: .continuous)
+                .fill(Color.acPink)
+                .frame(width: max(0, geo.size.width * shown), height: barHeight)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         }
-        .frame(height: height)
-        .blendMode(dark ? .normal : .multiply)
-        .mask(alignment: .leading) {
-            GeometryReader { geo in
-                Rectangle()
-                    .frame(width: max(0, geo.size.width * shown))
-            }
-        }
+        .frame(height: max(2, barHeight))
         .onAppear {
             guard animatedDraw else { return }
             progress = 0
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
                 progress = 1
             }
         }
@@ -344,38 +433,26 @@ struct ACDateStamp: View {
 
     var body: some View {
         let dark = onDarkSurface ?? (colorScheme == .dark)
-        let magenta = dark ? ACPalette.magentaDark : ACPalette.magentaLight
-        let accentColor = Color(red: magenta.0, green: magenta.1, blue: magenta.2)
         let inkColor = dark ? ACPalette.rawCotton : ACPalette.pureCarbon
-        HStack(spacing: compact ? 4 : 5) {
-            if accent {
-                Rectangle()
-                    .fill(accentColor)
-                    .frame(width: compact ? 3.5 : 4, height: compact ? 3.5 : 4)
+        Text(text)
+            .font(ACFont.tech(compact ? 10 : 11, weight: .medium))
+            .monospacedDigit()
+            .foregroundStyle(inkColor.opacity(accent ? 0.62 : 0.48))
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, compact ? 6 : 8)
+            .padding(.vertical, compact ? 2.5 : 3.5)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(inkColor.opacity(dark ? 0.08 : 0.055))
+            )
+            .opacity(!animatePress || shown ? 1 : 0)
+            .onAppear {
+                guard animatePress, !shown else { return }
+                withAnimation(.easeOut(duration: 0.18)) {
+                    shown = true
+                }
             }
-            Text(text.uppercased())
-                .font(ACFont.tech(compact ? 8.5 : 9.5, weight: .bold))
-                .monospacedDigit()
-                .tracking(0.8)
-                .foregroundStyle(inkColor.opacity(accent ? 0.90 : 0.72))
-                .lineLimit(1)
-                .fixedSize()
-        }
-        .padding(.horizontal, compact ? 5 : 7)
-        .padding(.vertical, compact ? 3 : 4)
-        .overlay(alignment: .top) {
-            Rectangle().fill(inkColor.opacity(accent ? 0.72 : 0.42)).frame(height: 1.5)
-        }
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(inkColor.opacity(accent ? 0.36 : 0.24)).frame(height: 1)
-        }
-        .opacity(!animatePress || shown ? 1 : 0)
-        .onAppear {
-            guard animatePress, !shown else { return }
-            withAnimation(.easeOut(duration: 0.18)) {
-                shown = true
-            }
-        }
     }
 }
 
@@ -512,8 +589,8 @@ struct ACStampPressStyle: ButtonStyle {
     #endif
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .offset(x: configuration.isPressed ? depth : 0, y: configuration.isPressed ? depth : 0)
-            .scaleEffect(configuration.isPressed ? 0.985 : 1)
+            .scaleEffect(configuration.isPressed ? 0.984 : 1)
+            .opacity(configuration.isPressed ? 0.88 : 1)
             .animation(ACPaperMotion.stampPress, value: configuration.isPressed)
             #if os(iOS)
             .onChange(of: configuration.isPressed) { _, pressed in
@@ -526,17 +603,10 @@ struct ACStampPressStyle: ButtonStyle {
 }
 
 struct ACChamferedShape: Shape {
-    var chamfer: CGFloat = 12
+    var chamfer: CGFloat = 10
     func path(in rect: CGRect) -> Path {
-        let c = min(chamfer, min(rect.width, rect.height) * 0.45)
-        var p = Path()
-        p.move(to: CGPoint(x: rect.minX + c, y: rect.minY))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-        p.addLine(to: CGPoint(x: rect.minX, y: rect.minY + c))
-        p.closeSubpath()
-        return p
+        let r = min(max(8, chamfer + 2), min(rect.width, rect.height) * 0.5)
+        return RoundedRectangle(cornerRadius: r, style: .continuous).path(in: rect)
     }
 }
 
@@ -561,35 +631,7 @@ struct ACDogEarCorner: View {
     var accentFlip: Bool = false
 
     var body: some View {
-        let s: CGFloat = curled ? size * 1.45 : size
-        ZStack(alignment: .bottomTrailing) {
-            Path { p in
-                p.move(to: CGPoint(x: s, y: 0))
-                p.addLine(to: CGPoint(x: s, y: s))
-                p.addLine(to: CGPoint(x: 0, y: s))
-                p.closeSubpath()
-            }
-            .fill(Color.black.opacity(curled ? 0.24 : 0.14))
-            Path { p in
-                p.move(to: CGPoint(x: 0, y: s))
-                p.addLine(to: CGPoint(x: s, y: 0))
-                p.addLine(to: CGPoint(x: 0, y: 0))
-                p.closeSubpath()
-            }
-            .fill(accentFlip && curled ? Color.acPink : Color.rail)
-            .overlay {
-                Path { p in
-                    p.move(to: CGPoint(x: 0, y: s))
-                    p.addLine(to: CGPoint(x: s, y: 0))
-                    p.addLine(to: CGPoint(x: 0, y: 0))
-                    p.closeSubpath()
-                }
-                .stroke(accentFlip && curled ? ACPalette.pureCarbon.opacity(0.75) : Color.ink.opacity(0.65), lineWidth: 1)
-            }
-        }
-        .frame(width: s, height: s)
-        .animation(ACPaperMotion.ticketTug, value: curled)
-        .allowsHitTesting(false)
+        EmptyView()
     }
 }
 
@@ -599,16 +641,6 @@ struct ACStackedSheetModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .background {
-                ZStack {
-                    ForEach((1...max(1, layers)).reversed(), id: \.self) { idx in
-                        Rectangle()
-                            .fill(idx == layers ? Color.rail : Color.canvas)
-                            .overlay(Rectangle().strokeBorder(Color.ink.opacity(idx == 1 ? 0.72 : 0.45), lineWidth: 1.2))
-                            .offset(x: CGFloat(idx) * step, y: CGFloat(idx) * step)
-                    }
-                }
-            }
     }
 }
 
@@ -626,69 +658,7 @@ struct ACTornPaperShape: Shape {
     var jagDepth: CGFloat = 5.5
 
     func path(in rect: CGRect) -> Path {
-        guard rect.width > 4, rect.height > 4 else { return Path(rect) }
-        var s = seed == 0 ? 0x71A3C91F : seed
-        func nextUnit() -> CGFloat {
-            s = s &* 1664525 &+ 1013904223
-            return CGFloat((s >> 16) & 0xFFFF) / 65535.0
-        }
-        var p = Path()
-        let leftBase = rect.minX + (tearLeft ? jagDepth * 0.65 : 0)
-        let rightBase = rect.maxX - (tearRight ? jagDepth * 0.65 : 0)
-
-        p.move(to: CGPoint(x: leftBase, y: rect.minY))
-
-        if tearHorizontal {
-            let topSteps = max(6, Int(rect.width / 14))
-            for i in 1..<topSteps {
-                let x = leftBase + (rightBase - leftBase) * CGFloat(i) / CGFloat(topSteps)
-                let dy = (nextUnit() - 0.5) * 1.6
-                p.addLine(to: CGPoint(x: x, y: rect.minY + max(0, dy)))
-            }
-        }
-        p.addLine(to: CGPoint(x: rightBase, y: rect.minY))
-
-        if tearRight {
-            let steps = max(7, Int(rect.height / 3.8))
-            var drift: CGFloat = 0
-            for i in 1..<steps {
-                let t = CGFloat(i) / CGFloat(steps)
-                let y = rect.minY + rect.height * t
-                drift = drift * 0.45 + (nextUnit() - 0.45) * jagDepth
-                let micro = (nextUnit() - 0.5) * 2.4
-                let x = min(rect.maxX, max(rect.maxX - jagDepth * 1.45, rightBase + drift + micro))
-                p.addLine(to: CGPoint(x: x, y: y))
-            }
-            p.addLine(to: CGPoint(x: rightBase - nextUnit() * 2.2, y: rect.maxY))
-        } else {
-            p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        }
-
-        if tearHorizontal {
-            let botSteps = max(6, Int(rect.width / 14))
-            for i in (1..<botSteps).reversed() {
-                let x = leftBase + (rightBase - leftBase) * CGFloat(i) / CGFloat(botSteps)
-                let dy = (nextUnit() - 0.5) * 1.8
-                p.addLine(to: CGPoint(x: x, y: rect.maxY - max(0, dy)))
-            }
-        }
-        p.addLine(to: CGPoint(x: leftBase, y: rect.maxY))
-
-        if tearLeft {
-            let steps = max(7, Int(rect.height / 3.8))
-            var drift: CGFloat = 0
-            for i in (1..<steps).reversed() {
-                let t = CGFloat(i) / CGFloat(steps)
-                let y = rect.minY + rect.height * t
-                drift = drift * 0.45 + (nextUnit() - 0.55) * jagDepth
-                let micro = (nextUnit() - 0.5) * 2.4
-                let x = max(rect.minX, min(rect.minX + jagDepth * 1.45, leftBase + drift + micro))
-                p.addLine(to: CGPoint(x: x, y: y))
-            }
-        }
-
-        p.closeSubpath()
-        return p
+        RoundedRectangle(cornerRadius: ACRadius.control, style: .continuous).path(in: rect)
     }
 }
 
@@ -701,47 +671,23 @@ struct ACTornPaperBackground: View {
     var animatedTear: Bool = false
     @Environment(\.colorScheme) private var colorScheme
 
-    private var resolvedStyle: ACTornStripStyle {
-        if let stripStyle { return stripStyle }
-        if fill == .acPink { return .pink }
-        return colorScheme == .dark ? .light : .dark
+    private var resolvedFill: Color {
+        if let stripStyle {
+            switch stripStyle {
+            case .pink:
+                return ACPalette.accentFill
+            case .dark:
+                return ACPalette.pureCarbon
+            case .light:
+                return ACPalette.rawCotton
+            }
+        }
+        return fill
     }
 
     var body: some View {
-        let flipX: CGFloat = (seed & 1) == 0 ? 1 : -1
-        let flipY: CGFloat = (seed & 2) == 0 ? 1 : -1
-        let caps = EdgeInsets(top: 0, leading: 22, bottom: 0, trailing: 22)
-        Group {
-            #if os(macOS)
-            if let img = ACPrintAssets.tornStrip(resolvedStyle) {
-                Image(nsImage: img)
-                    .resizable(capInsets: caps, resizingMode: .stretch)
-                    .interpolation(.high)
-                    .scaleEffect(x: flipX, y: flipY)
-                    .padding(.horizontal, -7)
-                    .padding(.vertical, -5)
-            } else {
-                fallbackShape
-            }
-            #else
-            if let img = ACPrintAssets.tornStrip(resolvedStyle) {
-                Image(uiImage: img)
-                    .resizable(capInsets: caps, resizingMode: .stretch)
-                    .interpolation(.high)
-                    .scaleEffect(x: flipX, y: flipY)
-                    .padding(.horizontal, -7)
-                    .padding(.vertical, -5)
-            } else {
-                fallbackShape
-            }
-            #endif
-        }
-        .shadow(color: .black.opacity(colorScheme == .dark ? 0.44 : 0.18), radius: 3.5, x: 1, y: 2)
-    }
-
-    private var fallbackShape: some View {
-        ACTornPaperShape(seed: seed, tearRight: tearRight, tearLeft: tearLeft, jagDepth: 5.5)
-            .fill(fill)
+        RoundedRectangle(cornerRadius: ACRadius.control, style: .continuous)
+            .fill(resolvedFill)
     }
 }
 
@@ -749,168 +695,53 @@ struct ACTornVerticalEdgeView: View {
     var flippedHorizontal: Bool = false
     var invertedY: Bool = false
     var castShadow: Bool = false
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let dark = colorScheme == .dark
-        Group {
-            #if os(macOS)
-            if let img = ACPrintAssets.tornVerticalEdge(dark: dark) {
-                Image(nsImage: img)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaleEffect(x: flippedHorizontal ? -1 : 1, y: invertedY ? -1 : 1)
-            }
-            #else
-            if let img = ACPrintAssets.tornVerticalEdge(dark: dark) {
-                Image(uiImage: img)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaleEffect(x: flippedHorizontal ? -1 : 1, y: invertedY ? -1 : 1)
-            }
-            #endif
-        }
-        .mask {
-            LinearGradient(
-                stops: [
-                    .init(color: .clear, location: 0),
-                    .init(color: .black, location: 0.26),
-                    .init(color: .black, location: 1)
-                ],
-                startPoint: flippedHorizontal ? .trailing : .leading,
-                endPoint: flippedHorizontal ? .leading : .trailing
-            )
-        }
-        .shadow(
-            color: castShadow ? .black.opacity(dark ? 0.56 : 0.22) : .clear,
-            radius: castShadow ? 10 : 0,
-            x: castShadow ? (flippedHorizontal ? -5 : 5) : 0,
-            y: 0
-        )
-        .allowsHitTesting(false)
+        Color.clear
+            .allowsHitTesting(false)
     }
 }
 
 struct ACWildScribbleUnderline: View {
     var color: Color = .acPink
     var seed: UInt32 = 0x91E2A7C5
-    var lineWidth: CGFloat = 2.4
+    var lineWidth: CGFloat = 2.0
 
     var body: some View {
-        let pad: CGFloat = ceil(lineWidth + 3.5)
-        Canvas { ctx, size in
-            let w = size.width - pad * 2
-            let h = size.height - pad * 2
-            guard w > 6, h > 2 else { return }
-            ctx.translateBy(x: pad, y: pad)
-            var s = seed == 0 ? 0x91E2A7C5 : seed
-            func unit() -> CGFloat {
-                s = s &* 1664525 &+ 1013904223
-                return CGFloat((s >> 16) & 0xFFFF) / 65535.0
-            }
-            let midY = h * 0.52
-            let steps = max(6, Int(w / 16))
-            var primary = Path()
-            primary.move(to: CGPoint(x: -1.5, y: midY + (unit() - 0.5) * 2.2))
-            for i in 1...steps {
-                let t = CGFloat(i) / CGFloat(steps)
-                let x = -1.5 + (w + 3.0) * t
-                let arch = sin(t * .pi) * -1.4
-                let y = midY + arch + (unit() - 0.5) * 2.6
-                primary.addLine(to: CGPoint(x: x, y: y))
-            }
-            ctx.stroke(primary, with: .color(color), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
-
-            var second = Path()
-            let startX = w * (0.06 + unit() * 0.08)
-            let endX = w * (0.82 + unit() * 0.14)
-            let subSteps = max(4, steps - 2)
-            second.move(to: CGPoint(x: endX, y: midY + 1.2 + (unit() - 0.5) * 1.8))
-            for i in 1...subSteps {
-                let t = CGFloat(i) / CGFloat(subSteps)
-                let x = endX - (endX - startX) * t
-                let y = midY + 1.5 + (unit() - 0.5) * 2.8
-                second.addLine(to: CGPoint(x: x, y: y))
-            }
-            ctx.stroke(second, with: .color(color.opacity(0.82)), style: StrokeStyle(lineWidth: max(1.1, lineWidth * 0.58), lineCap: .round, lineJoin: .round))
-        }
-        .padding(-pad)
-        .allowsHitTesting(false)
+        Capsule(style: .continuous)
+            .fill(color)
+            .frame(height: max(1.5, lineWidth * 0.8))
+            .allowsHitTesting(false)
     }
 }
 
 struct ACWildChalkFrame: View {
     var color: Color = .ink
     var seed: UInt32 = 0x5C3A7F19
-    var lineWidth: CGFloat = 1.45
-    var overshoot: CGFloat = 4.5
+    var lineWidth: CGFloat = 1.0
+    var overshoot: CGFloat = 0
 
     var body: some View {
-        let pad: CGFloat = ceil(overshoot + lineWidth + 3.5)
-        Canvas { ctx, size in
-            let w = size.width - pad * 2
-            let h = size.height - pad * 2
-            guard w > 12, h > 12 else { return }
-            ctx.translateBy(x: pad, y: pad)
-            var s = seed == 0 ? 0x5C3A7F19 : seed
-            func jitter(_ amp: CGFloat) -> CGFloat {
-                s = s &* 1664525 &+ 1013904223
-                return (CGFloat((s >> 16) & 0xFFFF) / 65535.0 - 0.5) * 2 * amp
-            }
-            let o = overshoot
-            var p = Path()
-
-            p.move(to: CGPoint(x: -o * 0.6, y: jitter(1.6)))
-            p.addQuadCurve(to: CGPoint(x: w + o, y: jitter(1.8)), control: CGPoint(x: w * 0.52, y: jitter(2.2)))
-
-            p.move(to: CGPoint(x: w + jitter(1.4), y: -o * 0.5))
-            p.addQuadCurve(to: CGPoint(x: w + jitter(1.8), y: h + o * 0.8), control: CGPoint(x: w + jitter(2.2), y: h * 0.48))
-
-            p.move(to: CGPoint(x: w + o * 0.7, y: h + jitter(1.6)))
-            p.addQuadCurve(to: CGPoint(x: -o * 0.9, y: h + jitter(1.8)), control: CGPoint(x: w * 0.46, y: h + jitter(2.2)))
-
-            p.move(to: CGPoint(x: jitter(1.5), y: h + o * 0.6))
-            p.addQuadCurve(to: CGPoint(x: jitter(1.6), y: -o * 0.8), control: CGPoint(x: jitter(2.0), y: h * 0.54))
-
-            ctx.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
-
-            var accentPass = Path()
-            accentPass.move(to: CGPoint(x: w * 0.68, y: h + jitter(1.2)))
-            accentPass.addLine(to: CGPoint(x: w + o * 0.5, y: h + jitter(1.4)))
-            accentPass.move(to: CGPoint(x: -o * 0.3, y: h * 0.14))
-            accentPass.addLine(to: CGPoint(x: jitter(1.2), y: -o * 0.4))
-            ctx.stroke(accentPass, with: .color(color.opacity(0.55)), style: StrokeStyle(lineWidth: max(0.85, lineWidth * 0.62), lineCap: .round))
-        }
-        .padding(-pad)
-        .allowsHitTesting(false)
+        RoundedRectangle(cornerRadius: ACRadius.control, style: .continuous)
+            .strokeBorder(color.opacity(0.18), lineWidth: 1)
+            .allowsHitTesting(false)
     }
 }
 
 struct ACWildCrossMark: View {
     var color: Color = .ink
     var seed: UInt32 = 0x31F8B207
-    var lineWidth: CGFloat = 1.5
+    var lineWidth: CGFloat = 1.2
 
     var body: some View {
-        let pad: CGFloat = ceil(lineWidth + 3.0)
         Canvas { ctx, size in
-            let w = size.width - pad * 2
-            let h = size.height - pad * 2
-            guard w > 2, h > 2 else { return }
-            ctx.translateBy(x: pad, y: pad)
-            var s = seed == 0 ? 0x31F8B207 : seed
-            func jitter(_ amp: CGFloat) -> CGFloat {
-                s = s &* 1664525 &+ 1013904223
-                return (CGFloat((s >> 16) & 0xFFFF) / 65535.0 - 0.5) * 2 * amp
-            }
             var p = Path()
-            p.move(to: CGPoint(x: jitter(1.5), y: jitter(1.5)))
-            p.addQuadCurve(to: CGPoint(x: w + jitter(1.5), y: h + jitter(1.5)), control: CGPoint(x: w * 0.5 + jitter(2), y: h * 0.5 + jitter(2)))
-            p.move(to: CGPoint(x: w + jitter(1.5), y: jitter(1.5)))
-            p.addQuadCurve(to: CGPoint(x: jitter(1.5), y: h + jitter(1.5)), control: CGPoint(x: w * 0.5 + jitter(2), y: h * 0.5 + jitter(2)))
-            ctx.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, dash: [6, 4.5]))
+            p.move(to: CGPoint(x: 2, y: 2))
+            p.addLine(to: CGPoint(x: size.width - 2, y: size.height - 2))
+            p.move(to: CGPoint(x: size.width - 2, y: 2))
+            p.addLine(to: CGPoint(x: 2, y: size.height - 2))
+            ctx.stroke(p, with: .color(color.opacity(0.28)), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
         }
-        .padding(-pad)
         .allowsHitTesting(false)
     }
 }
@@ -918,10 +749,9 @@ struct ACWildCrossMark: View {
 struct ACDoubleRule: View {
     var color: Color = .ink
     var body: some View {
-        VStack(spacing: 2.5) {
-            Rectangle().fill(color.opacity(0.90)).frame(height: 2)
-            Rectangle().fill(color.opacity(0.45)).frame(height: 0.75)
-        }
+        Rectangle()
+            .fill(color.opacity(0.09))
+            .frame(height: 0.8)
     }
 }
 
@@ -930,19 +760,9 @@ struct ACPerforation: View {
     var color: Color = .ink
     var opacity: Double = 0.28
     var body: some View {
-        GeometryReader { geo in
-            Path { p in
-                if axis == .vertical {
-                    p.move(to: CGPoint(x: geo.size.width / 2, y: 0))
-                    p.addLine(to: CGPoint(x: geo.size.width / 2, y: geo.size.height))
-                } else {
-                    p.move(to: CGPoint(x: 0, y: geo.size.height / 2))
-                    p.addLine(to: CGPoint(x: geo.size.width, y: geo.size.height / 2))
-                }
-            }
-            .stroke(color.opacity(opacity), style: StrokeStyle(lineWidth: 1, dash: [3, 3.5]))
-        }
-        .frame(width: axis == .vertical ? 2 : nil, height: axis == .horizontal ? 2 : nil)
+        Rectangle()
+            .fill(color.opacity(min(0.14, opacity * 0.45)))
+            .frame(width: axis == .vertical ? 0.8 : nil, height: axis == .horizontal ? 0.8 : nil)
     }
 }
 
@@ -951,18 +771,7 @@ struct ACCropMark: View {
     var color: Color = .ink
     var opacity: Double = 0.42
     var body: some View {
-        Canvas { ctx, s in
-            let cx = s.width / 2
-            let cy = s.height / 2
-            var p = Path()
-            p.move(to: CGPoint(x: cx, y: 0))
-            p.addLine(to: CGPoint(x: cx, y: s.height))
-            p.move(to: CGPoint(x: 0, y: cy))
-            p.addLine(to: CGPoint(x: s.width, y: cy))
-            ctx.stroke(p, with: .color(color.opacity(opacity)), lineWidth: 0.9)
-        }
-        .frame(width: size, height: size)
-        .allowsHitTesting(false)
+        EmptyView()
     }
 }
 
@@ -970,23 +779,7 @@ struct ACWornInkOverlay: View {
     var seed: UInt32 = 0x7A21F9B3
     var opacity: Double = 0.14
     var body: some View {
-        Canvas { ctx, size in
-            var s = seed
-            let area = Int(size.width * size.height)
-            let count = min(140, max(24, area / 240))
-            for _ in 0..<count {
-                s = s &* 1664525 &+ 1013904223
-                let rx = CGFloat(s & 0xFFFF) / 65535.0 * size.width
-                s = s &* 1664525 &+ 1013904223
-                let ry = CGFloat(s & 0xFFFF) / 65535.0 * size.height
-                s = s &* 1664525 &+ 1013904223
-                let rw = 0.7 + CGFloat(s & 0xFF) / 255.0 * 1.4
-                let rh = 0.7 + CGFloat((s >> 8) & 0xFF) / 255.0 * 0.9
-                let rect = CGRect(x: rx, y: ry, width: rw, height: rh)
-                ctx.fill(Path(rect), with: .color(Color.canvas.opacity(opacity)))
-            }
-        }
-        .allowsHitTesting(false)
+        EmptyView()
     }
 }
 
@@ -996,18 +789,15 @@ struct ACKnockoutStamp: View {
     var size: CGFloat = 10.5
     var body: some View {
         Text(text)
-            .font(ACFont.tech(size, weight: .bold))
-            .tracking(0.8)
+            .font(ACFont.tech(size, weight: .semibold))
+            .tracking(0.4)
             .foregroundStyle(accent ? ACPalette.onAccent : Color.canvas)
-            .padding(.horizontal, 6.5)
-            .padding(.vertical, 2.5)
-            .background {
-                ZStack {
-                    Rectangle().fill(accent ? ACPalette.accentFill : Color.ink)
-                    ACWornInkOverlay(seed: accent ? 0x33D4A109 : 0x91B2C3D4, opacity: accent ? 0.08 : 0.14)
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: ACRadius.sharp))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(
+                RoundedRectangle(cornerRadius: ACRadius.sharp, style: .continuous)
+                    .fill(accent ? ACPalette.accentFill : Color.ink.opacity(0.84))
+            )
     }
 }
 
@@ -1108,28 +898,21 @@ struct ACHandShape: Shape {
 struct ACHandIcon: View {
     let kind: ACHandKind
     var size: CGFloat = 17
-    var lineWidth: CGFloat = 1.75
+    var lineWidth: CGFloat = 1.65
     var active: Bool = false
     var hovered: Bool = false
     var inverted: Bool = false
     var strokeColor: Color? = nil
 
     var body: some View {
-        ZStack {
-            Rectangle()
-                .fill(Color.acPink)
-                .frame(width: size * 0.62, height: size * 0.62)
-                .opacity(active ? 0.92 : (hovered ? 0.84 : 0))
-                .offset(x: active || hovered ? 3 : 0, y: active || hovered ? 3 : 0)
-            ACHandShape(kind: kind)
-                .stroke(
-                    strokeColor ?? (inverted ? Color.canvas : (active || hovered ? Color.ink : Color.ink.opacity(0.76))),
-                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
-                )
-        }
-        .frame(width: size, height: size)
-        .animation(ACPaperMotion.ticketTug, value: active)
-        .animation(ACPaperMotion.ticketTug, value: hovered)
+        ACHandShape(kind: kind)
+            .stroke(
+                strokeColor ?? (inverted ? Color.canvas : (active ? Color.acPink : (hovered ? Color.ink : Color.ink.opacity(0.66)))),
+                style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
+            )
+            .frame(width: size, height: size)
+            .animation(ACPaperMotion.ticketTug, value: active)
+            .animation(ACPaperMotion.ticketTug, value: hovered)
     }
 }
 
@@ -1139,9 +922,11 @@ struct ACHandEmptyPageView: View {
 
     var body: some View {
         Button(action: action) {
-            ACSpriteLoopView(kind: .pages, height: 118, fps: 5.0)
-                .offset(y: hovered ? -2 : 0)
-                .contentShape(Rectangle())
+            VStack(spacing: 16) {
+                ACTotemPlaque(kind: .portal, size: 78)
+                    .scaleEffect(hovered ? 1.03 : 1.0)
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(ACStampPressStyle())
         .onHover { hovered = $0 }
@@ -1201,20 +986,16 @@ struct ACPressSpinner: View {
     @State private var phase = false
 
     var body: some View {
-        ZStack {
-            ACCropMark(size: size, color: Color.ink, opacity: 0.80)
-                .rotationEffect(.degrees(phase ? 180 : 0))
-            Rectangle()
-                .fill(Color.acPink)
-                .frame(width: max(3, size * 0.28), height: max(3, size * 0.28))
-                .scaleEffect(phase ? 1.15 : 0.65)
-        }
-        .frame(width: size, height: size)
-        .onAppear {
-            withAnimation(.easeInOut(duration: 1.05).repeatForever(autoreverses: true)) {
-                phase = true
+        Circle()
+            .trim(from: 0.14, to: 0.82)
+            .stroke(Color.acPink, style: StrokeStyle(lineWidth: max(1.6, size * 0.13), lineCap: .round))
+            .frame(width: size, height: size)
+            .rotationEffect(.degrees(phase ? 360 : 0))
+            .onAppear {
+                withAnimation(.linear(duration: 0.85).repeatForever(autoreverses: false)) {
+                    phase = true
+                }
             }
-        }
     }
 }
 
@@ -1386,111 +1167,58 @@ struct ACPrintSheetHeader: View {
     var onClose: (() -> Void)? = nil
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             HStack(alignment: .center, spacing: 10) {
-                ACPosterTitle(text: title, size: 22, animateOverprint: false)
+                ACPosterTitle(text: title, size: 20, weight: .semibold, animateOverprint: false)
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 if let onClose {
                     Button(action: onClose) {
                         Image(systemName: "xmark")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(Color.ink)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.ink.opacity(0.68))
                             .frame(width: 28, height: 28)
-                            .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32), lineWidth: 1))
+                            .background(Circle().fill(Color.ink.opacity(0.06)))
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
                     .padding(-8)
-                    .buttonStyle(ACStampPressStyle(depth: 1.2))
+                    .buttonStyle(ACStampPressStyle(depth: 1))
                     .accessibilityLabel("Close")
                     .accessibilityIdentifier("sheetClose")
                 }
             }
-            ACDoubleRule()
+            Rectangle()
+                .fill(Color.ink.opacity(0.08))
+                .frame(height: 0.8)
         }
-        .padding(.horizontal, 18)
-        .padding(.top, 14)
+        .padding(.horizontal, 20)
+        .padding(.top, 16)
         .padding(.bottom, 6)
     }
 }
 
 extension Font {
-    static func poster(_ size: CGFloat, weight: Font.Weight = .heavy) -> Font {
+    static func poster(_ size: CGFloat, weight: Font.Weight = .bold) -> Font {
         .system(size: size, weight: weight, design: .default)
     }
 }
 
 struct ACPosterTitle: View {
     let text: String
-    var size: CGFloat = 44
-    var weight: Font.Weight = .heavy
+    var size: CGFloat = 40
+    var weight: Font.Weight = .bold
     var color: Color = Color.ink
     var onDarkSurface: Bool? = nil
     var animateOverprint: Bool = true
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var echoOffset: CGFloat = 0
-    @State private var echoOpacity: Double = 0
-    @State private var showEcho: Bool = false
-    @State private var echoToken = UUID()
-
-    private var accentColor: Color {
-        let dark = onDarkSurface ?? (colorScheme == .dark)
-        let rgb = dark ? ACPalette.magentaDark : ACPalette.magentaLight
-        return Color(red: rgb.0, green: rgb.1, blue: rgb.2)
-    }
 
     var body: some View {
-        let lineLead = max(-1.5, -size * 0.02)
-        ZStack(alignment: .leading) {
-            if showEcho {
-                Text(text)
-                    .font(.poster(size, weight: weight))
-                    .tracking(-size * 0.044)
-                    .lineSpacing(lineLead)
-                    .foregroundStyle(accentColor)
-                    .opacity(echoOpacity * 0.36)
-                    .offset(x: -echoOffset * 1.4, y: echoOffset * 0.35)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                Text(text)
-                    .font(.poster(size, weight: weight))
-                    .tracking(-size * 0.044)
-                    .lineSpacing(lineLead)
-                    .foregroundStyle(accentColor)
-                    .opacity(echoOpacity * 0.64)
-                    .offset(x: -echoOffset * 0.7, y: echoOffset * 0.18)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-            Text(text)
-                .font(.poster(size, weight: weight))
-                .tracking(-size * 0.044)
-                .lineSpacing(lineLead)
-                .foregroundStyle(color)
-        }
-        .onAppear { triggerOverprint() }
-    }
-
-    private func triggerOverprint() {
-        guard animateOverprint, !reduceMotion else {
-            showEcho = false
-            return
-        }
-        let token = UUID()
-        echoToken = token
-        showEcho = true
-        echoOffset = 4.5
-        echoOpacity = 0.85
-        DispatchQueue.main.async {
-            withAnimation(.easeOut(duration: 0.28)) {
-                echoOffset = 0
-                echoOpacity = 0
-            } completion: {
-                if echoToken == token { showEcho = false }
-            }
-        }
+        let lineLead = max(-1.2, -size * 0.018)
+        Text(text)
+            .font(.poster(size, weight: weight))
+            .tracking(-size * 0.035)
+            .lineSpacing(lineLead)
+            .foregroundStyle(color)
     }
 }
 
@@ -1667,46 +1395,9 @@ struct ACSignalArtwork: View {
 
 struct ACMisregisterOverprintModifier<T: Equatable>: ViewModifier {
     let trigger: T
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var offset: CGFloat = 0
-    @State private var echoAlpha: Double = 0
-    @State private var showEcho = false
-    @State private var echoToken = UUID()
 
     func body(content: Content) -> some View {
         content
-            .background {
-                if showEcho {
-                    content
-                        .colorMultiply(Color.acPink)
-                        .opacity(echoAlpha * 0.36)
-                        .offset(x: -offset * 1.35, y: offset * 0.32)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
-            .onAppear { pulse() }
-            .onChange(of: trigger) { _, _ in pulse() }
-    }
-
-    private func pulse() {
-        guard !reduceMotion else {
-            showEcho = false
-            return
-        }
-        let token = UUID()
-        echoToken = token
-        showEcho = true
-        offset = 8.5
-        echoAlpha = 1
-        DispatchQueue.main.async {
-            withAnimation(.spring(response: 0.40, dampingFraction: 0.80)) {
-                offset = 0
-                echoAlpha = 0
-            } completion: {
-                if echoToken == token { showEcho = false }
-            }
-        }
     }
 }
 

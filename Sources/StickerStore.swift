@@ -408,9 +408,10 @@ private struct StickerCanvasStage: View {
     }
 
     private func marginGuide(width: CGFloat) -> some View {
-        Rectangle()
-            .strokeBorder(accent.opacity(0.32),style:StrokeStyle(lineWidth:1,dash:[4,4]))
-            .background(accent.opacity(0.025))
+        let shape = RoundedRectangle(cornerRadius:12,style:.continuous)
+        return shape
+            .strokeBorder(accent.opacity(0.24),style:StrokeStyle(lineWidth:1,dash:[5,5]))
+            .background(shape.fill(accent.opacity(0.02)))
             .frame(width:max(0,width))
             .frame(maxHeight:.infinity)
     }
@@ -554,12 +555,12 @@ private struct StickerInteractiveCanvas: NSViewRepresentable {
                 for kind in HandleKind.allCases {
                     let h = CALayer()
                     h.bounds = CGRect(x:0,y:0,width:20,height:20)
-                    h.cornerRadius = 0
-                    h.borderWidth = 1.2
+                    h.cornerRadius = 10
+                    h.borderWidth = 0.85
                     h.shadowColor = NSColor.black.cgColor
-                    h.shadowOpacity = 0.24
-                    h.shadowRadius = 0
-                    h.shadowOffset = CGSize(width:1.5,height:1.5)
+                    h.shadowOpacity = 0.14
+                    h.shadowRadius = 5
+                    h.shadowOffset = CGSize(width:0,height:2)
                     h.isHidden = true
                     let glyph = CALayer()
                     glyph.frame = CGRect(x:4.5,y:4.5,width:11,height:11)
@@ -1346,11 +1347,12 @@ struct StickerLibraryButton: View {
     @EnvironmentObject var model: AppModel
     @State private var hovering = false
     var body: some View {
+        let btnShape = RoundedRectangle(cornerRadius:7,style:.continuous)
         Button { model.showingStickerLibrary.toggle() } label: {
-            ACHandIcon(kind:.stickers,size:17,active:model.showingStickerLibrary,hovered:hovering,inverted:model.showingStickerLibrary)
+            ACHandIcon(kind:.stickers,size:17,active:model.showingStickerLibrary,hovered:hovering,inverted:false)
                 .frame(width:28,height:28)
-                .background(model.showingStickerLibrary ? Color.ink : .clear)
-                .contentShape(Rectangle())
+                .background(btnShape.fill(model.showingStickerLibrary ? Color.ink.opacity(0.09) : (hovering ? Color.ink.opacity(0.05) : .clear)))
+                .contentShape(btnShape)
         }
         .buttonStyle(ACStampPressStyle(depth:1.2))
         .onHover { hovering = $0 }
@@ -1386,126 +1388,120 @@ struct StickerLibraryOverlay: View {
         let root = model.index?.root
         let accent = model.accentColor
         let pageTarget = targetPageEntry
+        let cardShape = RoundedRectangle(cornerRadius:16,style:.continuous)
+        let btnShape = RoundedRectangle(cornerRadius:8,style:.continuous)
         GeometryReader { geo in
             ZStack {
-                Color.black.opacity(appeared ? (scheme == .dark ? 0.50 : 0.16) : 0)
+                Color.black.opacity(appeared ? (scheme == .dark ? 0.46 : 0.16) : 0)
                     .ignoresSafeArea()
                     .onTapGesture { close() }
                 VStack(spacing:0) {
-                HStack(alignment:.center,spacing:10) {
-                    HStack(alignment:.center,spacing:10) {
-                        ACCollageCutout(kind:.stampPad,height:34,shadow:false)
-                            .rotationEffect(.degrees(-5))
-                        Text(model.localized("贴纸库"))
-                            .font(.poster(16,weight:.heavy))
-                            .tracking(-0.4)
-                            .foregroundStyle(Color.canvas)
-                        if let pageTarget {
-                            Text("· \(AppModel.editableName(pageTarget))")
-                                .font(ACFont.tech(11))
-                                .foregroundStyle(Color.canvas.opacity(0.65))
-                                .lineLimit(1)
-                        } else if let mod = model.activeModule {
-                            Text("· \(mod.name)")
-                                .font(ACFont.tech(11))
-                                .foregroundStyle(Color.canvas.opacity(0.65))
-                                .lineLimit(1)
+                    HStack(alignment:.center,spacing:8) {
+                        HStack(alignment:.firstTextBaseline,spacing:8) {
+                            Text(model.localized("贴纸库"))
+                                .font(.poster(17,weight:.semibold))
+                                .tracking(-0.35)
+                                .foregroundStyle(Color.ink)
+                            if let pageTarget {
+                                Text("· \(AppModel.editableName(pageTarget))")
+                                    .font(ACFont.tech(11))
+                                    .foregroundStyle(Color.ink.opacity(0.50))
+                                    .lineLimit(1)
+                            } else if let mod = model.activeModule {
+                                Text("· \(mod.name)")
+                                    .font(ACFont.tech(11))
+                                    .foregroundStyle(Color.ink.opacity(0.50))
+                                    .lineLimit(1)
+                            }
                         }
-                    }
-                    Spacer()
-                    if targetHasStickers {
-                        Button {
-                            close()
-                            model.editingStickers.toggle()
-                        } label: {
-                            Image(systemName:model.editingStickers ? "checkmark" : "slider.horizontal.3")
-                                .font(.system(size:11.5,weight:.bold))
-                                .foregroundStyle(Color.canvas)
-                                .frame(width:26,height:26)
-                                .overlay(Rectangle().strokeBorder(Color.canvas.opacity(0.45),lineWidth:1))
-                                .contentShape(Rectangle())
+                        Spacer()
+                        if targetHasStickers {
+                            Button {
+                                close()
+                                model.editingStickers.toggle()
+                            } label: {
+                                Image(systemName:model.editingStickers ? "checkmark" : "slider.horizontal.3")
+                                    .font(.system(size:11.5,weight:.semibold))
+                                    .foregroundStyle(Color.ink.opacity(0.78))
+                                    .frame(width:28,height:26)
+                                    .background(btnShape.fill(Color.ink.opacity(0.045)))
+                                    .overlay(btnShape.strokeBorder(Color.ink.opacity(0.09),lineWidth:0.8))
+                                    .contentShape(btnShape)
+                            }
+                            .buttonStyle(ACStampPressStyle(depth:1.5))
+                            .help(model.localized(model.editingStickers ? "完成贴纸编辑" : "编辑贴纸"))
+                            .accessibilityLabel(model.localized(model.editingStickers ? "完成贴纸编辑" : "编辑贴纸"))
+                        }
+                        Button { model.pickStickersForLibrary() } label: {
+                            Image(systemName:"plus")
+                                .font(.system(size:11.5,weight:.semibold))
+                                .foregroundStyle(ACPalette.onAccent)
+                                .frame(width:28,height:26)
+                                .background(btnShape.fill(ACPalette.accentFill))
+                                .contentShape(btnShape)
                         }
                         .buttonStyle(ACStampPressStyle(depth:1.5))
-                        .help(model.localized(model.editingStickers ? "完成贴纸编辑" : "编辑贴纸"))
-                        .accessibilityLabel(model.localized(model.editingStickers ? "完成贴纸编辑" : "编辑贴纸"))
+                        .help(model.localized("导入图片"))
+                        .accessibilityLabel(model.localized("导入图片"))
+                        Button { close() } label: {
+                            Image(systemName:"xmark")
+                                .font(.system(size:10.5,weight:.semibold))
+                                .foregroundStyle(Color.ink.opacity(0.64))
+                                .frame(width:26,height:26)
+                                .background(Circle().fill(Color.ink.opacity(0.055)))
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(ACStampPressStyle(depth:1.5))
+                        .help("Esc")
                     }
-                    Button { model.pickStickersForLibrary() } label: {
-                        Image(systemName:"plus")
-                            .font(.system(size:11.5,weight:.bold))
-                            .foregroundStyle(ACPalette.onAccent)
-                            .frame(width:28,height:26)
-                            .background {
-                                ACChamferedShape(chamfer:6).fill(ACPalette.accentFill)
-                            }
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(ACStampPressStyle(depth:1.5))
-                    .help(model.localized("导入图片"))
-                    .accessibilityLabel(model.localized("导入图片"))
-                    Button { close() } label: {
-                        Image(systemName:"xmark")
-                            .font(.system(size:10.5,weight:.bold))
-                            .foregroundStyle(Color.canvas.opacity(0.75))
-                            .frame(width:26,height:26)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(ACStampPressStyle(depth:1.5))
-                    .help("Esc")
-                }
-                .padding(.horizontal,22)
-                .padding(.vertical,13)
-                .background {
-                    ZStack {
-                        Color.ink
-                        ACWornInkOverlay(seed:0x51A8C302,opacity:0.12)
-                    }
-                }
+                    .padding(.horizontal,20)
+                    .padding(.vertical,14)
 
-                ACBrushUnderlineView(height:6,animatedDraw:true,seed:0x51A8C302)
-                    .padding(.top,2)
+                    Rectangle()
+                        .fill(Color.ink.opacity(0.08))
+                        .frame(height:0.8)
 
-                if let root {
-                    if files.isEmpty {
-                        ACSpriteLoopView(kind:.leap,height:104,fps:5.0)
-                            .frame(maxWidth:.infinity,maxHeight:.infinity)
-                            .padding(32)
-                    } else {
-                        BookScrollView(accent:accent,inset:14,trailing:5) {
-                            LazyVGrid(columns:columns,spacing:26) {
-                                ForEach(files,id:\.self) { relPath in
-                                    StickerTrayItem(
-                                        relativePath:relPath,
-                                        root:root,
-                                        accent:accent,
-                                        onPlace:{ place(relPath) },
-                                        onReveal:{ model.services.reveal(root.appendingPathComponent(relPath)) },
-                                        onDelete:{ model.deleteStickerFromLibrary(relPath) }
-                                    )
+                    if let root {
+                        if files.isEmpty {
+                            ACSpriteLoopView(kind:.leap,height:104,fps:5.0)
+                                .frame(maxWidth:.infinity,maxHeight:.infinity)
+                                .padding(32)
+                        } else {
+                            BookScrollView(accent:accent,inset:14,trailing:5) {
+                                LazyVGrid(columns:columns,spacing:26) {
+                                    ForEach(files,id:\.self) { relPath in
+                                        StickerTrayItem(
+                                            relativePath:relPath,
+                                            root:root,
+                                            accent:accent,
+                                            onPlace:{ place(relPath) },
+                                            onReveal:{ model.services.reveal(root.appendingPathComponent(relPath)) },
+                                            onDelete:{ model.deleteStickerFromLibrary(relPath) }
+                                        )
+                                    }
                                 }
+                                .padding(.horizontal,28)
+                                .padding(.vertical,26)
                             }
-                            .padding(.horizontal,28)
-                            .padding(.vertical,26)
                         }
                     }
                 }
-            }
-            .frame(width:min(680,max(360,geo.size.width - 36)),height:min(490,max(320,geo.size.height - 48)))
-            .background(PaperSurface())
-            .clipShape(Rectangle())
-            .overlay(
-                Rectangle()
-                    .strokeBorder(
-                        dropTargeted ? accent : Color.ink,
-                        style:dropTargeted ? StrokeStyle(lineWidth:2.5,dash:[6,5]) : StrokeStyle(lineWidth:2)
-                    )
-            )
-            .acStackedSheet(layers:2,step:4)
-            .shadow(color:.black.opacity(scheme == .dark ? 0.55 : 0.20),radius:22,x:6,y:8)
-            .scaleEffect(appeared ? 1 : 0.965)
-            .opacity(appeared ? 1 : 0)
-            .onDrop(of:[.fileURL],isTargeted:$dropTargeted) { providers in
-                handleDrop(providers)
-            }
+                .frame(width:min(680,max(360,geo.size.width - 36)),height:min(490,max(320,geo.size.height - 48)))
+                .background(ACPalette.surfaceCard)
+                .clipShape(cardShape)
+                .overlay(
+                    cardShape
+                        .strokeBorder(
+                            dropTargeted ? accent.opacity(0.75) : Color.ink.opacity(0.10),
+                            lineWidth:dropTargeted ? 1.5 : 0.85
+                        )
+                )
+                .shadow(color:.black.opacity(scheme == .dark ? 0.34 : 0.14),radius:28,x:0,y:10)
+                .scaleEffect(appeared ? 1 : 0.975)
+                .opacity(appeared ? 1 : 0)
+                .onDrop(of:[.fileURL],isTargeted:$dropTargeted) { providers in
+                    handleDrop(providers)
+                }
             }
         }
         .onAppear { withAnimation(ACMotion.overlay) { appeared = true } }

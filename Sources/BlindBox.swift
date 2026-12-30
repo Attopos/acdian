@@ -178,20 +178,17 @@ struct BlindBoxCardView: View {
     }
 
     private var cardBackFace: some View {
-        ZStack {
-            PaperSurface()
-            Rectangle()
-                .strokeBorder(Color.ink.opacity(0.24),lineWidth:1)
-                .padding(10)
+        let cardShape = RoundedRectangle(cornerRadius:16,style:.continuous)
+        return ZStack {
+            ACPalette.surfaceCard
+            RoundedRectangle(cornerRadius:11,style:.continuous)
+                .strokeBorder(Color.ink.opacity(0.08),lineWidth:0.8)
+                .padding(12)
             ACSpriteLoopView(kind:.birds,height:142,fps:6.0,paused:!isFlipping)
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity)
-        .overlay(alignment:.topLeading) { ACCropMark(size:9,opacity:0.55).padding(16) }
-        .overlay(alignment:.topTrailing) { ACCropMark(size:9,opacity:0.55).padding(16) }
-        .overlay(alignment:.bottomLeading) { ACCropMark(size:9,opacity:0.55).padding(16) }
-        .overlay(alignment:.bottomTrailing) { ACCropMark(size:9,opacity:0.55).padding(16) }
-        .clipShape(Rectangle())
-        .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
+        .clipShape(cardShape)
+        .overlay(cardShape.strokeBorder(Color.ink.opacity(0.10),lineWidth:0.85))
         .rotation3DEffect(.degrees(180),axis:(x:0,y:1,z:0))
         .allowsHitTesting(false)
     }
@@ -211,8 +208,7 @@ struct BlindBoxCardView: View {
             .rotation3DEffect(.degrees(totalAngle),axis:(x:0,y:1,z:0),perspective:0.42)
             .offset(x:flipShift)
         }
-        .acStackedSheet(layers:2,step:3.5)
-        .shadow(color:.black.opacity(colorScheme == .dark ? 0.56 : 0.22),radius:18,x:4,y:8)
+        .shadow(color:.black.opacity(colorScheme == .dark ? 0.34 : 0.14),radius:28,x:0,y:10)
         .padding(.top,14)
         .padding(.leading,10)
         .padding(.trailing,18)
@@ -220,41 +216,43 @@ struct BlindBoxCardView: View {
     }
 
     private var macFrontFace: some View {
-        VStack(alignment:.leading,spacing:0) {
+        let cardShape = RoundedRectangle(cornerRadius:16,style:.continuous)
+        let btnShape = RoundedRectangle(cornerRadius:9,style:.continuous)
+        return VStack(alignment:.leading,spacing:0) {
             VStack(spacing:0) {
                 HStack(alignment:.center,spacing:8) {
                     if let card {
                         let badge = card.tags.first ?? (card.moduleName.isEmpty ? "NOTE" : card.moduleName)
-                        ACKnockoutStamp(text:badge.uppercased(),accent:true,size:9.5)
+                        Text(badge.uppercased())
+                            .font(ACFont.tech(10,weight:.semibold))
+                            .tracking(0.5)
+                            .foregroundStyle(ACPalette.mineralIndigo)
                             .lineLimit(1)
+                            .padding(.horizontal,8)
+                            .padding(.vertical,3.5)
+                            .background(Capsule(style:.continuous).fill(ACPalette.mineralIndigo.opacity(0.11)))
                     }
                     Spacer(minLength:4)
                     if let card {
-                        ACDateStamp(text:card.ageLabel,accent:true,compact:true,animatePress:true,onDarkSurface:colorScheme != .dark)
+                        ACDateStamp(text:card.ageLabel,accent:true,compact:true,animatePress:true)
                             .id(stampID)
                     }
                     Button { onClose() } label: {
                         Image(systemName:"xmark")
-                            .font(.system(size:10.5,weight:.bold))
-                            .foregroundStyle(closeHovering ? ACPalette.onAccent : Color.canvas.opacity(0.78))
-                            .frame(width:24,height:24)
-                            .background(closeHovering ? ACPalette.accentFill : .clear)
-                            .contentShape(Rectangle())
+                            .font(.system(size:10.5,weight:.semibold))
+                            .foregroundStyle(Color.ink.opacity(closeHovering ? 0.88 : 0.56))
+                            .frame(width:26,height:26)
+                            .background(Circle().fill(Color.ink.opacity(closeHovering ? 0.09 : 0.045)))
+                            .contentShape(Circle())
                     }
                     .buttonStyle(ACStampPressStyle(depth:1.5))
                     .onHover { closeHovering = $0 }
                 }
                 .padding(.horizontal,16)
-                .padding(.vertical,11)
-                .background {
-                    ZStack {
-                        Color.ink
-                        ACWornInkOverlay(seed:0x5A83C19E,opacity:0.14)
-                    }
-                }
+                .padding(.vertical,12)
                 Rectangle()
-                    .fill(Color.acPink)
-                    .frame(height:2.5)
+                    .fill(Color.ink.opacity(0.08))
+                    .frame(height:0.8)
             }
 
             if loading && card == nil {
@@ -266,18 +264,18 @@ struct BlindBoxCardView: View {
                         if card.tags.count > 1 {
                             Text(card.tags.dropFirst().joined(separator:" · "))
                                 .font(ACFont.tech(10,weight:.semibold))
-                                .tracking(0.8)
-                                .foregroundStyle(Color.ink.opacity(0.50))
+                                .tracking(0.6)
+                                .foregroundStyle(Color.ink.opacity(0.48))
                                 .lineLimit(1)
                         }
                         Text(card.title)
-                            .font(.poster(20,weight:.heavy))
-                            .tracking(-0.6)
+                            .font(.poster(20,weight:.bold))
+                            .tracking(-0.5)
                             .foregroundStyle(Color.ink)
                             .fixedSize(horizontal:false,vertical:true)
                         Rectangle()
-                            .fill(Color.ink.opacity(0.20))
-                            .frame(height:1)
+                            .fill(Color.ink.opacity(0.07))
+                            .frame(height:0.8)
                         if !card.rawText.isEmpty {
                             if let attr = try? AttributedString(markdown:card.rawText,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) {
                                 Text(attr)
@@ -302,7 +300,9 @@ struct BlindBoxCardView: View {
                 .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
                 .id(flipID)
 
-                ACPerforation(axis:.horizontal,color:Color.ink,opacity:0.36)
+                Rectangle()
+                    .fill(Color.ink.opacity(0.08))
+                    .frame(height:0.8)
 
                 HStack(spacing:10) {
                     let canShuffle = card.totalCandidates > 1 && !isFlipping
@@ -310,15 +310,12 @@ struct BlindBoxCardView: View {
                     Button {
                         shuffle(card:card,direction:1)
                     } label: {
-                        ACHandIcon(kind:.swap,size:15,lineWidth:1.6,active:false,hovered:false,inverted:shuffleActive)
-                            .frame(width:34,height:32)
-                            .background(shuffleActive ? Color.ink : Color.canvas)
-                            .overlay(
-                                Rectangle()
-                                    .strokeBorder(Color.ink,lineWidth:1.5)
-                            )
+                        ACHandIcon(kind:.swap,size:15,lineWidth:1.6,active:false,hovered:shuffleActive,inverted:false)
+                            .frame(width:36,height:32)
+                            .background(btnShape.fill(Color.ink.opacity(shuffleActive ? 0.085 : 0.04)))
+                            .overlay(btnShape.strokeBorder(Color.ink.opacity(0.09),lineWidth:0.8))
                             .animation(ACMotion.gentle,value:shuffleActive)
-                            .contentShape(Rectangle())
+                            .contentShape(btnShape)
                     }
                     .buttonStyle(ACStampPressStyle(depth:1.8))
                     .disabled(!canShuffle)
@@ -335,24 +332,14 @@ struct BlindBoxCardView: View {
                         onOpen(target)
                     } label: {
                         Image(systemName:"arrow.up.right")
-                            .font(.system(size:12.5,weight:.bold))
+                            .font(.system(size:12.5,weight:.semibold))
                             .foregroundStyle(ACPalette.onAccent)
                             .frame(width:38,height:32)
-                            .background {
-                                ZStack {
-                                    ACChamferedShape(chamfer:8).fill(ACPalette.accentFill)
-                                    ACWornInkOverlay(seed:0x71E4B029,opacity:0.12)
-                                        .clipShape(ACChamferedShape(chamfer:8))
-                                }
-                            }
-                            .background {
-                                ACChamferedShape(chamfer:8)
-                                    .fill(Color.ink)
-                                    .offset(x:openHovering ? 3.5 : 2,y:openHovering ? 3.5 : 2)
-                            }
-                            .offset(x:openHovering ? -1.5 : 0,y:openHovering ? -1.5 : 0)
+                            .background(btnShape.fill(ACPalette.accentFill))
+                            .shadow(color:.black.opacity(openHovering ? 0.14 : 0.08),radius:8,x:0,y:3)
+                            .scaleEffect(openHovering ? 1.02 : 1.0)
                             .animation(ACMotion.gentle,value:openHovering)
-                            .contentShape(Rectangle())
+                            .contentShape(btnShape)
                     }
                     .buttonStyle(ACStampPressStyle(depth:1.8))
                     .onHover { openHovering = $0 }
@@ -367,21 +354,9 @@ struct BlindBoxCardView: View {
                     .padding(.vertical,32)
             }
         }
-        .background(PaperSurface())
-        .clipShape(Rectangle())
-        .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
-        .overlay(alignment:.top) {
-            ACCollageCutout(kind:.tape,height:20,shadow:false)
-                .rotationEffect(.degrees(-2.5))
-                .offset(y:-10)
-                .allowsHitTesting(false)
-        }
-        .overlay(alignment:.topTrailing) {
-            ACCollageCutout(kind:.paperclip,height:30,shadow:true)
-                .rotationEffect(.degrees(82))
-                .offset(x:9,y:54)
-                .allowsHitTesting(false)
-        }
+        .background(ACPalette.surfaceCard)
+        .clipShape(cardShape)
+        .overlay(cardShape.strokeBorder(Color.ink.opacity(0.10),lineWidth:0.85))
     }
     #else
     @ViewBuilder
@@ -454,25 +429,33 @@ struct BlindBoxCardView: View {
     }
 
     private var iosFrontFace: some View {
-        VStack(alignment:.leading,spacing:0) {
+        let cardShape = RoundedRectangle(cornerRadius:16,style:.continuous)
+        let btnShape = RoundedRectangle(cornerRadius:9,style:.continuous)
+        return VStack(alignment:.leading,spacing:0) {
             VStack(spacing:0) {
                 HStack(alignment:.center,spacing:8) {
                     if let card {
                         let badge = card.tags.first ?? (card.moduleName.isEmpty ? "NOTE" : card.moduleName)
-                        ACKnockoutStamp(text:badge.uppercased(),accent:true,size:9.5)
+                        Text(badge.uppercased())
+                            .font(ACFont.tech(10,weight:.semibold))
+                            .tracking(0.5)
+                            .foregroundStyle(ACPalette.mineralIndigo)
                             .lineLimit(1)
+                            .padding(.horizontal,8)
+                            .padding(.vertical,3.5)
+                            .background(Capsule(style:.continuous).fill(ACPalette.mineralIndigo.opacity(0.11)))
                     }
                     Spacer(minLength:4)
                     if let card {
-                        ACDateStamp(text:card.ageLabel,accent:true,compact:true,animatePress:true,onDarkSurface:colorScheme != .dark)
+                        ACDateStamp(text:card.ageLabel,accent:true,compact:true,animatePress:true)
                             .id(stampID)
                     }
                     Button { onClose() } label: {
                         Image(systemName:"xmark")
-                            .font(.system(size:10.5,weight:.bold))
-                            .foregroundStyle(Color.canvas.opacity(0.84))
+                            .font(.system(size:10.5,weight:.semibold))
+                            .foregroundStyle(Color.ink.opacity(0.68))
                             .frame(width:28,height:28)
-                            .overlay(Rectangle().strokeBorder(Color.canvas.opacity(0.32),lineWidth:1))
+                            .background(Circle().fill(Color.ink.opacity(0.06)))
                             .frame(width:44,height:44)
                             .contentShape(Rectangle())
                     }
@@ -480,16 +463,10 @@ struct BlindBoxCardView: View {
                     .buttonStyle(ACStampPressStyle(depth:1.5))
                 }
                 .padding(.horizontal,16)
-                .padding(.vertical,11)
-                .background {
-                    ZStack {
-                        Color.ink
-                        ACWornInkOverlay(seed:0x5A83C19E,opacity:0.14)
-                    }
-                }
+                .padding(.vertical,12)
                 Rectangle()
-                    .fill(Color.acPink)
-                    .frame(height:2.5)
+                    .fill(Color.ink.opacity(0.08))
+                    .frame(height:0.8)
             }
 
             if loading && card == nil {
@@ -499,8 +476,8 @@ struct BlindBoxCardView: View {
                 if card.tags.count > 1 {
                     Text(card.tags.dropFirst().joined(separator:" · "))
                         .font(ACFont.tech(10,weight:.semibold))
-                        .tracking(0.8)
-                        .foregroundStyle(Color.ink.opacity(0.50))
+                        .tracking(0.6)
+                        .foregroundStyle(Color.ink.opacity(0.48))
                         .lineLimit(1)
                         .padding(.horizontal,16)
                         .padding(.top,10)
@@ -508,7 +485,9 @@ struct BlindBoxCardView: View {
                 BlindBoxBodyWebView(model:model,entry:card.entry,text:card.rawText)
                     .frame(maxWidth:.infinity,maxHeight:.infinity)
 
-                ACPerforation(axis:.horizontal,color:Color.ink,opacity:0.36)
+                Rectangle()
+                    .fill(Color.ink.opacity(0.08))
+                    .frame(height:0.8)
 
                 HStack(spacing:10) {
                     let canShuffle = card.totalCandidates > 1 && !isFlipping
@@ -517,8 +496,8 @@ struct BlindBoxCardView: View {
                     } label: {
                         ACHandIcon(kind:.swap,size:15,lineWidth:1.6)
                             .frame(width:40,height:34)
-                            .background(Color.canvas)
-                            .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
+                            .background(btnShape.fill(Color.ink.opacity(0.045)))
+                            .overlay(btnShape.strokeBorder(Color.ink.opacity(0.09),lineWidth:0.8))
                             .frame(width:44,height:44)
                             .contentShape(Rectangle())
                     }
@@ -538,21 +517,11 @@ struct BlindBoxCardView: View {
                         onOpen(target)
                     } label: {
                         Image(systemName:"arrow.up.right")
-                            .font(.system(size:13,weight:.bold))
+                            .font(.system(size:13,weight:.semibold))
                             .foregroundStyle(ACPalette.onAccent)
                             .frame(width:42,height:34)
-                            .background {
-                                ZStack {
-                                    ACChamferedShape(chamfer:8).fill(ACPalette.accentFill)
-                                    ACWornInkOverlay(seed:0x71E4B029,opacity:0.12)
-                                        .clipShape(ACChamferedShape(chamfer:8))
-                                }
-                            }
-                            .background {
-                                ACChamferedShape(chamfer:8)
-                                    .fill(Color.ink)
-                                    .offset(x:2.5,y:2.5)
-                            }
+                            .background(btnShape.fill(ACPalette.accentFill))
+                            .shadow(color:.black.opacity(0.08),radius:8,x:0,y:3)
                             .frame(width:44,height:44)
                             .contentShape(Rectangle())
                     }
@@ -570,21 +539,10 @@ struct BlindBoxCardView: View {
                     .padding(.vertical,36)
             }
         }
-        .background(PaperSurface())
-        .clipShape(Rectangle())
-        .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
-        .overlay(alignment:.top) {
-            ACCollageCutout(kind:.tape,height:20,shadow:false)
-                .rotationEffect(.degrees(-2.5))
-                .offset(y:-10)
-                .allowsHitTesting(false)
-        }
-        .overlay(alignment:.topTrailing) {
-            ACCollageCutout(kind:.paperclip,height:30,shadow:true)
-                .rotationEffect(.degrees(82))
-                .offset(x:9,y:54)
-                .allowsHitTesting(false)
-        }
+        .background(ACPalette.surfaceCard)
+        .clipShape(cardShape)
+        .overlay(cardShape.strokeBorder(Color.ink.opacity(0.10),lineWidth:0.85))
+        .shadow(color:.black.opacity(colorScheme == .dark ? 0.34 : 0.14),radius:28,x:0,y:10)
     }
     #endif
 
@@ -821,13 +779,14 @@ struct BlindBoxButton: View {
     @State private var hovering = false
 
     var body: some View {
+        let btnShape = RoundedRectangle(cornerRadius:7,style:.continuous)
         Button {
             withAnimation(ACPaperMotion.sheetTurn) { state.toggle() }
         } label: {
-            ACHandIcon(kind:.blindBox,size:17,active:state.isOpen,hovered:hovering,inverted:state.isOpen)
+            ACHandIcon(kind:.blindBox,size:17,active:state.isOpen,hovered:hovering,inverted:false)
                 .frame(width:28,height:28)
-                .background(state.isOpen ? Color.ink : .clear)
-                .contentShape(Rectangle())
+                .background(btnShape.fill(state.isOpen ? Color.ink.opacity(0.09) : (hovering ? Color.ink.opacity(0.05) : .clear)))
+                .contentShape(btnShape)
         }
         .buttonStyle(ACStampPressStyle(depth:1.2))
         .onHover { hovering = $0 }

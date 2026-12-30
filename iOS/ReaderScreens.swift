@@ -39,34 +39,19 @@ struct ModuleTileIcon: View {
     var size: CGFloat = 76
     var active = false
     var body: some View {
-        let strokeW: CGFloat = size > 40 ? 1.5 : 1.1
+        let radius = round(size * 0.24)
         ZStack {
-            Rectangle()
-                .fill(active ? Color.ink : Color.canvas)
-            ACWornInkOverlay(seed:0x4B71E39C,opacity:active ? 0.14 : 0.08)
+            RoundedRectangle(cornerRadius:radius,style:.continuous)
+                .fill(active ? ACPalette.mineralIndigoField : ACPalette.surfaceCard)
             Image(systemName:ModuleStyle.symbol(icon))
-                .font(.system(size:size * 0.40,weight:.semibold))
-                .foregroundStyle(active ? Color.acPink : Color.ink.opacity(0.86))
+                .font(.system(size:size * 0.38,weight:.medium))
+                .foregroundStyle(active ? ACPalette.rawCotton : ACPalette.mineralIndigo)
         }
         .frame(width:size,height:size)
-        .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:strokeW))
-        .overlay(alignment:.top) {
-            if active {
-                Rectangle()
-                    .fill(Color.acPink)
-                    .frame(height:2.5)
-            }
-        }
-        .overlay(alignment:.topTrailing) {
-            if size >= 44 {
-                ACCropMark(size:7,color:active ? Color.canvas : Color.ink,opacity:0.46)
-                    .padding(4)
-            }
-        }
-        .background {
-            Rectangle()
-                .fill(active ? Color.acPink : Color.ink.opacity(0.28))
-                .offset(x:size > 40 ? 3 : 2,y:size > 40 ? 3 : 2)
-        }
+        .overlay(
+            RoundedRectangle(cornerRadius:radius,style:.continuous)
+                .strokeBorder(Color.ink.opacity(0.09),lineWidth:0.85)
+        )
+        .shadow(color:.black.opacity(0.05),radius:10,y:3)
     }
 }

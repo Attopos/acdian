@@ -19,16 +19,16 @@ extension Color {
         light:UIColor(red:ACPalette.railLight.0,green:ACPalette.railLight.1,blue:ACPalette.railLight.2,alpha:1)
     )
     static let faint = adaptive(
-        dark:UIColor(red:ACPalette.inkDark.0,green:ACPalette.inkDark.1,blue:ACPalette.inkDark.2,alpha:0.14),
-        light:UIColor(red:ACPalette.inkLight.0,green:ACPalette.inkLight.1,blue:ACPalette.inkLight.2,alpha:0.16)
+        dark:UIColor(red:ACPalette.inkDark.0,green:ACPalette.inkDark.1,blue:ACPalette.inkDark.2,alpha:0.09),
+        light:UIColor(red:ACPalette.inkLight.0,green:ACPalette.inkLight.1,blue:ACPalette.inkLight.2,alpha:0.085)
     )
     static let ink = adaptive(
         dark:UIColor(red:ACPalette.inkDark.0,green:ACPalette.inkDark.1,blue:ACPalette.inkDark.2,alpha:1),
         light:UIColor(red:ACPalette.inkLight.0,green:ACPalette.inkLight.1,blue:ACPalette.inkLight.2,alpha:1)
     )
     static let wash = adaptive(
-        dark:UIColor(red:ACPalette.inkDark.0,green:ACPalette.inkDark.1,blue:ACPalette.inkDark.2,alpha:0.075),
-        light:UIColor(red:ACPalette.inkLight.0,green:ACPalette.inkLight.1,blue:ACPalette.inkLight.2,alpha:0.065)
+        dark:UIColor(red:ACPalette.inkDark.0,green:ACPalette.inkDark.1,blue:ACPalette.inkDark.2,alpha:0.06),
+        light:UIColor(red:ACPalette.inkLight.0,green:ACPalette.inkLight.1,blue:ACPalette.inkLight.2,alpha:0.042)
     )
 }
 
@@ -82,28 +82,7 @@ struct PaperSurface: View {
             if let tile = ACPrintAssets.paperTile(dark:dark) {
                 Image(uiImage:tile)
                     .resizable(resizingMode:.tile)
-                    .opacity(dark ? 0.56 : 0.44)
-            }
-            if dark {
-                RadialGradient(
-                    colors:[Color(.sRGB,red:0.94,green:0.91,blue:0.86,opacity:0.032),.clear],
-                    center:UnitPoint(x:0.5,y:0.08),
-                    startRadius:20,
-                    endRadius:680
-                )
-                RadialGradient(
-                    colors:[.clear,Color.black.opacity(0.24)],
-                    center:.center,
-                    startRadius:180,
-                    endRadius:720
-                )
-            } else {
-                RadialGradient(
-                    colors:[.clear,Color(.sRGB,red:0.32,green:0.27,blue:0.20,opacity:0.065)],
-                    center:.center,
-                    startRadius:180,
-                    endRadius:760
-                )
+                    .opacity(dark ? 0.18 : 0.14)
             }
         }
         .ignoresSafeArea()

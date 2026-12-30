@@ -1,56 +1,56 @@
 :root, :root[data-theme="dark"] {
   color-scheme: dark;
-  --acd-bg: #151114;
-  --acd-panel: #1d171b;
-  --acd-ink: #efe9dc;
-  --acd-text: #e2dcd0;
-  --acd-muted: #938e84;
-  --acd-border: rgba(239, 233, 220, 0.26);
-  --acd-grid: rgba(239, 233, 220, 0.10);
-  --acd-shadow: rgba(0, 0, 0, 0.82);
-  --acd-accent: #ff3b8a;
-  --acd-accent-strong: #ff63a4;
-  --acd-accent-soft: rgba(255, 59, 138, 0.20);
-  --acd-blue: #8cb4e8;
+  --acd-bg: #191816;
+  --acd-panel: #23211e;
+  --acd-ink: #ede7dc;
+  --acd-text: #e2dcd1;
+  --acd-muted: #989288;
+  --acd-border: rgba(237, 231, 220, 0.14);
+  --acd-grid: rgba(237, 231, 220, 0.08);
+  --acd-shadow: rgba(0, 0, 0, 0.28);
+  --acd-accent: #e26d92;
+  --acd-accent-strong: #ee86a8;
+  --acd-accent-soft: rgba(226, 109, 146, 0.18);
+  --acd-blue: #8eaad7;
   --acd-green: #7bc4a0;
-  --acd-amber: #e8b468;
-  --acd-red: #ff3b8a;
+  --acd-amber: #e2b06c;
+  --acd-red: #e26d92;
   --acd-serif: ui-serif, "New York", "Noto Serif SC", "Source Han Serif SC", "Songti SC", Georgia, serif;
   --acd-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", sans-serif;
   --acd-mono: "SFMono-Regular", "SF Mono", Menlo, monospace;
 }
 :root[data-theme="light"] {
   color-scheme: light;
-  --acd-bg: #efe9dc;
-  --acd-panel: #e5ded0;
-  --acd-ink: #111010;
-  --acd-text: #1c1a19;
-  --acd-muted: #66615a;
-  --acd-border: rgba(17, 16, 16, 0.42);
-  --acd-grid: rgba(17, 16, 16, 0.10);
-  --acd-shadow: rgba(17, 16, 16, 0.80);
-  --acd-accent: #d81b68;
-  --acd-accent-strong: #b21454;
-  --acd-accent-soft: rgba(216, 27, 104, 0.16);
-  --acd-blue: #2f5fa8;
-  --acd-green: #257350;
-  --acd-amber: #a86814;
-  --acd-red: #d81b68;
+  --acd-bg: #f4efe6;
+  --acd-panel: #faf7f1;
+  --acd-ink: #1f1d1a;
+  --acd-text: #272420;
+  --acd-muted: #6e685f;
+  --acd-border: rgba(31, 29, 26, 0.12);
+  --acd-grid: rgba(31, 29, 26, 0.08);
+  --acd-shadow: rgba(31, 29, 26, 0.07);
+  --acd-accent: #be3b65;
+  --acd-accent-strong: #a12f53;
+  --acd-accent-soft: rgba(190, 59, 101, 0.14);
+  --acd-blue: #354a73;
+  --acd-green: #256f46;
+  --acd-amber: #a86418;
+  --acd-red: #be3b65;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: transparent; }
 body { padding: 16px; color: var(--acd-text); font: 14px/1.6 var(--acd-font); -webkit-font-smoothing: antialiased; overflow-x: hidden; }
 h1, h2, h3 { font-family: var(--acd-serif); color: var(--acd-ink); letter-spacing: -.015em; }
 ::selection { background: var(--acd-accent-soft); }
-button { font: 600 12px/1.4 var(--acd-mono); letter-spacing: .04em; color: var(--acd-ink); background: var(--acd-panel); border: 1.5px solid var(--acd-border); border-radius: 0; box-shadow: 2px 2px 0 var(--acd-shadow); padding: 5px 12px; cursor: pointer; transition: border-color .12s ease, transform .1s ease, box-shadow .1s ease; }
+button { font: 600 12px/1.4 var(--acd-mono); letter-spacing: .03em; color: var(--acd-ink); background: var(--acd-panel); border: 1px solid var(--acd-border); border-radius: 8px; box-shadow: 0 2px 8px var(--acd-shadow); padding: 5px 12px; cursor: pointer; transition: border-color .14s ease, transform .1s ease, background .14s ease; }
 button:hover { border-color: var(--acd-accent); }
-button:active { transform: translate(1.5px, 1.5px); box-shadow: 0.5px 0.5px 0 var(--acd-shadow); }
-button.primary, button[aria-pressed="true"] { background: var(--acd-accent); border-color: var(--acd-accent); color: #111010; font-weight: 700; }
-:root[data-theme="light"] button.primary, :root[data-theme="light"] button[aria-pressed="true"] { color: #fdfaf4; }
+button:active { transform: scale(0.985); }
+button.primary, button[aria-pressed="true"] { background: var(--acd-accent); border-color: var(--acd-accent); color: #191816; font-weight: 700; }
+:root[data-theme="light"] button.primary, :root[data-theme="light"] button[aria-pressed="true"] { color: #faf7f1; }
 input[type="range"], input[type="checkbox"], input[type="radio"] { accent-color: var(--acd-accent); }
-input[type="number"], input[type="text"], select { font: inherit; color: var(--acd-ink); background: var(--acd-panel); border: 1.5px solid var(--acd-border); border-radius: 0; padding: 3px 8px; }
+input[type="number"], input[type="text"], select { font: inherit; color: var(--acd-ink); background: var(--acd-panel); border: 1px solid var(--acd-border); border-radius: 8px; padding: 4px 9px; }
 input[type="number"]:focus, input[type="text"]:focus, select:focus { outline: none; border-color: var(--acd-accent); }
 label { color: var(--acd-muted); font-family: var(--acd-mono); font-size: 12px; }
 svg text { fill: var(--acd-muted); font-family: var(--acd-font); }
 canvas, svg { display: block; max-width: 100%; }
-#acdian-error { margin: 12px 0 0; padding: 2px 0 2px 10px; white-space: pre-wrap; font: 12px/1.5 var(--acd-mono); color: var(--acd-red); border-left: 2.5px solid var(--acd-red); border-radius: 0; }
+#acdian-error { margin: 12px 0 0; padding: 4px 0 4px 12px; white-space: pre-wrap; font: 12px/1.5 var(--acd-mono); color: var(--acd-red); border-left: 2.5px solid var(--acd-red); border-radius: 0 6px 6px 0; }

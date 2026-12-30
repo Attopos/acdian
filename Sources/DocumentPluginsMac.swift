@@ -103,7 +103,7 @@ private struct MarkdownPrimaryPane: View {
                         )
                     }
                     if hasRefPills, !model.imageViewerOpen {
-                        HStack(spacing: 12) {
+                        HStack(spacing: 6) {
                             Spacer()
                             ForEach(refs) { item in
                                 RefDocInkTrigger(label: item.key, showDot: true, prefix: nil, helpText: item.title) {
@@ -127,7 +127,6 @@ private struct MarkdownPrimaryPane: View {
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background { ACSoftPaperMist(spread: 18, centerOpacity: 0.76) }
                         .padding(.top, 10)
                         .modifier(CommentAwareTrailingPadding(chrome: model.chrome))
                     }
@@ -207,22 +206,24 @@ private struct RefDocInkTrigger: View {
                 }
                 if let prefix {
                     Text(prefix)
-                        .font(ACFont.tech(11, weight: .bold))
+                        .font(ACFont.tech(11, weight: .semibold))
                 }
                 Text(label)
-                    .font(ACFont.tech(10.5, weight: .bold))
-                    .tracking(0.6)
+                    .font(ACFont.tech(10.5, weight: .semibold))
+                    .tracking(0.4)
             }
-            .foregroundStyle(hovered ? Color.acPink : Color.ink.opacity(showDot ? 0.78 : 0.56))
-            .padding(.horizontal, 4)
-            .padding(.vertical, 4)
-            .overlay(alignment: .bottom) {
-                if hovered {
-                    ACBrushUnderlineView(height: 5, animatedDraw: true)
-                        .offset(y: 2)
-                }
-            }
-            .contentShape(Rectangle())
+            .foregroundStyle(hovered ? Color.ink : Color.ink.opacity(showDot ? 0.74 : 0.56))
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4.5)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(hovered ? ACPalette.surfaceCard : Color.ink.opacity(0.04))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color.ink.opacity(hovered ? 0.12 : 0.07), lineWidth: 0.75)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(ACStampPressStyle(depth: 1.2))
         .onHover { hovered = $0 }
@@ -235,17 +236,7 @@ private struct MarkdownReadingMarginOverlay: View {
     let hasRefPills: Bool
 
     var body: some View {
-        HStack {
-            ACCropMark(size: 8, opacity: 0.22)
-            Spacer()
-            if !hasRefPills {
-                ACCropMark(size: 8, opacity: 0.22)
-            }
-        }
-        .padding(.top, 14)
-        .padding(.leading, 18)
-        .padding(.trailing, chrome.commentTextLeft != nil ? 328 : 18)
-        .allowsHitTesting(false)
+        EmptyView()
     }
 }
 

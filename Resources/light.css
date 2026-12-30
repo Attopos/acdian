@@ -1,82 +1,82 @@
 html.light {
   color-scheme: light;
-  --background: #efe9dc;
-  --surface: #e5ded0;
-  --raised: #dcd4c3;
-  --border: rgba(17, 16, 16, 0.16);
-  --text: #1c1a19;
-  --muted: #66615a;
-  --pink: #d81b68;
-  --text-strong: #111010;
-  --text-soft: #312e2c;
-  --subtle: #66615a;
-  --faint: #847e75;
-  --marker: #847e75;
-  --strike: #847e75;
+  --background: #f4efe6;
+  --surface: #faf7f1;
+  --raised: #ebe4d8;
+  --border: rgba(31, 29, 26, 0.10);
+  --text: #272420;
+  --muted: #6e685f;
+  --pink: #be3b65;
+  --text-strong: #1f1d1a;
+  --text-soft: #38342f;
+  --subtle: #6e685f;
+  --faint: #8a8379;
+  --marker: #8a8379;
+  --strike: #8a8379;
   --placeholder: #9d968c;
   --hint: #aba499;
-  --em-text: #2a2624;
+  --em-text: #2b2723;
   --caret: var(--pink);
   --accent-text: var(--pink);
-  --accent-hover: #b21454;
-  --link-line: color-mix(in srgb, var(--pink) 52%, transparent);
-  --code-text: #292624;
-  --code-soft: rgba(17, 16, 16, 0.065);
-  --code-bg: #e5ded0;
-  --code-block-text: #1c1a19;
-  --quote-text: #4d4843;
-  --mark-bg: color-mix(in srgb, var(--pink) 24%, #efe9dc);
-  --mark-text: #111010;
-  --selected-bg: color-mix(in srgb, var(--pink) 20%, transparent);
-  --editor-selection: color-mix(in srgb, var(--pink) 20%, transparent);
-  --ai-accent: #111010;
-  --divider-selected: color-mix(in srgb, var(--pink) 34%, transparent);
-  --scrollbar: rgba(17, 16, 16, 0.24);
-  --rule: rgba(17, 16, 16, 0.30);
-  --line: rgba(17, 16, 16, 0.22);
-  --line-soft: rgba(17, 16, 16, 0.14);
-  --line-faint: rgba(17, 16, 16, 0.08);
-  --line-strong: rgba(17, 16, 16, 0.56);
-  --table-line: rgba(17, 16, 16, 0.16);
+  --accent-hover: #a12f53;
+  --link-line: color-mix(in srgb, var(--pink) 46%, transparent);
+  --code-text: #2a2723;
+  --code-soft: rgba(31, 29, 26, 0.055);
+  --code-bg: #ebe5da;
+  --code-block-text: #1f1d1a;
+  --quote-text: #4f4a43;
+  --mark-bg: color-mix(in srgb, var(--pink) 18%, #f4efe6);
+  --mark-text: #1f1d1a;
+  --selected-bg: color-mix(in srgb, var(--pink) 18%, transparent);
+  --editor-selection: color-mix(in srgb, var(--pink) 18%, transparent);
+  --ai-accent: #354a73;
+  --divider-selected: color-mix(in srgb, var(--pink) 28%, transparent);
+  --scrollbar: rgba(31, 29, 26, 0.18);
+  --rule: rgba(31, 29, 26, 0.14);
+  --line: rgba(31, 29, 26, 0.12);
+  --line-soft: rgba(31, 29, 26, 0.08);
+  --line-faint: rgba(31, 29, 26, 0.055);
+  --line-strong: rgba(31, 29, 26, 0.24);
+  --table-line: rgba(31, 29, 26, 0.11);
   --table-head: transparent;
-  --th-text: #111010;
+  --th-text: #1f1d1a;
   --th-bg: transparent;
   --row-alt: transparent;
-  --tooltip-bg: #f5f0e5;
-  --divider-line: rgba(17, 16, 16, 0.22);
-  --menu-bg: #f5f0e5;
-  --menu-border: rgba(17, 16, 16, 0.80);
-  --menu-text: #111010;
-  --menu-shadow: rgba(17, 16, 16, 0.82);
-  --popover-bg: #f5f0e5;
-  --popover-border: rgba(17, 16, 16, 0.80);
-  --popover-shadow: rgba(17, 16, 16, 0.82);
-  --hover-bg: rgba(17, 16, 16, 0.065);
-  --hover-strong: rgba(17, 16, 16, 0.11);
-  --pressed-bg: color-mix(in srgb, var(--pink) 18%, transparent);
-  --pressed-text: #111010;
-  --toolbar-icon: #111010;
-  --comment-card: #f5f0e5;
-  --comment-border: rgba(17, 16, 16, 0.42);
-  --comment-shadow: rgba(17, 16, 16, 0.18);
-  --comment-active-shadow: rgba(17, 16, 16, 0.82);
+  --tooltip-bg: #faf7f1;
+  --divider-line: rgba(31, 29, 26, 0.11);
+  --menu-bg: #faf7f1;
+  --menu-border: rgba(31, 29, 26, 0.11);
+  --menu-text: #1f1d1a;
+  --menu-shadow: rgba(31, 29, 26, 0.11);
+  --popover-bg: #faf7f1;
+  --popover-border: rgba(31, 29, 26, 0.11);
+  --popover-shadow: rgba(31, 29, 26, 0.11);
+  --hover-bg: rgba(31, 29, 26, 0.05);
+  --hover-strong: rgba(31, 29, 26, 0.085);
+  --pressed-bg: color-mix(in srgb, var(--pink) 15%, transparent);
+  --pressed-text: #1f1d1a;
+  --toolbar-icon: #1f1d1a;
+  --comment-card: #faf7f1;
+  --comment-border: rgba(31, 29, 26, 0.11);
+  --comment-shadow: rgba(31, 29, 26, 0.08);
+  --comment-active-shadow: rgba(31, 29, 26, 0.14);
   --comment-accent: var(--pink);
-  --comment-line: color-mix(in srgb, var(--pink) 72%, transparent);
-  --comment-badge-text: #111010;
-  --comment-badge-border: rgba(17, 16, 16, 0.52);
-  --comment-mark-bg: color-mix(in srgb, var(--pink) 11%, transparent);
-  --comment-mark-line: color-mix(in srgb, var(--pink) 56%, transparent);
-  --comment-mark-active: color-mix(in srgb, var(--pink) 24%, transparent);
+  --comment-line: color-mix(in srgb, var(--pink) 64%, transparent);
+  --comment-badge-text: #1f1d1a;
+  --comment-badge-border: rgba(31, 29, 26, 0.18);
+  --comment-mark-bg: color-mix(in srgb, var(--pink) 10%, transparent);
+  --comment-mark-line: color-mix(in srgb, var(--pink) 50%, transparent);
+  --comment-mark-active: color-mix(in srgb, var(--pink) 20%, transparent);
   --comment-mark-active-line: var(--pink);
 }
-html.light ::selection { background: color-mix(in srgb, var(--pink) 20%, transparent); color: inherit; }
+html.light ::selection { background: color-mix(in srgb, var(--pink) 18%, transparent); color: inherit; }
 html.light .cm-editor ::selection { background: var(--editor-selection); }
 html.light .cm-editor .cm-content ::selection { background: transparent; }
 html.light .empty-note h1 { color: var(--text-strong); }
 html.light .markdown-body input[type="checkbox"]:checked::after { background-image: url('print/brush-check-pink.png'); mix-blend-mode: multiply; }
 
 html.light .cm-callout-picker-colors { border-bottom-color: var(--line-soft); }
-html.light .cm-callout-picker-colors .cm-callout-picker-on { box-shadow: 0 0 0 2px #f5f0e5, 0 0 0 4px #111010; }
+html.light .cm-callout-picker-colors .cm-callout-picker-on { box-shadow: 0 0 0 2px #faf7f1, 0 0 0 3.5px #1f1d1a; }
 html.light .cm-callout-picker-grid button:hover { background: var(--hover-bg); }
 html.light .cm-format-option[aria-checked="true"] { background: var(--pressed-bg); }
 html.light .cm-format-link input { background: var(--background); }
@@ -91,13 +91,13 @@ html.light .cm-format-swatch { border-color: var(--line-strong); color: var(--te
 html.light .cm-format-swatch:hover { border-color: var(--pink); }
 
 html.light .cm-editor .cm-tok-keyword { color: var(--pink); }
-html.light .cm-editor .cm-tok-string { color: #1f7a3f; }
+html.light .cm-editor .cm-tok-string { color: #256f46; }
 html.light .cm-editor .cm-tok-comment { color: var(--faint); }
-html.light .cm-editor .cm-tok-number { color: #b86a12; }
-html.light .cm-editor .cm-tok-function { color: #1f6fbf; }
-html.light .cm-editor .cm-tok-type { color: #6f42c1; }
-html.light .cm-editor .cm-tok-property { color: #0f7c8a; }
-html.light .cm-editor .cm-tok-tag { color: #1f7a3f; }
+html.light .cm-editor .cm-tok-number { color: #a86418; }
+html.light .cm-editor .cm-tok-function { color: #354a73; }
+html.light .cm-editor .cm-tok-type { color: #67469c; }
+html.light .cm-editor .cm-tok-property { color: #1a6d78; }
+html.light .cm-editor .cm-tok-tag { color: #256f46; }
 
 html.light .pdf-name { color: var(--text-strong); }
 html.light .pdf-frame { background: var(--surface); }
@@ -106,5 +106,5 @@ html.light .properties, html.light .properties dt, html.light .properties dd { c
 
 html.light .cm-comment-meta { color: var(--muted); }
 html.light .cm-comment-input { background: var(--background); }
-html.light .cm-comment-badge.active { background: var(--pink); border-color: var(--pink); color: #fdfaf4; }
-html.light .cm-editor .cm-live-tag:hover { color: #fdfaf4; }
+html.light .cm-comment-badge.active { background: var(--pink); border-color: var(--pink); color: #faf7f1; }
+html.light .cm-editor .cm-live-tag:hover { color: #faf7f1; }

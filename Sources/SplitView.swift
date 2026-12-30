@@ -11,7 +11,7 @@ struct SplitTabBar: View {
     var body: some View {
         GeometryReader { geometry in
             let leading: CGFloat = !atWindowEdge || model.fullScreen ? 8 : 82
-            HStack(alignment:.bottom,spacing:0) {
+            HStack(alignment:.center,spacing:0) {
                 ChromeTab(title:AppModel.editableName(entry),symbol:FileRow.symbol(ext:entry.ext.lowercased()),active:true,dimmed:!model.splitFocused,hovering:hovering,width:min(ChromeTab.maxWidth,max(ChromeTab.minWidth,geometry.size.width - leading - 44)),accent:Color.acPink,closeLabel:model.localized("关闭分屏")) { model.closeSplit() }
                     .onTapGesture { model.splitFocused = true }
                     .onHover { hovering = $0 }
@@ -22,18 +22,22 @@ struct SplitTabBar: View {
                 } label: {
                     ACHandIcon(kind:.swap,size:15.5,hovered:swapHovering)
                         .frame(width:28,height:28)
-                        .contentShape(Rectangle())
+                        .background(
+                            RoundedRectangle(cornerRadius:7,style:.continuous)
+                                .fill(swapHovering ? Color.wash : Color.clear)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius:7,style:.continuous))
                 }
                 .buttonStyle(ACStampPressStyle(depth:1.2))
                 .onHover { swapHovering = $0 }
                 .frame(maxHeight:.infinity,alignment:.center)
                 .help(model.localized("左右互换")).accessibilityLabel(model.localized("左右互换"))
-            }.padding(.leading,leading).padding(.trailing,12).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottomLeading)
+            }.padding(.leading,leading).padding(.trailing,12).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
         }
         .background {
             ZStack(alignment:.bottom) {
-                Color.rail.opacity(0.68)
-                Rectangle().fill(Color.ink.opacity(0.32)).frame(height:1)
+                Color.canvas.opacity(0.65)
+                Rectangle().fill(Color.ink.opacity(0.075)).frame(height:0.75)
             }
         }
         .contentShape(Rectangle()).clipped()
@@ -64,40 +68,17 @@ struct SplitDivider: View {
         else if !want && cursorPushed { NSCursor.pop(); cursorPushed = false }
     }
     var body: some View {
-        let active = hovering || start != nil
+        let dragging = start != nil
+        let active = hovering || dragging
         ZStack {
-            HStack(spacing:0) {
-                LinearGradient(
-                    colors:[.clear,Color.black.opacity(active ? 0.14 : 0.08)],
-                    startPoint:.leading,
-                    endPoint:.trailing
-                )
-                .frame(width:12)
-                LinearGradient(
-                    colors:[Color.black.opacity(active ? 0.14 : 0.08),.clear],
-                    startPoint:.leading,
-                    endPoint:.trailing
-                )
-                .frame(width:12)
-            }
-            .frame(width:24)
-            .allowsHitTesting(false)
-
             Rectangle()
-                .fill(active ? Color.acPink : Color.ink.opacity(0.28))
-                .frame(width:active ? 1.5 : 1)
+                .fill(active ? Color.acPink.opacity(0.38) : Color.ink.opacity(0.10))
+                .frame(width:0.8)
                 .frame(maxHeight:.infinity)
 
-            ACPerforation(axis:.vertical,color:active ? Color.acPink : Color.ink,opacity:active ? 0.88 : 0.36)
-                .frame(height:active ? 44 : 26)
-                .background {
-                    if active {
-                        Rectangle()
-                            .fill(Color.canvas)
-                            .overlay(Rectangle().strokeBorder(Color.acPink,lineWidth:1))
-                            .frame(width:7,height:48)
-                    }
-                }
+            Capsule()
+                .fill(hovering || dragging ? Color.acPink : Color.ink.opacity(0.22))
+                .frame(width:4,height:28)
                 .allowsHitTesting(false)
         }
         .frame(width:9)
@@ -188,10 +169,9 @@ struct SplitPDFView: View {
             SplitPDFCanvas(url:url,controller:controller)
             if showFind {
                 HStack(spacing:6) {
-                    ACCropMark(size:7,opacity:0.55)
                     Image(systemName:"magnifyingglass")
-                        .font(.system(size:11,weight:.bold))
-                        .foregroundStyle(Color.ink.opacity(0.62))
+                        .font(.system(size:11,weight:.semibold))
+                        .foregroundStyle(Color.ink.opacity(0.55))
                     TextField("",text:$findQuery)
                         .textFieldStyle(.plain)
                         .font(ACFont.tech(12))
@@ -203,52 +183,53 @@ struct SplitPDFView: View {
                         .onExitCommand { closeFind() }
                     if !findQuery.isEmpty {
                         Text(controller.matches.isEmpty ? "0/0" : "\(controller.matchIndex + 1)/\(controller.matches.count)")
-                            .font(ACFont.tech(10.5,weight:.bold))
+                            .font(ACFont.tech(10.5,weight:.semibold))
                             .monospacedDigit()
-                            .foregroundStyle(controller.matches.isEmpty ? Color.acPink : Color.ink.opacity(0.72))
+                            .foregroundStyle(controller.matches.isEmpty ? Color.acPink : Color.ink.opacity(0.62))
                     }
                     Button { controller.previousMatch() } label: {
                         Image(systemName:"chevron.up")
-                            .font(.system(size:10,weight:.bold))
-                            .foregroundStyle(Color.ink)
+                            .font(.system(size:10,weight:.semibold))
+                            .foregroundStyle(Color.ink.opacity(0.76))
                             .frame(width:22,height:22)
-                            .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.28),lineWidth:1))
-                            .contentShape(Rectangle())
+                            .background(RoundedRectangle(cornerRadius:6,style:.continuous).fill(Color.ink.opacity(0.055)))
+                            .contentShape(RoundedRectangle(cornerRadius:6,style:.continuous))
                     }
                     .buttonStyle(ACStampPressStyle(depth:1.2))
                     .disabled(controller.matches.isEmpty)
                     .opacity(controller.matches.isEmpty ? 0.35 : 1)
                     Button { controller.nextMatch() } label: {
                         Image(systemName:"chevron.down")
-                            .font(.system(size:10,weight:.bold))
-                            .foregroundStyle(Color.ink)
+                            .font(.system(size:10,weight:.semibold))
+                            .foregroundStyle(Color.ink.opacity(0.76))
                             .frame(width:22,height:22)
-                            .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.28),lineWidth:1))
-                            .contentShape(Rectangle())
+                            .background(RoundedRectangle(cornerRadius:6,style:.continuous).fill(Color.ink.opacity(0.055)))
+                            .contentShape(RoundedRectangle(cornerRadius:6,style:.continuous))
                     }
                     .buttonStyle(ACStampPressStyle(depth:1.2))
                     .disabled(controller.matches.isEmpty)
                     .opacity(controller.matches.isEmpty ? 0.35 : 1)
                     Button { closeFind() } label: {
                         Image(systemName:"xmark")
-                            .font(.system(size:10,weight:.bold))
-                            .foregroundStyle(Color.ink)
+                            .font(.system(size:9.5,weight:.semibold))
+                            .foregroundStyle(Color.ink.opacity(0.68))
                             .frame(width:22,height:22)
-                            .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.28),lineWidth:1))
-                            .contentShape(Rectangle())
+                            .background(Circle().fill(Color.ink.opacity(0.055)))
+                            .contentShape(Circle())
                     }
                     .buttonStyle(ACStampPressStyle(depth:1.2))
                 }
-                .padding(.horizontal,10)
+                .padding(.horizontal,11)
                 .padding(.vertical,7)
-                .background(PaperSurface().clipped())
-                .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
-                .overlay(alignment:.top) { Rectangle().fill(Color.acPink).frame(height:2) }
-                .background {
-                    Rectangle()
-                        .fill(Color.ink)
-                        .offset(x:3,y:3)
-                }
+                .background(
+                    RoundedRectangle(cornerRadius:10,style:.continuous)
+                        .fill(ACPalette.surfaceCard)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius:10,style:.continuous)
+                        .strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8)
+                )
+                .shadow(color:.black.opacity(0.07),radius:14,y:4)
                 .padding(.top,10)
                 .padding(.trailing,12)
             }

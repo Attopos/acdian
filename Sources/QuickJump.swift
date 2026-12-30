@@ -132,27 +132,18 @@ struct PaletteOverlay<Content: View>: View {
         GeometryReader { geo in
             let resolvedWidth = min(width,max(320,geo.size.width - 36))
             let topPad = min(84,max(24,geo.size.height * 0.11))
+            let cardShape = RoundedRectangle(cornerRadius:16,style:.continuous)
             ZStack(alignment:.top) {
-                Color.black.opacity(appeared ? (scheme == .dark ? 0.50 : 0.20) : 0).ignoresSafeArea().onTapGesture { onClose() }
+                Color.black.opacity(appeared ? (scheme == .dark ? 0.46 : 0.16) : 0).ignoresSafeArea().onTapGesture { onClose() }
                 VStack(spacing:0) { content() }
                     .frame(width:resolvedWidth)
-                    .background { PaperSurface() }
-                    .clipShape(Rectangle())
-                    .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:2))
-                    .overlay(alignment:.topTrailing) {
-                        if showPaperclip {
-                            ACCollageCutout(kind:.paperclip,height:34,shadow:true)
-                                .rotationEffect(.degrees(9))
-                                .offset(x:-54,y:-14)
-                                .allowsHitTesting(false)
-                        }
-                    }
-                    .acStackedSheet(layers:2,step:4)
-                    .shadow(color:.black.opacity(scheme == .dark ? 0.56 : 0.24),radius:22,x:6,y:8)
-                    .scaleEffect(appeared ? 1 : 0.975,anchor:.top)
-                    .rotation3DEffect(.degrees(appeared ? 0 : 4.5),axis:(x:1,y:0,z:0),anchor:.top,perspective:0.45)
+                    .background(ACPalette.surfaceCard)
+                    .clipShape(cardShape)
+                    .overlay(cardShape.strokeBorder(Color.ink.opacity(0.10),lineWidth:0.85))
+                    .shadow(color:.black.opacity(scheme == .dark ? 0.34 : 0.14),radius:28,x:0,y:10)
+                    .scaleEffect(appeared ? 1 : 0.98,anchor:.top)
                     .opacity(appeared ? 1 : 0)
-                    .offset(y:appeared ? 0 : -10)
+                    .offset(y:appeared ? 0 : -8)
                     .padding(.top,topPad)
                     .padding(.bottom,24)
                     .frame(maxWidth:.infinity,alignment:.top)
@@ -179,28 +170,24 @@ struct QuickJumpView: View {
             let maxResultsHeight = max(160,min(460,geo.size.height - 220))
             PaletteOverlay(showPaperclip:true,onClose:close) {
             field
-            Rectangle().fill(Color.ink).frame(height:1.5)
+            Rectangle().fill(Color.ink.opacity(0.08)).frame(height:0.8)
             ScrollViewReader { proxy in
-                BookScrollView(accent:Color.acPink,inset:12,trailing:4) {
-                    VStack(alignment:.leading,spacing:0) {
+                BookScrollView(accent:Color.acPink,inset:10,trailing:4) {
+                    VStack(alignment:.leading,spacing:2) {
                         ForEach(Array(results.titles.enumerated()),id:\.element.id) { i,entry in
                             JumpRow(entry:entry,query:text,chain:true,selected:i == selection).id(i).onTapGesture { open(entry,split:false) }
                         }
                         if !results.body.isEmpty {
-                            HStack(spacing:7) {
-                                ACCropMark(size:7,opacity:0.48)
+                            HStack(spacing:6) {
                                 Text(model.localized("正文提到"))
-                                    .font(ACFont.tech(10.5,weight:.bold))
-                                    .tracking(0.8)
-                                    .foregroundStyle(Color.ink.opacity(0.68))
+                                    .font(ACFont.tech(10.5,weight:.semibold))
+                                    .tracking(0.6)
+                                    .foregroundStyle(Color.ink.opacity(0.48))
                                 Spacer(minLength:0)
                             }
-                            .padding(.horizontal,18)
+                            .padding(.horizontal,12)
                             .padding(.top,10)
-                            .padding(.bottom,6)
-                            .overlay(alignment:.bottom) {
-                                Rectangle().fill(Color.ink.opacity(0.22)).frame(height:0.75)
-                            }
+                            .padding(.bottom,4)
                             ForEach(Array(results.body.enumerated()),id:\.element.id) { i,entry in
                                 let n = results.titles.count + i
                                 JumpRow(entry:entry,query:"",chain:false,selected:n == selection).id(n).onTapGesture { open(entry,split:false) }
@@ -212,6 +199,8 @@ struct QuickJumpView: View {
                                 .padding(.vertical,24)
                         }
                     }
+                    .padding(.horizontal,8)
+                    .padding(.vertical,6)
                 }
                 .frame(maxHeight:maxResultsHeight).fixedSize(horizontal:false,vertical:true)
                 .onChange(of:selection) { _,value in proxy.scrollTo(value) }
@@ -248,10 +237,9 @@ struct QuickJumpView: View {
     }
     private var field: some View {
         HStack(spacing:10) {
-            ACCropMark(size:9,opacity:0.55)
             Image(systemName:"magnifyingglass")
-                .font(.system(size:14,weight:.semibold))
-                .foregroundStyle(Color.ink.opacity(0.65))
+                .font(.system(size:14,weight:.medium))
+                .foregroundStyle(Color.ink.opacity(0.48))
             TextField(model.localized("跳转"),text:$text)
                 .textFieldStyle(.plain)
                 .font(.editorial(17,weight:.medium))
@@ -261,7 +249,7 @@ struct QuickJumpView: View {
                 .onSubmit { openSelected(split:NSEvent.modifierFlags.contains(.option)) }
                 .onExitCommand { close() }
             if let module = model.activeModule {
-                HStack(spacing:5) {
+                HStack(spacing:6) {
                     ScopeChip(title:model.localized("全部模块"),on:everywhere) { everywhere = true }
                     ScopeChip(title:module.name,on:!everywhere) { everywhere = false }
                 }
@@ -339,16 +327,17 @@ private struct ScopeChip: View {
     let action: () -> Void
     @State private var hovered = false
     var body: some View {
+        let chipShape = RoundedRectangle(cornerRadius:7,style:.continuous)
         Button(action:action) {
             Text(title)
-                .font(.system(size:11,weight:on ? .bold : .medium))
+                .font(.system(size:11,weight:on ? .semibold : .medium))
                 .lineLimit(1)
-                .foregroundStyle(on ? ACPalette.onAccent : (hovered ? Color.ink : Color.ink.opacity(0.68)))
-                .padding(.horizontal,9)
+                .foregroundStyle(on ? ACPalette.onAccent : (hovered ? Color.ink : Color.ink.opacity(0.66)))
+                .padding(.horizontal,10)
                 .frame(height:24)
-                .background(on ? ACPalette.accentFill : (hovered ? Color.wash : Color.clear))
-                .overlay(Rectangle().strokeBorder(on ? ACPalette.accentFill : Color.ink.opacity(hovered ? 0.65 : 0.28),lineWidth:1))
-                .contentShape(Rectangle())
+                .background(chipShape.fill(on ? ACPalette.accentFill : Color.ink.opacity(hovered ? 0.065 : 0.035)))
+                .overlay(chipShape.strokeBorder(on ? Color.clear : Color.ink.opacity(0.08),lineWidth:0.8))
+                .contentShape(chipShape)
         }
         .buttonStyle(ACStampPressStyle(depth:1.5))
         .onHover { hovered = $0 }
@@ -366,34 +355,28 @@ private struct JumpRow: View {
         let name = AppModel.editableName(entry)
         let folder = (entry.relativePath as NSString).deletingLastPathComponent
         let facts = model.linkFacts[entry.relativePath]
+        let rowShape = RoundedRectangle(cornerRadius:9,style:.continuous)
         HStack(alignment:.top,spacing:11) {
-            if selected {
-                Rectangle()
-                    .fill(Color.acPink)
-                    .frame(width:5,height:5)
-                    .padding(.top,6)
-            } else {
-                Image(systemName:FileRow.symbol(ext:entry.ext))
-                    .font(.system(size:12.5,weight:.medium))
-                    .foregroundStyle(hovered ? Color.acPink : Color.ink.opacity(0.52))
-                    .frame(width:14)
-                    .padding(.top,2)
-            }
-            VStack(alignment:.leading,spacing:6) {
+            Image(systemName:FileRow.symbol(ext:entry.ext))
+                .font(.system(size:12.5,weight:.medium))
+                .foregroundStyle(selected ? ACPalette.rawCotton.opacity(0.84) : (hovered ? Color.acPink : Color.ink.opacity(0.46)))
+                .frame(width:14)
+                .padding(.top,2)
+            VStack(alignment:.leading,spacing:5) {
                 HStack(alignment:.firstTextBaseline,spacing:8) {
                     Text.highlighted(
                         name,
                         needle:query,
-                        opacity:selected ? 0.94 : 0.30,
+                        opacity:selected ? 0.44 : 0.24,
                         foreground:selected ? ACPalette.onAccent : nil
                     )
-                    .font(.editorial(14.5,weight:chain || selected ? .bold : .medium))
-                    .foregroundStyle(selected ? Color.canvas : Color.ink)
+                    .font(.editorial(14.5,weight:chain || selected ? .semibold : .medium))
+                    .foregroundStyle(selected ? ACPalette.rawCotton : Color.ink)
                     .lineLimit(1)
                     if !folder.isEmpty {
                         Text(folder)
                             .font(ACFont.tech(10.5,weight:.regular))
-                            .foregroundStyle(selected ? Color.canvas.opacity(0.65) : Color.ink.opacity(0.44))
+                            .foregroundStyle(selected ? ACPalette.rawCotton.opacity(0.68) : Color.ink.opacity(0.44))
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
@@ -408,47 +391,31 @@ private struct JumpRow: View {
             }
             Spacer(minLength:0)
         }
-        .padding(.horizontal,18).padding(.vertical,chain ? 10 : 8)
+        .padding(.horizontal,12).padding(.vertical,chain ? 9 : 7.5)
         .frame(maxWidth:.infinity,alignment:.leading)
         .background {
             if selected {
-                ZStack {
-                    Color.ink
-                    ACWornInkOverlay(seed:0x2F41B8A5,opacity:0.09)
-                }
+                rowShape.fill(ACPalette.mineralIndigoField)
+            } else if hovered {
+                rowShape.fill(Color.ink.opacity(0.045))
             }
         }
-        .overlay(alignment:.leading) {
-            if !selected && hovered {
-                Rectangle().fill(Color.ink.opacity(0.85)).frame(width:2.5)
-            }
-        }
-        .overlay(alignment:.bottom) {
-            if !selected {
-                Rectangle()
-                    .fill(hovered ? Color.ink.opacity(0.72) : Color.faint)
-                    .frame(height:hovered ? 1.25 : 0.75)
-            }
-        }
-        .contentShape(Rectangle())
+        .contentShape(rowShape)
         .onHover { hovered = $0 }
     }
-    @Environment(\.colorScheme) private var colorScheme
     private var arrow: some View {
         Text("→")
             .font(ACFont.tech(10.5,weight:.medium))
-            .foregroundStyle(selected ? Color.canvas.opacity(0.48) : Color.ink.opacity(0.36))
+            .foregroundStyle(selected ? ACPalette.rawCotton.opacity(0.50) : Color.ink.opacity(0.34))
     }
     private func pill(_ name: String, main: Bool) -> some View {
         let stripped = AppModel.titleTags(name).title, title = stripped.isEmpty ? name : stripped
-        let selectedMainPink = colorScheme == .dark
-            ? Color(red:ACPalette.magentaLight.0,green:ACPalette.magentaLight.1,blue:ACPalette.magentaLight.2)
-            : Color(red:ACPalette.magentaDark.0,green:ACPalette.magentaDark.1,blue:ACPalette.magentaDark.2)
+        let selectedMainRose = Color(red:0.95,green:0.70,blue:0.79)
         return Text(title.count > 22 ? title.prefix(21) + "…" : title)
-            .font(ACFont.tech(10.5,weight:main ? .bold : .regular))
+            .font(ACFont.tech(10.5,weight:main ? .semibold : .regular))
             .lineLimit(1)
             .fixedSize()
-            .foregroundStyle(main ? (selected ? selectedMainPink : Color.acPink) : (selected ? Color.canvas.opacity(0.76) : Color.ink.opacity(0.58)))
+            .foregroundStyle(main ? (selected ? selectedMainRose : Color.acPink) : (selected ? ACPalette.rawCotton.opacity(0.76) : Color.ink.opacity(0.56)))
     }
 }
 
@@ -481,11 +448,11 @@ struct VaultSearchView: View {
                 ? (showAI ? 0 : 168)
                 : CGFloat(hits.count) * 66 + CGFloat(sectionOverhead) + 12
             PaletteOverlay(showPaperclip:true,onClose:{ model.showingSearch = false }) {
+                let aiBtnShape = RoundedRectangle(cornerRadius:8,style:.continuous)
                 HStack(spacing:10) {
-                    ACCropMark(size:9,opacity:0.55)
                     Image(systemName:"magnifyingglass")
-                        .font(.system(size:14,weight:.semibold))
-                        .foregroundStyle(Color.ink.opacity(0.65))
+                        .font(.system(size:14,weight:.medium))
+                        .foregroundStyle(Color.ink.opacity(0.48))
                     TextField(model.localized("搜索"),text:$text)
                         .textFieldStyle(.plain)
                         .font(.editorial(17,weight:.medium))
@@ -501,47 +468,27 @@ struct VaultSearchView: View {
                             if aiLoading {
                                 ACPressSpinner(size:11)
                             } else {
-                                Image(systemName:"sparkles").font(.system(size:11,weight:.bold))
+                                Image(systemName:"sparkles").font(.system(size:11,weight:.semibold))
                             }
-                            Text("AI").font(ACFont.tech(11,weight:.bold))
+                            Text("AI").font(ACFont.tech(11,weight:.semibold))
                         }
-                        .foregroundStyle(hasQuery ? ACPalette.onAccent : Color.ink.opacity(0.38))
+                        .foregroundStyle(hasQuery ? ACPalette.onAccent : Color.ink.opacity(0.36))
                         .padding(.horizontal,11)
                         .padding(.vertical,5.5)
-                        .background {
-                            if hasQuery {
-                                ZStack {
-                                    ACChamferedShape(chamfer:6).fill(ACPalette.accentFill)
-                                    ACWornInkOverlay(seed:0x19C2A74F,opacity:0.10)
-                                        .clipShape(ACChamferedShape(chamfer:6))
-                                }
-                            } else {
-                                Rectangle().fill(Color.wash)
-                            }
-                        }
-                        .background {
-                            if hasQuery {
-                                ACChamferedShape(chamfer:6)
-                                    .fill(Color.ink)
-                                    .offset(x:2,y:2)
-                            }
-                        }
-                        .overlay {
-                            if !hasQuery {
-                                Rectangle().strokeBorder(Color.ink.opacity(0.20),lineWidth:1)
-                            }
-                        }
-                        .contentShape(Rectangle())
+                        .background(aiBtnShape.fill(hasQuery ? ACPalette.accentFill : Color.ink.opacity(0.04)))
+                        .overlay(aiBtnShape.strokeBorder(hasQuery ? Color.clear : Color.ink.opacity(0.08),lineWidth:0.8))
+                        .shadow(color:.black.opacity(hasQuery ? 0.08 : 0),radius:6,x:0,y:2)
+                        .contentShape(aiBtnShape)
                     }
                     .buttonStyle(ACStampPressStyle(depth:1.5))
                     .disabled(!hasQuery || aiLoading)
                     .help(model.localized("让 AI 按语义检索资料库"))
                 }.padding(.horizontal,18).frame(height:52)
                 if hasQuery {
-                    Rectangle().fill(Color.ink).frame(height:1.5)
+                    Rectangle().fill(Color.ink.opacity(0.08)).frame(height:0.8)
                     ScrollViewReader { proxy in
-                        BookScrollView(accent:Color.acPink,inset:12,trailing:4) {
-                            LazyVStack(alignment:.leading,spacing:0) {
+                        BookScrollView(accent:Color.acPink,inset:10,trailing:4) {
+                            LazyVStack(alignment:.leading,spacing:2) {
                                 if showAI {
                                     aiSearchSection
                                 }
@@ -565,7 +512,9 @@ struct VaultSearchView: View {
                                         }
                                     }
                                     if showHeaders {
-                                        Rectangle().fill(Color.ink.opacity(0.28)).frame(height:1)
+                                        Rectangle().fill(Color.ink.opacity(0.07)).frame(height:0.8)
+                                            .padding(.horizontal,10)
+                                            .padding(.vertical,4)
                                     }
                                     if !bodyHits.isEmpty {
                                         if showHeaders {
@@ -581,12 +530,14 @@ struct VaultSearchView: View {
                                     }
                                 }
                             }
+                            .padding(.horizontal,8)
+                            .padding(.vertical,6)
                         }
                         .frame(height:min(aiHeight + hitsHeight,maxResultsHeight))
                         .onChange(of:selection) { _,value in proxy.scrollTo(value) }
                     }
                 } else {
-                    Rectangle().fill(Color.ink).frame(height:1.5)
+                    Rectangle().fill(Color.ink.opacity(0.08)).frame(height:0.8)
                     ACSpriteLoopView(kind:.leap,height:112,fps:5.0)
                         .frame(maxWidth:.infinity)
                         .padding(.vertical,24)
@@ -711,7 +662,9 @@ struct VaultSearchView: View {
                 }
             }
             if !hits.isEmpty {
-                Rectangle().fill(Color.ink.opacity(0.28)).frame(height:1)
+                Rectangle().fill(Color.ink.opacity(0.07)).frame(height:0.8)
+                    .padding(.horizontal,10)
+                    .padding(.vertical,4)
             }
         }
     }
@@ -866,29 +819,23 @@ private struct AISearchResultRow: View {
     var body: some View {
         let name = AppModel.editableName(result.entry)
         let folder = (result.entry.relativePath as NSString).deletingLastPathComponent
+        let rowShape = RoundedRectangle(cornerRadius:9,style:.continuous)
         HStack(alignment:.top,spacing:11) {
-            if hovered {
-                Rectangle()
-                    .fill(Color.acPink)
-                    .frame(width:5,height:5)
-                    .padding(.top,6)
-            } else {
-                Image(systemName:"sparkles")
-                    .font(.system(size:12,weight:.semibold))
-                    .foregroundStyle(Color.acPink)
-                    .frame(width:14)
-                    .padding(.top,2)
-            }
+            Image(systemName:"sparkles")
+                .font(.system(size:12,weight:.semibold))
+                .foregroundStyle(Color.acPink)
+                .frame(width:14)
+                .padding(.top,2)
             VStack(alignment:.leading,spacing:3) {
                 HStack(alignment:.firstTextBaseline,spacing:8) {
                     Text(name)
-                        .font(.editorial(14.5,weight:.bold))
-                        .foregroundStyle(hovered ? Color.canvas : Color.ink)
+                        .font(.editorial(14.5,weight:.semibold))
+                        .foregroundStyle(Color.ink)
                         .lineLimit(1)
                     if !folder.isEmpty {
                         Text(folder)
                             .font(ACFont.tech(10.5,weight:.regular))
-                            .foregroundStyle(hovered ? Color.canvas.opacity(0.65) : Color.ink.opacity(0.44))
+                            .foregroundStyle(Color.ink.opacity(0.44))
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
@@ -896,28 +843,20 @@ private struct AISearchResultRow: View {
                 if !result.reason.isEmpty {
                     Text(result.reason)
                         .font(.system(size:12))
-                        .foregroundStyle(hovered ? Color.canvas.opacity(0.82) : Color.ink.opacity(0.68))
+                        .foregroundStyle(Color.ink.opacity(0.66))
                         .lineLimit(2)
                 }
             }
             Spacer(minLength:0)
         }
-        .padding(.horizontal,18).padding(.vertical,9)
+        .padding(.horizontal,12).padding(.vertical,8.5)
         .frame(maxWidth:.infinity,alignment:.leading)
         .background {
             if hovered {
-                ZStack {
-                    Color.ink
-                    ACWornInkOverlay(seed:0x41B9D3E2,opacity:0.09)
-                }
+                rowShape.fill(Color.ink.opacity(0.048))
             }
         }
-        .overlay(alignment:.bottom) {
-            if !hovered {
-                Rectangle().fill(Color.faint).frame(height:0.75)
-            }
-        }
-        .contentShape(Rectangle())
+        .contentShape(rowShape)
         .onHover { hovered = $0 }
     }
 }
@@ -932,26 +871,16 @@ private struct SearchSectionHeader: View {
         HStack(spacing:6) {
             if icon == "sparkles" {
                 Image(systemName:"sparkles")
-                    .font(.system(size:10.5,weight:.bold))
+                    .font(.system(size:10.5,weight:.semibold))
                     .foregroundStyle(Color.acPink)
-            } else {
-                ACCropMark(size:8,color:prominent ? Color.acPink : Color.ink,opacity:prominent ? 0.90 : 0.50)
-                if prominent {
-                    Rectangle()
-                        .fill(Color.acPink)
-                        .frame(width:4,height:4)
-                }
             }
             Text(title.uppercased())
-                .font(ACFont.tech(10.5,weight:.bold))
-                .tracking(1.0)
-                .foregroundStyle(Color.ink.opacity(prominent ? 0.92 : 0.65))
+                .font(ACFont.tech(10.5,weight:.semibold))
+                .tracking(0.7)
+                .foregroundStyle(Color.ink.opacity(prominent ? 0.62 : 0.48))
             Spacer(minLength:0)
         }
-        .padding(.horizontal,18).padding(.top,9).padding(.bottom,6)
-        .overlay(alignment:.bottom) {
-            Rectangle().fill(Color.ink.opacity(0.22)).frame(height:0.75)
-        }
+        .padding(.horizontal,12).padding(.top,8).padding(.bottom,4)
     }
 }
 
@@ -967,40 +896,34 @@ private struct SearchHitRow: View, Equatable {
     var body: some View {
         let name = AppModel.editableName(hit.entry), folder = (hit.entry.relativePath as NSString).deletingLastPathComponent
         let isTitle = hit.titleMatch
+        let rowShape = RoundedRectangle(cornerRadius:9,style:.continuous)
         HStack(alignment:.top,spacing:11) {
-            if selected {
-                Rectangle()
-                    .fill(Color.acPink)
-                    .frame(width:5,height:5)
-                    .padding(.top,6)
-            } else {
-                Image(systemName:isTitle ? "doc.text.fill" : "text.alignleft")
-                    .font(.system(size:isTitle ? 12.5 : 12,weight:.medium))
-                    .foregroundStyle(isTitle ? Color.acPink : Color.ink.opacity(0.50))
-                    .frame(width:14).padding(.top,2)
-            }
+            Image(systemName:isTitle ? "doc.text.fill" : "text.alignleft")
+                .font(.system(size:isTitle ? 12.5 : 12,weight:.medium))
+                .foregroundStyle(selected ? ACPalette.rawCotton.opacity(0.84) : (isTitle ? Color.acPink : Color.ink.opacity(0.46)))
+                .frame(width:14).padding(.top,2)
             VStack(alignment:.leading,spacing:3.5) {
                 HStack(alignment:.firstTextBaseline,spacing:8) {
                     if isTitle {
                         Text.highlighted(
                             name,
                             needle:query,
-                            opacity:selected ? 0.94 : 0.34,
+                            opacity:selected ? 0.44 : 0.24,
                             foreground:selected ? ACPalette.onAccent : nil
                         )
-                        .font(.editorial(14.5,weight:.bold))
-                        .foregroundStyle(selected ? Color.canvas : Color.ink)
+                        .font(.editorial(14.5,weight:.semibold))
+                        .foregroundStyle(selected ? ACPalette.rawCotton : Color.ink)
                         .lineLimit(1)
                     } else {
                         Text(name)
-                            .font(.editorial(13.5,weight:selected ? .bold : .medium))
-                            .foregroundStyle(selected ? Color.canvas : Color.ink.opacity(0.88))
+                            .font(.editorial(13.5,weight:selected ? .semibold : .medium))
+                            .foregroundStyle(selected ? ACPalette.rawCotton : Color.ink.opacity(0.88))
                             .lineLimit(1)
                     }
                     if !folder.isEmpty {
                         Text(folder)
                             .font(ACFont.tech(10.5,weight:.regular))
-                            .foregroundStyle(selected ? Color.canvas.opacity(0.65) : Color.ink.opacity(0.44))
+                            .foregroundStyle(selected ? ACPalette.rawCotton.opacity(0.68) : Color.ink.opacity(0.44))
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
@@ -1009,41 +932,26 @@ private struct SearchHitRow: View, Equatable {
                     Text.highlighted(
                         hit.snippet,
                         needle:query,
-                        opacity:selected ? 0.92 : (isTitle ? 0.24 : 0.32),
+                        opacity:selected ? 0.42 : (isTitle ? 0.20 : 0.26),
                         foreground:selected ? ACPalette.onAccent : nil
                     )
                     .font(.system(size:12))
-                    .foregroundStyle(selected ? Color.canvas.opacity(0.80) : Color.ink.opacity(isTitle ? 0.62 : 0.72))
+                    .foregroundStyle(selected ? ACPalette.rawCotton.opacity(0.82) : Color.ink.opacity(isTitle ? 0.60 : 0.68))
                     .lineLimit(2)
                 }
             }
             Spacer(minLength:0)
         }
-        .padding(.horizontal,18).padding(.vertical,isTitle ? 10 : 8.5)
+        .padding(.horizontal,12).padding(.vertical,isTitle ? 9 : 8)
         .frame(maxWidth:.infinity,alignment:.leading)
         .background {
             if selected {
-                ZStack {
-                    Color.ink
-                    ACWornInkOverlay(seed:0x63A2E91C,opacity:0.09)
-                }
+                rowShape.fill(ACPalette.mineralIndigoField)
+            } else if hovered {
+                rowShape.fill(Color.ink.opacity(0.045))
             }
         }
-        .overlay(alignment:.leading) {
-            if !selected && (isTitle || hovered) {
-                Rectangle()
-                    .fill(isTitle ? Color.acPink.opacity(hovered ? 0.95 : 0.55) : Color.ink.opacity(0.85))
-                    .frame(width:2.5)
-            }
-        }
-        .overlay(alignment:.bottom) {
-            if !selected {
-                Rectangle()
-                    .fill(hovered ? Color.ink.opacity(0.72) : Color.faint)
-                    .frame(height:hovered ? 1.25 : 0.75)
-            }
-        }
-        .contentShape(Rectangle())
+        .contentShape(rowShape)
         .onHover { hovered = $0 }
     }
 }
@@ -1075,13 +983,13 @@ struct QuickClipOverlay: View {
 
     var body: some View {
         let hasInput = !trimmedInput.isEmpty
+        let submitShape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         PaletteOverlay(width: 580, showPaperclip: true, onClose: close) {
             VStack(spacing: 0) {
                 HStack(alignment: .center, spacing: 10) {
-                    ACCropMark(size: 9, opacity: 0.55)
                     Image(systemName: "tray.and.arrow.down")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(dropTargeted ? Color.acPink : Color.ink.opacity(0.65))
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(dropTargeted ? Color.acPink : Color.ink.opacity(0.50))
                     TextField(model.localized("粘贴链接或文本"), text: $input, axis: .vertical)
                         .textFieldStyle(.plain)
                         .font(.editorial(16, weight: .medium))
@@ -1094,37 +1002,17 @@ struct QuickClipOverlay: View {
                     Button(action: submit) {
                         HStack(spacing: 4) {
                             Image(systemName: "arrow.down.to.line")
-                                .font(.system(size: 11, weight: .bold))
+                                .font(.system(size: 11, weight: .semibold))
                             Image(systemName: "return")
-                                .font(.system(size: 10, weight: .bold))
+                                .font(.system(size: 10, weight: .semibold))
                         }
-                        .foregroundStyle(hasInput ? ACPalette.onAccent : Color.ink.opacity(0.38))
+                        .foregroundStyle(hasInput ? ACPalette.onAccent : Color.ink.opacity(0.36))
                         .padding(.horizontal, 11)
                         .padding(.vertical, 6)
-                        .background {
-                            if hasInput {
-                                ZStack {
-                                    ACChamferedShape(chamfer: 6).fill(ACPalette.accentFill)
-                                    ACWornInkOverlay(seed: 0x38D4B219, opacity: 0.10)
-                                        .clipShape(ACChamferedShape(chamfer: 6))
-                                }
-                            } else {
-                                Rectangle().fill(Color.wash)
-                            }
-                        }
-                        .background {
-                            if hasInput {
-                                ACChamferedShape(chamfer: 6)
-                                    .fill(Color.ink)
-                                    .offset(x: 2, y: 2)
-                            }
-                        }
-                        .overlay {
-                            if !hasInput {
-                                Rectangle().strokeBorder(Color.ink.opacity(0.20), lineWidth: 1)
-                            }
-                        }
-                        .contentShape(Rectangle())
+                        .background(submitShape.fill(hasInput ? ACPalette.accentFill : Color.ink.opacity(0.04)))
+                        .overlay(submitShape.strokeBorder(hasInput ? Color.clear : Color.ink.opacity(0.08), lineWidth: 0.8))
+                        .shadow(color: .black.opacity(hasInput ? 0.08 : 0), radius: 6, x: 0, y: 2)
+                        .contentShape(submitShape)
                     }
                     .buttonStyle(ACStampPressStyle(depth: 1.5))
                     .disabled(!hasInput)
@@ -1133,10 +1021,10 @@ struct QuickClipOverlay: View {
                 .padding(.horizontal, 18)
                 .padding(.vertical, 14)
 
-                Rectangle().fill(Color.ink).frame(height: 1.5)
+                Rectangle().fill(Color.ink.opacity(0.08)).frame(height: 0.8)
 
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 6) {
                         ForEach(targetOptions, id: \.folder) { option in
                             ScopeChip(title: option.title, on: targetFolder == option.folder) {
                                 targetFolder = option.folder
@@ -1149,8 +1037,8 @@ struct QuickClipOverlay: View {
             }
             .overlay {
                 if dropTargeted {
-                    Rectangle()
-                        .strokeBorder(ACPalette.accentFill, lineWidth: 2)
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(ACPalette.accentFill.opacity(0.75), lineWidth: 1.5)
                         .allowsHitTesting(false)
                 }
             }

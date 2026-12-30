@@ -771,28 +771,19 @@ struct AIProviderLogo: View {
     var size: CGFloat = 20
 
     var body: some View {
-        Group {
+        let radius = round(size * 0.28)
+        ZStack {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(provider == .deepseek ? ACPalette.mineralIndigo.opacity(0.11) : Color.acPink.opacity(0.11))
             switch provider {
             case .deepseek:
-                ZStack {
-                    DeepSeekWhaleShape()
-                        .fill(Color.acPink.opacity(0.88))
-                        .offset(x: size * 0.07, y: size * 0.07)
-                    DeepSeekWhaleShape()
-                        .fill(Color.ink)
-                }
+                DeepSeekWhaleShape()
+                    .fill(ACPalette.mineralIndigo)
+                    .padding(size * 0.17)
             case .gemini:
-                ZStack {
-                    GeminiStarShape()
-                        .fill(Color.acPink.opacity(0.90))
-                        .offset(x: size * 0.07, y: size * 0.07)
-                    GeminiStarShape()
-                        .fill(Color.ink)
-                    Rectangle()
-                        .fill(Color.acPink)
-                        .frame(width: max(2.5, size * 0.16), height: max(2.5, size * 0.16))
-                        .rotationEffect(.degrees(45))
-                }
+                GeminiStarShape()
+                    .fill(Color.acPink)
+                    .padding(size * 0.17)
             }
         }
         .frame(width: size, height: size)
@@ -801,20 +792,21 @@ struct AIProviderLogo: View {
 
 struct AISummaryOverlay: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.colorScheme) private var colorScheme
     @State private var copied = false
 
     var body: some View {
         let rawTitle = model.aiSummaryTitle?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
         let displayTitle = rawTitle.isEmpty ? model.localized("页面摘要") : rawTitle
         #if os(macOS)
-        PaletteOverlay(width:620,showPaperclip:true,onClose:{ model.dismissAISummary() }) {
-            HStack(alignment:.center,spacing:8) {
+        PaletteOverlay(width:620,showPaperclip:false,onClose:{ model.dismissAISummary() }) {
+            HStack(alignment:.center,spacing:10) {
                 Image(systemName:"sparkles")
-                    .font(.system(size:12,weight:.bold))
+                    .font(.system(size:12.5,weight:.semibold))
                     .foregroundStyle(Color.acPink)
                 Text(displayTitle)
-                    .font(.editorial(15.5,weight:.bold))
-                    .foregroundStyle(Color.canvas)
+                    .font(.editorial(16,weight:.semibold))
+                    .foregroundStyle(Color.ink)
                     .lineLimit(1)
                 Spacer()
                 if !model.aiSummaryBody.isEmpty {
@@ -831,12 +823,13 @@ struct AISummaryOverlay: View {
                                 ACBrushCheckView(size:13,animated:true)
                             } else {
                                 Image(systemName:"doc.on.doc")
-                                    .font(.system(size:10.5,weight:.bold))
-                                    .foregroundStyle(Color.canvas)
+                                    .font(.system(size:11,weight:.semibold))
+                                    .foregroundStyle(Color.ink.opacity(0.68))
                             }
                         }
-                        .frame(width:24,height:24)
-                        .contentShape(Rectangle())
+                        .frame(width:28,height:28)
+                        .background(Circle().fill(Color.ink.opacity(0.055)))
+                        .contentShape(Circle())
                     }
                     .buttonStyle(ACStampPressStyle(depth:1.5))
                     .help(model.localized(copied ? "已复制" : "复制"))
@@ -844,25 +837,21 @@ struct AISummaryOverlay: View {
                 }
                 Button { model.dismissAISummary() } label: {
                     Image(systemName:"xmark")
-                        .font(.system(size:10.5,weight:.bold))
-                        .foregroundStyle(Color.canvas)
-                        .frame(width:24,height:24)
-                        .contentShape(Rectangle())
+                        .font(.system(size:10.5,weight:.semibold))
+                        .foregroundStyle(Color.ink.opacity(0.68))
+                        .frame(width:28,height:28)
+                        .background(Circle().fill(Color.ink.opacity(0.055)))
+                        .contentShape(Circle())
                 }
                 .buttonStyle(ACStampPressStyle(depth:1.5))
                 .help(model.localized("收起"))
             }
-            .padding(.horizontal,18)
-            .padding(.vertical,13)
-            .background {
-                ZStack {
-                    Color.ink
-                    ACWornInkOverlay(seed:0x6D41E2A9,opacity:0.13)
-                }
-            }
+            .padding(.horizontal,20)
+            .padding(.vertical,14)
 
-            ACBrushUnderlineView(height:6,animatedDraw:true,seed:0x6D41E2A9)
-                .padding(.top,2)
+            Rectangle()
+                .fill(Color.ink.opacity(0.08))
+                .frame(height:0.8)
 
             BookScrollView(accent:Color.acPink,inset:12,trailing:4) {
                 VStack(alignment:.leading,spacing:12) {
@@ -871,31 +860,33 @@ struct AISummaryOverlay: View {
                             .frame(maxWidth:.infinity)
                             .padding(.vertical,24)
                     } else if let error = model.aiSummaryError {
+                        let errShape = RoundedRectangle(cornerRadius:10,style:.continuous)
                         Text(error)
                             .font(.system(size:13,weight:.medium))
                             .foregroundStyle(Color.acPink)
                             .textSelection(.enabled)
-                            .padding(.leading,12)
-                            .overlay(alignment:.leading) {
-                                Rectangle().fill(Color.acPink).frame(width:2.5)
-                            }
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                            .padding(.horizontal,14)
+                            .padding(.vertical,11)
+                            .background(Color.acPink.opacity(0.07),in:errShape)
+                            .overlay(errShape.strokeBorder(Color.acPink.opacity(0.18),lineWidth:0.8))
                     } else if let attributed = try? AttributedString(markdown:model.aiSummaryBody,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) {
                         Text(attributed)
                             .font(.editorial(14.5))
-                            .lineSpacing(6)
+                            .lineSpacing(6.5)
                             .foregroundStyle(Color.ink)
                             .textSelection(.enabled)
                             .frame(maxWidth:.infinity,alignment:.leading)
                     } else {
                         Text(model.aiSummaryBody)
                             .font(.editorial(14.5))
-                            .lineSpacing(6)
+                            .lineSpacing(6.5)
                             .foregroundStyle(Color.ink)
                             .textSelection(.enabled)
                             .frame(maxWidth:.infinity,alignment:.leading)
                     }
                 }
-                .padding(20)
+                .padding(22)
             }
             .frame(maxHeight:460)
             .fixedSize(horizontal:false,vertical:true)
@@ -904,18 +895,19 @@ struct AISummaryOverlay: View {
         GeometryReader { geo in
             let cardWidth = min(560, max(240, geo.size.width - 28))
             let maxCardHeight = min(540, max(120, geo.size.height - 32))
+            let cardShape = RoundedRectangle(cornerRadius:16,style:.continuous)
             ZStack {
-                Color.black.opacity(0.32)
+                Color.black.opacity(colorScheme == .dark ? 0.44 : 0.22)
                     .ignoresSafeArea()
                     .onTapGesture { model.dismissAISummary() }
 
                 VStack(alignment:.leading,spacing:0) {
                     HStack(alignment:.center,spacing:10) {
                         Image(systemName:"sparkles")
-                            .font(.system(size:13,weight:.bold))
+                            .font(.system(size:13,weight:.semibold))
                             .foregroundStyle(Color.acPink)
                         Text(displayTitle)
-                            .font(.editorial(16,weight:.bold))
+                            .font(.editorial(16,weight:.semibold))
                             .foregroundStyle(Color.ink)
                             .lineLimit(1)
                         Spacer(minLength:4)
@@ -932,10 +924,12 @@ struct AISummaryOverlay: View {
                                         ACBrushCheckView(size:13,animated:true)
                                     } else {
                                         Image(systemName:"doc.on.doc")
-                                            .font(.system(size:11,weight:.bold))
-                                            .foregroundStyle(Color.ink)
+                                            .font(.system(size:11,weight:.semibold))
+                                            .foregroundStyle(Color.ink.opacity(0.68))
                                     }
                                 }
+                                .frame(width:28,height:28)
+                                .background(Circle().fill(Color.ink.opacity(0.06)))
                                 .frame(width:44,height:44)
                                 .contentShape(Rectangle())
                             }
@@ -945,8 +939,10 @@ struct AISummaryOverlay: View {
                         }
                         Button { model.dismissAISummary() } label: {
                             Image(systemName:"xmark")
-                                .font(.system(size:11,weight:.bold))
-                                .foregroundStyle(Color.ink)
+                                .font(.system(size:11,weight:.semibold))
+                                .foregroundStyle(Color.ink.opacity(0.68))
+                                .frame(width:28,height:28)
+                                .background(Circle().fill(Color.ink.opacity(0.06)))
                                 .frame(width:44,height:44)
                                 .contentShape(Rectangle())
                         }
@@ -957,13 +953,14 @@ struct AISummaryOverlay: View {
                     }
                     .padding(.horizontal,18)
                     .padding(.top,14)
-                    .padding(.bottom,10)
+                    .padding(.bottom,12)
                     .onAppear {
                         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),to:nil,from:nil,for:nil)
                     }
 
-                    ACDoubleRule()
-                        .padding(.horizontal,18)
+                    Rectangle()
+                        .fill(Color.ink.opacity(0.08))
+                        .frame(height:0.8)
 
                     ViewThatFits(in:.vertical) {
                         iosSummaryContent
@@ -974,13 +971,10 @@ struct AISummaryOverlay: View {
                     .frame(maxHeight:max(140, maxCardHeight - 62))
                 }
                 .frame(width:cardWidth)
-                .background(PaperSurface().clipped())
-                .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
-                .background {
-                    Rectangle()
-                        .fill(Color.ink)
-                        .offset(x:4,y:4)
-                }
+                .background(ACPalette.surfaceCard)
+                .clipShape(cardShape)
+                .overlay(cardShape.strokeBorder(Color.ink.opacity(0.10),lineWidth:0.85))
+                .shadow(color:.black.opacity(colorScheme == .dark ? 0.36 : 0.14),radius:26,x:0,y:10)
             }
             .frame(maxWidth:.infinity,maxHeight:.infinity)
         }
@@ -995,31 +989,33 @@ struct AISummaryOverlay: View {
                     .frame(maxWidth:.infinity)
                     .padding(.vertical,24)
             } else if let error = model.aiSummaryError {
+                let errShape = RoundedRectangle(cornerRadius:10,style:.continuous)
                 Text(error)
                     .font(.system(size:13.5,weight:.medium))
                     .foregroundStyle(Color.acPink)
                     .textSelection(.enabled)
-                    .padding(.leading,12)
-                    .overlay(alignment:.leading) {
-                        Rectangle().fill(Color.acPink).frame(width:2.5)
-                    }
+                    .frame(maxWidth:.infinity,alignment:.leading)
+                    .padding(.horizontal,14)
+                    .padding(.vertical,11)
+                    .background(Color.acPink.opacity(0.07),in:errShape)
+                    .overlay(errShape.strokeBorder(Color.acPink.opacity(0.18),lineWidth:0.8))
             } else if let attributed = try? AttributedString(markdown:model.aiSummaryBody,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) {
                 Text(attributed)
                     .font(.editorial(15))
-                    .lineSpacing(6)
+                    .lineSpacing(6.5)
                     .foregroundStyle(Color.ink)
                     .textSelection(.enabled)
                     .frame(maxWidth:.infinity,alignment:.leading)
             } else {
                 Text(model.aiSummaryBody)
                     .font(.editorial(15))
-                    .lineSpacing(6)
+                    .lineSpacing(6.5)
                     .foregroundStyle(Color.ink)
                     .textSelection(.enabled)
                     .frame(maxWidth:.infinity,alignment:.leading)
             }
         }
-        .padding(18)
+        .padding(20)
     }
     #endif
 }

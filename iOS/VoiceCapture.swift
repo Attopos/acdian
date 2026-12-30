@@ -695,33 +695,30 @@ struct VoiceCaptureOverlay: View {
     }
 
     private var dictaphoneSlip: some View {
-        VStack(alignment:.trailing,spacing:10) {
+        VStack(alignment:.trailing,spacing:12) {
             HStack(spacing:10) {
-                ACSignalArtwork(kind:.wave,height:34)
+                ACSignalArtwork(kind:.wave,height:32)
                 HStack(spacing:6) {
-                    Rectangle()
+                    Circle()
                         .fill(Color.acPink)
                         .frame(width:6,height:6)
                         .opacity(recBlink ? 1 : 0.25)
                     TimelineView(.periodic(from:.now,by:0.25)) { context in
                         Text(formattedElapsed(at:context.date))
-                            .font(ACFont.tech(12.5,weight:.bold))
+                            .font(ACFont.tech(12.5,weight:.semibold))
                             .monospacedDigit()
-                            .tracking(1.0)
+                            .tracking(0.8)
                             .foregroundStyle(Color.ink)
                     }
                 }
             }
 
             if !vc.transcript.isEmpty {
-                VStack(alignment:.leading,spacing:6) {
-                    Text(vc.transcript)
-                        .font(.editorial(16,weight:.medium))
-                        .foregroundStyle(Color.ink)
-                        .lineLimit(6)
-                        .frame(maxWidth:.infinity,alignment:.leading)
-                    ACBrushUnderlineView(height:5,animatedDraw:false,seed:0x7B19D42A)
-                }
+                Text(vc.transcript)
+                    .font(.editorial(15.5,weight:.regular))
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(6)
+                    .frame(maxWidth:.infinity,alignment:.leading)
             }
 
             TimelineView(.animation(minimumInterval:1.0 / 30.0,paused:!vc.isRecording)) { context in
@@ -733,8 +730,8 @@ struct VoiceCaptureOverlay: View {
                         let ripple = CGFloat(0.62 + 0.38 * sin(phase + Double(i) * 0.62))
                         let h = max(5,min(32,6 + (0.20 + vc.audioLevel * 1.05) * 28 * center * ripple))
                         let isHot = dist < 0.42
-                        Rectangle()
-                            .fill(isHot ? Color.acPink : Color.ink.opacity(0.76))
+                        Capsule(style:.continuous)
+                            .fill(isHot ? Color.acPink : Color.ink.opacity(0.62))
                             .frame(width:3.5,height:h)
                             .animation(.easeOut(duration:0.08),value:vc.audioLevel)
                     }
@@ -742,32 +739,37 @@ struct VoiceCaptureOverlay: View {
                 .frame(height:34,alignment:.bottom)
             }
         }
-        .frame(maxWidth:vc.transcript.isEmpty ? 220 : 300,alignment:.trailing)
+        .padding(16)
+        .frame(maxWidth:vc.transcript.isEmpty ? 228 : 308,alignment:.trailing)
+        .background(
+            RoundedRectangle(cornerRadius:14,style:.continuous)
+                .fill(ACPalette.surfaceCard)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius:14,style:.continuous)
+                .strokeBorder(Color.ink.opacity(0.08),lineWidth:0.85)
+        )
+        .shadow(color:.black.opacity(0.06),radius:14,y:4)
     }
 
     private var cancelButton: some View {
         Button { vc.cancel() } label: {
-            ZStack {
-                ACChamferedShape(chamfer:8)
-                    .fill(Color.ink)
-                ACWornInkOverlay(seed:0x21C4A97E,opacity:0.12)
-                    .clipShape(ACChamferedShape(chamfer:8))
-                ACWildCrossMark(color:Color.acPink.opacity(0.50),seed:0x21C4A97E,lineWidth:1.3)
-                    .padding(8)
-                Image(systemName:"xmark")
-                    .font(.system(size:18,weight:.bold))
-                    .foregroundStyle(Color.canvas)
-            }
-            .frame(width:52,height:52)
-            .overlay(ACChamferedShape(chamfer:8).stroke(Color.acPink,lineWidth:1.5))
-            .background {
-                ACChamferedShape(chamfer:8)
-                    .fill(Color.ink)
-                    .offset(x:3,y:3)
-            }
-            .contentShape(Rectangle())
+            Image(systemName:"xmark")
+                .font(.system(size:16,weight:.semibold))
+                .foregroundStyle(Color.ink.opacity(0.76))
+                .frame(width:50,height:50)
+                .background(
+                    Circle()
+                        .fill(ACPalette.surfaceCard)
+                )
+                .overlay(
+                    Circle()
+                        .strokeBorder(Color.ink.opacity(0.09),lineWidth:0.85)
+                )
+                .shadow(color:.black.opacity(0.07),radius:12,y:4)
+                .contentShape(Circle())
         }
-        .buttonStyle(ACStampPressStyle(depth:2,haptic:.medium))
+        .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.medium))
         .accessibilityLabel(model.localized("取消"))
     }
 
@@ -778,28 +780,25 @@ struct VoiceCaptureOverlay: View {
             vc.analyzeCurrentNote(model:model)
         } label: {
             ZStack {
-                PaperSurface()
+                Circle()
+                    .fill(ACPalette.surfaceCard)
                 if busy {
                     ACPressSpinner(size:18)
                 } else {
                     Image(systemName:"sparkles")
-                        .font(.system(size:20,weight:.semibold))
-                        .foregroundStyle(Color.acPink)
+                        .font(.system(size:18,weight:.medium))
+                        .foregroundStyle(ACPalette.mineralIndigo)
                 }
             }
-            .frame(width:52,height:52)
-            .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
-            .overlay(alignment:.topTrailing) {
-                ACCropMark(size:6,opacity:0.55).padding(3)
-            }
-            .background {
-                Rectangle()
-                    .fill(Color.ink)
-                    .offset(x:3,y:3)
-            }
-            .contentShape(Rectangle())
+            .frame(width:50,height:50)
+            .overlay(
+                Circle()
+                    .strokeBorder(Color.ink.opacity(0.09),lineWidth:0.85)
+            )
+            .shadow(color:.black.opacity(0.07),radius:12,y:4)
+            .contentShape(Circle())
         }
-        .buttonStyle(ACStampPressStyle(depth:2,haptic:.medium))
+        .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.medium))
         .disabled(busy)
         .accessibilityLabel("AI")
         .accessibilityIdentifier("aiAssistButton")
@@ -810,8 +809,8 @@ struct VoiceCaptureOverlay: View {
         let isError = !active && (vc.feedback == .denied || vc.feedback == .failed)
         let isDone = !active && vc.feedback == .done
         let isBusy = !active && vc.feedback == .busy && !canAnalyzeNote
-        let side: CGFloat = active ? 74 : 68
-        let shape = ACChamferedShape(chamfer:10)
+        let side: CGFloat = active ? 70 : 64
+        let shape = RoundedRectangle(cornerRadius:active ? 22 : 20,style:.continuous)
 
         return Button {
             if active {
@@ -823,93 +822,60 @@ struct VoiceCaptureOverlay: View {
                 vc.start(dynamicTerms:recentVaultHotwords())
             }
         } label: {
-            let isIdle = !active && !isError && !isDone && !isBusy
-            let shadowColor: Color = isIdle ? Color.acPink.opacity(0.90) : (isError ? Color.ink.opacity(0.32) : Color.ink)
             ZStack {
                 if active {
                     shape.fill(ACPalette.accentFill)
-                    ACWornInkOverlay(seed:0x8F1E3A7C,opacity:0.10).clipShape(shape)
-                } else if isDone || isBusy {
-                    PaperSurface().clipShape(shape)
+                } else if isDone || isBusy || isError {
+                    shape.fill(ACPalette.surfaceCard)
                 } else {
-                    shape.fill(Color.ink)
-                    ACWornInkOverlay(seed:0x8F1E3A7C,opacity:0.14).clipShape(shape)
-                }
-
-                if isError {
-                    ACWildCrossMark(color:Color.acPink.opacity(0.62),seed:0x9A42E1B3,lineWidth:1.4)
-                        .padding(10)
+                    shape.fill(ACPalette.mineralIndigoField)
                 }
 
                 if active {
                     Image(systemName:"stop.fill")
-                        .font(.system(size:22,weight:.bold))
+                        .font(.system(size:21,weight:.bold))
                         .foregroundStyle(ACPalette.onAccent)
                 } else if isBusy {
                     ACPressSpinner(size:20)
                 } else if isDone {
                     Image(systemName:"arrow.up.right")
-                        .font(.system(size:22,weight:.bold))
+                        .font(.system(size:21,weight:.semibold))
                         .foregroundStyle(Color.acPink)
                 } else if isError {
                     Image(systemName:vc.feedback == .denied ? "mic.slash.fill" : "exclamationmark")
-                        .font(.system(size:24,weight:.bold))
-                        .foregroundStyle(Color.canvas)
+                        .font(.system(size:22,weight:.semibold))
+                        .foregroundStyle(Color.acPink)
                 } else {
                     Image(systemName:"mic.fill")
-                        .font(.system(size:24,weight:.semibold))
-                        .foregroundStyle(Color.canvas)
+                        .font(.system(size:22,weight:.medium))
+                        .foregroundStyle(ACPalette.rawCotton)
                 }
             }
             .frame(width:side,height:side)
-            .overlay(alignment:.topTrailing) {
-                if isIdle {
-                    Rectangle()
-                        .fill(Color.acPink)
-                        .frame(width:7,height:7)
-                        .padding(7)
-                }
-            }
+            .overlay(
+                shape.strokeBorder(
+                    isError || isDone ? Color.acPink.opacity(0.45) : Color.ink.opacity(active ? 0 : 0.09),
+                    lineWidth:0.85
+                )
+            )
+            .shadow(
+                color:active ? Color.acPink.opacity(0.24) : Color.black.opacity(0.11),
+                radius:16,
+                y:5
+            )
             .overlay {
-                if isIdle {
-                    ACChamferedShape(chamfer:8)
-                        .stroke(Color.canvas.opacity(0.25),lineWidth:0.9)
-                        .padding(2.5)
+                if active {
+                    let spread = 6 + vc.audioLevel * 10
+                    RoundedRectangle(cornerRadius:26,style:.continuous)
+                        .strokeBorder(Color.acPink.opacity(0.28),lineWidth:1.5)
+                        .frame(width:side + spread * 2,height:side + spread * 2)
+                        .animation(.easeOut(duration:0.08),value:vc.audioLevel)
                         .allowsHitTesting(false)
                 }
             }
-            .overlay(shape.stroke(isError || isDone ? Color.acPink : Color.ink,lineWidth:1.6))
-            .background {
-                shape
-                    .fill(shadowColor)
-                    .offset(x:active ? 3 : 4,y:active ? 3 : 4)
-            }
-            .overlay {
-                if active {
-                    let spread = 8 + vc.audioLevel * 12
-                    ZStack {
-                        VStack {
-                            HStack {
-                                ACCropMark(size:9,color:Color.acPink,opacity:0.95)
-                                Spacer()
-                                ACCropMark(size:9,color:Color.acPink,opacity:0.95)
-                            }
-                            Spacer()
-                            HStack {
-                                ACCropMark(size:9,color:Color.acPink,opacity:0.95)
-                                Spacer()
-                                ACCropMark(size:9,color:Color.acPink,opacity:0.95)
-                            }
-                        }
-                    }
-                    .frame(width:side + spread * 2,height:side + spread * 2)
-                    .animation(.easeOut(duration:0.08),value:vc.audioLevel)
-                    .allowsHitTesting(false)
-                }
-            }
-            .contentShape(Rectangle())
+            .contentShape(shape)
         }
-        .buttonStyle(ACStampPressStyle(depth:2.5,haptic:.heavy))
+        .buttonStyle(ACStampPressStyle(depth:2,haptic:.heavy))
         .modifier(ShakeEffect(animatableData:CGFloat(vc.shakeTrigger)))
         .animation(.easeInOut(duration:0.32),value:vc.shakeTrigger)
         .accessibilityLabel(active ? model.localized("停止") : (isDone ? model.localized("打开") : "Mic"))

@@ -1859,13 +1859,9 @@ struct IOSEPUBReaderScreen: View {
                             .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.medium))
                             .accessibilityLabel(model.localized("删除"))
                         }
-                        .background(Color.canvas)
-                        .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
-                        .background {
-                            Rectangle()
-                                .fill(Color.ink)
-                                .offset(x:3,y:3)
-                        }
+                        .background(ACPalette.surfaceCard,in:RoundedRectangle(cornerRadius:10,style:.continuous))
+                        .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8))
+                        .shadow(color:.black.opacity(0.12),radius:16,x:0,y:6)
                         .padding(.bottom,44)
                         .environment(\.colorScheme,currentPalette.dark ? .dark : .light)
                     }
@@ -2077,13 +2073,9 @@ struct IOSEPUBReaderScreen: View {
                         .font(.system(size:13,weight:.bold))
                         .foregroundStyle(Color.ink)
                         .frame(width:44,height:44)
-                        .background(Color.canvas)
-                        .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
-                        .background {
-                            Rectangle()
-                                .fill(Color.ink)
-                                .offset(x:3,y:3)
-                        }
+                        .background(ACPalette.surfaceCard,in:RoundedRectangle(cornerRadius:10,style:.continuous))
+                        .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8))
+                        .shadow(color:.black.opacity(0.12),radius:16,x:0,y:6)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
@@ -2115,7 +2107,6 @@ struct IOSEPUBReaderScreen: View {
             Rectangle().fill(Color.ink.opacity(0.24)).frame(width:1,height:24)
 
             HStack(spacing:6) {
-                ACCropMark(size:7,opacity:0.50)
                 Text(book.title)
                     .font(.editorial(13.5,weight:.bold))
                     .foregroundStyle(Color.ink)
@@ -2173,13 +2164,9 @@ struct IOSEPUBReaderScreen: View {
                 .accessibilityLabel(model.localized("高亮与笔记"))
             }
         }
-        .background(Color.canvas)
-        .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
-        .background {
-            Rectangle()
-                .fill(Color.ink)
-                .offset(x:3,y:3)
-        }
+        .background(ACPalette.surfaceCard,in:RoundedRectangle(cornerRadius:10,style:.continuous))
+        .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8))
+        .shadow(color:.black.opacity(0.12),radius:16,x:0,y:6)
         .padding(.horizontal,16)
         .padding(.top,6)
         .environment(\.colorScheme,isDarkTheme ? .dark : .light)
@@ -2223,7 +2210,6 @@ struct IOSEPUBReaderScreen: View {
                     )
                 }
                 HStack(spacing:6) {
-                    ACCropMark(size:6,opacity:0.45)
                     Text("\(pageIndex + 1) / \(pageCount)")
                         .font(ACFont.tech(10,weight:.bold))
                         .monospacedDigit()
@@ -2261,13 +2247,9 @@ struct IOSEPUBReaderScreen: View {
             .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
             .accessibilityLabel(model.localized("主题与设置"))
         }
-        .background(Color.canvas)
-        .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
-        .background {
-            Rectangle()
-                .fill(Color.ink)
-                .offset(x:3,y:3)
-        }
+        .background(ACPalette.surfaceCard,in:RoundedRectangle(cornerRadius:10,style:.continuous))
+        .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8))
+        .shadow(color:.black.opacity(0.12),radius:16,x:0,y:6)
         .padding(.horizontal,16)
         .padding(.bottom,8)
         .environment(\.colorScheme,isDarkTheme ? .dark : .light)
@@ -2334,7 +2316,7 @@ struct IOSEPUBReaderScreen: View {
                         .font(.system(size:12,weight:.bold))
                         .foregroundStyle(Color.ink)
                         .frame(width:30,height:30)
-                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1))
+                        .overlay(RoundedRectangle(cornerRadius:8,style:.continuous).strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8))
                         .frame(width:44,height:44)
                         .contentShape(Rectangle())
                 }
@@ -2353,26 +2335,15 @@ struct IOSEPUBReaderScreen: View {
     private func ipadPullOutDrawer(panel: IPadDrawerPanel, book: EPUBBook) -> some View {
         let panelW: CGFloat = 320
         let dark = currentPalette.dark
-        return ZStack(alignment:.trailing) {
-            ACTornVerticalEdgeView(flippedHorizontal:false,invertedY:true,castShadow:true)
-                .frame(width:56)
-                .opacity(0.60)
-                .offset(x:6)
-                .ignoresSafeArea()
-
-            ZStack(alignment:.trailing) {
-                HStack(spacing:0) {
-                    PaperSurface()
-                        .frame(width:panelW - 14)
-                    Color.clear
-                        .frame(width:44)
+        return ZStack(alignment:.leading) {
+            PaperSurface()
+                .overlay(Color.rail.opacity(0.45))
+                .overlay(alignment:.trailing) {
+                    Rectangle().fill(Color.ink.opacity(0.09)).frame(width:0.8)
                 }
-                ACTornVerticalEdgeView(flippedHorizontal:false,invertedY:false,castShadow:false)
-                    .frame(width:56)
-            }
-            .compositingGroup()
-            .shadow(color:.black.opacity(dark ? 0.65 : 0.24),radius:14,x:6,y:0)
-            .ignoresSafeArea()
+                .frame(width:panelW)
+                .shadow(color:.black.opacity(dark ? 0.42 : 0.10),radius:22,x:6,y:0)
+                .ignoresSafeArea()
 
             Group {
                 switch panel {
@@ -2384,9 +2355,9 @@ struct IOSEPUBReaderScreen: View {
             }
             .frame(width:panelW - 14,alignment:.leading)
             .frame(maxHeight:.infinity,alignment:.topLeading)
-            .padding(.trailing,44)
+            .padding(.leading,7)
         }
-        .frame(width:panelW + 30)
+        .frame(width:panelW + 30,alignment:.leading)
         .frame(maxHeight:.infinity,alignment:.leading)
         .environment(\.colorScheme,dark ? .dark : .light)
     }
@@ -2400,7 +2371,6 @@ struct IOSEPUBReaderScreen: View {
             }
 
             HStack(spacing:8) {
-                ACCropMark(size:7,opacity:0.52)
                 Image(systemName:"magnifyingglass")
                     .font(.system(size:13,weight:.bold))
                     .foregroundStyle(Color.acPink)
@@ -2424,8 +2394,8 @@ struct IOSEPUBReaderScreen: View {
             }
             .padding(.horizontal,12)
             .frame(height:44)
-            .background(Color.canvas)
-            .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.36),lineWidth:1.2))
+            .background(ACPalette.surfaceCard,in:RoundedRectangle(cornerRadius:10,style:.continuous))
+            .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8))
             .padding(.horizontal,16)
             .padding(.top,12)
             .padding(.bottom,10)
@@ -2433,7 +2403,7 @@ struct IOSEPUBReaderScreen: View {
             if filtered.isEmpty {
                 VStack(spacing:12) {
                     Spacer()
-                    ACCollageCutout(kind:.key,height:80,animateEntry:true)
+                    ACTotemMark(kind:.codex,size:64).opacity(0.5)
                     Spacer()
                 }
             } else {
@@ -2468,12 +2438,7 @@ struct IOSEPUBReaderScreen: View {
                                 .padding(.vertical,8.5)
                                 .background {
                                     if isCurrent {
-                                        ACTornPaperBackground(fill:ACPalette.accentFill,stripStyle:.pink,seed:epubStableSeed(item.title),animatedTear:false)
-                                    }
-                                }
-                                .overlay(alignment:.bottom) {
-                                    if !isCurrent {
-                                        Rectangle().fill(Color.ink.opacity(0.12)).frame(height:0.75)
+                                        RoundedRectangle(cornerRadius:8,style:.continuous).fill(ACPalette.mineralIndigoField)
                                     }
                                 }
                                 .contentShape(Rectangle())
@@ -2510,7 +2475,7 @@ struct IOSEPUBReaderScreen: View {
                         .font(.system(size:13,weight:.bold))
                         .foregroundStyle(Color.ink)
                         .frame(width:30,height:30)
-                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1))
+                        .overlay(RoundedRectangle(cornerRadius:8,style:.continuous).strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8))
                         .frame(width:44,height:44)
                         .contentShape(Rectangle())
                 }
@@ -2540,8 +2505,8 @@ struct IOSEPUBReaderScreen: View {
                         } label: {
                             EPUBHighlightRow(item:item,isDark:currentPalette.dark,localeIdentifier:localeID)
                                 .padding(10)
-                                .background(Color.canvas)
-                                .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.26),lineWidth:1.1))
+                                .background(ACPalette.surfaceCard,in:RoundedRectangle(cornerRadius:10,style:.continuous))
+                                .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8))
                         }
                         .buttonStyle(.plain)
                         .listRowBackground(Color.clear)
@@ -2631,7 +2596,6 @@ struct IOSEPUBReaderScreen: View {
                     }
 
                     HStack(spacing:8) {
-                        ACCropMark(size:7,opacity:0.52)
                         Image(systemName:"magnifyingglass")
                             .font(.system(size:13,weight:.bold))
                             .foregroundStyle(Color.acPink)
@@ -2661,8 +2625,8 @@ struct IOSEPUBReaderScreen: View {
                     }
                     .padding(.horizontal,12)
                     .frame(height:44)
-                    .background(Color.canvas)
-                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.36),lineWidth:1.2))
+                    .background(ACPalette.surfaceCard,in:RoundedRectangle(cornerRadius:10,style:.continuous))
+                    .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8))
                     .padding(.horizontal,16)
                     .padding(.top,12)
                     .padding(.bottom,10)
@@ -2714,8 +2678,8 @@ struct IOSEPUBReaderScreen: View {
                                         }
                                         .padding(11)
                                         .frame(maxWidth:.infinity,alignment:.leading)
-                                        .background(Color.canvas)
-                                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.28),lineWidth:1.1))
+                                        .background(ACPalette.surfaceCard,in:RoundedRectangle(cornerRadius:10,style:.continuous))
+                                        .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8))
                                         .contentShape(Rectangle())
                                     }
                                     .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
@@ -2771,18 +2735,8 @@ struct IOSEPUBReaderScreen: View {
                             )
                             .frame(height:172)
                             .background(pal.bg)
-                            .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
-                            .overlay(alignment:.topLeading) {
-                                ACCropMark(size:7,color:pal.fg,opacity:0.45).padding(4)
-                            }
-                            .overlay(alignment:.bottomTrailing) {
-                                ACCropMark(size:7,color:pal.fg,opacity:0.45).padding(4)
-                            }
-                            .background {
-                                Rectangle()
-                                    .fill(Color.ink)
-                                    .offset(x:3,y:3)
-                            }
+                            .overlay(RoundedRectangle(cornerRadius:8,style:.continuous).strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8))
+                            .shadow(color:.black.opacity(0.12),radius:16,x:0,y:6)
 
                             epubSettingSection(title:model.localized("纸张主题")) {
                                 LazyVGrid(
@@ -2809,21 +2763,10 @@ struct IOSEPUBReaderScreen: View {
                                             .foregroundStyle(tPal.fg)
                                             .frame(maxWidth:.infinity)
                                             .frame(height:54)
-                                            .background(tPal.bg)
-                                            .overlay(alignment:.topTrailing) {
-                                                if on {
-                                                    Rectangle()
-                                                        .fill(Color.acPink)
-                                                        .frame(width:7,height:7)
-                                                        .padding(4)
-                                                }
-                                            }
+                                            .background(tPal.bg,in:RoundedRectangle(cornerRadius:10,style:.continuous))
                                             .overlay {
-                                                if on {
-                                                    ACWildChalkFrame(color:Color.acPink,seed:epubStableSeed(mode.rawValue),lineWidth:1.6,overshoot:4.5)
-                                                } else {
-                                                    Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1)
-                                                }
+                                                RoundedRectangle(cornerRadius:10,style:.continuous)
+                                                    .strokeBorder(on ? Color.acPink : Color.ink.opacity(0.12),lineWidth:on ? 1.6 : 0.8)
                                             }
                                             .contentShape(Rectangle())
                                         }
@@ -2849,8 +2792,8 @@ struct IOSEPUBReaderScreen: View {
                                                     .font(ACFont.tech(15,weight:.bold))
                                                     .foregroundStyle(Color.ink)
                                                     .frame(width:36,height:32)
-                                                    .background(Color.canvas)
-                                                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.45),lineWidth:1.1))
+                                                    .background(ACPalette.surfaceCard,in:RoundedRectangle(cornerRadius:10,style:.continuous))
+                                                    .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8))
                                                     .frame(width:44,height:44)
                                                     .contentShape(Rectangle())
                                             }
@@ -2870,8 +2813,8 @@ struct IOSEPUBReaderScreen: View {
                                                     .font(ACFont.tech(15,weight:.bold))
                                                     .foregroundStyle(Color.ink)
                                                     .frame(width:36,height:32)
-                                                    .background(Color.canvas)
-                                                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.45),lineWidth:1.1))
+                                                    .background(ACPalette.surfaceCard,in:RoundedRectangle(cornerRadius:10,style:.continuous))
+                                                    .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8))
                                                     .frame(width:44,height:44)
                                                     .contentShape(Rectangle())
                                             }
@@ -2930,8 +2873,8 @@ struct IOSEPUBReaderScreen: View {
                                                     .foregroundStyle(on ? ACPalette.onAccent : Color.ink.opacity(0.76))
                                                     .frame(maxWidth:.infinity)
                                                     .padding(.vertical,7)
-                                                    .background(on ? ACPalette.accentFill : Color.canvas)
-                                                    .overlay(Rectangle().strokeBorder(on ? Color.ink : Color.ink.opacity(0.32),lineWidth:1.1))
+                                                    .background(on ? ACPalette.mineralIndigoField : ACPalette.surfaceCard,in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                                                    .overlay(RoundedRectangle(cornerRadius:8,style:.continuous).strokeBorder(Color.ink.opacity(on ? 0 : 0.10),lineWidth:0.8))
                                             }
                                             .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
                                         }
@@ -2992,13 +2935,9 @@ struct IOSEPUBReaderScreen: View {
                                         .font(.system(size:14,weight:.bold))
                                         .foregroundStyle(Color.acPink)
                                         .frame(width:44,height:44)
-                                        .background(Color.canvas)
-                                        .overlay(Rectangle().strokeBorder(Color.acPink,lineWidth:1.3))
-                                        .background {
-                                            Rectangle()
-                                                .fill(Color.ink)
-                                                .offset(x:2.5,y:2.5)
-                                        }
+                                        .background(ACPalette.surfaceCard,in:RoundedRectangle(cornerRadius:10,style:.continuous))
+                                        .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(Color.acPink.opacity(0.45),lineWidth:0.8))
+                                        .shadow(color:.black.opacity(0.12),radius:16,x:0,y:6)
                                         .contentShape(Rectangle())
                                 }
                                 .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.medium))
@@ -3026,8 +2965,8 @@ struct IOSEPUBReaderScreen: View {
                     .frame(height:1)
             }
             content()
-                .background(Color.canvas)
-                .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1.2))
+                .background(ACPalette.surfaceCard,in:RoundedRectangle(cornerRadius:10,style:.continuous))
+                .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8))
         }
     }
 
@@ -3051,8 +2990,8 @@ struct IOSEPUBReaderScreen: View {
                             .minimumScaleFactor(0.8)
                             .frame(maxWidth:.infinity)
                             .padding(.vertical,7)
-                            .background(on ? ACPalette.accentFill : Color.canvas)
-                            .overlay(Rectangle().strokeBorder(on ? Color.ink : Color.ink.opacity(0.32),lineWidth:1.1))
+                            .background(on ? ACPalette.mineralIndigoField : ACPalette.surfaceCard,in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                            .overlay(RoundedRectangle(cornerRadius:8,style:.continuous).strokeBorder(Color.ink.opacity(on ? 0 : 0.10),lineWidth:0.8))
                     }
                     .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
                 }
@@ -3093,7 +3032,7 @@ private struct IOSEPUBFontPickerView: View {
                                 .font(.system(size:12,weight:.bold))
                                 .foregroundStyle(Color.ink)
                                 .frame(width:28,height:28)
-                                .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1))
+                                .overlay(RoundedRectangle(cornerRadius:8,style:.continuous).strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8))
                                 .frame(width:44,height:44)
                                 .contentShape(Rectangle())
                         }
@@ -3143,7 +3082,7 @@ private struct IOSEPUBFontPickerView: View {
                             .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
                         }
                     }
-                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1.2))
+                    .overlay(RoundedRectangle(cornerRadius:8,style:.continuous).strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8))
                     .padding(16)
                 }
             }

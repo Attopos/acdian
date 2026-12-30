@@ -63,6 +63,8 @@ private struct IOSWorkspaceContent: View {
             let activeDomain = selectedDomain.flatMap { domains.contains($0) ? $0 : nil }
             let items = activeDomain == nil ? allItems : allItems.filter { $0.domain == activeDomain }
             let folder = file.relativePath.components(separatedBy: "/").first ?? model.activeModule?.folder ?? ""
+            let ownerModule = model.modules.first(where: { $0.folder == folder }) ?? model.activeModule
+            let totem = ACTotemKind.forModule(folder: ownerModule?.folder ?? folder, icon: ownerModule?.icon ?? "")
 
             GeometryReader { viewport in
                 let vw = viewport.size.width
@@ -70,47 +72,70 @@ private struct IOSWorkspaceContent: View {
                 let compact = isCompact || vw < 680
                 let colWidth: CGFloat = compact ? max(240, vw - 40) : min(max(340, vw - 88), 760)
                 let textLeft: CGFloat = compact ? 20 : max(36, ((vw - colWidth) / 2).rounded(.down))
+                let maxFeatured = compact ? 2 : (colWidth >= 660 ? 3 : 2)
+                let featuredItems: [EntryItem] = needle.isEmpty
+                    ? Array(items.filter { !($0.page ?? "").isEmpty }.prefix(maxFeatured))
+                    : []
+                let featuredIDs = Set(featuredItems.map(\.id))
+                let remainingItems = items.filter { !featuredIDs.contains($0.id) }
 
                 ScrollView {
-                    VStack(alignment: .leading, spacing: compact ? 18 : 24) {
-                        VStack(alignment: .leading, spacing: 11) {
-                            header(doc, activeDomain: activeDomain, compact: compact)
-                            if showFilterBar {
-                                filterBar(domains: domains, activeDomain: activeDomain)
-                            }
+                    VStack(alignment: .leading, spacing: compact ? 20 : 26) {
+                        header(doc, activeDomain: activeDomain, totem: totem, compact: compact)
+
+                        if showFilterBar {
+                            filterBar(domains: domains, activeDomain: activeDomain)
                         }
+
                         if items.isEmpty {
                             emptyState
                         } else {
-                            let sections = buildSections(items, activeDomain: activeDomain)
-                            VStack(alignment: .leading, spacing: compact ? 22 : 28) {
-                                ForEach(sections) { section in
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        if let heading = section.heading {
-                                            sectionHeader(title: heading)
-                                                .padding(.bottom, 2)
+                            if !featuredItems.isEmpty {
+                                if compact {
+                                    VStack(spacing: 10) {
+                                        ForEach(featuredItems) { item in
+                                            featuredCard(for: item, source: doc.source, compact: true)
                                         }
-                                        let twoCol = !compact && colWidth >= 560 && isCompactGrid(section.items.map(\.title))
-                                        if twoCol {
-                                            LazyVGrid(
-                                                columns: [
-                                                    GridItem(.flexible(), spacing: 28, alignment: .leading),
-                                                    GridItem(.flexible(), spacing: 28, alignment: .leading)
-                                                ],
-                                                alignment: .leading,
-                                                spacing: 0
-                                            ) {
-                                                ForEach(section.items) { item in
-                                                    IOSWorkspaceIndexRow(title: item.title, isCompact: compact, enabled: !(item.page ?? "").isEmpty) {
-                                                        if let page = item.page, !page.isEmpty { openPath(page) }
+                                    }
+                                } else {
+                                    HStack(alignment: .top, spacing: 12) {
+                                        ForEach(featuredItems) { item in
+                                            featuredCard(for: item, source: doc.source, compact: false)
+                                        }
+                                    }
+                                }
+                            }
+
+                            if !remainingItems.isEmpty {
+                                let sections = buildSections(remainingItems, activeDomain: activeDomain)
+                                VStack(alignment: .leading, spacing: compact ? 22 : 26) {
+                                    ForEach(sections) { section in
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            if let heading = section.heading {
+                                                sectionHeader(title: heading)
+                                            }
+                                            let twoCol = !compact && colWidth >= 560 && isCompactGrid(section.items.map(\.title))
+                                            if twoCol {
+                                                LazyVGrid(
+                                                    columns: [
+                                                        GridItem(.flexible(), spacing: 28, alignment: .leading),
+                                                        GridItem(.flexible(), spacing: 28, alignment: .leading)
+                                                    ],
+                                                    alignment: .leading,
+                                                    spacing: 0
+                                                ) {
+                                                    ForEach(section.items) { item in
+                                                        IOSWorkspaceIndexRow(title: item.title, isCompact: compact, enabled: !(item.page ?? "").isEmpty) {
+                                                            if let page = item.page, !page.isEmpty { openPath(page) }
+                                                        }
                                                     }
                                                 }
-                                            }
-                                        } else {
-                                            LazyVStack(alignment: .leading, spacing: 0) {
-                                                ForEach(section.items) { item in
-                                                    IOSWorkspaceIndexRow(title: item.title, isCompact: compact, enabled: !(item.page ?? "").isEmpty) {
-                                                        if let page = item.page, !page.isEmpty { openPath(page) }
+                                            } else {
+                                                LazyVStack(alignment: .leading, spacing: 0) {
+                                                    ForEach(section.items) { item in
+                                                        IOSWorkspaceIndexRow(title: item.title, isCompact: compact, enabled: !(item.page ?? "").isEmpty) {
+                                                            if let page = item.page, !page.isEmpty { openPath(page) }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -122,7 +147,7 @@ private struct IOSWorkspaceContent: View {
                     }
                     .frame(width: colWidth, alignment: .leading)
                     .padding(.leading, textLeft)
-                    .padding(.top, (compact ? 18 : 34) + (showFindBar ? 58 : 0))
+                    .padding(.top, (compact ? 20 : 38) + (showFindBar ? 56 : 0))
                     .padding(.bottom, 96)
                     .frame(width: vw, alignment: .topLeading)
                     .frame(minHeight: vh, alignment: .topLeading)
@@ -144,7 +169,7 @@ private struct IOSWorkspaceContent: View {
                     if showFindBar {
                         findBar(matchCount: items.count, hasQuery: !needle.isEmpty, compact: compact)
                             .padding(.top, compact ? 10 : 14)
-                            .padding(.horizontal, compact ? 20 : 20)
+                            .padding(.horizontal, 20)
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
                 }
@@ -174,9 +199,9 @@ private struct IOSWorkspaceContent: View {
                 VStack(spacing: 14) {
                     ACSignalArtwork(kind: .portal, height: 88)
                     Text(localized("无法读取这个组件。"))
-                        .font(.poster(16, weight: .heavy))
-                        .tracking(-0.4)
-                        .foregroundStyle(Color.ink.opacity(0.78))
+                        .font(.poster(16, weight: .semibold))
+                        .tracking(-0.3)
+                        .foregroundStyle(Color.ink.opacity(0.74))
                         .multilineTextAlignment(.center)
                 }
                 .padding(32)
@@ -185,29 +210,44 @@ private struct IOSWorkspaceContent: View {
         }
     }
 
+    private func featuredCard(for item: EntryItem, source: String, compact: Bool) -> some View {
+        let resolvedEntry = item.page.flatMap { WorkspaceDocument.resolveEntry($0, in: model.index?.files, source: source) }
+        let meta = !item.domain.isEmpty ? item.domain : (!item.date.isEmpty ? item.date : nil)
+        return IOSFeaturedExcerptCard(
+            model: model,
+            entry: resolvedEntry,
+            title: item.title,
+            meta: meta,
+            isCompact: compact
+        ) {
+            if let page = item.page, !page.isEmpty { openPath(page) }
+        }
+    }
+
     private func openFindBar() {
-        withAnimation(.easeOut(duration: 0.14)) { showFindBar = true }
+        withAnimation(.easeOut(duration: 0.16)) { showFindBar = true }
         DispatchQueue.main.async { findFocused = true }
     }
 
     private func closeFindBar() {
-        withAnimation(.easeOut(duration: 0.14)) {
+        withAnimation(.easeOut(duration: 0.16)) {
             showFindBar = false
             query = ""
         }
         findFocused = false
     }
 
-    private func header(_ doc: WorkspaceDocument, activeDomain: String?, compact: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 11) {
-            ACPosterTitle(text: activeDomain ?? doc.title, size: compact ? 30 : 36)
-            ACDoubleRule()
+    private func header(_ doc: WorkspaceDocument, activeDomain: String?, totem: ACTotemKind, compact: Bool) -> some View {
+        HStack(alignment: .center, spacing: 14) {
+            ACTotemPlaque(kind: totem, size: 46)
+            ACPosterTitle(text: activeDomain ?? doc.title, size: compact ? 32 : 36)
+            Spacer(minLength: 8)
         }
     }
 
     private func filterBar(domains: [String], activeDomain: String?) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 filterTab(label: localized("全部"), active: activeDomain == nil) {
                     withAnimation(ACMotion.silk) { selectedDomain = nil }
                 }
@@ -217,19 +257,9 @@ private struct IOSWorkspaceContent: View {
                     }
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 10)
+            .padding(.vertical, 2)
         }
         .scrollClipDisabled()
-    }
-
-    private func stableSeed(_ text: String) -> UInt32 {
-        var h: UInt32 = 2166136261
-        for byte in text.utf8 {
-            h ^= UInt32(byte)
-            h = h &* 16777619
-        }
-        return h
     }
 
     private func filterTab(label: String, active: Bool, action: @escaping () -> Void) -> some View {
@@ -238,22 +268,18 @@ private struct IOSWorkspaceContent: View {
             action()
         } label: {
             Text(label)
-                .font(.editorial(12.5, weight: .semibold))
+                .font(.system(size: 13, weight: active ? .semibold : .medium))
                 .lineLimit(1)
-                .foregroundStyle(active ? ACPalette.onAccent : Color.ink.opacity(0.76))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6.5)
-                .background {
-                    if active {
-                        ACTornPaperBackground(fill: ACPalette.accentFill, stripStyle: .pink, seed: stableSeed(label), animatedTear: false)
-                    } else {
-                        Color.canvas
-                            .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.30), lineWidth: 1.1))
-                    }
-                }
-                .contentShape(Rectangle())
+                .foregroundStyle(active ? ACPalette.rawCotton : Color.ink.opacity(0.72))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(active ? ACPalette.mineralIndigoField : Color.ink.opacity(0.05))
+                )
+                .contentShape(Capsule(style: .continuous))
         }
-        .buttonStyle(ACStampPressStyle(depth: 1.5, haptic: nil))
+        .buttonStyle(ACStampPressStyle(depth: 1.2, haptic: nil))
     }
 
     private func uniqueDomains(_ items: [EntryItem]) -> [String] {
@@ -306,18 +332,15 @@ private struct IOSWorkspaceContent: View {
             UISelectionFeedbackGenerator().selectionChanged()
             withAnimation(ACMotion.silk) { selectedDomain = title }
         } label: {
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(alignment: .center, spacing: 8) {
-                    ACCropMark(size: 7.5, opacity: 0.50)
-                    Text(title)
-                        .font(.editorial(14.5, weight: .bold))
-                        .foregroundStyle(Color.ink)
-                    Spacer(minLength: 6)
-                }
-                Rectangle()
-                    .fill(Color.ink.opacity(0.75))
-                    .frame(height: 1)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(title)
+                    .font(ACFont.tech(12, weight: .semibold))
+                    .tracking(0.3)
+                    .foregroundStyle(ACPalette.mineralIndigo)
+                Spacer(minLength: 6)
             }
+            .padding(.top, 4)
+            .padding(.bottom, 4)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -325,46 +348,47 @@ private struct IOSWorkspaceContent: View {
 
     private func findBar(matchCount: Int, hasQuery: Bool, compact: Bool) -> some View {
         HStack(spacing: 8) {
-            ACCropMark(size: 7, opacity: 0.55)
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(Color.acPink)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(ACPalette.mineralIndigo)
             TextField(localized("在页面中查找"), text: $query)
                 .textFieldStyle(.plain)
-                .font(.editorial(14, weight: .medium))
+                .font(.editorial(14.5, weight: .regular))
                 .foregroundStyle(Color.ink)
                 .focused($findFocused)
                 .frame(maxWidth: compact ? .infinity : 200)
                 .submitLabel(.search)
             if hasQuery {
                 Text("\(matchCount)")
-                    .font(ACFont.tech(11, weight: .bold))
+                    .font(ACFont.tech(11, weight: .semibold))
                     .monospacedDigit()
-                    .foregroundStyle(matchCount == 0 ? Color.acPink : Color.ink.opacity(0.72))
+                    .foregroundStyle(matchCount == 0 ? Color.acPink : Color.ink.opacity(0.60))
             }
             Button { closeFindBar() } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Color.ink)
-                    .frame(width: 28, height: 28)
-                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.28), lineWidth: 1))
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(Color.ink.opacity(0.68))
+                    .frame(width: 26, height: 26)
+                    .background(Circle().fill(Color.ink.opacity(0.06)))
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(ACStampPressStyle(depth: 1.5, haptic: .light))
+            .buttonStyle(ACStampPressStyle(depth: 1.2, haptic: .light))
             .accessibilityLabel(localized("收起"))
             .keyboardShortcut(.escape, modifiers: [])
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 0)
+        .padding(.leading, 14)
+        .padding(.trailing, 2)
         .frame(height: 44)
-        .background(Color.canvas)
-        .overlay(Rectangle().strokeBorder(Color.ink, lineWidth: 1.5))
-        .background {
-            Rectangle()
-                .fill(Color.ink)
-                .offset(x: 3, y: 3)
-        }
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(ACPalette.surfaceCard)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.ink.opacity(0.09), lineWidth: 0.85)
+        )
+        .shadow(color: .black.opacity(0.06), radius: 14, y: 4)
     }
 
     private var emptyState: some View {
@@ -382,23 +406,19 @@ private struct IOSWorkspaceIndexRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
-                ACHandIcon(kind: .pageDoc, size: 14)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title)
-                    .font(.editorial(isCompact ? 15.5 : 15, weight: .medium))
-                    .foregroundStyle(Color.ink.opacity(enabled ? 0.92 : 0.45))
+                    .font(.editorial(15.5, weight: .regular))
+                    .foregroundStyle(Color.ink.opacity(enabled ? 0.90 : 0.42))
                     .lineLimit(isCompact ? 2 : 1)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
             }
-            .padding(.vertical, isCompact ? 12 : 11)
+            .padding(.vertical, 8.5)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(Color.ink.opacity(0.14)).frame(height: 0.75)
-            }
             .contentShape(Rectangle())
         }
-        .buttonStyle(ACStampPressStyle(depth: 1.5, haptic: .light))
+        .buttonStyle(ACStampPressStyle(depth: 1.2, haptic: .light))
         .disabled(!enabled)
     }
 }

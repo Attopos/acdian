@@ -7,13 +7,13 @@ struct WorkspaceView: View {
     @State private var showFindBar = false
     @State private var selectedDomain: String?
     @State private var selectedSub: String?
+    @State private var asyncExcerpts: [String: String] = [:]
     @StateObject private var scroll = BookScrollState()
-    @State private var sectionTops: [String:CGFloat] = [:]
     @FocusState private var findFocused: Bool
 
     private var document: WorkspaceDocument? {
         model.memo("ws:" + file.relativePath) {
-            WorkspaceDocument.read(file.url)?.mergingUnlisted(from:model.index?.files ?? [])
+            WorkspaceDocument.read(file.url)?.mergingUnlisted(from: model.index?.files ?? [])
         }
     }
 
@@ -21,53 +21,103 @@ struct WorkspaceView: View {
 
     var body: some View {
         if let doc = document {
-            let needle = showFindBar ? AppModel.searchFold(query.trimmingCharacters(in:.whitespaces)) : ""
-            let accent = ModuleStyle.accentColor(model.moduleColor(for:file))
-            let allItems = doc.unifiedItems(for:file,model:model,needle:needle)
+            let needle = showFindBar ? AppModel.searchFold(query.trimmingCharacters(in: .whitespaces)) : ""
+            let accent = ModuleStyle.accentColor(model.moduleColor(for: file))
+            let folder = file.relativePath.components(separatedBy: "/").first ?? model.activeModule?.folder ?? ""
+            let ownerIcon = model.modules.first(where: { $0.folder == folder })?.icon ?? ""
+            let totem = ACTotemKind.forModule(folder: folder, icon: ownerIcon)
+            let allItems = doc.unifiedItems(for: file, model: model, needle: needle)
             let groups = buildDomainGroups(allItems)
             let hasRoot = allItems.contains { $0.domain.isEmpty }
             let hasRail = groups.count > 1 || (groups.count == 1 && hasRoot)
             let activeDomain = selectedDomain.flatMap { top in groups.contains { $0.name == top } ? top : nil }
             let items = activeDomain == nil ? allItems : allItems.filter { $0.domain == activeDomain }
+
+            let featuredCount: Int = {
+                guard needle.isEmpty, items.count >= 2 else { return 0 }
+                if activeDomain == nil {
+                    return min(3, items.count)
+                }
+                if items.count >= 3 {
+                    return min(2, items.count)
+                }
+                return 0
+            }()
+            let featuredItems = Array(items.prefix(featuredCount))
+            let featuredIDs = Set(featuredItems.map(\.id))
+            let archiveItems = items.filter { !featuredIDs.contains($0.id) }
+            let featuredTaskKey = featuredItems.compactMap(\.page).joined(separator: "|")
+
             GeometryReader { viewport in
-                let colWidth = min(max(320,viewport.size.width - 96),760)
-                let shift: CGFloat = (hasRail && viewport.size.width >= 1120) ? 96 : 0
-                let textLeft = max(48,((viewport.size.width - colWidth) / 2 + shift).rounded(.down))
-                let railWidth = min(192,max(0,textLeft - 68))
-                let showRail = hasRail && textLeft >= 216
-                TrackedBookScrollView(state:scroll,accent:accent,inset:22,trailing:6) {
-                    VStack(alignment:.leading,spacing:24) {
-                        VStack(alignment:.leading,spacing:14) {
-                            ACPosterTitle(text:activeDomain ?? doc.title,size:44)
-                            ACDoubleRule()
+                let colWidth = min(max(360, viewport.size.width - 112), 740)
+                let textLeft = max(48, ((viewport.size.width - colWidth) / 2).rounded(.down))
+                TrackedBookScrollView(state: scroll, accent: accent, inset: 22, trailing: 6) {
+                    VStack(alignment: .leading, spacing: 26) {
+                        VStack(alignment: .leading, spacing: 18) {
+                            HStack(alignment: .center, spacing: 16) {
+                                ACTotemPlaque(kind: totem, size: 52)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    ACPosterTitle(text: activeDomain ?? doc.title, size: 36, weight: .bold)
+                                }
+                                Spacer(minLength: 0)
+                            }
+
+                            if hasRail {
+                                StudioFilterBar(
+                                    groups: groups,
+                                    allLabel: model.localized("全部"),
+                                    selectedTop: $selectedDomain,
+                                    selectedSub: $selectedSub,
+                                    activeTop: activeDomain,
+                                    activeSub: nil
+                                )
+                            }
                         }
+
                         if items.isEmpty {
                             emptyState
                         } else {
-                            let sections = buildSections(items,activeDomain:activeDomain)
-                            let filterKey = activeDomain ?? ""
-                            VStack(alignment:.leading,spacing:28) {
-                                ForEach(sections) { section in
-                                    VStack(alignment:.leading,spacing:10) {
-                                        if let heading = section.heading {
-                                            EditorialSectionHeader(title:heading,count:section.items.count,accent:accent) {
-                                                withAnimation(ACMotion.silk) { selectedDomain = heading }
-                                            }
-                                            .background(GeometryReader { g in
-                                                Color.clear.preference(key:SectionTopKey.self,value:[heading:g.frame(in:.named("homeContent")).minY])
-                                            })
-                                        }
-                                        let compact = isCompactGrid(section.items.map(\.title))
-                                        if compact {
-                                            LazyVGrid(columns:[GridItem(.flexible(),spacing:32,alignment:.leading),GridItem(.flexible(),spacing:32,alignment:.leading)],alignment:.leading,spacing:2) {
-                                                ForEach(section.items) { item in
-                                                    workspaceItemRow(item,accent:accent)
+                            let filterKey = "\(activeDomain ?? "")|\(needle)"
+                            VStack(alignment: .leading, spacing: 28) {
+                                if !featuredItems.isEmpty {
+                                    featuredDeck(featuredItems, source: doc.source, activeDomain: activeDomain, colWidth: colWidth)
+                                }
+
+                                if !archiveItems.isEmpty {
+                                    let sections = buildSections(archiveItems, activeDomain: activeDomain)
+                                    if !featuredItems.isEmpty && sections.count == 1 && sections[0].heading == nil {
+                                        Rectangle()
+                                            .fill(Color.ink.opacity(0.065))
+                                            .frame(height: 0.8)
+                                    }
+                                    VStack(alignment: .leading, spacing: 26) {
+                                        ForEach(sections) { section in
+                                            VStack(alignment: .leading, spacing: 6) {
+                                                if let heading = section.heading {
+                                                    EditorialSectionHeader(title: heading, count: section.items.count, accent: accent) {
+                                                        withAnimation(ACMotion.silk) { selectedDomain = heading }
+                                                    }
                                                 }
-                                            }
-                                        } else {
-                                            LazyVStack(alignment:.leading,spacing:2) {
-                                                ForEach(section.items) { item in
-                                                    workspaceItemRow(item,accent:accent)
+                                                let compact = isCompactGrid(section.items.map(\.title))
+                                                if compact {
+                                                    LazyVGrid(
+                                                        columns: [
+                                                            GridItem(.flexible(), spacing: 32, alignment: .leading),
+                                                            GridItem(.flexible(), spacing: 32, alignment: .leading)
+                                                        ],
+                                                        alignment: .leading,
+                                                        spacing: 2
+                                                    ) {
+                                                        ForEach(section.items) { item in
+                                                            workspaceItemRow(item, source: doc.source, accent: accent)
+                                                        }
+                                                    }
+                                                } else {
+                                                    LazyVStack(alignment: .leading, spacing: 2) {
+                                                        ForEach(section.items) { item in
+                                                            workspaceItemRow(item, source: doc.source, accent: accent)
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -76,81 +126,74 @@ struct WorkspaceView: View {
                             }
                             .id(filterKey)
                             .transition(.opacity)
-                            .animation(ACMotion.silk,value:filterKey)
+                            .animation(ACMotion.silk, value: filterKey)
                         }
                     }
-                    .frame(width:colWidth,alignment:.leading)
-                    .padding(.leading,textLeft)
-                    .padding(.top,44)
-                    .padding(.bottom,120)
-                    .coordinateSpace(name:"homeContent")
-                    .onPreferenceChange(SectionTopKey.self) { sectionTops = $0 }
-                    .frame(width:viewport.size.width,alignment:.topLeading)
-                    .frame(minHeight:viewport.size.height,alignment:.topLeading)
+                    .frame(width: colWidth, alignment: .leading)
+                    .padding(.leading, textLeft)
+                    .padding(.top, 44)
+                    .padding(.bottom, 120)
+                    .frame(width: viewport.size.width, alignment: .topLeading)
+                    .frame(minHeight: viewport.size.height, alignment: .topLeading)
                     .overlay {
-                        let folder = file.relativePath.components(separatedBy:"/").first ?? model.activeModule?.folder ?? ""
                         if !folder.isEmpty {
-                            HomepageStickerCanvas(moduleFolder:folder,contentLeft:textLeft,contentWidth:colWidth,leftReserve:showRail ? railWidth + 44 : 0,viewportHeight:viewport.size.height)
+                            HomepageStickerCanvas(
+                                moduleFolder: folder,
+                                contentLeft: textLeft,
+                                contentWidth: colWidth,
+                                leftReserve: 0,
+                                viewportHeight: viewport.size.height
+                            )
                         }
                     }
                 }
                 .background(Color.clear)
-                .overlay(alignment:.topLeading) {
-                    if showRail {
-                        StickySubtagRailOverlay(
-                            scroll:scroll,
-                            groups:groups,
-                            totalCount:allItems.count,
-                            allLabel:model.localized("全部"),
-                            selectedTop:$selectedDomain,
-                            selectedSub:$selectedSub,
-                            activeTop:activeDomain,
-                            sectionTops:sectionTops,
-                            railWidth:railWidth,
-                            viewportHeight:viewport.size.height,
-                            leading:max(24,textLeft - railWidth - 44)
-                        )
+                .task(id: featuredTaskKey) {
+                    await loadMissingExcerpts(for: featuredItems, source: doc.source)
+                }
+                .contextMenu {
+                    if model.activeModule != nil {
+                        Button { model.openStickerLibrary() } label: { Label(model.localized("贴纸库…"), systemImage: "sparkles.rectangle.stack") }
+                        Button { model.editingStickers.toggle() } label: {
+                            Label(
+                                model.localized(model.editingStickers ? "完成贴纸编辑" : "编辑贴纸"),
+                                systemImage: model.editingStickers ? "checkmark.circle" : "slider.horizontal.below.square.and.square.filled"
+                            )
+                        }
                     }
                 }
-            .contextMenu {
-                if model.activeModule != nil {
-                    Button { model.openStickerLibrary() } label: { Label(model.localized("贴纸库…"),systemImage:"sparkles.rectangle.stack") }
-                    Button { model.editingStickers.toggle() } label: {
-                        Label(model.localized(model.editingStickers ? "完成贴纸编辑" : "编辑贴纸"),systemImage:model.editingStickers ? "checkmark.circle" : "slider.horizontal.below.square.and.square.filled")
+                .overlay(alignment: .topTrailing) {
+                    if showFindBar {
+                        findBar(matchCount: items.count, hasQuery: !needle.isEmpty)
+                            .padding(.top, 14)
+                            .padding(.trailing, 20)
+                            .transition(.move(edge: .top).combined(with: .opacity))
                     }
                 }
-            }
-            .overlay(alignment:.topTrailing) {
-                if showFindBar {
-                    findBar(matchCount:items.count,hasQuery:!needle.isEmpty)
-                        .padding(.top,14)
-                        .padding(.trailing,20)
-                        .transition(.move(edge:.top).combined(with:.opacity))
+                .onReceive(NotificationCenter.default.publisher(for: Notification.Name("acdianFindInPage"))) { note in
+                    let isSplitFind = (note.userInfo?["split"] as? Bool) == true
+                    let thisIsSplit = model.splitEntry?.relativePath == file.relativePath && model.selected != nil
+                    guard isSplitFind == thisIsSplit else { return }
+                    withAnimation(ACMotion.silk) { showFindBar = true }
+                    DispatchQueue.main.async { findFocused = true }
                 }
-            }
-            .onReceive(NotificationCenter.default.publisher(for:Notification.Name("acdianFindInPage"))) { note in
-                let isSplitFind = (note.userInfo?["split"] as? Bool) == true
-                let thisIsSplit = model.splitEntry?.relativePath == file.relativePath && model.selected != nil
-                guard isSplitFind == thisIsSplit else { return }
-                withAnimation(ACMotion.silk) { showFindBar = true }
-                DispatchQueue.main.async { findFocused = true }
-            }
-            .onChange(of:file.id) { _, _ in
-                showFindBar = false
-                query = ""
-                selectedDomain = nil
-                selectedSub = nil
-            }
+                .onChange(of: file.id) { _, _ in
+                    showFindBar = false
+                    query = ""
+                    selectedDomain = nil
+                    selectedSub = nil
+                    asyncExcerpts = [:]
+                }
             }
         } else {
-            VStack(spacing:14) {
-                ACSignalArtwork(kind:.portal,height:92)
+            VStack(spacing: 14) {
+                ACSignalArtwork(kind: .portal, height: 92)
                 Text(model.localized("无法读取这个组件。"))
-                    .font(.editorial(14.5,weight:.medium))
+                    .font(.editorial(14.5, weight: .medium))
                     .foregroundStyle(Color.ink.opacity(0.72))
             }
             .padding(28)
-            .frame(maxWidth:.infinity,maxHeight:.infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(PaperSurface())
         }
     }
@@ -161,48 +204,147 @@ struct WorkspaceView: View {
         let items: [EntryItem]
     }
 
-    private func workspaceItemRow(_ item: EntryItem, accent: Color) -> some View {
-        EditorialIndexRow(title:item.title,accent:accent,enabled:!(item.page ?? "").isEmpty) {
-            if let page = item.page, !page.isEmpty { openPath(page) }
-        }
-        .contextMenu {
-            if let raw = item.page, let entry = resolveEntry(raw) {
-                Button { model.openInSplit(entry) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
-                Button { model.services.reveal(entry.url) } label: { Label(model.localized("在 Finder 中显示"),systemImage:"folder") }
-                if !model.isReadOnly(entry.relativePath) {
-                    MoveToMenu(entry:entry)
-                    Divider()
-                    Button(role:.destructive) { model.delete(entry) } label: { Label(model.localized("删除"),systemImage:"trash") }
+    @ViewBuilder
+    private func featuredDeck(_ items: [EntryItem], source: String?, activeDomain: String?, colWidth: CGFloat) -> some View {
+        if items.count == 3 && colWidth >= 520 {
+            VStack(alignment: .leading, spacing: 14) {
+                featuredCard(for: items[0], source: source, activeDomain: activeDomain, isLead: true, fillHeight: false)
+                HStack(alignment: .top, spacing: 14) {
+                    featuredCard(for: items[1], source: source, activeDomain: activeDomain, isLead: false, fillHeight: true)
+                    featuredCard(for: items[2], source: source, activeDomain: activeDomain, isLead: false, fillHeight: true)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        } else if items.count == 2 && colWidth >= 520 {
+            HStack(alignment: .top, spacing: 14) {
+                featuredCard(for: items[0], source: source, activeDomain: activeDomain, isLead: false, fillHeight: true)
+                featuredCard(for: items[1], source: source, activeDomain: activeDomain, isLead: false, fillHeight: true)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(items) { item in
+                    featuredCard(for: item, source: source, activeDomain: activeDomain, isLead: false, fillHeight: false)
                 }
             }
         }
     }
 
+    private func featuredCard(for item: EntryItem, source: String?, activeDomain: String?, isLead: Bool, fillHeight: Bool) -> some View {
+        let entry = item.page.flatMap { resolveEntry($0, source: source) }
+        let tag: String? = (activeDomain == nil && !item.domain.isEmpty) ? item.domain : nil
+        let author: String? = {
+            if let entry, entry.ext == "md", let a = model.author(for: entry.relativePath), !a.isEmpty {
+                return a
+            }
+            return item.date.isEmpty ? nil : item.date
+        }()
+        let excerpt: String? = {
+            guard let entry, entry.ext == "md" else { return nil }
+            if let hit = model.cachedExcerpt(for: entry.relativePath), !hit.isEmpty {
+                return hit
+            }
+            if let loaded = asyncExcerpts[entry.relativePath], !loaded.isEmpty {
+                return loaded
+            }
+            return nil
+        }()
+        let canOpen = !(item.page ?? "").isEmpty
+
+        return StudioFeaturedCard(
+            title: item.title,
+            tag: tag,
+            byline: author,
+            excerpt: excerpt,
+            isLead: isLead,
+            fillHeight: fillHeight,
+            enabled: canOpen,
+            onOpen: {
+                if let page = item.page, !page.isEmpty {
+                    openPath(page, source: source)
+                }
+            }
+        )
+        .contextMenu { itemContextMenu(item, source: source) }
+    }
+
+    private func loadMissingExcerpts(for items: [EntryItem], source: String?) async {
+        var misses: [(String, URL)] = []
+        for item in items {
+            guard let raw = item.page, !raw.isEmpty,
+                  let entry = resolveEntry(raw, source: source),
+                  entry.ext == "md" else { continue }
+            if model.cachedExcerpt(for: entry.relativePath) == nil && asyncExcerpts[entry.relativePath] == nil {
+                misses.append((entry.relativePath, entry.url))
+            }
+        }
+        guard !misses.isEmpty else { return }
+        let loaded: [String: String] = await Task.detached(priority: .userInitiated) {
+            var map: [String: String] = [:]
+            for (path, url) in misses {
+                if Task.isCancelled { break }
+                map[path] = AppModel.loadHeadExcerpt(at: url, maxChars: 136) ?? ""
+            }
+            return map
+        }.value
+        guard !Task.isCancelled else { return }
+        for (path, text) in loaded {
+            asyncExcerpts[path] = text
+        }
+    }
+
+    @ViewBuilder
+    private func itemContextMenu(_ item: EntryItem, source: String?) -> some View {
+        if let raw = item.page, let entry = resolveEntry(raw, source: source) {
+            Button { model.openInSplit(entry) } label: { Label(model.localized("在分屏中打开"), systemImage: "rectangle.split.2x1") }
+            Button { model.services.reveal(entry.url) } label: { Label(model.localized("在 Finder 中显示"), systemImage: "folder") }
+            if !model.isReadOnly(entry.relativePath) {
+                MoveToMenu(entry: entry)
+                Divider()
+                Button(role: .destructive) { model.delete(entry) } label: { Label(model.localized("删除"), systemImage: "trash") }
+            }
+        }
+    }
+
+    private func workspaceItemRow(_ item: EntryItem, source: String?, accent: Color) -> some View {
+        let entry = item.page.flatMap { resolveEntry($0, source: source) }
+        let author = (entry?.ext == "md") ? entry.flatMap { model.author(for: $0.relativePath) } : nil
+        return EditorialIndexRow(
+            title: item.title,
+            accent: accent,
+            byline: author,
+            enabled: !(item.page ?? "").isEmpty
+        ) {
+            if let page = item.page, !page.isEmpty { openPath(page, source: source) }
+        }
+        .contextMenu { itemContextMenu(item, source: source) }
+    }
+
     private func buildSections(_ items: [EntryItem], activeDomain: String?) -> [ItemSection] {
         if activeDomain != nil {
-            return [ItemSection(id:"flat",heading:nil,items:items)]
+            return [ItemSection(id: "flat", heading: nil, items: items)]
         }
         var order: [String] = []
-        var buckets: [String:[EntryItem]] = [:]
+        var buckets: [String: [EntryItem]] = [:]
         var rootItems: [EntryItem] = []
         for item in items {
             if !item.domain.isEmpty {
                 if buckets[item.domain] == nil { order.append(item.domain) }
-                buckets[item.domain,default:[]].append(item)
+                buckets[item.domain, default: []].append(item)
             } else {
                 rootItems.append(item)
             }
         }
         if order.isEmpty || (order.count == 1 && rootItems.isEmpty) {
-            return [ItemSection(id:"flat",heading:nil,items:items)]
+            return [ItemSection(id: "flat", heading: nil, items: items)]
         }
         var result: [ItemSection] = []
         if !rootItems.isEmpty {
-            result.append(ItemSection(id:"root",heading:nil,items:rootItems))
+            result.append(ItemSection(id: "root", heading: nil, items: rootItems))
         }
         for key in order {
             if let list = buckets[key] {
-                result.append(ItemSection(id:"s:" + key,heading:key,items:list))
+                result.append(ItemSection(id: "s:" + key, heading: key, items: list))
             }
         }
         return result
@@ -215,40 +357,59 @@ struct WorkspaceView: View {
     }
 
     private func findBar(matchCount: Int, hasQuery: Bool) -> some View {
-        HStack(spacing:8) {
-            ACCropMark(size:8,opacity:0.55)
-            Image(systemName:"magnifyingglass")
-                .font(.system(size:11.5,weight:.bold))
-                .foregroundStyle(Color.ink.opacity(0.62))
-            TextField("",text:$query)
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Color.ink.opacity(0.48))
+
+            TextField("", text: $query)
                 .textFieldStyle(.plain)
-                .font(ACFont.tech(12))
+                .font(.system(size: 12.5, weight: .regular))
                 .foregroundStyle(Color.ink)
                 .focused($findFocused)
-                .frame(width:190)
+                .frame(width: 186)
                 .accessibilityLabel(model.localized("在页面中查找"))
                 .onExitCommand { closeFindBar() }
+
             if hasQuery {
                 Text("\(matchCount)")
-                    .font(ACFont.tech(10.5,weight:.bold))
+                    .font(ACFont.tech(10.5, weight: .semibold))
                     .monospacedDigit()
-                    .foregroundStyle(matchCount == 0 ? Color.acPink : Color.ink.opacity(0.56))
+                    .foregroundStyle(matchCount == 0 ? Color.acPink : Color.ink.opacity(0.54))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(matchCount == 0 ? Color.acPink.opacity(0.12) : Color.ink.opacity(0.055))
+                    )
             }
+
             Button { closeFindBar() } label: {
-                Image(systemName:"xmark")
-                    .font(.system(size:10.5,weight:.bold))
-                    .foregroundStyle(Color.ink.opacity(0.76))
-                    .frame(width:22,height:22)
-                    .contentShape(Rectangle())
+                Image(systemName: "xmark")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(Color.ink.opacity(0.62))
+                    .frame(width: 22, height: 22)
+                    .background(
+                        Circle()
+                            .fill(Color.ink.opacity(0.055))
+                    )
+                    .contentShape(Circle())
             }
-            .buttonStyle(ACStampPressStyle(depth:1.2))
-            .keyboardShortcut(.escape,modifiers:[])
+            .buttonStyle(ACStampPressStyle(depth: 1.0))
+            .keyboardShortcut(.escape, modifiers: [])
         }
-        .padding(.horizontal,12)
-        .frame(height:36)
-        .background(PaperSurface().clipped())
-        .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
-        .overlay(alignment:.top) { Rectangle().fill(Color.acPink).frame(height:2) }
+        .padding(.leading, 12)
+        .padding(.trailing, 8)
+        .frame(height: 36)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(ACPalette.surfaceCard)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color.ink.opacity(0.11), lineWidth: 0.85)
+        )
+        .shadow(color: .black.opacity(0.07), radius: 14, x: 0, y: 4)
     }
 
     private func closeFindBar() {
@@ -260,26 +421,26 @@ struct WorkspaceView: View {
     }
 
     private var emptyState: some View {
-        ACSpotIllustration(kind:.archiveCrane,height:96)
-            .frame(maxWidth:.infinity)
-            .padding(.vertical,48)
+        ACSpotIllustration(kind: .archiveCrane, height: 96)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 48)
     }
 
     private func buildDomainGroups(_ items: [EntryItem]) -> [SubtagGroup] {
         var order: [String] = []
-        var counts: [String:Int] = [:]
+        var counts: [String: Int] = [:]
         for item in items where !item.domain.isEmpty {
             if counts[item.domain] == nil { order.append(item.domain) }
-            counts[item.domain,default:0] += 1
+            counts[item.domain, default: 0] += 1
         }
-        return order.map { SubtagGroup(name:$0,count:counts[$0] ?? 0,children:[]) }
+        return order.map { SubtagGroup(name: $0, count: counts[$0] ?? 0, children: []) }
     }
 
-    private func resolveEntry(_ raw: String) -> VaultEntry? {
-        WorkspaceDocument.resolveEntry(raw,in:model.index?.files)
+    private func resolveEntry(_ raw: String, source: String?) -> VaultEntry? {
+        WorkspaceDocument.resolveEntry(raw, in: model.index?.files, source: source)
     }
 
-    private func openPath(_ raw: String) {
-        if let match = resolveEntry(raw) { model.open(match) }
+    private func openPath(_ raw: String, source: String?) {
+        if let match = resolveEntry(raw, source: source) { model.open(match) }
     }
 }

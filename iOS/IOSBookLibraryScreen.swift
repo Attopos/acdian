@@ -108,11 +108,12 @@ struct IOSBookLibraryScreen: View {
                                     .transition(.opacity.combined(with:.move(edge:.top)))
                             }
 
-                            VStack(alignment:.leading,spacing:10) {
-                                ACPosterTitle(text:model.localized("书库"),size:38)
-                                ACDoubleRule()
+                            HStack(alignment:.center,spacing:14) {
+                                ACTotemPlaque(kind:.codex,size:46)
+                                ACPosterTitle(text:model.localized("书库"),size:sizeClass == .compact ? 34 : 38)
+                                Spacer(minLength:8)
                             }
-                            .padding(.bottom,22)
+                            .padding(.bottom,24)
 
                             if loading && books.isEmpty && !isImporting {
                                 ACSpriteLoopView(kind:.pages,height:84,fps:5.5)
@@ -123,24 +124,17 @@ struct IOSBookLibraryScreen: View {
                                     ACSpotIllustration(kind:.emptyLibrary,height:104)
                                     Button { importing = true } label: {
                                         Image(systemName:"plus")
-                                            .font(.system(size:18,weight:.bold))
+                                            .font(.system(size:18,weight:.semibold))
                                             .foregroundStyle(ACPalette.onAccent)
                                             .frame(width:48,height:42)
-                                            .background {
-                                                ZStack {
-                                                    ACChamferedShape(chamfer:9).fill(ACPalette.accentFill)
-                                                    ACWornInkOverlay(seed:0x58B2E411,opacity:0.10)
-                                                        .clipShape(ACChamferedShape(chamfer:9))
-                                                }
-                                            }
-                                            .background {
-                                                ACChamferedShape(chamfer:9)
-                                                    .fill(Color.ink)
-                                                    .offset(x:3,y:3)
-                                            }
-                                            .contentShape(Rectangle())
+                                            .background(
+                                                RoundedRectangle(cornerRadius:12,style:.continuous)
+                                                    .fill(ACPalette.accentFill)
+                                            )
+                                            .shadow(color:.black.opacity(0.10),radius:12,y:4)
+                                            .contentShape(RoundedRectangle(cornerRadius:12,style:.continuous))
                                     }
-                                    .buttonStyle(ACStampPressStyle(depth:2,haptic:.rigid))
+                                    .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
                                     .disabled(isImporting)
                                     .accessibilityLabel(model.localized("导入电子书"))
                                 }
@@ -258,12 +252,11 @@ struct IOSBookLibraryScreen: View {
     private var librarySearchBar: some View {
         HStack(spacing:10) {
             HStack(spacing:8) {
-                ACCropMark(size:8,opacity:searchFocused ? 0.85 : 0.45)
                 Image(systemName:"magnifyingglass")
-                    .font(.system(size:13,weight:.semibold))
-                    .foregroundStyle(searchFocused ? Color.acPink : Color.ink.opacity(0.60))
+                    .font(.system(size:13.5,weight:.medium))
+                    .foregroundStyle(searchFocused ? ACPalette.mineralIndigo : Color.ink.opacity(0.50))
                 TextField(model.localized("搜索书名或作者…"),text:$query)
-                    .font(.editorial(15,weight:.medium))
+                    .font(.editorial(15,weight:.regular))
                     .foregroundStyle(Color.ink)
                     .focused($searchFocused)
                     .submitLabel(.search)
@@ -273,30 +266,40 @@ struct IOSBookLibraryScreen: View {
                     Button { query = "" } label: {
                         Image(systemName:"xmark.circle.fill")
                             .font(.system(size:14))
-                            .foregroundStyle(Color.ink.opacity(0.45))
+                            .foregroundStyle(Color.ink.opacity(0.42))
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal,12)
-            .padding(.vertical,9)
-            .background(Color.canvas)
+            .padding(.horizontal,14)
+            .frame(minHeight:42)
+            .background(
+                RoundedRectangle(cornerRadius:12,style:.continuous)
+                    .fill(ACPalette.surfaceCard)
+            )
             .overlay(
-                Rectangle()
-                    .strokeBorder(searchFocused ? Color.acPink : Color.ink.opacity(0.32),lineWidth:1.2)
+                RoundedRectangle(cornerRadius:12,style:.continuous)
+                    .strokeBorder(searchFocused ? ACPalette.mineralIndigo.opacity(0.45) : Color.ink.opacity(0.08),lineWidth:0.85)
             )
 
             if showingSearch {
                 Button { closeSearch() } label: {
                     Image(systemName:"xmark")
-                        .font(.system(size:13,weight:.bold))
-                        .foregroundStyle(Color.ink)
-                        .frame(width:32,height:32)
-                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1.2))
+                        .font(.system(size:12.5,weight:.semibold))
+                        .foregroundStyle(Color.ink.opacity(0.72))
+                        .frame(width:38,height:38)
+                        .background(
+                            RoundedRectangle(cornerRadius:11,style:.continuous)
+                                .fill(ACPalette.surfaceCard)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius:11,style:.continuous)
+                                .strokeBorder(Color.ink.opacity(0.08),lineWidth:0.85)
+                        )
                         .frame(width:44,height:44)
                         .contentShape(Rectangle())
                 }
-                .padding(-6)
+                .padding(-3)
                 .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
                 .accessibilityLabel(model.localized("取消"))
             }
@@ -526,25 +529,12 @@ private struct IOSBookSpinePressStyle: ButtonStyle {
 
 private struct IOSBookShelfLedge: View {
     var body: some View {
-        HStack(alignment:.center,spacing:6) {
-            ACCropMark(size:8,opacity:0.48)
-            VStack(spacing:0) {
-                Rectangle()
-                    .fill(Color.ink.opacity(0.92))
-                    .frame(height:2.2)
-                Rectangle()
-                    .fill(Color.rail.opacity(0.92))
-                    .frame(height:5)
-                    .overlay(alignment:.bottom) {
-                        Rectangle()
-                            .fill(Color.ink.opacity(0.32))
-                            .frame(height:0.8)
-                    }
-            }
-            .shadow(color:.black.opacity(0.20),radius:5,x:0,y:4)
-            ACCropMark(size:8,opacity:0.48)
-        }
-        .allowsHitTesting(false)
+        Capsule(style:.continuous)
+            .fill(Color.ink.opacity(0.10))
+            .frame(height:3)
+            .shadow(color:.black.opacity(0.06),radius:4,x:0,y:2)
+            .padding(.top,2)
+            .allowsHitTesting(false)
     }
 }
 
@@ -667,21 +657,19 @@ private struct IOSAddBookSlot: View {
                         let coverH = geo.size.height
                         HStack(alignment:.bottom,spacing:0) {
                             ZStack(alignment:.leading) {
-                                Color.canvas.opacity(0.38)
-                                IOSBookSpineGroove(width:7)
-                                    .opacity(0.32)
+                                RoundedRectangle(cornerRadius:6,style:.continuous)
+                                    .fill(Color.ink.opacity(0.02))
                                 Image(systemName:"plus")
-                                    .font(.system(size:20,weight:.semibold))
-                                    .foregroundStyle(Color.ink.opacity(0.55))
+                                    .font(.system(size:19,weight:.medium))
+                                    .foregroundStyle(Color.ink.opacity(0.42))
                                     .frame(maxWidth:.infinity,maxHeight:.infinity)
                             }
                             .frame(width:coverW,height:coverH)
                             .overlay {
-                                Rectangle()
-                                    .strokeBorder(Color.ink.opacity(0.42),style:StrokeStyle(lineWidth:1.25,dash:[5,4]))
+                                RoundedRectangle(cornerRadius:6,style:.continuous)
+                                    .strokeBorder(Color.ink.opacity(0.18),style:StrokeStyle(lineWidth:1.0,dash:[5,5]))
                             }
-                            Rectangle()
-                                .fill(Color.ink.opacity(0.16))
+                            Color.clear
                                 .frame(width:pageBlockW,height:max(1,coverH - 5))
                                 .padding(.bottom,1.5)
                         }
@@ -781,8 +769,11 @@ private struct IOSBookCoverTile: View {
                                     .allowsHitTesting(false)
                                 }
                                 .frame(width:coverW,height:coverH)
-                                .clipShape(Rectangle())
-                                .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.55),lineWidth:1))
+                                .clipShape(RoundedRectangle(cornerRadius:4,style:.continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius:4,style:.continuous)
+                                        .strokeBorder(Color.ink.opacity(0.14),lineWidth:0.85)
+                                )
                                 .zIndex(2)
 
                                 IOSBookPageBlockEdge(thickness:pageBlockW)
@@ -793,7 +784,7 @@ private struct IOSBookCoverTile: View {
                             .frame(width:geo.size.width,height:coverH,alignment:.bottomLeading)
                         }
                     }
-                    .shadow(color:.black.opacity(0.22),radius:5,x:2,y:3)
+                    .shadow(color:.black.opacity(0.13),radius:10,x:0,y:4)
                     .zIndex(2)
             }
             .contentShape(Rectangle())
@@ -835,30 +826,27 @@ private struct IOSBookCoverTile: View {
 
     private var fallbackCover: some View {
         ZStack(alignment:.topLeading) {
-            Color.rail
+            ACPalette.surfaceCard
             HStack(spacing:0) {
                 Rectangle()
-                    .fill(Color.ink.opacity(0.88))
-                    .frame(width:7)
+                    .fill(ACPalette.mineralIndigoField)
+                    .frame(width:6)
                 VStack(alignment:.leading,spacing:6) {
-                    HStack {
-                        Spacer()
-                        ACCropMark(size:7,opacity:0.42)
-                    }
                     Text(book.title)
-                        .font(.editorial(13,weight:.bold))
+                        .font(.editorial(13,weight:.semibold))
                         .foregroundStyle(Color.ink)
                         .lineLimit(4)
+                        .padding(.top,4)
                     if !book.author.isEmpty {
                         Text(book.author)
                             .font(ACFont.tech(9))
-                            .foregroundStyle(Color.ink.opacity(0.56))
+                            .foregroundStyle(Color.ink.opacity(0.52))
                             .lineLimit(2)
                     }
                     Spacer(minLength:4)
                     Rectangle()
-                        .fill(Color.ink.opacity(0.22))
-                        .frame(height:1)
+                        .fill(Color.ink.opacity(0.09))
+                        .frame(height:0.8)
                     ACKnockoutStamp(text:book.ext.uppercased(),accent:false,size:8)
                 }
                 .padding(.horizontal,8)

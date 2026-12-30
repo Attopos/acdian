@@ -9,21 +9,30 @@ struct IndexRail: View {
     var labels: [String:String] = [:]
     private let rowHeight: CGFloat = 20*zoom
     var body: some View {
+        let railShape = RoundedRectangle(cornerRadius:10,style:.continuous)
         VStack(spacing:0) {
             ForEach(groups,id:\.self) { group in
                 let selected = group == selection
                 Text(labels[group] ?? group)
-                    .font(ACFont.tech(10.5*zoom,weight:selected ? .bold : .medium))
+                    .font(ACFont.tech(10.5*zoom,weight:selected ? .semibold : .medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                    .foregroundStyle(selected ? ACPalette.onAccent : Color.ink.opacity(0.56))
-                    .frame(width:30*zoom,height:rowHeight)
-                    .background(selected ? ACPalette.accentFill : Color.clear)
+                    .foregroundStyle(selected ? ACPalette.onAccent : Color.ink.opacity(0.54))
+                    .frame(width:32*zoom,height:rowHeight)
+                    .background {
+                        if selected {
+                            RoundedRectangle(cornerRadius:6,style:.continuous)
+                                .fill(ACPalette.accentFill)
+                                .padding(.horizontal,3)
+                                .padding(.vertical,2)
+                        }
+                    }
             }
         }
-        .background(Color.canvas.opacity(0.60))
-        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1.2))
-        .contentShape(Rectangle())
+        .background(ACPalette.surfaceCard,in:railShape)
+        .overlay(railShape.strokeBorder(Color.ink.opacity(0.08),lineWidth:0.8))
+        .shadow(color:.black.opacity(0.04),radius:10,x:0,y:3)
+        .contentShape(railShape)
         .gesture(DragGesture(minimumDistance:0).onChanged { value in
             let i = Int(value.location.y / rowHeight)
             if groups.indices.contains(i), selection != groups[i] { selection = groups[i] }
@@ -103,50 +112,57 @@ struct CardIndexView: View {
         let starredCards: [Card] = saved.compactMap { byKey[$0] }
         let shown: [Card] = needle.isEmpty ? (current == Self.all ? cards : current == Self.starred ? starredCards : cards.filter { $0.group == current }) : Array(cards.filter { $0.foldedName.contains(needle) || (foldedNotes[$0.id] ?? "").contains(needle) }
             .sorted { $0.foldedName.hasPrefix(needle) && !$1.foldedName.hasPrefix(needle) }.prefix(500))
+        let stepperShape = RoundedRectangle(cornerRadius:10,style:.continuous)
+        let searchShape = RoundedRectangle(cornerRadius:11,style:.continuous)
         HStack(alignment:.top,spacing:18*zoom) {
             if !cards.isEmpty {
-                IndexRail(groups:groups,selection:Binding(get:{ needle.isEmpty ? current : nil },set:{ group = $0; model.frontTabCardGroup = $0; query = ""; debouncedQuery = "" }),labels:[Self.all:model.localized("全部"),Self.starred:"★"]).padding(.top,126*zoom)
+                IndexRail(groups:groups,selection:Binding(get:{ needle.isEmpty ? current : nil },set:{ group = $0; model.frontTabCardGroup = $0; query = ""; debouncedQuery = "" }),labels:[Self.all:model.localized("全部"),Self.starred:"★"]).padding(.top,122*zoom)
                     .help(model.localized("★ 是收藏的卡片，按收藏先后排列"))
             }
             VStack(alignment:.leading,spacing:14*zoom) {
-                VStack(alignment:.leading,spacing:10*zoom) {
-                    HStack(alignment:.lastTextBaseline,spacing:10*zoom) {
+                VStack(alignment:.leading,spacing:12*zoom) {
+                    HStack(alignment:.center,spacing:10*zoom) {
                         ACPosterTitle(text:title,size:38*zoom)
                         Spacer()
                         HStack(spacing:0) {
                             Button { setColumns(perRow - 1) } label: {
                                 Image(systemName:"minus")
-                                    .font(.system(size:10*zoom,weight:.bold))
-                                    .frame(width:24*zoom,height:24*zoom)
+                                    .font(.system(size:10*zoom,weight:.semibold))
+                                    .frame(width:26*zoom,height:26*zoom)
                                     .contentShape(Rectangle())
                             }
                             .disabled(perRow <= ComponentInstance.columnRange.lowerBound)
-                            Rectangle().fill(Color.ink.opacity(0.28)).frame(width:1,height:24*zoom)
+                            .opacity(perRow <= ComponentInstance.columnRange.lowerBound ? 0.35 : 1)
+                            Rectangle().fill(Color.ink.opacity(0.08)).frame(width:0.8,height:14*zoom)
                             Label(model.language.number(perRow),systemImage:"square.grid.3x3")
-                                .font(ACFont.tech(10.5*zoom,weight:.bold))
-                                .frame(minWidth:46*zoom,minHeight:24*zoom)
-                            Rectangle().fill(Color.ink.opacity(0.28)).frame(width:1,height:24*zoom)
+                                .font(ACFont.tech(10.5*zoom,weight:.semibold))
+                                .foregroundStyle(Color.ink.opacity(0.76))
+                                .frame(minWidth:48*zoom,minHeight:26*zoom)
+                            Rectangle().fill(Color.ink.opacity(0.08)).frame(width:0.8,height:14*zoom)
                             Button { setColumns(perRow + 1) } label: {
                                 Image(systemName:"plus")
-                                    .font(.system(size:10*zoom,weight:.bold))
-                                    .frame(width:24*zoom,height:24*zoom)
+                                    .font(.system(size:10*zoom,weight:.semibold))
+                                    .frame(width:26*zoom,height:26*zoom)
                                     .contentShape(Rectangle())
                             }
                             .disabled(perRow >= ComponentInstance.columnRange.upperBound)
+                            .opacity(perRow >= ComponentInstance.columnRange.upperBound ? 0.35 : 1)
                         }
                         .buttonStyle(.plain)
-                        .foregroundStyle(Color.ink)
-                        .background(Color.canvas)
-                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.85),lineWidth:1.2))
+                        .foregroundStyle(Color.ink.opacity(0.82))
+                        .background(ACPalette.surfaceCard,in:stepperShape)
+                        .overlay(stepperShape.strokeBorder(Color.ink.opacity(0.09),lineWidth:0.8))
+                        .shadow(color:.black.opacity(0.03),radius:8,x:0,y:2)
                         .help(model.localized("每行卡片数"))
                     }
-                    ACDoubleRule()
+                    Rectangle()
+                        .fill(Color.ink.opacity(0.08))
+                        .frame(height:0.8)
                 }
                 HStack(spacing:9*zoom) {
-                    ACCropMark(size:8,opacity:0.50)
                     Image(systemName:"magnifyingglass")
-                        .font(.system(size:12*zoom,weight:.semibold))
-                        .foregroundStyle(Color.ink.opacity(0.60))
+                        .font(.system(size:12*zoom,weight:.medium))
+                        .foregroundStyle(Color.ink.opacity(0.46))
                     TextField("",text:$query)
                         .textFieldStyle(.plain)
                         .font(.editorial(13.5*zoom,weight:.regular))
@@ -156,19 +172,21 @@ struct CardIndexView: View {
                     if !query.isEmpty {
                         Button { query = ""; debouncedQuery = "" } label: {
                             Image(systemName:"xmark")
-                                .font(.system(size:9.5*zoom,weight:.bold))
-                                .foregroundStyle(Color.ink)
-                                .frame(width:20*zoom,height:20*zoom)
-                                .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.35),lineWidth:1))
-                                .contentShape(Rectangle())
+                                .font(.system(size:9*zoom,weight:.bold))
+                                .foregroundStyle(Color.ink.opacity(0.62))
+                                .frame(width:19*zoom,height:19*zoom)
+                                .background(Circle().fill(Color.ink.opacity(0.06)))
+                                .contentShape(Circle())
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal,11*zoom)
+                .padding(.horizontal,12*zoom)
                 .padding(.vertical,9*zoom)
-                .background(Color.canvas.opacity(0.75))
-                .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.85),lineWidth:1.2))
+                .background(ACPalette.surfaceCard,in:searchShape)
+                .overlay(searchShape.strokeBorder(Color.ink.opacity(0.09),lineWidth:0.8))
+                .shadow(color:.black.opacity(0.03),radius:8,x:0,y:2)
+
                 ScrollViewReader { proxy in
                     BookScrollView(accent:Color.acPink,inset:18,trailing:6) {
                         Color.clear.frame(height:0).id("cardIndexTop")
@@ -224,6 +242,7 @@ struct CardIndexView: View {
         }
     }
 }
+
 extension CardIndexView {
     fileprivate func setColumns(_ value: Int) {
         let clamped = min(max(value,ComponentInstance.columnRange.lowerBound),ComponentInstance.columnRange.upperBound)
@@ -235,6 +254,7 @@ extension CardIndexView {
         savedList = updated; save(perRow,updated)
     }
 }
+
 struct IndexCard: View {
     let name: String
     let note: String
@@ -250,65 +270,57 @@ struct IndexCard: View {
             card
             Button(action:toggleSaved) {
                 Image(systemName:saved ? "star.fill" : "star")
-                    .font(.system(size:(compact ? 10 : 11.5)*zoom,weight:.bold))
-                    .foregroundStyle(saved ? ACPalette.onAccent : (hovering ? Color.canvas.opacity(0.75) : Color.ink.opacity(0.35)))
+                    .font(.system(size:(compact ? 9.5 : 11)*zoom,weight:.semibold))
+                    .foregroundStyle(saved ? ACPalette.onAccent : Color.ink.opacity(hovering ? 0.56 : 0.28))
                     .frame(width:(compact ? 20 : 24)*zoom,height:(compact ? 20 : 24)*zoom)
-                    .background(saved ? ACPalette.accentFill : Color.clear)
-                    .contentShape(Rectangle())
+                    .background(
+                        Circle()
+                            .fill(saved ? ACPalette.accentFill : (hovering ? Color.ink.opacity(0.06) : Color.clear))
+                    )
+                    .contentShape(Circle())
             }
             .buttonStyle(ACStampPressStyle(depth:1))
-            .padding((compact ? 4 : 6)*zoom)
+            .padding((compact ? 5 : 7)*zoom)
             .help(model.localized(saved ? "取消收藏" : "收藏"))
             .accessibilityLabel(model.localized(saved ? "取消收藏" : "收藏"))
         }
-        .overlay(alignment:.bottomTrailing) {
-            ACDogEarCorner(size:11,curled:hovering,accentFlip:true)
-        }
-        .background {
-            if hovering {
-                Rectangle()
-                    .fill(Color.acPink)
-                    .offset(x:3,y:3)
-            }
-        }
-        .offset(x:hovering ? -1 : 0,y:hovering ? -1 : 0)
+        .shadow(color:.black.opacity(hovering ? 0.08 : 0.03),radius:hovering ? 14 : 8,x:0,y:hovering ? 5 : 2)
+        .offset(y:hovering ? -1.5 : 0)
         .animation(ACMotion.gentle,value:hovering)
         .onHover { hovering = $0 }
     }
     private var card: some View {
-        Button(action:open) {
-            let compact = perRow >= 7, roomy = perRow <= 4
-            VStack(alignment:.leading,spacing:(compact ? 4 : 7)*zoom) {
-                Rectangle()
-                    .fill(hovering || saved ? Color.acPink : Color.ink)
-                    .frame(width:(compact ? 14 : 20)*zoom,height:2.5)
+        let compact = perRow >= 7, roomy = perRow <= 4
+        let cardShape = RoundedRectangle(cornerRadius:compact ? 10 : 13,style:.continuous)
+        return Button(action:open) {
+            VStack(alignment:.leading,spacing:(compact ? 5 : 7.5)*zoom) {
+                Capsule(style:.continuous)
+                    .fill(saved ? Color.acPink : (hovering ? ACPalette.mineralIndigo : Color.ink.opacity(0.18)))
+                    .frame(width:(compact ? 13 : 18)*zoom,height:2.2)
                 Text(name)
-                    .font(.editorial((roomy ? 22 : compact ? 15 : 18)*zoom,weight:.bold))
-                    .foregroundStyle(hovering ? Color.canvas : Color.ink)
+                    .font(.editorial((roomy ? 21 : compact ? 14.5 : 17.5)*zoom,weight:.semibold))
+                    .foregroundStyle(Color.ink)
                     .lineLimit(2)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.72)
                     .padding(.trailing,(compact ? 16 : 22)*zoom)
                 Text(note)
                     .font(.system(size:(compact ? 10.5 : 12)*zoom))
-                    .foregroundStyle(hovering ? Color.canvas.opacity(0.78) : Color.ink.opacity(0.68))
+                    .foregroundStyle(Color.ink.opacity(hovering ? 0.74 : 0.60))
                     .lineLimit(nil)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
             }
-            .padding((compact ? 9 : 12)*zoom).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+            .padding((compact ? 10 : 13)*zoom)
+            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
             .aspectRatio(1,contentMode:.fit)
-            .background {
-                if hovering {
-                    ZStack {
-                        Color.ink
-                        ACWornInkOverlay(seed:0x55A4C1E8,opacity:0.10)
-                    }
-                } else {
-                    Color.canvas
-                }
-            }
-            .overlay(Rectangle().strokeBorder(Color.ink.opacity(hovering ? 1 : 0.82),lineWidth:1.2))
-            .contentShape(Rectangle())
+            .background(ACPalette.surfaceCard,in:cardShape)
+            .overlay(
+                cardShape.strokeBorder(
+                    saved ? Color.acPink.opacity(0.32) : Color.ink.opacity(hovering ? 0.16 : 0.08),
+                    lineWidth:0.85
+                )
+            )
+            .contentShape(cardShape)
         }.buttonStyle(ACStampPressStyle(depth:1.5)).help(name)
     }
 }
@@ -319,6 +331,7 @@ struct ComponentMarketView: View {
     private let columns = [GridItem(.adaptive(minimum:240,maximum:320),spacing:16,alignment:.top)]
     var body: some View {
         let placed = model.componentInstances
+        let listShape = RoundedRectangle(cornerRadius:13,style:.continuous)
         BookScrollView(accent:Color.acPink,inset:18,trailing:6) {
             VStack(alignment:.leading,spacing:26) {
                 VStack(alignment:.leading,spacing:14) {
@@ -326,7 +339,9 @@ struct ComponentMarketView: View {
                         ACPosterTitle(text:model.localized("组件"),size:38)
                         Spacer()
                     }
-                    ACDoubleRule()
+                    Rectangle()
+                        .fill(Color.ink.opacity(0.08))
+                        .frame(height:0.8)
                 }
 
                 LazyVGrid(columns:columns,alignment:.leading,spacing:16) {
@@ -339,23 +354,20 @@ struct ComponentMarketView: View {
                 }
 
                 if !placed.isEmpty {
-                    VStack(alignment:.leading,spacing:12) {
-                        HStack(spacing:8) {
-                            ACCropMark(size:8,opacity:0.52)
-                            Text(model.localized("已添加"))
-                                .font(ACFont.tech(11,weight:.bold))
-                                .tracking(1.1)
-                                .foregroundStyle(Color.ink.opacity(0.75))
-                            Spacer()
-                        }
-                        ACDoubleRule()
-                        VStack(spacing:0) {
+                    VStack(alignment:.leading,spacing:10) {
+                        Text(model.localized("已添加"))
+                            .font(ACFont.tech(11,weight:.semibold))
+                            .tracking(0.6)
+                            .foregroundStyle(Color.ink.opacity(0.54))
+                        VStack(spacing:2) {
                             ForEach(placed,id:\.file.relativePath) { item in
                                 PlacedComponentRow(item:item)
                             }
                         }
-                        .background(Color.canvas)
-                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.85),lineWidth:1.2))
+                        .padding(6)
+                        .background(ACPalette.surfaceCard,in:listShape)
+                        .overlay(listShape.strokeBorder(Color.ink.opacity(0.08),lineWidth:0.8))
+                        .shadow(color:.black.opacity(0.03),radius:10,x:0,y:3)
                     }
                     .padding(.top,6)
                 }
@@ -374,54 +386,44 @@ private struct ComponentMarketCard: View {
     @State private var hovering = false
 
     var body: some View {
+        let cardShape = RoundedRectangle(cornerRadius:14,style:.continuous)
+        let btnShape = RoundedRectangle(cornerRadius:9,style:.continuous)
         VStack(alignment:.leading,spacing:14) {
             HStack(alignment:.center,spacing:8) {
-                ACCropMark(size:8,opacity:hovering ? 0.85 : 0.42)
-                Spacer()
+                ModuleTileIcon(icon:kind.icon,color:kind.color,size:40,active:active,hovering:hovering)
+                Text(model.localized(kind.title))
+                    .font(.editorial(17.5,weight:.semibold))
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
+                Spacer(minLength:4)
                 if active {
                     Circle()
                         .fill(Color.acPink)
-                        .frame(width:7,height:7)
+                        .frame(width:6.5,height:6.5)
                 }
             }
-            HStack(spacing:12) {
-                ModuleTileIcon(icon:kind.icon,color:kind.color,size:40,active:active,hovering:hovering)
-                Text(model.localized(kind.title))
-                    .font(.editorial(18,weight:.bold))
-                    .foregroundStyle(Color.ink)
-                    .lineLimit(1)
-            }
             Spacer(minLength:0)
-            Button(action:add) {
-                Image(systemName:"plus")
-                    .font(.system(size:12,weight:.bold))
-                    .foregroundStyle(ACPalette.onAccent)
-                    .frame(width:32,height:28)
-                    .background {
-                        ZStack {
-                            ACChamferedShape(chamfer:6).fill(ACPalette.accentFill)
-                            ACWornInkOverlay(seed:0x44C8E91A,opacity:0.10)
-                                .clipShape(ACChamferedShape(chamfer:6))
-                        }
-                    }
-                    .contentShape(Rectangle())
+            HStack {
+                Spacer()
+                Button(action:add) {
+                    Image(systemName:"plus")
+                        .font(.system(size:12,weight:.semibold))
+                        .foregroundStyle(ACPalette.onAccent)
+                        .frame(width:32,height:28)
+                        .background(ACPalette.accentFill,in:btnShape)
+                        .contentShape(btnShape)
+                }
+                .buttonStyle(ACStampPressStyle(depth:1.5))
+                .help(model.localized("添加到模块…"))
+                .accessibilityLabel(model.localized("添加到模块…"))
             }
-            .buttonStyle(ACStampPressStyle(depth:1.5))
-            .help(model.localized("添加到模块…"))
-            .accessibilityLabel(model.localized("添加到模块…"))
         }
         .padding(16)
-        .frame(maxWidth:.infinity,minHeight:140,alignment:.topLeading)
-        .background(Color.canvas)
-        .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
-        .background {
-            if hovering {
-                Rectangle()
-                    .fill(Color.acPink)
-                    .offset(x:3,y:3)
-            }
-        }
-        .offset(x:hovering ? -1 : 0,y:hovering ? -1 : 0)
+        .frame(maxWidth:.infinity,minHeight:136,alignment:.topLeading)
+        .background(ACPalette.surfaceCard,in:cardShape)
+        .overlay(cardShape.strokeBorder(Color.ink.opacity(hovering ? 0.16 : 0.08),lineWidth:0.85))
+        .shadow(color:.black.opacity(hovering ? 0.08 : 0.035),radius:hovering ? 16 : 10,x:0,y:hovering ? 5 : 3)
+        .offset(y:hovering ? -1.5 : 0)
         .animation(ACMotion.gentle,value:hovering)
         .onHover { hovering = $0 }
     }
@@ -433,28 +435,30 @@ private struct PlacedComponentRow: View {
     @State private var hovering = false
 
     var body: some View {
-        HStack(spacing:12) {
-            Rectangle()
-                .fill(hovering ? Color.acPink : Color.ink.opacity(0.45))
-                .frame(width:5,height:5)
+        let rowShape = RoundedRectangle(cornerRadius:9,style:.continuous)
+        let actionShape = RoundedRectangle(cornerRadius:7,style:.continuous)
+        HStack(spacing:11) {
+            Circle()
+                .fill(hovering ? Color.acPink : ACPalette.mineralIndigo.opacity(0.45))
+                .frame(width:5.5,height:5.5)
             VStack(alignment:.leading,spacing:2) {
                 Text((item.file.name as NSString).deletingPathExtension)
-                    .font(.editorial(14.5,weight:.bold))
-                    .foregroundStyle(hovering ? Color.canvas : Color.ink)
+                    .font(.editorial(14.5,weight:.semibold))
+                    .foregroundStyle(Color.ink)
                 Text(model.localized(item.instance.component.title) + " · " + item.instance.source)
                     .font(ACFont.tech(10.5,weight:.regular))
-                    .foregroundStyle(hovering ? Color.canvas.opacity(0.65) : Color.ink.opacity(0.48))
+                    .foregroundStyle(Color.ink.opacity(0.50))
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
             Spacer()
             Button { model.open(item.file) } label: {
                 Image(systemName:"arrow.up.right")
-                    .font(.system(size:11,weight:.bold))
-                    .foregroundStyle(hovering ? Color.canvas : Color.ink)
+                    .font(.system(size:11,weight:.semibold))
+                    .foregroundStyle(Color.ink.opacity(0.76))
                     .frame(width:26,height:26)
-                    .overlay(Rectangle().strokeBorder(hovering ? Color.canvas.opacity(0.45) : Color.ink.opacity(0.45),lineWidth:1.1))
-                    .contentShape(Rectangle())
+                    .background(Color.ink.opacity(hovering ? 0.07 : 0.035),in:actionShape)
+                    .contentShape(actionShape)
             }
             .buttonStyle(ACStampPressStyle(depth:1.2))
             .help(model.localized("打开"))
@@ -462,30 +466,22 @@ private struct PlacedComponentRow: View {
             Button { model.delete(item.file) } label: {
                 Image(systemName:"trash")
                     .font(.system(size:11.5,weight:.medium))
-                    .foregroundStyle(hovering ? Color.canvas.opacity(0.75) : Color.ink.opacity(0.55))
+                    .foregroundStyle(Color.ink.opacity(0.52))
                     .frame(width:26,height:26)
-                    .overlay(Rectangle().strokeBorder(hovering ? Color.canvas.opacity(0.28) : Color.ink.opacity(0.25),lineWidth:1))
-                    .contentShape(Rectangle())
+                    .background(Color.ink.opacity(hovering ? 0.07 : 0.035),in:actionShape)
+                    .contentShape(actionShape)
             }
             .buttonStyle(ACStampPressStyle(depth:1.2))
             .help(model.localized("移到垃圾桶"))
         }
-        .padding(.horizontal,14)
-        .padding(.vertical,10)
+        .padding(.horizontal,12)
+        .padding(.vertical,9)
         .background {
             if hovering {
-                ZStack {
-                    Color.ink
-                    ACWornInkOverlay(seed:0x8C31F402,opacity:0.09)
-                }
+                rowShape.fill(Color.wash)
             }
         }
-        .overlay(alignment:.bottom) {
-            if !hovering {
-                Rectangle().fill(Color.faint).frame(height:0.75)
-            }
-        }
-        .contentShape(Rectangle())
+        .contentShape(rowShape)
         .onHover { hovering = $0 }
     }
 }
@@ -501,6 +497,8 @@ struct AddComponentSheet: View {
     var body: some View {
         let folders = allFolders()
         let disabled = name.trimmingCharacters(in:.whitespaces).isEmpty || source.isEmpty
+        let fieldShape = RoundedRectangle(cornerRadius:9,style:.continuous)
+        let btnShape = RoundedRectangle(cornerRadius:9,style:.continuous)
         VStack(alignment:.leading,spacing:0) {
             ACPrintSheetHeader(
                 code:"",
@@ -513,10 +511,10 @@ struct AddComponentSheet: View {
                     .textFieldStyle(.plain)
                     .font(.editorial(14,weight:.medium))
                     .foregroundStyle(Color.ink)
-                    .padding(.horizontal,10)
-                    .padding(.vertical,8)
-                    .background(Color.canvas)
-                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.75),lineWidth:1.2))
+                    .padding(.horizontal,12)
+                    .padding(.vertical,9)
+                    .background(ACPalette.surfaceCard,in:fieldShape)
+                    .overlay(fieldShape.strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8))
                 Picker(model.localized("放在"),selection:$place) {
                     Text(model.localized("顶层")).tag("")
                     ForEach(folders,id:\.self) { Text($0).tag($0) }
@@ -531,12 +529,13 @@ struct AddComponentSheet: View {
                     Spacer()
                     Button { dismiss() } label: {
                         Text(model.localized("取消"))
-                            .font(ACFont.tech(11,weight:.semibold))
-                            .foregroundStyle(Color.ink)
-                            .padding(.horizontal,14)
-                            .padding(.vertical,7)
-                            .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.75),lineWidth:1.2))
-                            .contentShape(Rectangle())
+                            .font(ACFont.tech(11.5,weight:.medium))
+                            .foregroundStyle(Color.ink.opacity(0.76))
+                            .padding(.horizontal,15)
+                            .padding(.vertical,7.5)
+                            .background(Color.ink.opacity(0.05),in:btnShape)
+                            .overlay(btnShape.strokeBorder(Color.ink.opacity(0.08),lineWidth:0.8))
+                            .contentShape(btnShape)
                     }
                     .buttonStyle(ACStampPressStyle(depth:1.5))
                     .keyboardShortcut(.cancelAction)
@@ -544,23 +543,17 @@ struct AddComponentSheet: View {
                         if model.createComponent(kind,name:name,in:place,source:source,hideSource:hideSource) { dismiss() }
                     } label: {
                         Text(model.localized("添加"))
-                            .font(ACFont.tech(11,weight:.bold))
-                            .foregroundStyle(disabled ? Color.ink.opacity(0.38) : ACPalette.onAccent)
-                            .padding(.horizontal,16)
-                            .padding(.vertical,7)
-                            .background {
-                                if disabled {
-                                    Rectangle().fill(Color.wash)
-                                } else {
-                                    ACChamferedShape(chamfer:6).fill(ACPalette.accentFill)
-                                }
-                            }
+                            .font(ACFont.tech(11.5,weight:.semibold))
+                            .foregroundStyle(disabled ? Color.ink.opacity(0.36) : ACPalette.onAccent)
+                            .padding(.horizontal,17)
+                            .padding(.vertical,7.5)
+                            .background(disabled ? Color.wash : ACPalette.accentFill,in:btnShape)
                             .overlay {
                                 if disabled {
-                                    Rectangle().strokeBorder(Color.ink.opacity(0.22),lineWidth:1)
+                                    btnShape.strokeBorder(Color.ink.opacity(0.08),lineWidth:0.8)
                                 }
                             }
-                            .contentShape(Rectangle())
+                            .contentShape(btnShape)
                     }
                     .buttonStyle(ACStampPressStyle(depth:1.5))
                     .keyboardShortcut(.defaultAction)

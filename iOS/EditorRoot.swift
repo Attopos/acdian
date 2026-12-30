@@ -86,10 +86,6 @@ private struct ACdianLaunchMark: View {
                     .frame(width:size,height:size)
                 }
                 .padding(20)
-                .overlay(alignment:.topLeading) { ACCropMark(size:8,opacity:0.48) }
-                .overlay(alignment:.topTrailing) { ACCropMark(size:8,opacity:0.48) }
-                .overlay(alignment:.bottomLeading) { ACCropMark(size:8,opacity:0.48) }
-                .overlay(alignment:.bottomTrailing) { ACCropMark(size:8,opacity:0.48) }
 
                 ACBrushUnderlineView(height:7,animatedDraw:true,seed:0xAC1D2026)
                     .frame(width:116)
@@ -434,28 +430,33 @@ struct EditorWorkspace: View {
                     }
                 }
                 .labelStyle(.titleAndIcon)
-                .buttonBorderShape(.roundedRectangle(radius:2))
+                .buttonBorderShape(.roundedRectangle(radius:9))
                 .tint(ACPalette.accentFill)
                 Button {
                     iosSniffTask?.cancel()
                     sniffedIOSClipboard = false
                 } label: {
                     Image(systemName:"xmark")
-                        .font(.system(size:11,weight:.bold))
-                        .foregroundStyle(Color.ink.opacity(0.65))
-                        .frame(width:44,height:44)
+                        .font(.system(size:11,weight:.semibold))
+                        .foregroundStyle(Color.ink.opacity(0.60))
+                        .frame(width:36,height:36)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(model.localized("取消"))
             }
-            .padding(.horizontal,8)
-            .padding(.top,4)
-            .padding(.bottom,6)
-            .background { ACSoftPaperMist(spread:18,centerOpacity:0.78) }
-            .overlay(alignment:.bottom) {
-                ACBrushUnderlineView(height:5,animatedDraw:false,seed:0x4C91E3A7)
-            }
+            .padding(.leading,10)
+            .padding(.trailing,4)
+            .padding(.vertical,5)
+            .background(
+                RoundedRectangle(cornerRadius:12,style:.continuous)
+                    .fill(ACPalette.surfaceCard)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius:12,style:.continuous)
+                    .strokeBorder(Color.ink.opacity(0.09),lineWidth:0.85)
+            )
+            .shadow(color:.black.opacity(0.06),radius:14,y:4)
             .padding(.leading,16)
             .padding(.bottom,22)
             .transition(.opacity.combined(with:.move(edge:.bottom)))
@@ -595,20 +596,25 @@ private struct TemplatePickerSheet: View {
                                         close()
                                     } label: {
                                         HStack(spacing:10) {
-                                            ACHandIcon(kind:.pageDoc,size:15,active:true)
                                             Text(AppModel.editableName(tpl))
-                                                .font(.editorial(15,weight:.semibold))
+                                                .font(.editorial(15,weight:.medium))
                                                 .foregroundStyle(Color.ink)
                                             Spacer()
-                                            Text("↗")
-                                                .font(ACFont.tech(12,weight:.bold))
-                                                .foregroundStyle(Color.acPink)
+                                            Image(systemName:"arrow.up.right")
+                                                .font(.system(size:12,weight:.semibold))
+                                                .foregroundStyle(ACPalette.mineralIndigo)
                                         }
                                         .padding(.horizontal,14)
-                                        .padding(.vertical,12)
-                                        .background(Color.canvas)
-                                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.32),lineWidth:1.2))
-                                        .contentShape(Rectangle())
+                                        .padding(.vertical,13)
+                                        .background(
+                                            RoundedRectangle(cornerRadius:12,style:.continuous)
+                                                .fill(ACPalette.surfaceCard)
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius:12,style:.continuous)
+                                                .strokeBorder(Color.ink.opacity(0.08),lineWidth:0.85)
+                                        )
+                                        .contentShape(RoundedRectangle(cornerRadius:12,style:.continuous))
                                     }
                                     .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
                                 }
@@ -738,13 +744,13 @@ struct SidebarList: View {
             if sizeClass != .compact {
                 VStack(alignment:.leading,spacing:8) {
                     Text(model.activeModule?.name ?? "ACdian")
-                        .font(.poster(20,weight:.heavy))
-                        .tracking(-0.7)
+                        .font(.poster(20,weight:.bold))
+                        .tracking(-0.6)
                         .foregroundStyle(Color.ink)
                         .lineLimit(1)
                     Rectangle()
-                        .fill(Color.ink.opacity(0.18))
-                        .frame(height:1)
+                        .fill(Color.ink.opacity(0.08))
+                        .frame(height:0.8)
                 }
                 .padding(.horizontal,16)
                 .padding(.top,8)
@@ -941,7 +947,9 @@ private struct SidebarFooterModifier: ViewModifier {
         if enabled {
             content.safeAreaInset(edge:.bottom,spacing:0) {
                 VStack(spacing:0) {
-                    ACDoubleRule()
+                    Rectangle()
+                        .fill(Color.ink.opacity(0.08))
+                        .frame(height:0.8)
                         .padding(.horizontal,14)
 
                     HStack(spacing:0) {
@@ -1348,30 +1356,32 @@ private struct ImageMenuOverlay: View {
                             DispatchQueue.main.asyncAfter(deadline:.now() + 0.5,execute:task)
                         } label: {
                             Image(systemName:"doc.on.doc")
-                                .font(.system(size:16,weight:.bold))
+                                .font(.system(size:15.5,weight:.semibold))
                                 .foregroundStyle(Color.ink)
                                 .frame(width:52,height:46)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
 
-                        ACPerforation(axis:.vertical,color:Color.ink,opacity:0.35)
-                            .frame(height:24)
+                        Rectangle()
+                            .fill(Color.ink.opacity(0.09))
+                            .frame(width:0.8,height:22)
 
                         Button {
                             host.imageMenu = nil
                             onShare(url)
                         } label: {
                             Image(systemName:"square.and.arrow.up")
-                                .font(.system(size:16,weight:.bold))
+                                .font(.system(size:15.5,weight:.semibold))
                                 .foregroundStyle(Color.ink)
                                 .frame(width:52,height:46)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
 
-                        ACPerforation(axis:.vertical,color:Color.ink,opacity:0.35)
-                            .frame(height:24)
+                        Rectangle()
+                            .fill(Color.ink.opacity(0.09))
+                            .frame(width:0.8,height:22)
 
                         Button {
                             host.imageMenu = nil
@@ -1381,20 +1391,22 @@ private struct ImageMenuOverlay: View {
                             }
                         } label: {
                             Image(systemName:"folder")
-                                .font(.system(size:16,weight:.bold))
+                                .font(.system(size:15.5,weight:.semibold))
                                 .foregroundStyle(Color.ink)
                                 .frame(width:52,height:46)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
                     }
-                    .background(Color.canvas)
-                    .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
-                    .background {
-                        Rectangle()
-                            .fill(Color.ink)
-                            .offset(x:3.5,y:3.5)
-                    }
+                    .background(
+                        RoundedRectangle(cornerRadius:12,style:.continuous)
+                            .fill(ACPalette.surfaceCard)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius:12,style:.continuous)
+                            .strokeBorder(Color.ink.opacity(0.09),lineWidth:0.85)
+                    )
+                    .shadow(color:.black.opacity(0.08),radius:14,y:4)
                     .padding(.bottom,44)
                 }
                 .transition(.opacity.combined(with:.scale(scale:0.94)))
@@ -1662,7 +1674,7 @@ struct DetailBody: View {
                         .environmentObject(model)
                         .frame(width:340)
                         .overlay(alignment:.leading) {
-                            Rectangle().fill(Color.ink).frame(width:1.5)
+                            Rectangle().fill(Color.ink.opacity(0.09)).frame(width:0.8)
                         }
                         .transition(.asymmetric(
                             insertion:.modifier(
@@ -1681,7 +1693,7 @@ struct DetailBody: View {
                         })
                         .frame(width:340)
                         .overlay(alignment:.leading) {
-                            Rectangle().fill(Color.ink).frame(width:1.5)
+                            Rectangle().fill(Color.ink.opacity(0.09)).frame(width:0.8)
                         }
                         .transition(.asymmetric(
                             insertion:.modifier(
@@ -1700,45 +1712,31 @@ struct DetailBody: View {
                 .overlay(alignment:.trailing) {
                     ZStack(alignment:.trailing) {
                         if sizeClass != .compact, showingOutline {
-                            Color.black.opacity(colorScheme == .dark ? 0.42 : 0.16)
+                            Color.black.opacity(colorScheme == .dark ? 0.34 : 0.12)
                                 .ignoresSafeArea()
                                 .onTapGesture {
                                     withAnimation(ACPaperMotion.sheetPull) { showingOutline = false }
                                 }
                                 .transition(.opacity)
 
-                            ZStack(alignment:.leading) {
-                                ZStack(alignment:.leading) {
-                                    HStack(spacing:0) {
-                                        Color.clear.frame(width:44)
-                                        PaperSurface()
-                                            .frame(width:266)
-                                            .clipped()
-                                    }
-                                    ACTornVerticalEdgeView(flippedHorizontal:true,invertedY:false,castShadow:false)
-                                        .frame(width:56)
-                                }
-                                .compositingGroup()
-                                .shadow(color:.black.opacity(colorScheme == .dark ? 0.58 : 0.22),radius:14,x:-6,y:0)
-                                .ignoresSafeArea(edges:.bottom)
-
-                                OutlineList(model:model,embedPaper:false) {
-                                    withAnimation(ACPaperMotion.sheetPull) { showingOutline = false }
-                                }
-                                .frame(width:280)
-                                .frame(maxHeight:.infinity)
-                                .padding(.leading,30)
+                            OutlineList(model:model,embedPaper:true) {
+                                withAnimation(ACPaperMotion.sheetPull) { showingOutline = false }
                             }
-                            .frame(width:310)
+                            .frame(width:280)
                             .frame(maxHeight:.infinity)
+                            .overlay(alignment:.leading) {
+                                Rectangle().fill(Color.ink.opacity(0.09)).frame(width:0.8)
+                            }
+                            .shadow(color:.black.opacity(colorScheme == .dark ? 0.32 : 0.08),radius:16,x:-4,y:0)
+                            .ignoresSafeArea(edges:.bottom)
                             .transition(.asymmetric(
                                 insertion:.modifier(
-                                    active:ACPaperGatefoldModifier(progress:0,edge:.trailing,tornMargin:30,slideWidth:280),
-                                    identity:ACPaperGatefoldModifier(progress:1,edge:.trailing,tornMargin:30,slideWidth:280)
+                                    active:ACPaperGatefoldModifier(progress:0,edge:.trailing,slideWidth:280),
+                                    identity:ACPaperGatefoldModifier(progress:1,edge:.trailing,slideWidth:280)
                                 ),
                                 removal:.modifier(
-                                    active:ACPaperGatefoldModifier(progress:0,edge:.trailing,tornMargin:30,slideWidth:280),
-                                    identity:ACPaperGatefoldModifier(progress:1,edge:.trailing,tornMargin:30,slideWidth:280)
+                                    active:ACPaperGatefoldModifier(progress:0,edge:.trailing,slideWidth:280),
+                                    identity:ACPaperGatefoldModifier(progress:1,edge:.trailing,slideWidth:280)
                                 )
                             ))
                         }
@@ -1770,69 +1768,46 @@ struct TabStrip: View {
     @ObservedObject var model: AppModel
     var body: some View {
         ScrollView(.horizontal,showsIndicators:false) {
-            HStack(spacing:0) {
-                ForEach(Array(model.tabs.enumerated()),id:\.element.id) { idx, tab in
+            HStack(spacing:6) {
+                ForEach(model.tabs) { tab in
                     let active = tab.id == model.activeTabID
                     let title = model.tabTitle(tab)
-                    let seed = UInt32(title.utf8.reduce(2166136261) { ($0 ^ UInt32($1)) &* 16777619 })
-                    HStack(spacing:7) {
+                    HStack(spacing:6) {
                         if active {
-                            Rectangle()
+                            Circle()
                                 .fill(Color.acPink)
                                 .frame(width:5,height:5)
-                        } else {
-                            Text("/")
-                                .font(ACFont.tech(10,weight:.bold))
-                                .foregroundStyle(Color.ink.opacity(0.32))
                         }
                         Text(title)
-                            .font(.editorial(13,weight:active ? .bold : .medium))
+                            .font(.editorial(13,weight:active ? .semibold : .regular))
                             .lineLimit(1)
                             .truncationMode(.tail)
                         Button { model.closeTab(tab.id) } label: {
                             Image(systemName:"xmark")
-                                .font(.system(size:10,weight:.bold))
-                                .frame(width:44,height:44)
-                                .foregroundStyle(Color.ink.opacity(active ? 0.72 : 0.45))
+                                .font(.system(size:9.5,weight:.semibold))
+                                .frame(width:30,height:34)
+                                .foregroundStyle(Color.ink.opacity(active ? 0.65 : 0.40))
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
                         .accessibilityLabel(model.localized("关闭标签页"))
                     }
-                    .foregroundStyle(active ? Color.ink : Color.ink.opacity(0.58))
-                    .padding(.leading,13)
+                    .foregroundStyle(active ? Color.ink : Color.ink.opacity(0.55))
+                    .padding(.leading,12)
                     .padding(.trailing,2)
-                    .padding(.bottom,2)
-                    .frame(height:44)
+                    .frame(height:34)
                     .background {
                         if active {
-                            ZStack(alignment:.top) {
-                                Color.canvas
-                                ACCollageCutout(kind:.tape,height:9,shadow:false)
-                                    .rotationEffect(.degrees(-2))
-                                    .offset(y:-4)
-                                    .allowsHitTesting(false)
-                            }
-                            .overlay(alignment:.leading) {
-                                Rectangle().fill(Color.ink.opacity(0.24)).frame(width:0.8)
-                            }
-                            .overlay(alignment:.trailing) {
-                                Rectangle().fill(Color.ink.opacity(0.24)).frame(width:0.8)
-                            }
+                            RoundedRectangle(cornerRadius:9,style:.continuous)
+                                .fill(ACPalette.surfaceCard)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius:9,style:.continuous)
+                                        .strokeBorder(Color.ink.opacity(0.08),lineWidth:0.75)
+                                )
+                                .shadow(color:.black.opacity(0.03),radius:5,y:1)
                         }
                     }
-                    .overlay(alignment:.bottom) {
-                        if active {
-                            ACBrushUnderlineView(height:5.5,animatedDraw:true,seed:seed)
-                                .padding(.horizontal,8)
-                                .padding(.bottom,1)
-                        }
-                    }
-                    .overlay(alignment:.leading) {
-                        if !active && idx > 0 {
-                            Rectangle().fill(Color.ink.opacity(0.22)).frame(width:1,height:14)
-                        }
-                    }
+                    .frame(height:42)
                     .contentShape(Rectangle())
                     .onTapGesture {
                         UISelectionFeedbackGenerator().selectionChanged()
@@ -1841,12 +1816,12 @@ struct TabStrip: View {
                     .accessibilityIdentifier("tab-" + title)
                 }
             }
-            .padding(.horizontal,8)
-            .padding(.top,6)
+            .padding(.horizontal,10)
+            .padding(.vertical,2)
         }
-        .background(Color.rail)
+        .background(Color.rail.opacity(0.75))
         .overlay(alignment:.bottom) {
-            Rectangle().fill(Color.ink.opacity(0.24)).frame(height:1)
+            Rectangle().fill(Color.ink.opacity(0.08)).frame(height:0.75)
         }
     }
 }
@@ -1912,24 +1887,16 @@ struct AttachmentPreview: View {
                             retryToken += 1
                         } label: {
                             Image(systemName:"arrow.clockwise")
-                                .font(.system(size:15,weight:.bold))
+                                .font(.system(size:15,weight:.semibold))
                                 .foregroundStyle(ACPalette.onAccent)
-                                .frame(width:44,height:40)
-                                .background {
-                                    ZStack {
-                                        ACChamferedShape(chamfer:8).fill(ACPalette.accentFill)
-                                        ACWornInkOverlay(seed:0x51A8C3E2,opacity:0.10)
-                                            .clipShape(ACChamferedShape(chamfer:8))
-                                    }
-                                }
-                                .overlay(ACChamferedShape(chamfer:8).stroke(Color.ink,lineWidth:1.2))
-                                .background {
-                                    ACChamferedShape(chamfer:8)
-                                        .fill(Color.ink)
-                                        .offset(x:2.5,y:2.5)
-                                }
+                                .frame(width:46,height:42)
+                                .background(
+                                    RoundedRectangle(cornerRadius:12,style:.continuous)
+                                        .fill(ACPalette.accentFill)
+                                )
+                                .shadow(color:.black.opacity(0.08),radius:12,y:4)
                         }
-                        .buttonStyle(ACStampPressStyle(depth:2,haptic:.medium))
+                        .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.medium))
                         .accessibilityLabel(model.localized("重试"))
                     }
                 }
@@ -1976,23 +1943,15 @@ struct TrashList: View {
                         Spacer()
                         Button { model.confirmEmptyTrash() } label: {
                             Image(systemName:"trash.slash")
-                                .font(.system(size:14,weight:.bold))
+                                .font(.system(size:14,weight:.semibold))
                                 .foregroundStyle(ACPalette.onAccent)
-                                .frame(width:44,height:44)
-                                .background {
-                                    ZStack {
-                                        ACChamferedShape(chamfer:8).fill(ACPalette.accentFill)
-                                        ACWornInkOverlay(seed:0x9B31C2E4,opacity:0.10)
-                                            .clipShape(ACChamferedShape(chamfer:8))
-                                    }
-                                }
-                                .overlay(ACChamferedShape(chamfer:8).stroke(Color.ink,lineWidth:1.1))
-                                .background {
-                                    ACChamferedShape(chamfer:8)
-                                        .fill(Color.ink)
-                                        .offset(x:2.5,y:2.5)
-                                }
-                                .contentShape(Rectangle())
+                                .frame(width:42,height:40)
+                                .background(
+                                    RoundedRectangle(cornerRadius:11,style:.continuous)
+                                        .fill(ACPalette.accentFill)
+                                )
+                                .shadow(color:.black.opacity(0.08),radius:12,y:4)
+                                .contentShape(RoundedRectangle(cornerRadius:11,style:.continuous))
                         }
                         .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.medium))
                         .accessibilityLabel(model.localized("清空垃圾桶"))
@@ -2028,16 +1987,17 @@ struct TrashList: View {
                             ACDateStamp(text:"\(days)d",accent:false,compact:true)
                             Button { model.restoreFromTrash(entry) } label: {
                                 Image(systemName:"arrow.uturn.backward")
-                                    .font(.system(size:13,weight:.bold))
-                                    .foregroundStyle(Color.ink)
+                                    .font(.system(size:13,weight:.semibold))
+                                    .foregroundStyle(Color.ink.opacity(0.82))
                                     .frame(width:36,height:36)
-                                    .background(Color.canvas)
-                                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.45),lineWidth:1.2))
-                                    .background {
-                                        Rectangle()
-                                            .fill(Color.acPink)
-                                            .offset(x:2,y:2)
-                                    }
+                                    .background(
+                                        RoundedRectangle(cornerRadius:9,style:.continuous)
+                                            .fill(Color.ink.opacity(0.05))
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius:9,style:.continuous)
+                                            .strokeBorder(Color.ink.opacity(0.08),lineWidth:0.85)
+                                    )
                                     .frame(width:44,height:44)
                                     .contentShape(Rectangle())
                             }
@@ -2046,9 +2006,15 @@ struct TrashList: View {
                             .accessibilityLabel(model.localized("恢复"))
                             .accessibilityIdentifier("restore-" + entry.name)
                         }
-                        .padding(12)
-                        .background(Color.canvas)
-                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.28),lineWidth:1.1))
+                        .padding(13)
+                        .background(
+                            RoundedRectangle(cornerRadius:12,style:.continuous)
+                                .fill(ACPalette.surfaceCard)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius:12,style:.continuous)
+                                .strokeBorder(Color.ink.opacity(0.08),lineWidth:0.85)
+                        )
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                         .listRowInsets(EdgeInsets(top:5,leading:16,bottom:5,trailing:16))
@@ -2112,17 +2078,14 @@ struct IOSQuickClipSheet: View {
                                             targetFolder = item.folder
                                         } label: {
                                             Text(item.title)
-                                                .font(.editorial(13, weight: selected ? .bold : .medium))
-                                                .foregroundStyle(selected ? ACPalette.onAccent : Color.ink)
+                                                .font(.system(size: 13, weight: selected ? .semibold : .medium))
+                                                .foregroundStyle(selected ? ACPalette.rawCotton : Color.ink.opacity(0.74))
                                                 .lineLimit(1)
-                                                .padding(.horizontal, 12)
+                                                .padding(.horizontal, 14)
                                                 .frame(height: 34)
-                                                .background(selected ? ACPalette.accentFill : Color.canvas)
-                                                .overlay(
-                                                    Rectangle().strokeBorder(
-                                                        selected ? Color.ink : Color.ink.opacity(0.32),
-                                                        lineWidth: selected ? 1.3 : 1.0
-                                                    )
+                                                .background(
+                                                    Capsule(style: .continuous)
+                                                        .fill(selected ? ACPalette.mineralIndigoField : Color.ink.opacity(0.05))
                                                 )
                                                 .frame(minHeight: 44)
                                                 .contentShape(Rectangle())
@@ -2143,9 +2106,15 @@ struct IOSQuickClipSheet: View {
                             .font(.editorial(15.5, weight: .regular))
                             .foregroundStyle(Color.ink)
                             .focused($inputFocused)
-                            .padding(12)
-                            .background(Color.canvas)
-                            .overlay(Rectangle().strokeBorder(Color.ink, lineWidth: 1.3))
+                            .padding(14)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(ACPalette.surfaceCard)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(Color.ink.opacity(0.09), lineWidth: 0.85)
+                            )
                             .padding(.horizontal, 18)
                             .accessibilityIdentifier("quickClipField")
 
@@ -2154,17 +2123,18 @@ struct IOSQuickClipSheet: View {
                                     pasteFromClipboard()
                                 } label: {
                                     Image(systemName: clipboardHasURL ? "link" : "doc.on.clipboard")
-                                        .font(.system(size: 16, weight: .bold))
-                                        .foregroundStyle(clipboardHasURL ? Color.acPink : Color.ink)
+                                        .font(.system(size: 15.5, weight: .semibold))
+                                        .foregroundStyle(clipboardHasURL ? Color.acPink : Color.ink.opacity(0.80))
                                         .frame(width: 44, height: 44)
-                                        .background(Color.canvas)
-                                        .overlay(Rectangle().strokeBorder(clipboardHasURL ? Color.acPink : Color.ink.opacity(0.48), lineWidth: 1.3))
-                                        .background {
-                                            Rectangle()
-                                                .fill(Color.ink)
-                                                .offset(x: 2, y: 2)
-                                        }
-                                        .contentShape(Rectangle())
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .fill(ACPalette.surfaceCard)
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .strokeBorder(clipboardHasURL ? Color.acPink.opacity(0.38) : Color.ink.opacity(0.09), lineWidth: 0.85)
+                                        )
+                                        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 }
                                 .buttonStyle(ACStampPressStyle(depth: 1.5, haptic: .light))
                                 .disabled(!clipboardHasContent)
@@ -2177,30 +2147,22 @@ struct IOSQuickClipSheet: View {
                                 } label: {
                                     HStack(spacing: 8) {
                                         Image(systemName: "tray.and.arrow.down")
-                                            .font(.system(size: 14, weight: .bold))
+                                            .font(.system(size: 14, weight: .semibold))
                                         Text(model.localized("剪藏"))
-                                            .font(ACFont.tech(12, weight: .bold))
-                                            .tracking(1.1)
+                                            .font(ACFont.tech(12.5, weight: .semibold))
+                                            .tracking(0.6)
                                     }
                                     .foregroundStyle(ACPalette.onAccent)
                                     .frame(maxWidth: .infinity)
                                     .frame(height: 44)
-                                    .background {
-                                        ZStack {
-                                            ACChamferedShape(chamfer: 8).fill(ACPalette.accentFill)
-                                            ACWornInkOverlay(seed: 0x7E4B29D1, opacity: 0.10)
-                                                .clipShape(ACChamferedShape(chamfer: 8))
-                                        }
-                                    }
-                                    .overlay(ACChamferedShape(chamfer: 8).stroke(Color.ink, lineWidth: 1.2))
-                                    .background {
-                                        ACChamferedShape(chamfer: 8)
-                                            .fill(Color.ink)
-                                            .offset(x: 2.5, y: 2.5)
-                                    }
-                                    .contentShape(Rectangle())
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .fill(ACPalette.accentFill)
+                                    )
+                                    .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
+                                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 }
-                                .buttonStyle(ACStampPressStyle(depth: 2, haptic: .medium))
+                                .buttonStyle(ACStampPressStyle(depth: 1.5, haptic: .medium))
                                 .disabled(trimmedInput.isEmpty)
                                 .opacity(trimmedInput.isEmpty ? 0.45 : 1)
                                 .accessibilityIdentifier("quickClipSubmit")
@@ -2268,16 +2230,22 @@ struct RenameSheet: View {
                     ACPrintSheetHeader(code:"",title:model.localized("重命名"),collage:.nibPen) {
                         dismiss()
                     }
-                    VStack(alignment:.leading,spacing:10) {
+                    VStack(alignment:.leading,spacing:12) {
                         TextField(model.localized("名称"),text:$name)
-                            .font(.editorial(16,weight:.medium))
+                            .font(.editorial(16,weight:.regular))
                             .foregroundStyle(Color.ink)
                             .autocorrectionDisabled()
                             .textInputAutocapitalization(.never)
-                            .padding(.horizontal,12)
-                            .padding(.vertical,11)
-                            .background(Color.canvas)
-                            .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.3))
+                            .padding(.horizontal,14)
+                            .padding(.vertical,12)
+                            .background(
+                                RoundedRectangle(cornerRadius:12,style:.continuous)
+                                    .fill(ACPalette.surfaceCard)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius:12,style:.continuous)
+                                    .strokeBorder(Color.ink.opacity(0.09),lineWidth:0.85)
+                            )
                             .accessibilityIdentifier("renameField")
 
                         Button {
@@ -2285,29 +2253,21 @@ struct RenameSheet: View {
                             dismiss()
                         } label: {
                             Text(model.localized("好"))
-                                .font(ACFont.tech(12,weight:.bold))
-                                .tracking(1.1)
+                                .font(ACFont.tech(12.5,weight:.semibold))
+                                .tracking(0.6)
                                 .foregroundStyle(ACPalette.onAccent)
                                 .frame(maxWidth:.infinity)
-                                .padding(.vertical,12)
-                                .background {
-                                    ZStack {
-                                        ACChamferedShape(chamfer:8).fill(ACPalette.accentFill)
-                                        ACWornInkOverlay(seed:0x3C92A41F,opacity:0.10)
-                                            .clipShape(ACChamferedShape(chamfer:8))
-                                    }
-                                }
-                                .overlay(ACChamferedShape(chamfer:8).stroke(Color.ink,lineWidth:1.2))
-                                .background {
-                                    ACChamferedShape(chamfer:8)
-                                        .fill(Color.ink)
-                                        .offset(x:2.5,y:2.5)
-                                }
+                                .padding(.vertical,13)
+                                .background(
+                                    RoundedRectangle(cornerRadius:12,style:.continuous)
+                                        .fill(ACPalette.accentFill)
+                                )
+                                .shadow(color:.black.opacity(0.08),radius:12,y:4)
                         }
-                        .buttonStyle(ACStampPressStyle(depth:2,haptic:.medium))
+                        .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.medium))
                         .disabled(name.isEmpty)
                         .opacity(name.isEmpty ? 0.45 : 1)
-                        .padding(.top,6)
+                        .padding(.top,4)
                         .accessibilityIdentifier("renameDone")
                     }
                     .padding(.horizontal,16)
@@ -2346,24 +2306,29 @@ struct MoveSheet: View {
                                     dismiss()
                                 } label: {
                                     HStack(spacing:10) {
-                                        ACCropMark(size:7,opacity:0.48)
                                         Image(systemName:"folder")
-                                            .font(.system(size:13,weight:.semibold))
-                                            .foregroundStyle(folder.isEmpty ? Color.acPink : Color.ink.opacity(0.75))
+                                            .font(.system(size:13.5,weight:.medium))
+                                            .foregroundStyle(folder.isEmpty ? Color.acPink : ACPalette.mineralIndigo)
                                         Text(folder.isEmpty ? model.localized("顶层") : folder)
                                             .font(.editorial(14.5,weight:.medium))
                                             .foregroundStyle(Color.ink)
                                             .lineLimit(1)
                                         Spacer()
-                                        Text("→")
-                                            .font(ACFont.tech(11,weight:.bold))
-                                            .foregroundStyle(Color.ink.opacity(0.45))
+                                        Image(systemName:"chevron.right")
+                                            .font(.system(size:11,weight:.semibold))
+                                            .foregroundStyle(Color.ink.opacity(0.35))
                                     }
-                                    .padding(.horizontal,13)
-                                    .padding(.vertical,11)
-                                    .background(Color.canvas)
-                                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.30),lineWidth:1.1))
-                                    .contentShape(Rectangle())
+                                    .padding(.horizontal,14)
+                                    .padding(.vertical,12)
+                                    .background(
+                                        RoundedRectangle(cornerRadius:12,style:.continuous)
+                                            .fill(ACPalette.surfaceCard)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius:12,style:.continuous)
+                                            .strokeBorder(Color.ink.opacity(0.08),lineWidth:0.85)
+                                    )
+                                    .contentShape(RoundedRectangle(cornerRadius:12,style:.continuous))
                                 }
                                 .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
                                 .accessibilityIdentifier("moveTo-" + folder)
@@ -2454,10 +2419,12 @@ struct SplitPanes: View {
     }
     private var handleVisual: some View {
         ZStack {
-            ACPerforation(axis:.vertical,color:Color.ink,opacity:0.42)
-            ACCropMark(size:8,color:Color.acPink,opacity:0.85)
-                .padding(.vertical,6)
-                .background(Color.canvas)
+            Rectangle()
+                .fill(Color.ink.opacity(0.08))
+                .frame(width:0.8)
+            Capsule(style:.continuous)
+                .fill(Color.ink.opacity(0.18))
+                .frame(width:3,height:28)
         }
         .frame(width:14).frame(maxHeight:.infinity)
         .allowsHitTesting(false)
@@ -2465,15 +2432,14 @@ struct SplitPanes: View {
     private var splitPane: some View {
         VStack(spacing:0) {
             HStack(spacing:8) {
-                ACCropMark(size:7,opacity:0.48)
                 Text((split.name as NSString).deletingPathExtension)
-                    .font(.editorial(13,weight:.bold))
+                    .font(.editorial(13.5,weight:.semibold))
                     .foregroundStyle(Color.ink)
                     .lineLimit(1)
                 Spacer()
                 Button { model.swapSplitSides() } label: {
                     ACHandIcon(kind:.swap,size:15)
-                        .frame(width:44,height:44)
+                        .frame(width:40,height:40)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
@@ -2481,23 +2447,23 @@ struct SplitPanes: View {
                 .accessibilityIdentifier("swapSplit")
                 Button { model.closeSplit() } label: {
                     Image(systemName:"xmark")
-                        .font(.system(size:11,weight:.bold))
-                        .foregroundStyle(Color.ink.opacity(0.75))
-                        .frame(width:28,height:28)
-                        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.28),lineWidth:1))
-                        .frame(width:44,height:44)
+                        .font(.system(size:10.5,weight:.semibold))
+                        .foregroundStyle(Color.ink.opacity(0.68))
+                        .frame(width:26,height:26)
+                        .background(Circle().fill(Color.ink.opacity(0.06)))
+                        .frame(width:40,height:40)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
                 .accessibilityLabel(model.localized("关闭分屏"))
                 .accessibilityIdentifier("closeSplit")
             }
-            .padding(.leading,12)
+            .padding(.leading,14)
             .padding(.trailing,4)
-            .frame(height:44)
-            .background(Color.rail)
+            .frame(height:42)
+            .background(Color.rail.opacity(0.75))
             .overlay(alignment:.bottom) {
-                Rectangle().fill(Color.ink.opacity(0.24)).frame(height:1)
+                Rectangle().fill(Color.ink.opacity(0.08)).frame(height:0.75)
             }
             DocumentKernel.shared.splitView(for: split, model: model)
         }

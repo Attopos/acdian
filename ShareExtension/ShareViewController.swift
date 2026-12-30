@@ -278,16 +278,14 @@ private struct ShareBirdsSpriteView: View {
             .frame(height: 96)
         } else {
             ZStack {
-                ShareCropMark(color: inkColor, size: 30, opacity: 0.85)
-                    .rotationEffect(.degrees(pulsePhase ? 180 : 0))
-                Rectangle()
-                    .strokeBorder(inkColor.opacity(0.35), lineWidth: 1)
-                    .frame(width: 22, height: 22)
-                    .scaleEffect(pulsePhase ? 1.12 : 0.88)
-                Rectangle()
+                Circle()
+                    .strokeBorder(inkColor.opacity(0.18), lineWidth: 1)
+                    .frame(width: 34, height: 34)
+                    .scaleEffect(pulsePhase ? 1.10 : 0.90)
+                Circle()
                     .fill(magenta)
-                    .frame(width: 7, height: 7)
-                    .scaleEffect(pulsePhase ? 1.2 : 0.72)
+                    .frame(width: 8, height: 8)
+                    .scaleEffect(pulsePhase ? 1.18 : 0.76)
             }
             .frame(width: 40, height: 40)
             .onAppear {
@@ -310,20 +308,26 @@ private struct ShareOverlayView: View {
 
     private var paperColor: Color {
         scheme == .dark
-            ? Color(red: 0.082, green: 0.067, blue: 0.078)
-            : Color(red: 0.937, green: 0.914, blue: 0.863)
+            ? Color(red: 0.098, green: 0.094, blue: 0.086)
+            : Color(red: 0.957, green: 0.937, blue: 0.902)
+    }
+
+    private var cardColor: Color {
+        scheme == .dark
+            ? Color(red: 0.137, green: 0.131, blue: 0.120)
+            : Color(red: 0.982, green: 0.971, blue: 0.949)
     }
 
     private var inkColor: Color {
         scheme == .dark
-            ? Color(red: 0.937, green: 0.914, blue: 0.863)
-            : Color(red: 0.078, green: 0.071, blue: 0.067)
+            ? Color(red: 0.929, green: 0.906, blue: 0.863)
+            : Color(red: 0.122, green: 0.114, blue: 0.102)
     }
 
     private var magenta: Color {
         scheme == .dark
-            ? Color(red: 1.000, green: 0.231, blue: 0.541)
-            : Color(red: 0.847, green: 0.106, blue: 0.408)
+            ? Color(red: 0.886, green: 0.427, blue: 0.573)
+            : Color(red: 0.745, green: 0.231, blue: 0.396)
     }
 
     var body: some View {
@@ -376,20 +380,20 @@ private struct ShareOverlayView: View {
         case .succeeded:
             ShareCheckmarkShape()
                 .trim(from: 0, to: checkTrim)
-                .stroke(magenta, style: StrokeStyle(lineWidth: 5, lineCap: .square, lineJoin: .miter))
+                .stroke(magenta, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
                 .frame(width: 56, height: 56)
-                .shadow(color: Color.black.opacity(0.18), radius: 6, x: 0, y: 2)
+                .shadow(color: Color.black.opacity(0.10), radius: 10, x: 0, y: 3)
                 .scaleEffect(checkScale)
                 .opacity(checkOpacity)
                 .transition(.opacity)
         case .failed:
             HStack(spacing: 12) {
-                Rectangle()
+                Capsule(style: .continuous)
                     .fill(magenta)
-                    .frame(width: 2.5)
+                    .frame(width: 3, height: 22)
                 if let msg = model.errorMessage, !msg.isEmpty {
                     Text(msg)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(inkColor)
                         .lineLimit(2)
                         .padding(.vertical, 12)
@@ -397,18 +401,28 @@ private struct ShareOverlayView: View {
                 Spacer(minLength: 4)
                 Button(action: onDismissError) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(inkColor.opacity(0.75))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(inkColor.opacity(0.68))
+                        .frame(width: 28, height: 28)
+                        .background(Circle().fill(inkColor.opacity(0.06)))
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.trailing, 4)
-            .frame(maxWidth: 280)
-            .background(paperColor)
-            .overlay(Rectangle().strokeBorder(inkColor.opacity(0.18), lineWidth: 1))
+            .padding(.leading, 14)
+            .padding(.trailing, 6)
+            .frame(maxWidth: 288)
+            .background(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .fill(cardColor)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(inkColor.opacity(0.09), lineWidth: 0.85)
+            )
+            .shadow(color: Color.black.opacity(0.08), radius: 14, x: 0, y: 4)
             .padding(.horizontal, 24)
             .transition(.opacity)
         }

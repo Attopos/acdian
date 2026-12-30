@@ -4843,13 +4843,139 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let resolved: String?
         if let text = searchCache[path] {
             resolved = Self.parseFrontmatterAuthor(in:text)
-        } else if let url = index?.files.first(where: { $0.relativePath == path && $0.ext == "md" })?.url {
+        } else if let url = index?.files.first(where: { $0.relativePath == path && $0.ext == "md" })?.url,
+                  !CloudFiles.isNotDownloaded(url) {
             resolved = MarkdownKnowledge.frontmatterAuthor(at:url)
         } else {
             resolved = nil
         }
         authorCache.values[path] = resolved
         return resolved
+    }
+
+    private var excerptCache: (revision: Int, values: [String:String?]) = (-1,[:])
+
+    func cachedExcerpt(for path: String) -> String? {
+        if excerptCache.revision != searchRevision { excerptCache = (searchRevision,[:]) }
+        if let hit = excerptCache.values[path] { return hit }
+        guard let raw = searchCache[path] else { return nil }
+        let extracted = Self.extractCardExcerpt(from:raw)
+        excerptCache.values[path] = extracted
+        return extracted
+    }
+
+    nonisolated static func loadHeadExcerpt(at url: URL, maxChars: Int = 136) -> String? {
+        guard !CloudFiles.isNotDownloaded(url),
+              let fh = try? FileHandle(forReadingFrom:url) else { return nil }
+        defer { try? fh.close() }
+        guard let data = try? fh.read(upToCount:4096), !data.isEmpty else { return nil }
+        let str = String(decoding:data,as:UTF8.self)
+        return extractCardExcerpt(from:str,maxChars:maxChars)
+    }
+
+    nonisolated static func extractCardExcerpt(from raw: String, maxChars: Int = 136) -> String? {
+        let normalized = raw.replacingOccurrences(of:"\r\n",with:"\n")
+        let fm = ShareFrontmatter.parse(normalized)
+        for key in ["tldr", "summary", "description"] {
+            if let val = fm.values[key]?.trimmingCharacters(in:.whitespacesAndNewlines), !val.isEmpty {
+                let cleaned = cleanExcerptInline(val)
+                if !cleaned.isEmpty { return clampExcerpt(cleaned,maxChars:maxChars) }
+            }
+        }
+        let lines = fm.body.components(separatedBy:"\n")
+        var inFence = false
+        var calloutLines: [String] = []
+        var inTLDRCallout = false
+        for line in lines.prefix(60) {
+            let trimmed = line.trimmingCharacters(in:.whitespaces)
+            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
+                inFence.toggle()
+                continue
+            }
+            if inFence { continue }
+            if !inTLDRCallout {
+                let lower = trimmed.lowercased()
+                if lower.hasPrefix("> [!tldr]") || lower.hasPrefix("> [!abstract]") || lower.hasPrefix("> [!summary]") {
+                    inTLDRCallout = true
+                    continue
+                }
+            } else {
+                if trimmed.hasPrefix(">") {
+                    var content = String(trimmed.dropFirst()).trimmingCharacters(in:.whitespaces)
+                    if content.hasPrefix("- ") || content.hasPrefix("* ") {
+                        content = String(content.dropFirst(2)).trimmingCharacters(in:.whitespaces)
+                    }
+                    let cleaned = cleanExcerptInline(content)
+                    if !cleaned.isEmpty { calloutLines.append(cleaned) }
+                    if calloutLines.joined(separator:" ").count >= maxChars { break }
+                    continue
+                } else if !calloutLines.isEmpty {
+                    break
+                } else {
+                    inTLDRCallout = false
+                }
+            }
+        }
+        if !calloutLines.isEmpty {
+            return clampExcerpt(calloutLines.joined(separator:" "),maxChars:maxChars)
+        }
+
+        inFence = false
+        var proseParts: [String] = []
+        for line in lines.prefix(80) {
+            let trimmed = line.trimmingCharacters(in:.whitespaces)
+            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
+                inFence.toggle()
+                continue
+            }
+            if inFence || trimmed.isEmpty {
+                if !proseParts.isEmpty { break }
+                continue
+            }
+            if trimmed.hasPrefix("#") || trimmed.hasPrefix("![") || trimmed.hasPrefix("<") ||
+               trimmed.hasPrefix("|") || trimmed == "---" || trimmed == "***" || trimmed == "___" {
+                continue
+            }
+            if trimmed.hasPrefix("> [!") { continue }
+            var body = trimmed
+            if body.hasPrefix(">") {
+                body = String(body.dropFirst()).trimmingCharacters(in:.whitespaces)
+            }
+            if let bullet = body.range(of:#"^([-*+]|\d+\.)\s+(\[[ xX]\]\s+)?"#,options:.regularExpression) {
+                body = String(body[bullet.upperBound...])
+            }
+            let cleaned = cleanExcerptInline(body)
+            if cleaned.count >= 6 {
+                proseParts.append(cleaned)
+                if proseParts.joined(separator:" ").count >= maxChars { break }
+            }
+        }
+        guard !proseParts.isEmpty else { return nil }
+        return clampExcerpt(proseParts.joined(separator:" "),maxChars:maxChars)
+    }
+
+    nonisolated private static func cleanExcerptInline(_ text: String) -> String {
+        var s = text
+        if let wikiAlias = try? NSRegularExpression(pattern:#"\[\[[^\]|]+\|([^\]]+)\]\]"#) {
+            s = wikiAlias.stringByReplacingMatches(in:s,range:NSRange(s.startIndex...,in:s),withTemplate:"$1")
+        }
+        if let wikiPlain = try? NSRegularExpression(pattern:#"\[\[([^\]]+)\]\]"#) {
+            s = wikiPlain.stringByReplacingMatches(in:s,range:NSRange(s.startIndex...,in:s),withTemplate:"$1")
+        }
+        if let mdLink = try? NSRegularExpression(pattern:#"\[([^\]]+)\]\([^)]+\)"#) {
+            s = mdLink.stringByReplacingMatches(in:s,range:NSRange(s.startIndex...,in:s),withTemplate:"$1")
+        }
+        s = s.replacingOccurrences(of:"**",with:"")
+            .replacingOccurrences(of:"==",with:"")
+            .replacingOccurrences(of:"`",with:"")
+        while s.contains("  ") { s = s.replacingOccurrences(of:"  ",with:" ") }
+        return s.trimmingCharacters(in:.whitespacesAndNewlines)
+    }
+
+    nonisolated private static func clampExcerpt(_ text: String, maxChars: Int) -> String {
+        guard text.count > maxChars else { return text }
+        let idx = text.index(text.startIndex,offsetBy:maxChars)
+        return String(text[..<idx]).trimmingCharacters(in:.whitespacesAndNewlines) + "…"
     }
 
     private var memoStore: (generation: Int, values: [String:Any], order: [String]) = (-1,[:],[])

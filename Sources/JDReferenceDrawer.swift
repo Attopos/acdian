@@ -69,6 +69,9 @@ struct JDReferenceDrawer: View {
     @State private var loadedItem: RefDocItem?
     @State private var loadingItem = false
     @State private var saveWork: DispatchWorkItem?
+    @State private var editHovered = false
+    @State private var openHovered = false
+    @State private var closeHovered = false
 
     private var activeItem: RefDocItem? {
         items.first(where: { $0.key == selectedKey }) ?? items.first
@@ -158,11 +161,11 @@ struct JDReferenceDrawer: View {
     #if os(macOS)
     private var macDrawerBody: some View {
         VStack(alignment:.leading,spacing:0) {
-            VStack(alignment:.leading,spacing:0) {
-                HStack(alignment:.center,spacing:8) {
+            VStack(alignment:.leading,spacing:12) {
+                HStack(alignment:.center,spacing:6) {
                     Text(activeItem.map { model.localized($0.title) } ?? "JD")
-                        .font(.editorial(14,weight:.bold))
-                        .foregroundStyle(Color.canvas)
+                        .font(.editorial(15,weight:.semibold))
+                        .foregroundStyle(Color.ink)
                         .lineLimit(1)
                     Spacer(minLength:4)
                     if let item = activeItem, !model.isReadOnly(item.file.relativePath) {
@@ -170,59 +173,59 @@ struct JDReferenceDrawer: View {
                             isEditing.toggle()
                         } label: {
                             Image(systemName:isEditing ? "checkmark" : "pencil")
-                                .font(.system(size:10.5,weight:.bold))
-                                .foregroundStyle(isEditing ? ACPalette.onAccent : Color.canvas)
-                                .frame(width:22,height:22)
-                                .background(isEditing ? ACPalette.accentFill : Color.clear)
-                                .overlay(Rectangle().strokeBorder(isEditing ? ACPalette.accentFill : Color.canvas.opacity(0.32),lineWidth:1))
-                                .contentShape(Rectangle())
+                                .font(.system(size:10.5,weight:.semibold))
+                                .foregroundStyle(isEditing ? ACPalette.onAccent : (editHovered ? Color.ink : Color.ink.opacity(0.66)))
+                                .frame(width:26,height:26)
+                                .background(
+                                    RoundedRectangle(cornerRadius:7,style:.continuous)
+                                        .fill(isEditing ? Color.acPink : (editHovered ? Color.ink.opacity(0.10) : Color.ink.opacity(0.055)))
+                                )
+                                .contentShape(RoundedRectangle(cornerRadius:7,style:.continuous))
                         }
-                        .buttonStyle(ACStampPressStyle(depth:1.5))
+                        .buttonStyle(ACStampPressStyle(depth:1.2))
+                        .onHover { editHovered = $0 }
                         .help(model.localized(isEditing ? "完成编辑" : "编辑"))
                     }
                     if let item = activeItem {
                         Button { openInEditor(item.file) } label: {
                             Image(systemName:"arrow.up.right")
-                                .font(.system(size:10,weight:.bold))
-                                .foregroundStyle(Color.canvas)
-                                .frame(width:22,height:22)
-                                .overlay(Rectangle().strokeBorder(Color.canvas.opacity(0.32),lineWidth:1))
-                                .contentShape(Rectangle())
+                                .font(.system(size:10,weight:.semibold))
+                                .foregroundStyle(openHovered ? Color.ink : Color.ink.opacity(0.66))
+                                .frame(width:26,height:26)
+                                .background(
+                                    RoundedRectangle(cornerRadius:7,style:.continuous)
+                                        .fill(openHovered ? Color.ink.opacity(0.10) : Color.ink.opacity(0.055))
+                                )
+                                .contentShape(RoundedRectangle(cornerRadius:7,style:.continuous))
                         }
-                        .buttonStyle(ACStampPressStyle(depth:1.5))
+                        .buttonStyle(ACStampPressStyle(depth:1.2))
+                        .onHover { openHovered = $0 }
                         .help(model.localized("在编辑器中打开"))
                     }
                     Button(action:close) {
                         Image(systemName:"xmark")
-                            .font(.system(size:10,weight:.bold))
-                            .foregroundStyle(Color.canvas)
-                            .frame(width:22,height:22)
-                            .overlay(Rectangle().strokeBorder(Color.canvas.opacity(0.32),lineWidth:1))
-                            .contentShape(Rectangle())
+                            .font(.system(size:10,weight:.semibold))
+                            .foregroundStyle(closeHovered ? Color.ink : Color.ink.opacity(0.62))
+                            .frame(width:26,height:26)
+                            .background(
+                                Circle()
+                                    .fill(closeHovered ? Color.ink.opacity(0.10) : Color.ink.opacity(0.055))
+                            )
+                            .contentShape(Circle())
                     }
-                    .buttonStyle(ACStampPressStyle(depth:1.5))
+                    .buttonStyle(ACStampPressStyle(depth:1.2))
+                    .onHover { closeHovered = $0 }
                     .help(model.localized("收起"))
                 }
-                .padding(.horizontal,14)
-                .padding(.vertical,12)
-                .background {
-                    ZStack {
-                        Color.ink
-                        ACWornInkOverlay(seed:0x2C74F19E,opacity:0.12)
-                    }
+                if items.count <= 1 {
+                    Rectangle()
+                        .fill(Color.ink.opacity(0.08))
+                        .frame(height:0.8)
                 }
-                ACBrushUnderlineView(height:6,animatedDraw:true,seed:0x2C74F19E)
-                    .padding(.top,2)
             }
-            .overlay(alignment:.topTrailing) {
-                ACCollageCutout(kind:.paperclip,height:28,shadow:true)
-                    .rotationEffect(.degrees(8))
-                    .offset(x:-102,y:-11)
-                    .allowsHitTesting(false)
-            }
-            .padding(.horizontal,14)
-            .padding(.top,14)
-            .padding(.bottom,items.count > 1 ? 8 : 10)
+            .padding(.horizontal,16)
+            .padding(.top,16)
+            .padding(.bottom,items.count > 1 ? 10 : 8)
 
             if items.count > 1 {
                 HStack(spacing:6) {
@@ -234,10 +237,10 @@ struct JDReferenceDrawer: View {
                     }
                     Spacer(minLength:0)
                 }
-                .padding(.horizontal,14)
+                .padding(.horizontal,16)
                 .padding(.bottom,10)
                 .overlay(alignment:.bottom) {
-                    Rectangle().fill(Color.faint).frame(height:0.75).padding(.horizontal,14)
+                    Rectangle().fill(Color.ink.opacity(0.08)).frame(height:0.8).padding(.horizontal,16)
                 }
             }
 
@@ -247,11 +250,17 @@ struct JDReferenceDrawer: View {
                     .lineSpacing(4)
                     .scrollContentBackground(.hidden)
                     .foregroundStyle(Color.ink)
-                    .padding(10)
-                    .background(Color.canvas.opacity(0.65))
-                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.35),lineWidth:1))
+                    .padding(11)
+                    .background(
+                        RoundedRectangle(cornerRadius:10,style:.continuous)
+                            .fill(ACPalette.surfaceCard)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius:10,style:.continuous)
+                            .strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8)
+                    )
                     .padding(.horizontal,14)
-                    .padding(.vertical,10)
+                    .padding(.vertical,12)
                     .onChange(of:draftText) { _, newValue in
                         scheduleSave(newValue)
                     }
@@ -264,14 +273,14 @@ struct JDReferenceDrawer: View {
                     }
                     .textSelection(.enabled)
                     .padding(.horizontal,16)
-                    .padding(.vertical,12)
+                    .padding(.vertical,14)
                     .frame(maxWidth:.infinity,alignment:.leading)
                 }
             }
         }
-        .background(PaperSurface())
+        .background(PaperSurface().overlay(Color.rail.opacity(0.38)))
         .overlay(alignment:.leading) {
-            Rectangle().fill(Color.ink).frame(width:1.5)
+            Rectangle().fill(Color.ink.opacity(0.10)).frame(width:0.8)
         }
     }
 
@@ -280,46 +289,44 @@ struct JDReferenceDrawer: View {
         if line.isEmpty {
             Color.clear.frame(height:2)
         } else if line == "---" {
-            ACDoubleRule(color:Color.ink.opacity(0.65)).padding(.vertical,4)
+            Rectangle().fill(Color.ink.opacity(0.08)).frame(height:0.8).padding(.vertical,6)
         } else if line.hasPrefix("# ") {
             inlineText(String(line.dropFirst(2)))
                 .font(.editorial(17,weight:.bold))
                 .foregroundStyle(Color.ink)
                 .padding(.top,4)
         } else if line.hasPrefix("## ") {
-            VStack(alignment:.leading,spacing:4) {
-                HStack(spacing:6) {
-                    Rectangle().fill(Color.acPink).frame(width:5,height:5)
-                    inlineText(String(line.dropFirst(3)))
-                        .font(.editorial(14,weight:.bold))
-                        .foregroundStyle(Color.ink)
-                }
-                Rectangle().fill(Color.faint).frame(height:0.75)
+            HStack(spacing:7) {
+                Circle().fill(Color.acPink).frame(width:5,height:5)
+                inlineText(String(line.dropFirst(3)))
+                    .font(.editorial(14,weight:.semibold))
+                    .foregroundStyle(Color.ink)
             }
             .padding(.top,8)
+            .padding(.bottom,2)
         } else if line.hasPrefix("### ") {
             inlineText(String(line.dropFirst(4)))
                 .font(.editorial(13,weight:.semibold))
-                .foregroundStyle(Color.ink.opacity(0.92))
+                .foregroundStyle(Color.ink.opacity(0.90))
                 .padding(.top,4)
         } else if line.hasPrefix("- ") {
-            HStack(alignment:.top,spacing:7) {
-                Rectangle().fill(Color.acPink).frame(width:4.5,height:4.5).padding(.top,6)
+            HStack(alignment:.top,spacing:8) {
+                Circle().fill(Color.acPink.opacity(0.75)).frame(width:4.5,height:4.5).padding(.top,6.5)
                 inlineText(String(line.dropFirst(2)))
                     .font(.system(size:12.5))
-                    .foregroundStyle(Color.ink.opacity(0.88))
+                    .foregroundStyle(Color.ink.opacity(0.86))
                     .lineSpacing(3.5)
             }
         } else if line.hasPrefix("> ") {
             inlineText(String(line.dropFirst(2)))
                 .font(.system(size:12))
-                .foregroundStyle(Color.ink.opacity(0.70))
-                .padding(.leading,10)
-                .overlay(alignment:.leading) { Rectangle().fill(Color.acPink).frame(width:2.5) }
+                .foregroundStyle(Color.ink.opacity(0.68))
+                .padding(.leading,11)
+                .overlay(alignment:.leading) { Capsule(style:.continuous).fill(Color.acPink.opacity(0.70)).frame(width:2.5) }
         } else {
             inlineText(line)
                 .font(.system(size:12.5))
-                .foregroundStyle(Color.ink.opacity(0.88))
+                .foregroundStyle(Color.ink.opacity(0.86))
                 .lineSpacing(3.5)
         }
     }
@@ -328,11 +335,11 @@ struct JDReferenceDrawer: View {
     #if !os(macOS)
     private var iosDrawerBody: some View {
         VStack(alignment:.leading,spacing:0) {
-            VStack(alignment:.leading,spacing:0) {
-                HStack(alignment:.center,spacing:10) {
+            VStack(alignment:.leading,spacing:12) {
+                HStack(alignment:.center,spacing:8) {
                     Text(activeItem.map { model.localized($0.title) } ?? "JD")
-                        .font(.editorial(14,weight:.bold))
-                        .foregroundStyle(Color.canvas)
+                        .font(.editorial(15,weight:.semibold))
+                        .foregroundStyle(Color.ink)
                         .lineLimit(1)
                     Spacer(minLength:4)
                     if let item = activeItem, !model.isReadOnly(item.file.relativePath) {
@@ -340,65 +347,62 @@ struct JDReferenceDrawer: View {
                             isEditing.toggle()
                         } label: {
                             Image(systemName:isEditing ? "checkmark" : "pencil")
-                                .font(.system(size:11.5,weight:.bold))
-                                .foregroundStyle(isEditing ? ACPalette.onAccent : Color.canvas)
+                                .font(.system(size:11.5,weight:.semibold))
+                                .foregroundStyle(isEditing ? ACPalette.onAccent : Color.ink.opacity(0.72))
                                 .frame(width:28,height:28)
-                                .background(isEditing ? ACPalette.accentFill : Color.clear)
-                                .overlay(Rectangle().strokeBorder(isEditing ? ACPalette.accentFill : Color.canvas.opacity(0.32),lineWidth:1))
+                                .background(
+                                    RoundedRectangle(cornerRadius:8,style:.continuous)
+                                        .fill(isEditing ? Color.acPink : Color.ink.opacity(0.06))
+                                )
                                 .frame(width:44,height:44)
                                 .contentShape(Rectangle())
                         }
                         .padding(-8)
-                        .buttonStyle(ACStampPressStyle(depth:1.5))
+                        .buttonStyle(ACStampPressStyle(depth:1.2))
                         .help(model.localized(isEditing ? "完成编辑" : "编辑"))
                     }
                     if let item = activeItem {
                         Button { openInEditor(item.file) } label: {
                             Image(systemName:"arrow.up.right")
-                                .font(.system(size:11,weight:.bold))
-                                .foregroundStyle(Color.canvas)
+                                .font(.system(size:11,weight:.semibold))
+                                .foregroundStyle(Color.ink.opacity(0.72))
                                 .frame(width:28,height:28)
-                                .overlay(Rectangle().strokeBorder(Color.canvas.opacity(0.32),lineWidth:1))
+                                .background(
+                                    RoundedRectangle(cornerRadius:8,style:.continuous)
+                                        .fill(Color.ink.opacity(0.06))
+                                )
                                 .frame(width:44,height:44)
                                 .contentShape(Rectangle())
                         }
                         .padding(-8)
-                        .buttonStyle(ACStampPressStyle(depth:1.5))
+                        .buttonStyle(ACStampPressStyle(depth:1.2))
                         .help(model.localized("在编辑器中打开"))
                     }
                     Button(action:close) {
                         Image(systemName:"xmark")
-                            .font(.system(size:11,weight:.bold))
-                            .foregroundStyle(Color.canvas)
+                            .font(.system(size:11,weight:.semibold))
+                            .foregroundStyle(Color.ink.opacity(0.68))
                             .frame(width:28,height:28)
-                            .overlay(Rectangle().strokeBorder(Color.canvas.opacity(0.32),lineWidth:1))
+                            .background(
+                                Circle()
+                                    .fill(Color.ink.opacity(0.06))
+                            )
                             .frame(width:44,height:44)
                             .contentShape(Rectangle())
                     }
                     .padding(-8)
-                    .buttonStyle(ACStampPressStyle(depth:1.5))
+                    .buttonStyle(ACStampPressStyle(depth:1.2))
                     .help(model.localized("收起"))
                 }
-                .padding(.horizontal,14)
-                .padding(.vertical,12)
-                .background {
-                    ZStack {
-                        Color.ink
-                        ACWornInkOverlay(seed:0x2C74F19E,opacity:0.12)
-                    }
+                if items.count <= 1 {
+                    Rectangle()
+                        .fill(Color.ink.opacity(0.08))
+                        .frame(height:0.8)
                 }
-                ACBrushUnderlineView(height:6,animatedDraw:true,seed:0x2C74F19E)
-                    .padding(.top,2)
             }
-            .overlay(alignment:.topTrailing) {
-                ACCollageCutout(kind:.paperclip,height:26,shadow:true)
-                    .rotationEffect(.degrees(8))
-                    .offset(x:-118,y:-10)
-                    .allowsHitTesting(false)
-            }
-            .padding(.horizontal,14)
-            .padding(.top,14)
-            .padding(.bottom,items.count > 1 ? 8 : 10)
+            .padding(.horizontal,16)
+            .padding(.top,16)
+            .padding(.bottom,items.count > 1 ? 10 : 8)
 
             if items.count > 1 {
                 HStack(spacing:6) {
@@ -409,38 +413,35 @@ struct JDReferenceDrawer: View {
                         } label: {
                             HStack(spacing:5) {
                                 if active {
-                                    Rectangle().fill(Color.acPink).frame(width:5,height:5)
+                                    Circle().fill(Color.acPink).frame(width:5,height:5)
                                 } else {
-                                    Image(systemName:item.icon).font(.system(size:10,weight:.bold))
+                                    Image(systemName:item.icon).font(.system(size:10,weight:.semibold))
                                 }
                                 Text(item.key)
-                                    .font(ACFont.tech(10.5,weight:.bold))
-                                    .tracking(0.5)
+                                    .font(ACFont.tech(10.5,weight:active ? .semibold : .medium))
+                                    .tracking(0.3)
                             }
-                            .foregroundStyle(active ? Color.canvas : Color.ink.opacity(0.78))
+                            .foregroundStyle(active ? Color.ink : Color.ink.opacity(0.64))
                             .padding(.horizontal,10)
                             .padding(.vertical,6)
-                            .background {
-                                if active {
-                                    ZStack {
-                                        Color.ink
-                                        ACWornInkOverlay(seed:0x4E81B5C2,opacity:0.11)
-                                    }
-                                } else {
-                                    Color.canvas.opacity(0.65)
-                                }
-                            }
-                            .overlay(Rectangle().strokeBorder(active ? Color.ink : Color.ink.opacity(0.32),lineWidth:1.2))
-                            .contentShape(Rectangle())
+                            .background(
+                                RoundedRectangle(cornerRadius:8,style:.continuous)
+                                    .fill(active ? ACPalette.surfaceCard : Color.ink.opacity(0.045))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius:8,style:.continuous)
+                                    .strokeBorder(Color.ink.opacity(active ? 0.10 : 0.05),lineWidth:0.8)
+                            )
+                            .contentShape(RoundedRectangle(cornerRadius:8,style:.continuous))
                         }
-                        .buttonStyle(ACStampPressStyle(depth:1.5))
+                        .buttonStyle(ACStampPressStyle(depth:1.2))
                     }
                     Spacer(minLength:0)
                 }
-                .padding(.horizontal,14)
+                .padding(.horizontal,16)
                 .padding(.bottom,10)
                 .overlay(alignment:.bottom) {
-                    Rectangle().fill(Color.faint).frame(height:0.75).padding(.horizontal,14)
+                    Rectangle().fill(Color.ink.opacity(0.08)).frame(height:0.8).padding(.horizontal,16)
                 }
             }
 
@@ -450,11 +451,17 @@ struct JDReferenceDrawer: View {
                     .lineSpacing(4)
                     .scrollContentBackground(.hidden)
                     .foregroundStyle(Color.ink)
-                    .padding(10)
-                    .background(Color.canvas.opacity(0.65))
-                    .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.35),lineWidth:1))
+                    .padding(11)
+                    .background(
+                        RoundedRectangle(cornerRadius:10,style:.continuous)
+                            .fill(ACPalette.surfaceCard)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius:10,style:.continuous)
+                            .strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8)
+                    )
                     .padding(.horizontal,14)
-                    .padding(.vertical,10)
+                    .padding(.vertical,12)
                     .onChange(of:draftText) { _, newValue in
                         scheduleSave(newValue)
                     }
@@ -467,7 +474,7 @@ struct JDReferenceDrawer: View {
                     }
                     .textSelection(.enabled)
                     .padding(.horizontal,16)
-                    .padding(.vertical,12)
+                    .padding(.vertical,14)
                     .frame(maxWidth:.infinity,alignment:.leading)
                 }
             }
@@ -480,46 +487,44 @@ struct JDReferenceDrawer: View {
         if line.isEmpty {
             Color.clear.frame(height:2)
         } else if line == "---" {
-            ACDoubleRule(color:Color.ink.opacity(0.65)).padding(.vertical,4)
+            Rectangle().fill(Color.ink.opacity(0.08)).frame(height:0.8).padding(.vertical,6)
         } else if line.hasPrefix("# ") {
             inlineText(String(line.dropFirst(2)))
                 .font(.editorial(17,weight:.bold))
                 .foregroundStyle(Color.ink)
                 .padding(.top,4)
         } else if line.hasPrefix("## ") {
-            VStack(alignment:.leading,spacing:4) {
-                HStack(spacing:6) {
-                    Rectangle().fill(Color.acPink).frame(width:5,height:5)
-                    inlineText(String(line.dropFirst(3)))
-                        .font(.editorial(14,weight:.bold))
-                        .foregroundStyle(Color.ink)
-                }
-                Rectangle().fill(Color.faint).frame(height:0.75)
+            HStack(spacing:7) {
+                Circle().fill(Color.acPink).frame(width:5,height:5)
+                inlineText(String(line.dropFirst(3)))
+                    .font(.editorial(14,weight:.semibold))
+                    .foregroundStyle(Color.ink)
             }
             .padding(.top,8)
+            .padding(.bottom,2)
         } else if line.hasPrefix("### ") {
             inlineText(String(line.dropFirst(4)))
                 .font(.editorial(13,weight:.semibold))
-                .foregroundStyle(Color.ink.opacity(0.92))
+                .foregroundStyle(Color.ink.opacity(0.90))
                 .padding(.top,4)
         } else if line.hasPrefix("- ") {
-            HStack(alignment:.top,spacing:7) {
-                Rectangle().fill(Color.acPink).frame(width:5,height:5).padding(.top,6)
+            HStack(alignment:.top,spacing:8) {
+                Circle().fill(Color.acPink.opacity(0.75)).frame(width:5,height:5).padding(.top,6.5)
                 inlineText(String(line.dropFirst(2)))
                     .font(.system(size:13))
-                    .foregroundStyle(Color.ink.opacity(0.88))
+                    .foregroundStyle(Color.ink.opacity(0.86))
                     .lineSpacing(3.5)
             }
         } else if line.hasPrefix("> ") {
             inlineText(String(line.dropFirst(2)))
                 .font(.system(size:12.5))
-                .foregroundStyle(Color.ink.opacity(0.70))
-                .padding(.leading,10)
-                .overlay(alignment:.leading) { Rectangle().fill(Color.acPink).frame(width:2.5) }
+                .foregroundStyle(Color.ink.opacity(0.68))
+                .padding(.leading,11)
+                .overlay(alignment:.leading) { Capsule(style:.continuous).fill(Color.acPink.opacity(0.70)).frame(width:2.5) }
         } else {
             inlineText(line)
                 .font(.system(size:13))
-                .foregroundStyle(Color.ink.opacity(0.88))
+                .foregroundStyle(Color.ink.opacity(0.86))
                 .lineSpacing(3.5)
         }
     }
@@ -542,29 +547,33 @@ private struct MacRefTabButton: View {
 
     var body: some View {
         Button(action:action) {
-            HStack(spacing:5) {
-                Image(systemName:item.icon).font(.system(size:10,weight:.bold))
-                Text(item.key).font(ACFont.tech(10.5,weight:.bold))
-            }
-            .foregroundStyle(active ? ACPalette.onAccent : (hovered ? Color.canvas : Color.ink.opacity(0.78)))
-            .padding(.horizontal,9)
-            .padding(.vertical,5)
-            .background {
+            HStack(spacing:5.5) {
                 if active {
-                    ZStack {
-                        ACPalette.accentFill
-                        ACWornInkOverlay(seed:0x4E81B5C2,opacity:0.09)
-                    }
-                } else if hovered {
-                    Color.ink
+                    Circle().fill(Color.acPink).frame(width:5,height:5)
                 } else {
-                    Color.clear
+                    Image(systemName:item.icon)
+                        .font(.system(size:10,weight:.medium))
+                }
+                Text(item.key)
+                    .font(ACFont.tech(10.5,weight:active ? .semibold : .medium))
+            }
+            .foregroundStyle(active ? Color.ink : (hovered ? Color.ink.opacity(0.88) : Color.ink.opacity(0.58)))
+            .padding(.horizontal,10)
+            .padding(.vertical,5.5)
+            .background {
+                RoundedRectangle(cornerRadius:8,style:.continuous)
+                    .fill(active ? ACPalette.surfaceCard : (hovered ? Color.wash : Color.clear))
+                    .shadow(color:.black.opacity(active ? 0.04 : 0),radius:4,y:1)
+            }
+            .overlay {
+                if active {
+                    RoundedRectangle(cornerRadius:8,style:.continuous)
+                        .strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8)
                 }
             }
-            .overlay(Rectangle().strokeBorder(active ? ACPalette.accentFill : Color.ink.opacity(hovered ? 1 : 0.30),lineWidth:1))
-            .contentShape(Rectangle())
+            .contentShape(RoundedRectangle(cornerRadius:8,style:.continuous))
         }
-        .buttonStyle(ACStampPressStyle(depth:1.5))
+        .buttonStyle(ACStampPressStyle(depth:1.2))
         .onHover { hovered = $0 }
     }
 }

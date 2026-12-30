@@ -44,6 +44,8 @@ struct CalendarDraftReviewSheet: View {
     }
 
     var body: some View {
+        let bannerShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let ctaShape = RoundedRectangle(cornerRadius: 11, style: .continuous)
         ZStack {
             PaperSurface()
             VStack(spacing: 0) {
@@ -51,12 +53,18 @@ struct CalendarDraftReviewSheet: View {
 
                 if session.usedOfflineFallback {
                     HStack(spacing: 8) {
-                        Rectangle().fill(Color.acPink).frame(width: 2.5, height: 14)
+                        Circle()
+                            .fill(Color.acPink)
+                            .frame(width: 5.5, height: 5.5)
                         Text("离线规则提取，请核对时间与标题")
                             .font(ACFont.tech(11, weight: .semibold))
                             .foregroundStyle(Color.acPink)
                         Spacer()
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.acPink.opacity(0.07), in: bannerShape)
+                    .overlay(bannerShape.strokeBorder(Color.acPink.opacity(0.18), lineWidth: 0.8))
                     .padding(.horizontal, 18)
                     .padding(.top, 8)
                 }
@@ -66,22 +74,28 @@ struct CalendarDraftReviewSheet: View {
                         HStack(spacing: 8) {
                             ForEach(Array(session.drafts.enumerated()), id: \.element.id) { idx, draft in
                                 let selected = idx == clampedIndex
+                                let tabShape = RoundedRectangle(cornerRadius: 9, style: .continuous)
                                 Button {
                                     activeIndex = idx
                                 } label: {
                                     HStack(spacing: 6) {
-                                        Image(systemName: draft.included ? "checkmark.square.fill" : "square")
-                                            .font(.system(size: 11, weight: .bold))
-                                            .foregroundStyle(selected ? ACPalette.onAccent : (draft.included ? Color.acPink : Color.ink.opacity(0.45)))
+                                        Image(systemName: draft.included ? "checkmark.circle.fill" : "circle")
+                                            .font(.system(size: 11.5, weight: .semibold))
+                                            .foregroundStyle(selected ? ACPalette.onAccent : (draft.included ? Color.acPink : Color.ink.opacity(0.40)))
                                         Text(draft.title.isEmpty ? "日程 \(idx + 1)" : draft.title)
-                                            .font(.editorial(13, weight: selected ? .bold : .medium))
+                                            .font(.editorial(13, weight: selected ? .semibold : .medium))
                                             .foregroundStyle(selected ? ACPalette.onAccent : Color.ink)
                                             .lineLimit(1)
                                     }
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .background(selected ? ACPalette.accentFill : Color.canvas)
-                                    .overlay(Rectangle().strokeBorder(selected ? ACPalette.accentFill : Color.ink.opacity(0.28), lineWidth: 1))
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 6.5)
+                                    .background(selected ? ACPalette.accentFill : ACPalette.surfaceCard, in: tabShape)
+                                    .overlay(
+                                        tabShape.strokeBorder(
+                                            selected ? Color.clear : Color.ink.opacity(0.09),
+                                            lineWidth: 0.8
+                                        )
+                                    )
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -95,14 +109,16 @@ struct CalendarDraftReviewSheet: View {
                     ScrollView {
                         draftForm(binding: $session.drafts[clampedIndex])
                             .padding(.horizontal, 18)
-                            .padding(.top, 12)
+                            .padding(.top, 10)
                             .padding(.bottom, 24)
                     }
                 }
 
                 if let errorMessage {
                     HStack(spacing: 8) {
-                        Rectangle().fill(Color.acPink).frame(width: 2.5)
+                        Circle()
+                            .fill(Color.acPink)
+                            .frame(width: 5.5, height: 5.5)
                         Text(errorMessage)
                             .font(ACFont.tech(11.5, weight: .semibold))
                             .foregroundStyle(Color.acPink)
@@ -110,21 +126,30 @@ struct CalendarDraftReviewSheet: View {
                         Spacer()
                     }
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(Color.acPink.opacity(0.07), in: bannerShape)
+                    .overlay(bannerShape.strokeBorder(Color.acPink.opacity(0.18), lineWidth: 0.8))
                     .padding(.horizontal, 18)
-                    .padding(.bottom, 8)
+                    .padding(.bottom, 10)
                 }
 
-                Rectangle().fill(Color.ink.opacity(0.20)).frame(height: 1)
+                Rectangle()
+                    .fill(Color.ink.opacity(0.08))
+                    .frame(height: 0.8)
 
                 HStack(spacing: 12) {
                     Button(action: onClose) {
                         Text("取消")
-                            .font(.editorial(14.5, weight: .medium))
-                            .foregroundStyle(Color.ink.opacity(0.76))
-                            .frame(minWidth: 64, minHeight: 44)
-                            .contentShape(Rectangle())
+                            .font(.editorial(14, weight: .medium))
+                            .foregroundStyle(Color.ink.opacity(0.74))
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 40)
+                            .background(Color.ink.opacity(0.05), in: ctaShape)
+                            .overlay(ctaShape.strokeBorder(Color.ink.opacity(0.08), lineWidth: 0.8))
+                            .contentShape(ctaShape)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ACStampPressStyle(depth: 1.2))
 
                     Spacer()
 
@@ -138,20 +163,21 @@ struct CalendarDraftReviewSheet: View {
                                 ACBrushCheckView(size: 15, animated: true)
                             }
                             Text(includedCount > 1 ? "写入 \(includedCount) 条日程" : "确认写入日历")
-                                .font(.editorial(14.5, weight: .bold))
+                                .font(.editorial(14.5, weight: .semibold))
                                 .foregroundStyle(ACPalette.onAccent)
                         }
                         .padding(.horizontal, 18)
-                        .frame(minHeight: 42)
-                        .background(ACPalette.accentFill)
-                        .contentShape(Rectangle())
+                        .frame(minHeight: 40)
+                        .background(ACPalette.accentFill, in: ctaShape)
+                        .shadow(color: Color.acPink.opacity(includedCount == 0 ? 0 : 0.16), radius: 10, x: 0, y: 3)
+                        .contentShape(ctaShape)
                     }
                     .buttonStyle(ACStampPressStyle(depth: 1.5))
                     .disabled(saving || savedSuccess || includedCount == 0)
                     .opacity(includedCount == 0 ? 0.42 : 1)
                 }
                 .padding(.horizontal, 18)
-                .padding(.vertical, 10)
+                .padding(.vertical, 11)
             }
         }
         #if os(macOS)
@@ -161,13 +187,14 @@ struct CalendarDraftReviewSheet: View {
 
     @ViewBuilder
     private func draftForm(binding: Binding<CalendarEventDraft>) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let cardShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let chipShape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        VStack(alignment: .leading, spacing: 11) {
             if let dup = binding.wrappedValue.duplicateSummary {
                 HStack(alignment: .center, spacing: 10) {
-                    Rectangle().fill(Color.acPink).frame(width: 2.5)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("苹果日历已有相似日程")
-                            .font(ACFont.tech(11, weight: .bold))
+                            .font(ACFont.tech(11, weight: .semibold))
                             .foregroundStyle(Color.acPink)
                         Text(dup)
                             .font(.editorial(13, weight: .medium))
@@ -180,7 +207,10 @@ struct CalendarDraftReviewSheet: View {
                         .tint(ACPalette.accentFill)
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, 6)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(Color.acPink.opacity(0.065), in: cardShape)
+                .overlay(cardShape.strokeBorder(Color.acPink.opacity(0.18), lineWidth: 0.8))
             } else if session.drafts.count > 1 {
                 HStack {
                     Text("录入此条日程")
@@ -191,32 +221,41 @@ struct CalendarDraftReviewSheet: View {
                         .labelsHidden()
                         .tint(ACPalette.accentFill)
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(ACPalette.surfaceCard, in: cardShape)
+                .overlay(cardShape.strokeBorder(Color.ink.opacity(0.08), lineWidth: 0.8))
             }
 
             fieldBlock(label: "标题") {
                 TextField("事件核心标题", text: binding.title)
-                    .font(.editorial(17, weight: .bold))
+                    .font(.editorial(16.5, weight: .semibold))
                     .foregroundStyle(Color.ink)
                     .textFieldStyle(.plain)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 3)
             }
 
             if !session.availableCalendars.isEmpty {
                 fieldBlock(label: "日历分组") {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
+                        HStack(spacing: 7) {
                             ForEach(session.availableCalendars, id: \.self) { calName in
                                 let active = binding.wrappedValue.calendarName == calName
                                 Button {
                                     binding.wrappedValue.calendarName = calName
                                 } label: {
                                     Text(calName)
-                                        .font(ACFont.tech(11.5, weight: active ? .bold : .medium))
-                                        .foregroundStyle(active ? ACPalette.onAccent : Color.ink.opacity(0.80))
-                                        .padding(.horizontal, 10)
+                                        .font(ACFont.tech(11.5, weight: active ? .semibold : .medium))
+                                        .foregroundStyle(active ? ACPalette.onAccent : Color.ink.opacity(0.78))
+                                        .padding(.horizontal, 11)
                                         .padding(.vertical, 6)
-                                        .background(active ? ACPalette.accentFill : Color.clear)
-                                        .overlay(Rectangle().strokeBorder(active ? ACPalette.accentFill : Color.ink.opacity(0.28), lineWidth: 1))
+                                        .background(active ? ACPalette.accentFill : Color.ink.opacity(0.045), in: chipShape)
+                                        .overlay(
+                                            chipShape.strokeBorder(
+                                                active ? Color.clear : Color.ink.opacity(0.08),
+                                                lineWidth: 0.8
+                                            )
+                                        )
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -259,7 +298,7 @@ struct CalendarDraftReviewSheet: View {
                     .font(.editorial(14.5, weight: .regular))
                     .foregroundStyle(Color.ink)
                     .textFieldStyle(.plain)
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 2)
             }
 
             fieldBlock(label: "链接") {
@@ -272,24 +311,29 @@ struct CalendarDraftReviewSheet: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled(true)
                     #endif
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 2)
             }
 
             if !binding.wrappedValue.isAllDay {
                 fieldBlock(label: "提醒") {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 7) {
                         ForEach(Self.alarmPresets, id: \.label) { preset in
                             let active = binding.wrappedValue.alarmMinutes.sorted(by: >) == preset.minutes.sorted(by: >)
                             Button {
                                 binding.wrappedValue.alarmMinutes = preset.minutes
                             } label: {
                                 Text(preset.label)
-                                    .font(ACFont.tech(11, weight: active ? .bold : .medium))
-                                    .foregroundStyle(active ? ACPalette.onAccent : Color.ink.opacity(0.78))
-                                    .padding(.horizontal, 9)
+                                    .font(ACFont.tech(11, weight: active ? .semibold : .medium))
+                                    .foregroundStyle(active ? ACPalette.onAccent : Color.ink.opacity(0.76))
+                                    .padding(.horizontal, 10)
                                     .padding(.vertical, 6)
-                                    .background(active ? ACPalette.accentFill : Color.clear)
-                                    .overlay(Rectangle().strokeBorder(active ? ACPalette.accentFill : Color.ink.opacity(0.26), lineWidth: 1))
+                                    .background(active ? ACPalette.accentFill : Color.ink.opacity(0.045), in: chipShape)
+                                    .overlay(
+                                        chipShape.strokeBorder(
+                                            active ? Color.clear : Color.ink.opacity(0.08),
+                                            lineWidth: 0.8
+                                        )
+                                    )
                             }
                             .buttonStyle(.plain)
                         }
@@ -299,7 +343,7 @@ struct CalendarDraftReviewSheet: View {
             }
 
             fieldBlock(label: "备注拆解") {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 9) {
                     subNoteRow(label: "重点", placeholder: "核心议题或目的", text: binding.summary)
                     subNoteRow(label: "人物", placeholder: "参会人 / 联系人", text: binding.people)
                     subNoteRow(label: "凭证", placeholder: "会议号 / 密码 / 票号", text: binding.meetingCode)
@@ -310,24 +354,27 @@ struct CalendarDraftReviewSheet: View {
     }
 
     private func fieldBlock<Content: View>(label: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        let cardShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return VStack(alignment: .leading, spacing: 7) {
             Text(label)
-                .font(ACFont.tech(10.5, weight: .bold))
-                .tracking(0.6)
-                .foregroundStyle(Color.ink.opacity(0.54))
+                .font(ACFont.tech(10.5, weight: .semibold))
+                .tracking(0.4)
+                .foregroundStyle(Color.ink.opacity(0.50))
             content()
-            Rectangle()
-                .fill(Color.faint)
-                .frame(height: 0.9)
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(ACPalette.surfaceCard, in: cardShape)
+        .overlay(cardShape.strokeBorder(Color.ink.opacity(0.08), lineWidth: 0.8))
     }
 
     private func subNoteRow(label: String, placeholder: String, text: Binding<String>) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(label)
-                .font(ACFont.tech(11, weight: .bold))
-                .foregroundStyle(Color.acPink.opacity(0.85))
-                .frame(width: 30, alignment: .leading)
+                .font(ACFont.tech(11, weight: .semibold))
+                .foregroundStyle(ACPalette.mineralIndigo.opacity(0.88))
+                .frame(width: 32, alignment: .leading)
             TextField(placeholder, text: text)
                 .font(.editorial(13.5, weight: .regular))
                 .foregroundStyle(Color.ink)

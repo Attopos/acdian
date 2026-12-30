@@ -1684,15 +1684,12 @@ struct BookLibraryPage: View {
     }
 
     private func headerBar(accent: Color) -> some View {
-        VStack(alignment:.leading,spacing:14) {
-            HStack(alignment:.bottom,spacing:16) {
-                ACPosterTitle(text:model.localized("书库"),size:46)
-                Spacer(minLength:12)
-                AddBookTicketButton(helpText:model.localized("放一本书")) {
-                    model.pickBooksForLibrary()
-                }
+        HStack(alignment:.center,spacing:16) {
+            ACPosterTitle(text:model.localized("书库"),size:44)
+            Spacer(minLength:12)
+            AddBookTicketButton(helpText:model.localized("放一本书")) {
+                model.pickBooksForLibrary()
             }
-            ACDoubleRule()
         }
     }
 
@@ -1738,26 +1735,17 @@ private struct AddBookTicketButton: View {
     @State private var hovered = false
 
     var body: some View {
+        let btnShape = RoundedRectangle(cornerRadius:10,style:.continuous)
         Button(action:action) {
             Image(systemName:"plus")
-                .font(.system(size:14,weight:.bold))
+                .font(.system(size:14,weight:.semibold))
                 .foregroundStyle(ACPalette.onAccent)
                 .frame(width:36,height:36)
-                .background {
-                    ZStack {
-                        ACChamferedShape(chamfer:8).fill(ACPalette.accentFill)
-                        ACWornInkOverlay(seed:0x58B2E411,opacity:0.13)
-                            .clipShape(ACChamferedShape(chamfer:8))
-                    }
-                }
-                .background {
-                    ACChamferedShape(chamfer:8)
-                        .fill(Color.ink)
-                        .offset(x:hovered ? 3.5 : 2.5,y:hovered ? 3.5 : 2.5)
-                }
-                .offset(x:hovered ? -1.5 : 0,y:hovered ? -1.5 : 0)
+                .background(btnShape.fill(ACPalette.accentFill))
+                .shadow(color:.black.opacity(hovered ? 0.14 : 0.08),radius:hovered ? 12 : 8,x:0,y:hovered ? 4 : 2)
+                .scaleEffect(hovered ? 1.02 : 1.0)
                 .animation(ACMotion.gentle,value:hovered)
-                .contentShape(Rectangle())
+                .contentShape(btnShape)
         }
         .buttonStyle(ACStampPressStyle(depth:2))
         .onHover { hovered = $0 }
@@ -1832,25 +1820,18 @@ private struct BookshelfRow: View {
 
 private struct BookShelfLedge: View {
     var body: some View {
-        HStack(alignment:.center,spacing:8) {
-            ACCropMark(size:8,opacity:0.48)
-            VStack(spacing:0) {
+        let ledgeShape = RoundedRectangle(cornerRadius:3,style:.continuous)
+        return ledgeShape
+            .fill(Color.rail)
+            .frame(height:6)
+            .overlay(alignment:.top) {
                 Rectangle()
-                    .fill(Color.ink.opacity(0.92))
-                    .frame(height:2.2)
-                Rectangle()
-                    .fill(Color.rail.opacity(0.92))
-                    .frame(height:5)
-                    .overlay(alignment:.bottom) {
-                        Rectangle()
-                            .fill(Color.ink.opacity(0.32))
-                            .frame(height:0.8)
-                    }
+                    .fill(Color.ink.opacity(0.14))
+                    .frame(height:0.8)
             }
-            .shadow(color:.black.opacity(0.20),radius:5,x:0,y:4)
-            ACCropMark(size:8,opacity:0.48)
-        }
-        .allowsHitTesting(false)
+            .clipShape(ledgeShape)
+            .shadow(color:.black.opacity(0.07),radius:8,x:0,y:3)
+            .allowsHitTesting(false)
     }
 }
 
@@ -1948,7 +1929,7 @@ private struct BookPageBlockEdge: View {
             }
         }
         .frame(width:thickness)
-        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.65),lineWidth:0.8))
+        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.20),lineWidth:0.7))
         .allowsHitTesting(false)
     }
 }
@@ -1960,40 +1941,32 @@ private struct AddBookSlot: View {
     @State private var hovering = false
 
     var body: some View {
+        let slotShape = RoundedRectangle(cornerRadius:8,style:.continuous)
         Button(action:action) {
-            HStack(alignment:.bottom,spacing:0) {
-                ZStack(alignment:.leading) {
-                    Color.canvas.opacity(0.35)
-                    BookSpineGroove(width:8)
-                        .opacity(hovering ? 0.45 : 0.30)
-                    VStack(spacing:10) {
-                        ACSpriteLoopView(
-                            kind:.pages,
-                            height:82,
-                            fps:4.8,
-                            paused:!hovering
-                        )
-                        .padding(.horizontal,8)
-                        Image(systemName:"plus")
-                            .font(.system(size:15,weight:.bold))
-                            .foregroundStyle(Color.acPink)
-                            .opacity(hovering ? 1 : 0)
-                    }
-                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+            ZStack {
+                slotShape
+                    .fill(Color.ink.opacity(hovering ? 0.05 : 0.028))
+                slotShape
+                    .strokeBorder(hovering ? Color.acPink.opacity(0.42) : Color.ink.opacity(0.10),lineWidth:0.85)
+                VStack(spacing:10) {
+                    ACSpriteLoopView(
+                        kind:.pages,
+                        height:82,
+                        fps:4.8,
+                        paused:!hovering
+                    )
+                    .padding(.horizontal,8)
+                    Image(systemName:"plus")
+                        .font(.system(size:14,weight:.semibold))
+                        .foregroundStyle(Color.acPink)
+                        .opacity(hovering ? 1 : 0)
                 }
-                .frame(width:138,height:198)
-                .overlay {
-                    ACWildChalkFrame(color:hovering ? Color.acPink : Color.ink.opacity(0.42),seed:0x41B9E205,lineWidth:hovering ? 1.7 : 1.25,overshoot:hovering ? 5.5 : 3.5)
-                }
-                Rectangle()
-                    .fill(hovering ? Color.acPink.opacity(0.85) : Color.ink.opacity(0.16))
-                    .frame(width:5,height:192)
-                    .padding(.bottom,2)
             }
+            .frame(width:140,height:198)
             .frame(width:144,height:198,alignment:.bottomLeading)
-            .offset(y:hovering ? -4 : 0)
+            .offset(y:hovering ? -3 : 0)
             .animation(ACPaperMotion.sheetTurn,value:hovering)
-            .contentShape(Rectangle())
+            .contentShape(slotShape)
         }
         .buttonStyle(ACStampPressStyle(depth:1.5))
         .onHover { hovering = $0 }
@@ -2018,14 +1991,15 @@ private struct BookShelfCaption: View {
         }()
         return VStack(alignment:.leading,spacing:4) {
             if editing {
+                let editShape = RoundedRectangle(cornerRadius:6,style:.continuous)
                 TextField("",text:$draft)
                     .textFieldStyle(.plain)
                     .font(.editorial(13,weight:.semibold))
                     .foregroundStyle(Color.ink)
-                    .padding(.horizontal,5)
-                    .padding(.vertical,2)
-                    .background(Color.canvas)
-                    .overlay(Rectangle().strokeBorder(Color.ink,lineWidth:1.5))
+                    .padding(.horizontal,6)
+                    .padding(.vertical,3)
+                    .background(editShape.fill(ACPalette.surfaceCard))
+                    .overlay(editShape.strokeBorder(Color.ink.opacity(0.16),lineWidth:0.85))
                     .focused($focused)
                     .onSubmit { commit() }
                     .onExitCommand { cancel() }
@@ -2107,15 +2081,15 @@ private struct BookShelfVolume: View {
 
     var body: some View {
         let ribbonFrac = progress?.overallFraction ?? 0
+        let coverShape = RoundedRectangle(cornerRadius:4,style:.continuous)
         Button(action:onOpen) {
             ZStack(alignment:.bottomTrailing) {
                 if ribbonFrac > 0.005 {
                     let ribbonH = 14 + CGFloat(min(1,max(0,ribbonFrac))) * 8
                     ACBookmarkRibbonShape(notchDepth:4.5)
                         .fill(Color.acPink)
-                        .overlay(ACBookmarkRibbonShape(notchDepth:4.5).stroke(ACPalette.pureCarbon.opacity(0.75),lineWidth:0.8))
                         .frame(width:7,height:ribbonH)
-                        .shadow(color:.black.opacity(0.28),radius:2,x:1,y:2)
+                        .shadow(color:.black.opacity(0.18),radius:3,x:0,y:2)
                         .offset(x:-16,y:ribbonH - 8)
                         .zIndex(0)
                 }
@@ -2129,13 +2103,8 @@ private struct BookShelfVolume: View {
                                     .scaledToFill()
                                     .frame(width:coverWidth,height:coverHeight)
                                     .clipped()
-                                    .saturation(0.92)
-                                    .contrast(1.04)
-                                    .overlay {
-                                        Rectangle()
-                                            .fill(ACPalette.rawCotton.opacity(0.08))
-                                            .blendMode(.multiply)
-                                    }
+                                    .saturation(0.94)
+                                    .contrast(1.02)
                             } else {
                                 fallbackCover
                             }
@@ -2143,15 +2112,15 @@ private struct BookShelfVolume: View {
                         BookSpineGroove(width:9)
                         BookCoverPatinaOverlay(seed:seed)
                         LinearGradient(
-                            colors:[.clear,Color.black.opacity(0.14)],
-                            startPoint:UnitPoint(x:0.5,y:0.82),
+                            colors:[.clear,Color.black.opacity(0.10)],
+                            startPoint:UnitPoint(x:0.5,y:0.84),
                             endPoint:.bottom
                         )
                         .allowsHitTesting(false)
                     }
                     .frame(width:coverWidth,height:coverHeight)
-                    .clipShape(Rectangle())
-                    .overlay(Rectangle().strokeBorder(hovering ? Color.ink : Color.ink.opacity(0.55),lineWidth:hovering ? 1.5 : 1))
+                    .clipShape(coverShape)
+                    .overlay(coverShape.strokeBorder(Color.ink.opacity(hovering ? 0.22 : 0.12),lineWidth:0.85))
                     .zIndex(2)
 
                     BookPageBlockEdge(thickness:blockThickness)
@@ -2159,29 +2128,16 @@ private struct BookShelfVolume: View {
                         .padding(.bottom,2)
                         .zIndex(1)
                 }
-                .background(alignment:.bottomTrailing) {
-                    Rectangle()
-                        .fill(Color.ink.opacity(0.85))
-                        .frame(width:coverWidth + blockThickness,height:coverHeight)
-                        .offset(x:1.5,y:0)
-                }
-                .overlay {
-                    if hovering {
-                        ACWildChalkFrame(color:Color.acPink,seed:seed,lineWidth:1.6,overshoot:5)
-                            .padding(.trailing,blockThickness)
-                            .transition(.opacity)
-                    }
-                }
                 .shadow(
-                    color:.black.opacity(hovering ? 0.36 : 0.22),
-                    radius:hovering ? 14 : 6,
-                    x:hovering ? 4 : 2,
-                    y:hovering ? 10 : 4
+                    color:.black.opacity(hovering ? 0.18 : 0.10),
+                    radius:hovering ? 16 : 8,
+                    x:0,
+                    y:hovering ? 8 : 3
                 )
-                .rotation3DEffect(.degrees(hovering ? -6.5 : 0),axis:(x:0,y:1,z:0),anchor:.leading,perspective:0.42)
+                .rotation3DEffect(.degrees(hovering ? -4.5 : 0),axis:(x:0,y:1,z:0),anchor:.leading,perspective:0.42)
                 .zIndex(2)
             }
-            .offset(y:hovering ? -5 : 0)
+            .offset(y:hovering ? -4 : 0)
             .frame(width:coverWidth + blockThickness,height:coverHeight,alignment:.bottomLeading)
             .animation(ACPaperMotion.sheetTurn,value:hovering)
             .contentShape(Rectangle())
@@ -2209,31 +2165,31 @@ private struct BookShelfVolume: View {
 
     private var fallbackCover: some View {
         ZStack(alignment:.topLeading) {
-            Color.rail
+            ACPalette.surfaceCard
             HStack(spacing:0) {
                 Rectangle()
-                    .fill(Color.ink.opacity(0.88))
+                    .fill(ACPalette.mineralIndigoField)
                     .frame(width:9)
                 VStack(alignment:.leading,spacing:8) {
-                    HStack {
-                        Spacer()
-                        ACCropMark(size:7,opacity:0.42)
-                    }
                     Text(book.title)
                         .font(.editorial(13.5,weight:.bold))
                         .foregroundStyle(Color.ink)
                         .lineLimit(4)
+                        .padding(.top,4)
                     if !book.author.isEmpty {
                         Text(book.author)
                             .font(ACFont.tech(9.5))
-                            .foregroundStyle(Color.ink.opacity(0.58))
+                            .foregroundStyle(Color.ink.opacity(0.54))
                             .lineLimit(2)
                     }
                     Spacer()
                     Rectangle()
-                        .fill(Color.ink.opacity(0.24))
-                        .frame(height:1)
-                    ACKnockoutStamp(text:book.ext.uppercased(),accent:false,size:8.5)
+                        .fill(Color.ink.opacity(0.09))
+                        .frame(height:0.8)
+                    Text(book.ext.uppercased())
+                        .font(ACFont.tech(8.5,weight:.semibold))
+                        .tracking(0.6)
+                        .foregroundStyle(ACPalette.mineralIndigo)
                 }
                 .padding(.horizontal,10)
                 .padding(.vertical,11)
