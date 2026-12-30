@@ -238,11 +238,11 @@
   function applyCSSVars() {
     var p = state.prefs;
     var r = document.documentElement.style;
-    r.setProperty('--ac-bg', p.bg || '#EFE3CE');
-    r.setProperty('--ac-ink', p.ink || '#362F29');
-    r.setProperty('--ac-heading', p.heading || '#486B83');
-    r.setProperty('--ac-muted', p.muted || '#8A7B68');
-    r.setProperty('--ac-faint', p.faint || 'rgba(54,47,41,0.12)');
+    r.setProperty('--ac-bg', p.bg || '#faf8f4');
+    r.setProperty('--ac-ink', p.ink || '#242021');
+    r.setProperty('--ac-heading', p.heading || '#1b1718');
+    r.setProperty('--ac-muted', p.muted || '#6f6768');
+    r.setProperty('--ac-faint', p.faint || 'rgba(27,23,24,0.10)');
     r.setProperty('--ac-accent', p.accent || '#c6496d');
     r.setProperty('--ac-font', p.font || '"Songti SC", Georgia, serif');
     r.setProperty('--ac-latin-font', p.latinFont || p.font || '"Songti SC", Georgia, serif');

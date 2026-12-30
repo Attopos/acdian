@@ -359,7 +359,7 @@ private struct JumpRow: View {
         HStack(alignment:.top,spacing:11) {
             Image(systemName:FileRow.symbol(ext:entry.ext))
                 .font(.system(size:12.5,weight:.medium))
-                .foregroundStyle(selected ? ACPalette.rawCotton.opacity(0.84) : (hovered ? Color.acPink : Color.ink.opacity(0.46)))
+                .foregroundStyle(selected || hovered ? Color.acPink : Color.ink.opacity(0.46))
                 .frame(width:14)
                 .padding(.top,2)
             VStack(alignment:.leading,spacing:5) {
@@ -367,16 +367,15 @@ private struct JumpRow: View {
                     Text.highlighted(
                         name,
                         needle:query,
-                        opacity:selected ? 0.44 : 0.24,
-                        foreground:selected ? ACPalette.onAccent : nil
+                        opacity:selected ? 0.28 : 0.22
                     )
                     .font(.editorial(14.5,weight:chain || selected ? .semibold : .medium))
-                    .foregroundStyle(selected ? ACPalette.rawCotton : Color.ink)
+                    .foregroundStyle(Color.ink)
                     .lineLimit(1)
                     if !folder.isEmpty {
                         Text(folder)
                             .font(ACFont.tech(10.5,weight:.regular))
-                            .foregroundStyle(selected ? ACPalette.rawCotton.opacity(0.68) : Color.ink.opacity(0.44))
+                            .foregroundStyle(Color.ink.opacity(selected ? 0.62 : 0.44))
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
@@ -391,13 +390,22 @@ private struct JumpRow: View {
             }
             Spacer(minLength:0)
         }
-        .padding(.horizontal,12).padding(.vertical,chain ? 9 : 7.5)
+        .padding(.leading,14).padding(.trailing,12).padding(.vertical,chain ? 9 : 7.5)
         .frame(maxWidth:.infinity,alignment:.leading)
         .background {
             if selected {
-                rowShape.fill(ACPalette.mineralIndigoField)
+                rowShape.fill(Color.ink.opacity(0.075))
             } else if hovered {
                 rowShape.fill(Color.ink.opacity(0.045))
+            }
+        }
+        .overlay(alignment:.leading) {
+            if selected {
+                Capsule(style:.continuous)
+                    .fill(Color.acPink)
+                    .frame(width:2.5)
+                    .padding(.vertical,6)
+                    .padding(.leading,3)
             }
         }
         .contentShape(rowShape)
@@ -406,16 +414,15 @@ private struct JumpRow: View {
     private var arrow: some View {
         Text("→")
             .font(ACFont.tech(10.5,weight:.medium))
-            .foregroundStyle(selected ? ACPalette.rawCotton.opacity(0.50) : Color.ink.opacity(0.34))
+            .foregroundStyle(Color.ink.opacity(selected ? 0.44 : 0.34))
     }
     private func pill(_ name: String, main: Bool) -> some View {
         let stripped = AppModel.titleTags(name).title, title = stripped.isEmpty ? name : stripped
-        let selectedMainRose = Color(red:0.95,green:0.70,blue:0.79)
         return Text(title.count > 22 ? title.prefix(21) + "…" : title)
             .font(ACFont.tech(10.5,weight:main ? .semibold : .regular))
             .lineLimit(1)
             .fixedSize()
-            .foregroundStyle(main ? (selected ? selectedMainRose : Color.acPink) : (selected ? ACPalette.rawCotton.opacity(0.76) : Color.ink.opacity(0.56)))
+            .foregroundStyle(main ? Color.acPink : Color.ink.opacity(0.58))
     }
 }
 
@@ -900,7 +907,7 @@ private struct SearchHitRow: View, Equatable {
         HStack(alignment:.top,spacing:11) {
             Image(systemName:isTitle ? "doc.text.fill" : "text.alignleft")
                 .font(.system(size:isTitle ? 12.5 : 12,weight:.medium))
-                .foregroundStyle(selected ? ACPalette.rawCotton.opacity(0.84) : (isTitle ? Color.acPink : Color.ink.opacity(0.46)))
+                .foregroundStyle(isTitle || selected ? Color.acPink : Color.ink.opacity(0.46))
                 .frame(width:14).padding(.top,2)
             VStack(alignment:.leading,spacing:3.5) {
                 HStack(alignment:.firstTextBaseline,spacing:8) {
@@ -908,22 +915,21 @@ private struct SearchHitRow: View, Equatable {
                         Text.highlighted(
                             name,
                             needle:query,
-                            opacity:selected ? 0.44 : 0.24,
-                            foreground:selected ? ACPalette.onAccent : nil
+                            opacity:selected ? 0.28 : 0.22
                         )
                         .font(.editorial(14.5,weight:.semibold))
-                        .foregroundStyle(selected ? ACPalette.rawCotton : Color.ink)
+                        .foregroundStyle(Color.ink)
                         .lineLimit(1)
                     } else {
                         Text(name)
                             .font(.editorial(13.5,weight:selected ? .semibold : .medium))
-                            .foregroundStyle(selected ? ACPalette.rawCotton : Color.ink.opacity(0.88))
+                            .foregroundStyle(selected ? Color.ink : Color.ink.opacity(0.88))
                             .lineLimit(1)
                     }
                     if !folder.isEmpty {
                         Text(folder)
                             .font(ACFont.tech(10.5,weight:.regular))
-                            .foregroundStyle(selected ? ACPalette.rawCotton.opacity(0.68) : Color.ink.opacity(0.44))
+                            .foregroundStyle(Color.ink.opacity(selected ? 0.62 : 0.44))
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
@@ -932,23 +938,31 @@ private struct SearchHitRow: View, Equatable {
                     Text.highlighted(
                         hit.snippet,
                         needle:query,
-                        opacity:selected ? 0.42 : (isTitle ? 0.20 : 0.26),
-                        foreground:selected ? ACPalette.onAccent : nil
+                        opacity:selected ? 0.28 : (isTitle ? 0.20 : 0.26)
                     )
                     .font(.system(size:12))
-                    .foregroundStyle(selected ? ACPalette.rawCotton.opacity(0.82) : Color.ink.opacity(isTitle ? 0.60 : 0.68))
+                    .foregroundStyle(Color.ink.opacity(selected ? 0.78 : (isTitle ? 0.60 : 0.68)))
                     .lineLimit(2)
                 }
             }
             Spacer(minLength:0)
         }
-        .padding(.horizontal,12).padding(.vertical,isTitle ? 9 : 8)
+        .padding(.leading,14).padding(.trailing,12).padding(.vertical,isTitle ? 9 : 8)
         .frame(maxWidth:.infinity,alignment:.leading)
         .background {
             if selected {
-                rowShape.fill(ACPalette.mineralIndigoField)
+                rowShape.fill(Color.ink.opacity(0.075))
             } else if hovered {
                 rowShape.fill(Color.ink.opacity(0.045))
+            }
+        }
+        .overlay(alignment:.leading) {
+            if selected {
+                Capsule(style:.continuous)
+                    .fill(Color.acPink)
+                    .frame(width:2.5)
+                    .padding(.vertical,6)
+                    .padding(.leading,3)
             }
         }
         .contentShape(rowShape)

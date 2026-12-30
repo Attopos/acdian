@@ -4,8 +4,6 @@ struct WorkspaceView: View {
     @EnvironmentObject var model: AppModel
     let file: VaultEntry
     @State private var query = ""
-    @State private var commandText = ""
-    @State private var clipConfirmed = false
     @State private var showFindBar = false
     @State private var selectedDomain: String?
     @State private var selectedSub: String?
@@ -23,11 +21,7 @@ struct WorkspaceView: View {
 
     var body: some View {
         if let doc = document {
-            let trimmedCmd = commandText.trimmingCharacters(in: .whitespacesAndNewlines)
-            let isClipCmd = StudioInlineCommandBar.looksLikeClipPayload(trimmedCmd)
-            let inlineNeedle = isClipCmd ? "" : AppModel.searchFold(trimmedCmd)
-            let findNeedle = showFindBar ? AppModel.searchFold(query.trimmingCharacters(in: .whitespaces)) : ""
-            let needle = !inlineNeedle.isEmpty ? inlineNeedle : findNeedle
+            let needle = showFindBar ? AppModel.searchFold(query.trimmingCharacters(in: .whitespacesAndNewlines)) : ""
             let accent = ModuleStyle.accentColor(model.moduleColor(for: file))
             let folder = file.relativePath.components(separatedBy: "/").first ?? model.activeModule?.folder ?? ""
             let allItems = doc.unifiedItems(for: file, model: model, needle: needle)
@@ -35,15 +29,15 @@ struct WorkspaceView: View {
             let hasRoot = allItems.contains { $0.domain.isEmpty }
             let hasRail = groups.count > 1 || (groups.count == 1 && hasRoot)
             let activeDomain = selectedDomain.flatMap { top in groups.contains { $0.name == top } ? top : nil }
-            let items = activeDomain == nil ? allItems : allItems.filter { $0.domain == activeDomain }
+            let visible = activeDomain == nil ? allItems : allItems.filter { $0.domain == activeDomain }
 
             let featuredCount: Int = {
-                guard needle.isEmpty, items.count >= 2 else { return 0 }
-                return min(3, items.count)
+                guard needle.isEmpty, visible.count >= 2 else { return 0 }
+                return min(3, visible.count)
             }()
-            let featuredItems = Array(items.prefix(featuredCount))
+            let featuredItems = Array(visible.prefix(featuredCount))
             let featuredIDs = Set(featuredItems.map(\.id))
-            let archiveItems = items.filter { !featuredIDs.contains($0.id) }
+            let archiveItems = visible.filter { !featuredIDs.contains($0.id) }
             let featuredTaskKey = featuredItems.compactMap(\.page).joined(separator: "|")
 
             GeometryReader { viewport in
@@ -58,16 +52,7 @@ struct WorkspaceView: View {
                                     .tracking(-0.6)
                                     .foregroundStyle(Color.ink)
                                     .lineLimit(1)
-                                ACMastheadMotif()
                                 Spacer(minLength: 0)
-                            }
-
-                            StudioInlineCommandBar(
-                                text: $commandText,
-                                placeholder: model.localized("搜索笔记，或粘贴链接剪藏…"),
-                                confirmed: clipConfirmed
-                            ) {
-                                submitWorkspaceCommand(items: items, source: doc.source, folder: folder)
                             }
 
                             if hasRail {
@@ -82,8 +67,8 @@ struct WorkspaceView: View {
                             }
                         }
 
-                        if items.isEmpty {
-                            emptyState
+                        if visible.isEmpty {
+                            emptyState(hasQuery: !needle.isEmpty)
                         } else {
                             let filterKey = "\(activeDomain ?? "")|\(needle)"
                             VStack(alignment: .leading, spacing: 26) {
@@ -151,23 +136,37 @@ struct WorkspaceView: View {
                 }
                 .overlay(alignment: .topTrailing) {
                     if showFindBar {
-                        findBar(matchCount: items.count, hasQuery: !needle.isEmpty)
-                            .padding(.top, 14)
-                            .padding(.trailing, 20)
-                            .transition(.move(edge: .top).combined(with: .opacity))
+                        ACFloatingFindBar(
+                            query: $query,
+                            placeholder: model.localized("在页面中查找"),
+                            matchCount: visible.count,
+                            isFocused: $findFocused,
+                            onSubmit: {
+                                if let first = visible.first(where: { !($0.page ?? "").isEmpty }) {
+                                    activate(first, source: doc.source)
+                                }
+                            },
+                            onClose: closeFindBar
+                        )
+                        .padding(.top, 14)
+                        .padding(.trailing, 24)
+                        .transition(.move(edge: .top).combined(with: .opacity))
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: Notification.Name("acdianFindInPage"))) { note in
-                    let isSplitFind = (note.userInfo?["split"] as? Bool) == true
-                    let thisIsSplit = model.splitEntry?.relativePath == file.relativePath && model.selected != nil
-                    guard isSplitFind == thisIsSplit else { return }
+                    guard !model.showingTrash && !model.showingMarket else { return }
+                    if model.selected != nil {
+                        let isSplitFind = (note.userInfo?["split"] as? Bool) == true
+                        let thisIsSplit = model.splitEntry?.relativePath == file.relativePath
+                        let thisIsMain = model.selected?.relativePath == file.relativePath
+                        guard (isSplitFind && thisIsSplit) || (!isSplitFind && thisIsMain) else { return }
+                    }
                     withAnimation(ACMotion.silk) { showFindBar = true }
                     DispatchQueue.main.async { findFocused = true }
                 }
                 .onChange(of: file.id) { _, _ in
                     showFindBar = false
                     query = ""
-                    commandText = ""
                     selectedDomain = nil
                     selectedSub = nil
                     asyncExcerpts = [:]
@@ -192,54 +191,37 @@ struct WorkspaceView: View {
         let items: [EntryItem]
     }
 
-    private func submitWorkspaceCommand(items: [EntryItem], source: String?, folder: String) {
-        let trimmed = commandText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        if StudioInlineCommandBar.looksLikeClipPayload(trimmed) {
-            let target = (!folder.isEmpty && !model.isReadOnly(folder)) ? folder : ShareClipConstants.inboxFolder
-            model.clipInput(trimmed, folder: target)
-            commandText = ""
-            withAnimation(ACMotion.gentle) { clipConfirmed = true }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                withAnimation(ACMotion.gentle) { clipConfirmed = false }
-            }
-            return
-        }
-        if let first = items.first, let page = first.page, !page.isEmpty {
-            commandText = ""
+    private func activate(_ item: EntryItem, source: String?) {
+        if let page = item.page, !page.isEmpty {
             openPath(page, source: source)
         }
     }
 
     @ViewBuilder
     private func featuredDeck(_ items: [EntryItem], source: String?, activeDomain: String?, colWidth: CGFloat) -> some View {
-        let specs = resolveWorkspaceArtSpecs(for: items)
         if items.count >= 2 && colWidth >= 560 {
             HStack(alignment: .top, spacing: 16) {
                 ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
-                    featuredCard(for: item, source: source, activeDomain: activeDomain, artSpec: specs[idx], fillHeight: true)
+                    featuredCard(for: item, index: idx, source: source, activeDomain: activeDomain, fillHeight: true)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
         } else {
             VStack(alignment: .leading, spacing: 14) {
                 ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
-                    featuredCard(for: item, source: source, activeDomain: activeDomain, artSpec: specs[idx], fillHeight: false)
+                    featuredCard(for: item, index: idx, source: source, activeDomain: activeDomain, fillHeight: false)
                 }
             }
         }
     }
 
-    private func resolveWorkspaceArtSpecs(for items: [EntryItem]) -> [(motif: ACCutoutMotif, polarity: ACCutoutPolarity)] {
-        var used = Set<ACCutoutMotif>()
-        return items.enumerated().map { idx, item in
-            ACCutoutMotif.forFeaturedCard(path: item.page ?? item.id, tag: item.domain, slot: idx, used: &used)
-        }
-    }
-
-    private func featuredCard(for item: EntryItem, source: String?, activeDomain: String?, artSpec: (motif: ACCutoutMotif, polarity: ACCutoutPolarity), fillHeight: Bool) -> some View {
+    private func featuredCard(for item: EntryItem, index idx: Int, source: String?, activeDomain: String?, fillHeight: Bool) -> some View {
         let entry = item.page.flatMap { resolveEntry($0, source: source) }
-        let tag: String? = item.domain.isEmpty ? nil : item.domain
+        let domainTitle: String? = item.domain.isEmpty ? nil : item.domain
+        let role = entry.map { model.semanticRole(for: $0, subtag: domainTitle) }
+            ?? model.semanticRole(forPath: item.page ?? source ?? "", subtag: domainTitle)
+        let polarity: ACCutoutPolarity = idx.isMultiple(of: 2) ? .whiteOnRose : .roseOnWhite
+        let roleBadge: String? = domainTitle == nil ? model.localized(role.labelKey) : nil
         let dateText: String? = item.date.isEmpty ? nil : item.date.uppercased()
         let author: String? = {
             if let entry, entry.ext == "md", let a = model.author(for: entry.relativePath), !a.isEmpty {
@@ -261,18 +243,17 @@ struct WorkspaceView: View {
 
         return StudioFeaturedCard(
             title: item.title,
-            tag: tag,
+            tag: domainTitle,
+            roleBadge: roleBadge,
             dateText: dateText,
             byline: author,
             excerpt: excerpt,
-            motif: artSpec.motif,
-            polarity: artSpec.polarity,
+            motif: role.motif,
+            polarity: polarity,
             fillHeight: fillHeight,
             enabled: canOpen,
             onOpen: {
-                if let page = item.page, !page.isEmpty {
-                    openPath(page, source: source)
-                }
+                activate(item, source: source)
             }
         )
         .contextMenu { itemContextMenu(item, source: source) }
@@ -365,68 +346,6 @@ struct WorkspaceView: View {
         return result
     }
 
-    private func isCompactGrid(_ titles: [String]) -> Bool {
-        guard titles.count >= 4 else { return false }
-        let shortCount = titles.filter { $0.count <= 14 }.count
-        return Double(shortCount) / Double(titles.count) >= 0.7
-    }
-
-    private func findBar(matchCount: Int, hasQuery: Bool) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Color.ink.opacity(0.48))
-
-            TextField("", text: $query)
-                .textFieldStyle(.plain)
-                .font(.system(size: 12.5, weight: .regular))
-                .foregroundStyle(Color.ink)
-                .focused($findFocused)
-                .frame(width: 186)
-                .accessibilityLabel(model.localized("在页面中查找"))
-                .onExitCommand { closeFindBar() }
-
-            if hasQuery {
-                Text("\(matchCount)")
-                    .font(ACFont.tech(10.5, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(matchCount == 0 ? Color.acPink : Color.ink.opacity(0.54))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(
-                        Capsule(style: .continuous)
-                            .fill(matchCount == 0 ? Color.acPink.opacity(0.12) : Color.ink.opacity(0.055))
-                    )
-            }
-
-            Button { closeFindBar() } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(Color.ink.opacity(0.62))
-                    .frame(width: 22, height: 22)
-                    .background(
-                        Circle()
-                            .fill(Color.ink.opacity(0.055))
-                    )
-                    .contentShape(Circle())
-            }
-            .buttonStyle(ACStampPressStyle(depth: 1.0))
-            .keyboardShortcut(.escape, modifiers: [])
-        }
-        .padding(.leading, 12)
-        .padding(.trailing, 8)
-        .frame(height: 36)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(ACPalette.surfaceCard)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.ink.opacity(0.11), lineWidth: 0.85)
-        )
-        .shadow(color: .black.opacity(0.07), radius: 14, x: 0, y: 4)
-    }
-
     private func closeFindBar() {
         withAnimation(ACMotion.silk) {
             showFindBar = false
@@ -435,10 +354,15 @@ struct WorkspaceView: View {
         findFocused = false
     }
 
-    private var emptyState: some View {
-        ACSpotIllustration(kind: .archiveCrane, height: 96)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 48)
+    private func emptyState(hasQuery: Bool) -> some View {
+        ACCutoutArtView(
+            motif: hasQuery ? .specimenLoupe : .archiveBox,
+            polarity: .roseOnWhite,
+            cornerRadius: 16
+        )
+        .frame(width: 96, height: 96)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 48)
     }
 
     private func buildDomainGroups(_ items: [EntryItem]) -> [SubtagGroup] {

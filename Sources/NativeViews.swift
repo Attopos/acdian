@@ -77,7 +77,13 @@ struct LiveMarkdownEditor: NSViewRepresentable {
         }
         NotificationCenter.default.addObserver(forName:Notification.Name("acdianFindInPage"),object:nil,queue:.main) { [weak self] note in
             MainActor.assumeIsolated {
-                guard let self, note.userInfo?["split"] as? Bool != true else { return }
+                guard let self,
+                      self.isCurrent,
+                      self.model?.selected?.ext == "md",
+                      self.model?.showingTrash != true,
+                      self.model?.showingMarket != true,
+                      self.view.superview != nil,
+                      note.userInfo?["split"] as? Bool != true else { return }
                 self.view.window?.makeFirstResponder(self.view)
                 self.view.evaluateJavaScript("window.acdianFind&&window.acdianFind(\((note.userInfo?["replace"] as? Bool) == true))",completionHandler:nil)
             }

@@ -126,102 +126,129 @@ enum ACCutoutMotif: String, CaseIterable, Hashable {
     case scissorsClip
     case mysteryCube
     case soundWave
+    case foldedMap
+    case archiveBox
 
-    static func forModule(folder: String, icon: String = "", index: Int? = nil) -> (motif: ACCutoutMotif, polarity: ACCutoutPolarity) {
-        let f = folder.lowercased()
-        let ic = icon.lowercased()
+    static func forModule(folder: String, icon: String = "", kindString: String = "", index: Int? = nil) -> (motif: ACCutoutMotif, polarity: ACCutoutPolarity) {
+        let f = folder.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let ic = icon.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let k = kindString.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let motif: ACCutoutMotif
         let basePolarity: ACCutoutPolarity
-        if f.contains("wander") || f.contains("wonder") || ic.contains("brain") || ic.contains("sparkles") {
+        if k == "books" || f == "library" || f.contains("library") || ic == "books.vertical" || ic == "book.closed" {
+            motif = .openSpread
+            basePolarity = .whiteOnRose
+        } else if k == "attachments" || f == "attachments" || f.contains("attach") || f.contains("media") || ic.contains("photo") {
+            motif = .prismFrame
+            basePolarity = .roseOnWhite
+        } else if f == "reader" || ic == "book.pages" || ic == "text.book.closed" {
+            motif = .quoteFolio
+            basePolarity = .roseOnWhite
+        } else if f.contains("wander") || f.contains("wonder") || ic.contains("brain") {
             motif = .paperPlane
             basePolarity = .whiteOnRose
         } else if f.contains("arena") || f.contains("goal") || ic.contains("target") || ic.contains("scope") || ic.contains("flame") {
             motif = .summitFlag
             basePolarity = .roseOnWhite
-        } else if f.contains("lang") || ic.contains("bubble") || ic.contains("character") || ic.contains("globe") {
+        } else if f.contains("lang") || ic.contains("bubble") || ic.contains("character") {
             motif = .symbolBridge
             basePolarity = .whiteOnRose
         } else if f.contains("teach") || ic.contains("graduation") {
-            motif = .dominoSpark
+            motif = .constellation
             basePolarity = .roseOnWhite
-        } else if f.contains("design") || f.contains("art") || ic.contains("paint") {
+        } else if f.contains("design") || f.contains("art") || ic.contains("paint") || ic.contains("scribble") {
             motif = .atelierCurve
             basePolarity = .whiteOnRose
-        } else if f.contains("cs") || f.contains("code") || ic.contains("terminal") || ic.contains("cpu") {
+        } else if f == "cs" || f.contains("code") || f.contains("tech") || ic.contains("terminal") || ic.contains("cpu") || ic.contains("chevron.left.forwardslash") {
             motif = .terminalPrompt
             basePolarity = .roseOnWhite
-        } else if f.contains("atlas") || f.contains("anti") || ic.contains("map") || ic.contains("shield") {
-            motif = .horizonOrbit
+        } else if f.contains("atlas") || ic == "map" || ic.contains("map.") {
+            motif = .foldedMap
             basePolarity = .whiteOnRose
         } else if f.contains("case") || ic.contains("lightbulb") || ic.contains("magnifying") {
             motif = .specimenLoupe
             basePolarity = .roseOnWhite
-        } else if f.contains("lib") || f.contains("book") || ic.contains("book") {
-            motif = .openSpread
+        } else if f.contains("world") || ic == "globe" || ic.contains("globe.") {
+            motif = .horizonOrbit
             basePolarity = .whiteOnRose
-        } else if f.contains("attach") || f.contains("media") || ic.contains("photo") {
-            motif = .prismFrame
+        } else if f.contains("anti") || ic == "leaf" || ic.contains("leaf.") || ic.contains("shield") {
+            motif = .seedSprout
+            basePolarity = .roseOnWhite
+        } else if f.contains("market") || f.contains("money") || f.contains("fin") || ic.contains("scale") || ic.contains("chart") {
+            motif = .balanceScale
+            basePolarity = .whiteOnRose
+        } else if ic.contains("waveform") || ic.contains("mic") || ic.contains("music") {
+            motif = .soundWave
+            basePolarity = .roseOnWhite
+        } else if ic.contains("scissors") || ic.contains("paperclip") {
+            motif = .scissorsClip
+            basePolarity = .whiteOnRose
+        } else if ic.contains("cube") || ic.contains("gift") {
+            motif = .mysteryCube
+            basePolarity = .roseOnWhite
+        } else if ic.contains("building") || ic.contains("house") {
+            motif = .cityArch
+            basePolarity = .whiteOnRose
+        } else if ic.contains("archive") || ic.contains("tray") {
+            motif = .archiveBox
             basePolarity = .roseOnWhite
         } else {
-            var h: UInt32 = 2166136261
-            for b in f.utf8 { h = (h ^ UInt32(b)) &* 16777619 }
-            let all = Self.allCases
-            motif = all[Int(h % UInt32(all.count))]
-            basePolarity = (h & 1) == 0 ? .whiteOnRose : .roseOnWhite
+            motif = .quoteFolio
+            basePolarity = .whiteOnRose
         }
         if let index {
             return (motif, index.isMultiple(of: 2) ? .whiteOnRose : .roseOnWhite)
         }
         return (motif, basePolarity)
     }
+}
 
-    static func forFeaturedCard(path: String, tag: String?, slot: Int, used: inout Set<ACCutoutMotif>) -> (motif: ACCutoutMotif, polarity: ACCutoutPolarity) {
-        let t = (tag ?? "").lowercased()
-        let p = path.lowercased()
-        let candidates: [ACCutoutMotif]
-        if t.contains("ai") || t.contains("tech") || t.contains("agent") || p.contains("cs/") {
-            candidates = [.constellation, .terminalPrompt, .dominoSpark, .horizonOrbit]
-        } else if t.contains("city") || t.contains("society") || t.contains("urban") {
-            candidates = [.cityArch, .horizonOrbit, .balanceScale, .quoteFolio]
-        } else if t.contains("self") || t.contains("life") || t.contains("高性价比") {
-            candidates = [.seedSprout, .paperPlane, .openSpread, .atelierCurve]
-        } else if t.contains("money") || t.contains("market") || t.contains("fin") {
-            candidates = [.balanceScale, .summitFlag, .constellation, .cityArch]
-        } else if t.contains("lang") || t.contains("think") {
-            candidates = [.symbolBridge, .quoteFolio, .specimenLoupe, .seedSprout]
-        } else if t.contains("read") || t.contains("book") {
-            candidates = [.quoteFolio, .openSpread, .scissorsClip, .atelierCurve]
-        } else if t.contains("design") {
-            candidates = [.atelierCurve, .prismFrame, .cityArch, .constellation]
-        } else {
-            candidates = [.quoteFolio, .constellation, .seedSprout, .cityArch, .balanceScale, .atelierCurve, .horizonOrbit, .specimenLoupe, .openSpread]
-        }
+enum ACSemanticNoteRole: String, CaseIterable, Hashable {
+    case bookNotes
+    case webClip
+    case interactive
+    case arenaDossier
+    case systemSpec
+    case caseStudy
+    case languageStudy
+    case visualStudy
+    case marketRisk
+    case societyNote
+    case voiceMemo
+    case essay
 
-        var h: UInt32 = 2166136261
-        for b in path.utf8 { h = (h ^ UInt32(b)) &* 16777619 }
-        let offset = Int(h % UInt32(candidates.count))
-        var chosen: ACCutoutMotif?
-        for k in 0..<candidates.count {
-            let m = candidates[(offset + k) % candidates.count]
-            if !used.contains(m) {
-                chosen = m
-                break
-            }
+    var motif: ACCutoutMotif {
+        switch self {
+        case .bookNotes: return .openSpread
+        case .webClip: return .scissorsClip
+        case .interactive: return .constellation
+        case .arenaDossier: return .summitFlag
+        case .systemSpec: return .terminalPrompt
+        case .caseStudy: return .specimenLoupe
+        case .languageStudy: return .symbolBridge
+        case .visualStudy: return .atelierCurve
+        case .marketRisk: return .balanceScale
+        case .societyNote: return .cityArch
+        case .voiceMemo: return .soundWave
+        case .essay: return .quoteFolio
         }
-        if chosen == nil {
-            let all = Self.allCases
-            for k in 0..<all.count {
-                let m = all[(Int(h) + k) % all.count]
-                if !used.contains(m) {
-                    chosen = m
-                    break
-                }
-            }
+    }
+
+    var labelKey: String {
+        switch self {
+        case .bookNotes: return "书摘"
+        case .webClip: return "剪藏"
+        case .interactive: return "交互"
+        case .arenaDossier: return "对标"
+        case .systemSpec: return "技术"
+        case .caseStudy: return "拆解"
+        case .languageStudy: return "语料"
+        case .visualStudy: return "视觉"
+        case .marketRisk: return "研判"
+        case .societyNote: return "观察"
+        case .voiceMemo: return "速记"
+        case .essay: return "随笔"
         }
-        let finalMotif = chosen ?? .quoteFolio
-        used.insert(finalMotif)
-        let polarity: ACCutoutPolarity = slot.isMultiple(of: 2) ? .whiteOnRose : .roseOnWhite
-        return (finalMotif, polarity)
     }
 }
 
@@ -622,6 +649,25 @@ enum ACCutoutRenderer {
             drawRoughCharcoalStroke(ctx, [pt(366, 276, u), pt(368, 320, u), pt(366, 364, u)], radii: [4.2 * u, 8.2 * u, 4.2 * u], color: ink, bgColor: bg, seed: 18001, scale: u)
             drawRoughCharcoalStroke(ctx, [pt(412, 224, u), pt(416, 320, u), pt(412, 416, u)], radii: [4.4 * u, 9.2 * u, 4.4 * u], color: ink, bgColor: bg, seed: 18002, scale: u)
             drawRoughCharcoalStroke(ctx, [pt(458, 260, u), pt(460, 320, u), pt(458, 380, u)], radii: [4.0 * u, 7.8 * u, 4.0 * u], color: ink, bgColor: bg, seed: 18003, scale: u)
+
+        case .foldedMap:
+            fillCutoutPath(ctx, [pt(166, 224, u), pt(258, 198, u), pt(258, 414, u), pt(166, 440, u)], color: fg, seed: 1901, wobble: 2.4 * u, scale: u)
+            fillCutoutPath(ctx, [pt(274, 200, u), pt(364, 232, u), pt(364, 442, u), pt(274, 412, u)], color: fg, seed: 1902, wobble: 2.4 * u, scale: u)
+            fillCutoutPath(ctx, [pt(380, 230, u), pt(474, 202, u), pt(474, 416, u), pt(380, 444, u)], color: fg, seed: 1903, wobble: 2.4 * u, scale: u)
+            drawRoughCharcoalStroke(ctx, [
+                pt(198, 362, u), pt(266, 304, u), pt(332, 342, u), pt(424, 274, u)
+            ], radii: [4.0 * u, 8.6 * u, 7.2 * u, 4.4 * u], color: ink, bgColor: bg, seed: 19001, scale: u)
+            fillCutoutOval(ctx, cx: 432 * u, cy: 266 * u, rx: 14 * u, ry: 14 * u, color: ink, seed: 19002, wobble: 1.8 * u, scale: u)
+
+        case .archiveBox:
+            fillCutoutPath(ctx, [pt(194, 294, u), pt(446, 294, u), pt(422, 434, u), pt(218, 434, u)], color: fg, seed: 2001, wobble: 2.6 * u, scale: u)
+            fillCutoutRoundedRect(ctx, cx: 320 * u, cy: 256 * u, w: 274 * u, h: 36 * u, corner: 8 * u, color: fg, seed: 2002, wobble: 2.2 * u, scale: u)
+            drawRoughCharcoalStroke(ctx, [
+                pt(268, 354, u), pt(320, 356, u), pt(372, 354, u)
+            ], radii: [4.4 * u, 8.4 * u, 4.4 * u], color: ink, bgColor: bg, seed: 20001, scale: u)
+            drawRoughCharcoalStroke(ctx, [
+                pt(276, 176, u), pt(316, 198, u), pt(330, 236, u)
+            ], radii: [3.6 * u, 7.4 * u, 4.2 * u], color: ink, bgColor: bg, seed: 20002, scale: u)
         }
     }
 
@@ -788,30 +834,8 @@ struct ACCutoutArtView: View {
 }
 
 struct ACMastheadMotif: View {
-    @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
-        let dark = colorScheme == .dark
-        Group {
-            #if os(macOS)
-            if let img = ACCutoutRenderer.mastheadImage(dark: dark) {
-                Image(nsImage: img)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-            }
-            #else
-            if let img = ACCutoutRenderer.mastheadImage(dark: dark) {
-                Image(uiImage: img)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-            }
-            #endif
-        }
-        .frame(width: 46, height: 29)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        EmptyView()
     }
 }
 
@@ -823,10 +847,10 @@ enum ACSpriteAnimationKind: String {
 
     var cutoutMotif: ACCutoutMotif {
         switch self {
-        case .leap: return .paperPlane
+        case .leap: return .specimenLoupe
         case .eye: return .specimenLoupe
         case .pages: return .quoteFolio
-        case .birds: return .scissorsClip
+        case .birds: return .archiveBox
         }
     }
 }
@@ -840,8 +864,8 @@ enum ACSignalKind: String {
     var cutoutMotif: ACCutoutMotif {
         switch self {
         case .hands: return .symbolBridge
-        case .portal: return .horizonOrbit
-        case .stack: return .openSpread
+        case .portal: return .prismFrame
+        case .stack: return .specimenLoupe
         case .wave: return .soundWave
         }
     }
@@ -858,7 +882,7 @@ enum ACSpotKind: String {
         case .emptyPage: return .quoteFolio
         case .emptyLibrary: return .openSpread
         case .blindBox: return .mysteryCube
-        case .archiveCrane: return .scissorsClip
+        case .archiveCrane: return .archiveBox
         }
     }
 }
@@ -1664,34 +1688,26 @@ struct ACDispatchToastView: View {
         Group {
             switch visual {
             case .birdsCheck:
-                ZStack(alignment: .bottomTrailing) {
-                    ACCutoutArtView(motif: .scissorsClip, polarity: .whiteOnRose, cornerRadius: 12)
-                        .frame(width: 46, height: 46)
-                    ACBrushCheckView(size: 16, animated: true)
-                        .offset(x: 4, y: 4)
-                }
+                ACBrushCheckView(size: 24, animated: true)
+                    .padding(10)
+                    .background { ACSoftPaperMist(spread: 20, centerOpacity: 0.84) }
             case .eyeLoop:
-                ACCutoutArtView(motif: .paperPlane, polarity: .whiteOnRose, cornerRadius: 12)
-                    .frame(width: 44, height: 44)
-                    .scaleEffect(pulse ? 1.04 : 0.96)
-                    .opacity(pulse ? 1.0 : 0.84)
-                    .onAppear {
-                        withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) {
-                            pulse = true
-                        }
-                    }
+                ACPressSpinner(size: 18)
+                    .padding(11)
+                    .background { ACSoftPaperMist(spread: 20, centerOpacity: 0.84) }
             case .birdsCount(let n):
                 HStack(alignment: .center, spacing: 6) {
-                    ACCutoutArtView(motif: .scissorsClip, polarity: .whiteOnRose, cornerRadius: 10)
-                        .frame(width: 38, height: 38)
+                    ACBrushCheckView(size: 18, animated: true)
                     Text("+\(n)")
                         .font(ACFont.tech(12, weight: .bold))
                         .foregroundStyle(Color.acPink)
                 }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background { ACSoftPaperMist(spread: 20, centerOpacity: 0.84) }
             case .pagesFile(let name):
                 HStack(alignment: .center, spacing: 8) {
-                    ACCutoutArtView(motif: .quoteFolio, polarity: .whiteOnRose, cornerRadius: 9)
-                        .frame(width: 34, height: 34)
+                    ACPressSpinner(size: 14)
                     Text(name)
                         .font(ACFont.tech(11.5, weight: .semibold))
                         .foregroundStyle(Color.ink.opacity(0.80))
@@ -1699,9 +1715,9 @@ struct ACDispatchToastView: View {
                         .truncationMode(.middle)
                         .frame(maxWidth: 200, alignment: .leading)
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .background { ACSoftPaperMist(spread: 22, centerOpacity: 0.82) }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background { ACSoftPaperMist(spread: 22, centerOpacity: 0.84) }
             case .error(let message):
                 HStack(alignment: .center, spacing: 8) {
                     Capsule()
@@ -1721,6 +1737,133 @@ struct ACDispatchToastView: View {
                 .background { ACSoftPaperMist(spread: 22, centerOpacity: 0.86) }
             }
         }
+    }
+}
+
+struct ACFloatingFindBar: View {
+    @Binding var query: String
+    var placeholder: String = ""
+    var matchCount: Int? = nil
+    var currentMatch: Int? = nil
+    var isSearching: Bool = false
+    var isFocused: FocusState<Bool>.Binding
+    var onPrevious: (() -> Void)? = nil
+    var onNext: (() -> Void)? = nil
+    var onSubmit: (() -> Void)? = nil
+    var onClose: () -> Void
+
+    var body: some View {
+        let hasQuery = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let barShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let btnShape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Color.ink.opacity(0.48))
+
+            #if os(macOS)
+            TextField(placeholder, text: $query)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12.5, weight: .regular))
+                .foregroundStyle(Color.ink)
+                .focused(isFocused)
+                .frame(minWidth: 156, maxWidth: 210)
+                .onSubmit { onSubmit?() }
+                .onExitCommand { onClose() }
+            #else
+            TextField(placeholder, text: $query)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13.5, weight: .regular))
+                .foregroundStyle(Color.ink)
+                .focused(isFocused)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .frame(minWidth: 140, maxWidth: 220)
+                .submitLabel(.search)
+                .onSubmit { onSubmit?() }
+            #endif
+
+            if isSearching {
+                ACPressSpinner(size: 11)
+            } else if hasQuery, let matchCount {
+                let text: String = {
+                    if let currentMatch, matchCount > 0 {
+                        return "\(currentMatch)/\(matchCount)"
+                    }
+                    return "\(matchCount)"
+                }()
+                Text(text)
+                    .font(ACFont.tech(10.5, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(matchCount == 0 ? Color.acPink : Color.ink.opacity(0.56))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(matchCount == 0 ? Color.acPink.opacity(0.12) : Color.ink.opacity(0.055))
+                    )
+            }
+
+            if let onPrevious, let onNext {
+                let empty = (matchCount ?? 0) == 0
+                Button(action: onPrevious) {
+                    Image(systemName: "chevron.up")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.ink.opacity(0.76))
+                        .frame(width: 22, height: 22)
+                        .background(Color.ink.opacity(0.055), in: btnShape)
+                        .contentShape(btnShape)
+                }
+                .buttonStyle(ACStampPressStyle(depth: 1.0))
+                .disabled(empty)
+                .opacity(empty ? 0.35 : 1)
+
+                Button(action: onNext) {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.ink.opacity(0.76))
+                        .frame(width: 22, height: 22)
+                        .background(Color.ink.opacity(0.055), in: btnShape)
+                        .contentShape(btnShape)
+                }
+                .buttonStyle(ACStampPressStyle(depth: 1.0))
+                .disabled(empty)
+                .opacity(empty ? 0.35 : 1)
+            }
+
+            #if os(macOS)
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(Color.ink.opacity(0.62))
+                    .frame(width: 22, height: 22)
+                    .background(Circle().fill(Color.ink.opacity(0.055)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(ACStampPressStyle(depth: 1.0))
+            .keyboardShortcut(.escape, modifiers: [])
+            #else
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color.ink.opacity(0.62))
+                    .frame(width: 26, height: 26)
+                    .background(Circle().fill(Color.ink.opacity(0.06)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(ACStampPressStyle(depth: 1.0, haptic: .light))
+            #endif
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 8)
+        #if os(macOS)
+        .frame(height: 36)
+        #else
+        .frame(height: 40)
+        #endif
+        .background(ACPalette.surfaceCard, in: barShape)
+        .overlay(barShape.strokeBorder(Color.ink.opacity(0.11), lineWidth: 0.85))
+        .shadow(color: .black.opacity(0.07), radius: 14, x: 0, y: 4)
     }
 }
 

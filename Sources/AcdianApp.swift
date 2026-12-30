@@ -23,8 +23,11 @@ import AppKit
             let focusedEntry = inSplit ? model.splitEntry : model.selected
             let focusedReadOnly = inSplit ? model.isReadOnly(model.splitEntry?.relativePath ?? "") : model.selectedIsReadOnly
             let hasAnyMarkdown = model.selected?.ext == "md" || model.splitEntry?.ext == "md"
-            let onModuleHomeWithComponent = model.selected == nil && !model.showingTrash && !model.showingMarket && model.activeModule?.home != nil
-            let canFindInPage = DocumentKernel.shared.capabilities(for: focusedEntry).contains(.findInPage) || onModuleHomeWithComponent
+            let canFindInFocusedEntry = DocumentKernel.shared.capabilities(for: focusedEntry).contains(.findInPage)
+                || (focusedEntry.map { AppModel.textExtensions.contains($0.ext) } ?? false)
+            let canFindInPage = model.showingTrash
+                || (model.selected == nil && !model.showingMarket)
+                || canFindInFocusedEntry
             CommandGroup(replacing:.saveItem) {
                 Button(model.localized("关闭标签页")) {
                     if model.selected == nil && !model.tabs.isEmpty {

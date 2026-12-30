@@ -134,20 +134,37 @@ struct EditableCardIndex: View {
     @State private var group: String?
     @State private var query = ""
     @State private var debouncedNeedle = ""
+    @State private var showFindBar = false
     @State private var cards: [Card] = []
     @State private var byKey: [String:Card] = [:]
     @State private var cardGroups: [String] = [Self.all, Self.starred]
     @State private var notes: [String:String] = [:]
     @State private var foldedNotes: [String:String] = [:]
+    @FocusState private var findFocused: Bool
     nonisolated private static let all = "\u{2217}all", starred = "\u{2217}saved"
     private struct Card: Identifiable { let page: VaultEntry; let name: String; let foldedName: String; let key: String; let group: String; var id: String { page.relativePath } }
+
+    private func openFindBar() {
+        withAnimation(ACMotion.silk) { showFindBar = true }
+        DispatchQueue.main.async { findFocused = true }
+    }
+
+    private func closeFindBar() {
+        withAnimation(ACMotion.silk) {
+            showFindBar = false
+            query = ""
+            debouncedNeedle = ""
+        }
+        findFocused = false
+    }
+
     var body: some View {
         ZStack {
             PaperSurface()
             if let instance {
                 let prefix = instance.source + "/"
                 let current = group.flatMap { cardGroups.contains($0) ? $0 : nil } ?? Self.starred
-                let needle = debouncedNeedle
+                let needle = showFindBar ? debouncedNeedle : ""
                 let shown: [Card] = !needle.isEmpty ? cards.filter { $0.foldedName.contains(needle) || (foldedNotes[$0.id] ?? "").contains(needle) }
                     : current == Self.all ? cards : current == Self.starred ? instance.saved.compactMap { byKey[$0] } : cards.filter { $0.group == current }
                 let perRow = min(max(instance.columns,2),6)
@@ -159,6 +176,22 @@ struct EditableCardIndex: View {
                         ACPosterTitle(text:headerTitle,size:30)
                             .lineLimit(1)
                         Spacer(minLength:8)
+                        Picker("",selection:Binding(get:{ current },set:{ group = $0 })) {
+                            ForEach(cardGroups,id:\.self) { Text($0 == Self.all ? model.localized("全部") : $0 == Self.starred ? "★" : $0).tag($0) }
+                        }
+                        .pickerStyle(.menu)
+                        .padding(.horizontal,10)
+                        .frame(minHeight:40)
+                        .background(
+                            RoundedRectangle(cornerRadius:11,style:.continuous)
+                                .fill(ACPalette.surfaceCard)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius:11,style:.continuous)
+                                .strokeBorder(Color.ink.opacity(0.09),lineWidth:0.85)
+                        )
+                        .accessibilityIdentifier("cardGroup")
+
                         HStack(spacing:0) {
                             Button {
                                 change { $0.columns = $1 }(max(2,perRow - 1))
@@ -204,47 +237,7 @@ struct EditableCardIndex: View {
                         .accessibilityIdentifier("cardColumns")
                     }
                     .padding(.horizontal,16)
-                    .padding(.top,14)
-
-                    HStack(spacing:10) {
-                        Picker("",selection:Binding(get:{ current },set:{ group = $0 })) {
-                            ForEach(cardGroups,id:\.self) { Text($0 == Self.all ? model.localized("全部") : $0 == Self.starred ? "★" : $0).tag($0) }
-                        }
-                        .pickerStyle(.menu)
-                        .padding(.horizontal,10)
-                        .frame(minHeight:42)
-                        .background(
-                            RoundedRectangle(cornerRadius:11,style:.continuous)
-                                .fill(ACPalette.surfaceCard)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius:11,style:.continuous)
-                                .strokeBorder(Color.ink.opacity(0.09),lineWidth:0.85)
-                        )
-                        .accessibilityIdentifier("cardGroup")
-
-                        HStack(spacing:8) {
-                            Image(systemName:"magnifyingglass")
-                                .font(.system(size:13,weight:.medium))
-                                .foregroundStyle(Color.ink.opacity(0.46))
-                            TextField(model.localized("搜索"),text:$query)
-                                .font(.editorial(14.5))
-                                .foregroundStyle(Color.ink)
-                                .textFieldStyle(.plain)
-                        }
-                        .padding(.horizontal,12)
-                        .frame(maxWidth:.infinity)
-                        .frame(height:42)
-                        .background(
-                            RoundedRectangle(cornerRadius:11,style:.continuous)
-                                .fill(ACPalette.surfaceCard)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius:11,style:.continuous)
-                                .strokeBorder(Color.ink.opacity(0.09),lineWidth:0.85)
-                        )
-                    }
-                    .padding(.horizontal,16)
+                    .padding(.top,14 + (showFindBar ? 52 : 0))
 
                     ScrollView {
                         LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:12,alignment:.top),count:perRow),spacing:12) {
@@ -308,6 +301,48 @@ struct EditableCardIndex: View {
                 }
                 .navigationTitle("")
                 .navigationBarTitleDisplayMode(.inline)
+                .overlay(alignment:.topTrailing) {
+                    if showFindBar {
+                        ACFloatingFindBar(
+                            query:$query,
+                            placeholder:model.localized("在页面中查找"),
+                            matchCount:shown.count,
+                            isFocused:$findFocused,
+                            onSubmit:{
+                                if let first = shown.first {
+                                    model.open(first.page)
+                                }
+                            },
+                            onClose:closeFindBar
+                        )
+                        .padding(.top,12)
+                        .padding(.horizontal,16)
+                        .transition(.move(edge:.top).combined(with:.opacity))
+                    }
+                }
+                .toolbar {
+                    ToolbarItem(placement:.topBarTrailing) {
+                        Button {
+                            if showFindBar { closeFindBar() } else { openFindBar() }
+                        } label: {
+                            Image(systemName:"magnifyingglass")
+                                .foregroundStyle(showFindBar ? Color.acPink : Color.primary)
+                        }
+                        .accessibilityLabel(model.localized("在页面中查找"))
+                    }
+                }
+                .onReceive(NotificationCenter.default.publisher(for:Notification.Name("acdianFindInPage"))) { note in
+                    let isSplitFind = (note.userInfo?["split"] as? Bool) == true
+                    let thisIsSplit = model.splitEntry?.relativePath == file.relativePath && model.selected != nil
+                    guard isSplitFind == thisIsSplit else { return }
+                    openFindBar()
+                }
+                .onChange(of:file.id) { _, _ in
+                    showFindBar = false
+                    query = ""
+                    debouncedNeedle = ""
+                    findFocused = false
+                }
                 .task(id:"\(instance.source)-\(model.indexGeneration)") {
                     let files = model.index?.files ?? []
                     let built = await Task.detached(priority:.userInitiated) {

@@ -1568,11 +1568,11 @@ struct IOSEPUBReaderScreen: View {
     @State private var copiedHighlight = false
     @State private var copyCheckID = UUID()
     @State private var copyCheckTask: DispatchWorkItem?
-    @State private var tocFilter = ""
     @State private var searchQuery = ""
     @State private var searchHits: [EPUBSearchHit] = []
     @State private var isSearching = false
     @State private var searchTask: Task<Void, Never>?
+    @FocusState private var bookSearchFocused: Bool
     private enum IPadDrawerPanel: Equatable {
         case toc
         case highlights
@@ -1998,6 +1998,15 @@ struct IOSEPUBReaderScreen: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
+        .onReceive(NotificationCenter.default.publisher(for:Notification.Name("acdianFindInPage"))) { note in
+            let isSplitFind = (note.userInfo?["split"] as? Bool) == true
+            let thisIsSplit = model.splitEntry?.relativePath == relativePath && model.selected != nil
+            guard isSplitFind == thisIsSplit else { return }
+            guard book != nil else { return }
+            closeDrawers()
+            showAppearance = false
+            showSearch = true
+        }
         .sensoryFeedback(.selection,trigger:prefs)
         .onChange(of:highlights) { _, updated in
             highlightsJSON = EPUBHighlightStore.jsonString(for:updated)
@@ -2120,7 +2129,7 @@ struct IOSEPUBReaderScreen: View {
             HStack(spacing:0) {
                 Button {
                     if isDarkTheme {
-                        prefs.theme = (lastLightTheme == .auto && scheme == .dark) ? .paper : lastLightTheme
+                        prefs.theme = lastLightTheme.palette(systemDark:scheme == .dark).dark ? .paper : lastLightTheme
                     } else {
                         lastLightTheme = prefs.theme
                         prefs.theme = .night
@@ -2363,53 +2372,23 @@ struct IOSEPUBReaderScreen: View {
     }
 
     private func tocPanelBody(book: EPUBBook) -> some View {
-        let needle = tocFilter.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
-        let filtered = needle.isEmpty ? book.toc : book.toc.filter { $0.title.lowercased().contains(needle) }
-        return VStack(spacing:0) {
+        VStack(spacing:0) {
             readerPanelHeader(title:model.localized("目录"),onClose:{ closeDrawers() }) {
                 EmptyView()
             }
 
-            HStack(spacing:8) {
-                Image(systemName:"magnifyingglass")
-                    .font(.system(size:13,weight:.bold))
-                    .foregroundStyle(Color.acPink)
-                TextField(model.localized("筛选目录…"),text:$tocFilter)
-                    .font(.editorial(14))
-                    .foregroundStyle(Color.ink)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                if !tocFilter.isEmpty {
-                    Button { tocFilter = "" } label: {
-                        Image(systemName:"xmark")
-                            .font(.system(size:12,weight:.bold))
-                            .foregroundStyle(Color.ink.opacity(0.65))
-                            .frame(width:44,height:44)
-                            .contentShape(Rectangle())
-                    }
-                    .padding(.trailing,-12)
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(model.localized("清除"))
-                }
-            }
-            .padding(.horizontal,12)
-            .frame(height:44)
-            .background(ACPalette.surfaceCard,in:RoundedRectangle(cornerRadius:10,style:.continuous))
-            .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8))
-            .padding(.horizontal,16)
-            .padding(.top,12)
-            .padding(.bottom,10)
-
-            if filtered.isEmpty {
+            if book.toc.isEmpty {
                 VStack(spacing:12) {
                     Spacer()
-                    ACTotemMark(kind:.codex,size:64).opacity(0.5)
+                    ACCutoutArtView(motif:.openSpread,polarity:.roseOnWhite,cornerRadius:14)
+                        .frame(width:72,height:72)
                     Spacer()
                 }
+                .frame(maxWidth:.infinity,maxHeight:.infinity)
             } else {
                 ScrollView {
                     LazyVStack(alignment:.leading,spacing:4) {
-                        ForEach(filtered) { item in
+                        ForEach(book.toc) { item in
                             let isCurrent = item.chapterIndex == chapterIndex
                             Button {
                                 let origin = (pageIndex + 1, overallFraction)
@@ -2602,6 +2581,7 @@ struct IOSEPUBReaderScreen: View {
                         TextField(model.localized("书内搜索…"),text:$searchQuery)
                             .font(.editorial(14))
                             .foregroundStyle(Color.ink)
+                            .focused($bookSearchFocused)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .submitLabel(.search)
@@ -2693,6 +2673,11 @@ struct IOSEPUBReaderScreen: View {
                 }
             }
             .toolbar(.hidden,for:.navigationBar)
+            .onAppear {
+                DispatchQueue.main.asyncAfter(deadline:.now() + 0.08) {
+                    bookSearchFocused = true
+                }
+            }
         }
     }
 

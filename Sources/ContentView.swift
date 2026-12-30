@@ -479,7 +479,7 @@ struct ACdianGlyph: Shape {
     }
 }
 extension AppIconStyle {
-    static let ink = Color(.sRGB,red:0x14/255.0,green:0x12/255.0,blue:0x17/255.0,opacity:1)
+    static let ink = Color(.sRGB,red:0.106,green:0.090,blue:0.094,opacity:1)
     var tile: Color { self == .pink ? .acPink : Self.ink }
     var glyph: Color { self == .pink ? Self.ink : .acPink }
 }
@@ -852,7 +852,7 @@ struct TabStrip: View {
         let borderless = model.tabs.isEmpty
         GeometryReader { geometry in
             let leading: CGFloat = !atWindowEdge || model.fullScreen ? 16 : 82
-            let logoReserve: CGFloat = 108
+            let logoReserve: CGFloat = 64
             let rightReserve: CGFloat = 156
             let count = CGFloat(model.tabs.count)
             let tabGap: CGFloat = 4
@@ -875,10 +875,6 @@ struct TabStrip: View {
                 .animation(ACMotion.gentle,value:brandHovering)
                 .help("ACdian")
                 .padding(.trailing,10)
-                BookLibraryNavButton()
-                    .offset(y:1.5)
-                    .frame(maxHeight:.infinity,alignment:.center)
-                    .padding(.trailing,borderless ? 0 : 8)
                 if !borderless {
                     Rectangle()
                         .fill(Color.ink.opacity(0.11))
@@ -1109,11 +1105,35 @@ struct MoveFolderMenu: View {
 struct TrashView: View {
     @ObservedObject var model: AppModel
     @State private var emptyHovered = false
+    @State private var showFindBar = false
+    @State private var findQuery = ""
+    @FocusState private var findFocused: Bool
+
+    private var filteredEntries: [PageTrash.Entry] {
+        let needle = showFindBar ? AppModel.searchFold(findQuery.trimmingCharacters(in:.whitespacesAndNewlines)) : ""
+        guard !needle.isEmpty else { return model.trashEntries }
+        return model.trashEntries.filter {
+            AppModel.searchFold($0.name).contains(needle)
+                || AppModel.searchFold($0.originalRelativePath).contains(needle)
+        }
+    }
+
+    private func closeFindBar() {
+        withAnimation(ACMotion.silk) {
+            showFindBar = false
+            findQuery = ""
+        }
+        findFocused = false
+    }
 
     var body: some View {
+        let entries = filteredEntries
         VStack(alignment:.leading,spacing:0) {
             HStack(alignment:.center,spacing:16) {
-                ACPosterTitle(text:model.localized("垃圾桶"),size:40)
+                Text(model.localized("垃圾桶"))
+                    .font(.editorial(34,weight:.regular))
+                    .tracking(-0.6)
+                    .foregroundStyle(Color.ink)
                 Spacer()
                 if !model.trashEntries.isEmpty {
                     Button(role:.destructive) { model.confirmEmptyTrash() } label: {
@@ -1145,10 +1165,13 @@ struct TrashView: View {
             if model.trashEntries.isEmpty {
                 ACSpriteLoopView(kind:.birds,height:118,fps:5.0)
                     .frame(maxWidth:.infinity,maxHeight:.infinity)
+            } else if entries.isEmpty {
+                ACSignalArtwork(kind:.stack,height:96)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
             } else {
                 BookScrollView(accent:model.accentColor,inset:16,trailing:6) {
                     LazyVStack(spacing:3) {
-                        ForEach(model.trashEntries) { entry in
+                        ForEach(entries) { entry in
                             TrashIndexRow(entry:entry,model:model)
                         }
                     }
@@ -1162,6 +1185,25 @@ struct TrashView: View {
         .frame(maxWidth:880,maxHeight:.infinity,alignment:.topLeading)
         .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
         .background(PaperSurface())
+        .overlay(alignment:.topTrailing) {
+            if showFindBar {
+                ACFloatingFindBar(
+                    query:$findQuery,
+                    placeholder:model.localized("在页面中查找"),
+                    matchCount:entries.count,
+                    isFocused:$findFocused,
+                    onClose:closeFindBar
+                )
+                .padding(.top,14)
+                .padding(.trailing,24)
+                .transition(.move(edge:.top).combined(with:.opacity))
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for:Notification.Name("acdianFindInPage"))) { _ in
+            guard model.showingTrash else { return }
+            withAnimation(ACMotion.silk) { showFindBar = true }
+            DispatchQueue.main.async { findFocused = true }
+        }
     }
 }
 
@@ -1305,16 +1347,14 @@ struct QuickClipButton: View {
     @EnvironmentObject var model: AppModel
     @State private var hovering = false
     var body: some View {
+        let btnShape = RoundedRectangle(cornerRadius:7,style:.continuous)
         Button { model.showingClip.toggle() } label: {
-            Image(systemName:"tray.and.arrow.down")
-                .font(.system(size:13.5,weight:.semibold))
+            Image(systemName:"scissors")
+                .font(.system(size:13,weight:.medium))
                 .foregroundStyle(model.showingClip ? Color.acPink : (hovering ? Color.ink : Color.ink.opacity(0.66)))
                 .frame(width:28,height:28)
-                .background(
-                    RoundedRectangle(cornerRadius:7,style:.continuous)
-                        .fill(model.showingClip ? Color.ink.opacity(0.08) : (hovering ? Color.wash : Color.clear))
-                )
-                .contentShape(RoundedRectangle(cornerRadius:7,style:.continuous))
+                .background(btnShape.fill(model.showingClip ? Color.ink.opacity(0.08) : (hovering ? Color.wash : .clear)))
+                .contentShape(btnShape)
         }
         .buttonStyle(ACStampPressStyle(depth:1.2))
         .onHover { hovering = $0 }
@@ -1328,14 +1368,15 @@ struct SettingsButton: View {
     @Environment(\.openSettings) private var openSettings
     @State private var hovering = false
     var body: some View {
+        let btnShape = RoundedRectangle(cornerRadius:7,style:.continuous)
+        let active = model.showingSettings
         Button { openSettings() } label: {
-            ACHandIcon(kind:.settings,size:17,hovered:hovering)
+            Image(systemName:"slider.horizontal.3")
+                .font(.system(size:13,weight:.medium))
+                .foregroundStyle(active ? Color.acPink : (hovering ? Color.ink : Color.ink.opacity(0.66)))
                 .frame(width:28,height:28)
-                .background(
-                    RoundedRectangle(cornerRadius:7,style:.continuous)
-                        .fill(hovering ? Color.wash : Color.clear)
-                )
-                .contentShape(RoundedRectangle(cornerRadius:7,style:.continuous))
+                .background(btnShape.fill(active ? Color.ink.opacity(0.08) : (hovering ? Color.wash : .clear)))
+                .contentShape(btnShape)
         }
         .buttonStyle(ACStampPressStyle(depth:1.2))
         .onHover { hovering = $0 }

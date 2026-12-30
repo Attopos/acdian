@@ -1349,9 +1349,11 @@ struct StickerLibraryButton: View {
     var body: some View {
         let btnShape = RoundedRectangle(cornerRadius:7,style:.continuous)
         Button { model.showingStickerLibrary.toggle() } label: {
-            ACHandIcon(kind:.stickers,size:17,active:model.showingStickerLibrary,hovered:hovering,inverted:false)
+            Image(systemName:"seal")
+                .font(.system(size:13,weight:.medium))
+                .foregroundStyle(model.showingStickerLibrary ? Color.acPink : (hovering ? Color.ink : Color.ink.opacity(0.66)))
                 .frame(width:28,height:28)
-                .background(btnShape.fill(model.showingStickerLibrary ? Color.ink.opacity(0.09) : (hovering ? Color.ink.opacity(0.05) : .clear)))
+                .background(btnShape.fill(model.showingStickerLibrary ? Color.ink.opacity(0.08) : (hovering ? Color.wash : .clear)))
                 .contentShape(btnShape)
         }
         .buttonStyle(ACStampPressStyle(depth:1.2))
@@ -1463,7 +1465,8 @@ struct StickerLibraryOverlay: View {
 
                     if let root {
                         if files.isEmpty {
-                            ACSpriteLoopView(kind:.leap,height:104,fps:5.0)
+                            ACCutoutArtView(motif:.atelierCurve,polarity:.whiteOnRose,cornerRadius:18)
+                                .frame(width:96,height:96)
                                 .frame(maxWidth:.infinity,maxHeight:.infinity)
                                 .padding(32)
                         } else {

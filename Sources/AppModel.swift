@@ -4854,6 +4854,86 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     }
 
     private var excerptCache: (revision: Int, values: [String:String?]) = (-1,[:])
+    private var semanticRoleCache: (revision: Int, values: [String:ACSemanticNoteRole]) = (-1,[:])
+
+    func semanticRole(for entry: VaultEntry, subtag: String? = nil) -> ACSemanticNoteRole {
+        semanticRole(forPath: entry.relativePath, url: entry.url, subtag: subtag)
+    }
+
+    func semanticRole(forPath path: String, url: URL? = nil, subtag: String? = nil) -> ACSemanticNoteRole {
+        let cacheKey = "\(path)|\(subtag ?? "")"
+        if semanticRoleCache.revision != searchRevision { semanticRoleCache = (searchRevision, [:]) }
+        if let hit = semanticRoleCache.values[cacheKey] { return hit }
+
+        let head: String = {
+            if let raw = searchCache[path] {
+                return String(raw.prefix(4096))
+            }
+            let fileURL = url ?? index?.files.first(where: { $0.relativePath == path })?.url
+            if let fileURL, !CloudFiles.isNotDownloaded(fileURL),
+               let fh = try? FileHandle(forReadingFrom: fileURL) {
+                defer { try? fh.close() }
+                if let data = try? fh.read(upToCount: 4096), !data.isEmpty {
+                    return String(decoding: data, as: UTF8.self)
+                }
+            }
+            return ""
+        }()
+
+        let role = Self.classifySemanticRole(path: path, subtag: subtag, head: head)
+        semanticRoleCache.values[cacheKey] = role
+        return role
+    }
+
+    nonisolated static func classifySemanticRole(path: String, subtag: String?, head: String) -> ACSemanticNoteRole {
+        let lowerPath = path.lowercased()
+        let lowerSub = (subtag ?? "").lowercased()
+        let normalized = head.replacingOccurrences(of: "\r\n", with: "\n")
+        let fm = ShareFrontmatter.parse(normalized)
+        let sourceVal = (fm.values["source"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let lowerHead = normalized.lowercased()
+
+        if sourceVal == "epub" || lowerHead.contains("attachments/books/") || lowerHead.contains(".epub#hl=") || lowerHead.contains(".epub|") {
+            return .bookNotes
+        }
+        if sourceVal.hasPrefix("http://") || sourceVal.hasPrefix("https://") || lowerHead.contains("> [!tldr]") {
+            return .webClip
+        }
+        if lowerHead.contains("acdian-interactive") || lowerPath.hasSuffix(".html") || lowerHead.contains(".html]]") {
+            return .interactive
+        }
+        if lowerHead.contains(".m4a]]") || lowerHead.contains(".wav]]") || lowerHead.contains(".mp3]]") || sourceVal == "voice" {
+            return .voiceMemo
+        }
+        if lowerPath.hasPrefix("arena/") || lowerSub.contains("arena") {
+            return .arenaDossier
+        }
+        if lowerPath.hasPrefix("case study/") || lowerSub.contains("case") {
+            return .caseStudy
+        }
+        if lowerPath.hasPrefix("languages/") || lowerSub.contains("language") || lowerSub.contains("spanish") || lowerSub.contains("greek") || lowerSub.contains("italian") {
+            return .languageStudy
+        }
+        if lowerPath.hasPrefix("teaching/") {
+            return .interactive
+        }
+        if lowerPath.hasPrefix("design/") || lowerSub.contains("design") {
+            return .visualStudy
+        }
+        if lowerPath.hasPrefix("cs/") || lowerPath.hasPrefix("atlas/") || lowerSub.contains("ai & tech") || lowerSub.contains("tech") || lowerHead.contains("\n```") {
+            return .systemSpec
+        }
+        if lowerPath.hasPrefix("antifragile/") || lowerSub.contains("money") || lowerSub.contains("market") || lowerSub.contains("finance") {
+            return .marketRisk
+        }
+        if lowerSub.contains("city") || lowerSub.contains("society") {
+            return .societyNote
+        }
+        if fm.body.contains("![[") {
+            return .visualStudy
+        }
+        return .essay
+    }
 
     func cachedExcerpt(for path: String) -> String? {
         if excerptCache.revision != searchRevision { excerptCache = (searchRevision,[:]) }

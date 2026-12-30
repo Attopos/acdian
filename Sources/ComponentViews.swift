@@ -58,7 +58,7 @@ struct ComponentPage: View {
         }
         if let instance {
             switch instance.component {
-            case .cardIndex: CardIndexView(title:title,folder:instance.source,initialColumns:instance.columns,initialSaved:instance.saved) { columns,saved in
+            case .cardIndex: CardIndexView(title:title,folder:instance.source,filePath:file.relativePath,initialColumns:instance.columns,initialSaved:instance.saved) { columns,saved in
                 var updated = instance; updated.columns = columns; updated.saved = saved; model.updateComponent(file,updated)
             }.id(file.relativePath)
             case .roadmap: RoadmapView(model:model,file:file).id(file.relativePath)
@@ -82,16 +82,19 @@ struct CardIndexView: View {
     @EnvironmentObject var model: AppModel
     let title: String
     let folder: String
+    var filePath: String = ""
     var initialColumns = ComponentInstance.defaultColumns
     var initialSaved: [String] = []
     var save: (_ columns: Int, _ saved: [String]) -> Void = { _,_ in }
     @State private var columnCount: Int?
     @State private var savedList: [String]?
     @State private var group: String?
+    @State private var showFindBar = false
     @State private var query = ""
     @State private var debouncedQuery = ""
     @State private var notes: [String:String] = [:]
     @State private var foldedNotes: [String:String] = [:]
+    @FocusState private var findFocused: Bool
     private struct Card: Identifiable { let page: VaultEntry; let name: String; let foldedName: String; let key: String; let group: String; var id: String { page.relativePath } }
     private var perRow: Int { columnCount ?? initialColumns }
     private var saved: [String] { savedList ?? initialSaved }
@@ -105,7 +108,7 @@ struct CardIndexView: View {
             }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         }
         let groups = [Self.all,Self.starred] + Array(Set(cards.map(\.group))).sorted()
-        let needle = AppModel.searchFold(debouncedQuery.trimmingCharacters(in:.whitespaces))
+        let needle = showFindBar ? AppModel.searchFold(debouncedQuery.trimmingCharacters(in:.whitespaces)) : ""
         let current = (group ?? model.frontTabCardGroup).flatMap { groups.contains($0) ? $0 : nil } ?? Self.starred
         let savedKeys = Set(saved)
         let byKey: [String:Card] = current == Self.starred ? Dictionary(cards.map { ($0.key,$0) },uniquingKeysWith: { first,_ in first }) : [:]
@@ -113,16 +116,18 @@ struct CardIndexView: View {
         let shown: [Card] = needle.isEmpty ? (current == Self.all ? cards : current == Self.starred ? starredCards : cards.filter { $0.group == current }) : Array(cards.filter { $0.foldedName.contains(needle) || (foldedNotes[$0.id] ?? "").contains(needle) }
             .sorted { $0.foldedName.hasPrefix(needle) && !$1.foldedName.hasPrefix(needle) }.prefix(500))
         let stepperShape = RoundedRectangle(cornerRadius:10,style:.continuous)
-        let searchShape = RoundedRectangle(cornerRadius:11,style:.continuous)
         HStack(alignment:.top,spacing:18*zoom) {
             if !cards.isEmpty {
-                IndexRail(groups:groups,selection:Binding(get:{ needle.isEmpty ? current : nil },set:{ group = $0; model.frontTabCardGroup = $0; query = ""; debouncedQuery = "" }),labels:[Self.all:model.localized("全部"),Self.starred:"★"]).padding(.top,122*zoom)
+                IndexRail(groups:groups,selection:Binding(get:{ needle.isEmpty ? current : nil },set:{ group = $0; model.frontTabCardGroup = $0; query = ""; debouncedQuery = "" }),labels:[Self.all:model.localized("全部"),Self.starred:"★"]).padding(.top,64*zoom)
                     .help(model.localized("★ 是收藏的卡片，按收藏先后排列"))
             }
             VStack(alignment:.leading,spacing:14*zoom) {
                 VStack(alignment:.leading,spacing:12*zoom) {
                     HStack(alignment:.center,spacing:10*zoom) {
-                        ACPosterTitle(text:title,size:38*zoom)
+                        Text(title)
+                            .font(.editorial(34*zoom,weight:.regular))
+                            .tracking(-0.6)
+                            .foregroundStyle(Color.ink)
                         Spacer()
                         HStack(spacing:0) {
                             Button { setColumns(perRow - 1) } label: {
@@ -159,33 +164,6 @@ struct CardIndexView: View {
                         .fill(Color.ink.opacity(0.08))
                         .frame(height:0.8)
                 }
-                HStack(spacing:9*zoom) {
-                    Image(systemName:"magnifyingglass")
-                        .font(.system(size:12*zoom,weight:.medium))
-                        .foregroundStyle(Color.ink.opacity(0.46))
-                    TextField("",text:$query)
-                        .textFieldStyle(.plain)
-                        .font(.editorial(13.5*zoom,weight:.regular))
-                        .foregroundStyle(Color.ink)
-                        .accessibilityLabel(model.localized("搜索"))
-                        .onSubmit { if let first = shown.first { model.open(first.page) } }
-                    if !query.isEmpty {
-                        Button { query = ""; debouncedQuery = "" } label: {
-                            Image(systemName:"xmark")
-                                .font(.system(size:9*zoom,weight:.bold))
-                                .foregroundStyle(Color.ink.opacity(0.62))
-                                .frame(width:19*zoom,height:19*zoom)
-                                .background(Circle().fill(Color.ink.opacity(0.06)))
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal,12*zoom)
-                .padding(.vertical,9*zoom)
-                .background(ACPalette.surfaceCard,in:searchShape)
-                .overlay(searchShape.strokeBorder(Color.ink.opacity(0.09),lineWidth:0.8))
-                .shadow(color:.black.opacity(0.03),radius:8,x:0,y:2)
 
                 ScrollViewReader { proxy in
                     BookScrollView(accent:Color.acPink,inset:18,trailing:6) {
@@ -199,9 +177,14 @@ struct CardIndexView: View {
                         .padding(.trailing,4)
                         .padding(.bottom,24*zoom)
                         if shown.isEmpty {
-                            ACSpriteLoopView(kind:.pages,height:104,fps:5.0)
-                                .frame(maxWidth:.infinity)
-                                .padding(.top,44*zoom)
+                            ACCutoutArtView(
+                                motif:needle.isEmpty ? .quoteFolio : .specimenLoupe,
+                                polarity:.roseOnWhite,
+                                cornerRadius:16
+                            )
+                            .frame(width:96,height:96)
+                            .frame(maxWidth:.infinity)
+                            .padding(.top,44*zoom)
                         }
                     }
                     .onChange(of:current) { _, _ in proxy.scrollTo("cardIndexTop",anchor:.top) }
@@ -211,6 +194,43 @@ struct CardIndexView: View {
         }
         .padding(.horizontal,36*zoom).padding(.top,30*zoom).frame(maxWidth:1100*zoom,maxHeight:.infinity,alignment:.topLeading).frame(maxWidth:.infinity)
         .background(PaperSurface())
+        .overlay(alignment:.topTrailing) {
+            if showFindBar {
+                ACFloatingFindBar(
+                    query:$query,
+                    placeholder:model.localized("在页面中查找"),
+                    matchCount:shown.count,
+                    isFocused:$findFocused,
+                    onSubmit:{
+                        if let first = shown.first { model.open(first.page) }
+                    },
+                    onClose:{
+                        withAnimation(ACMotion.silk) {
+                            showFindBar = false
+                            query = ""
+                            debouncedQuery = ""
+                        }
+                        findFocused = false
+                    }
+                )
+                .padding(.top,14)
+                .padding(.trailing,24)
+                .transition(.move(edge:.top).combined(with:.opacity))
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for:Notification.Name("acdianFindInPage"))) { note in
+            guard !model.showingTrash && !model.showingMarket else { return }
+            if model.selected != nil && !filePath.isEmpty {
+                let isSplitFind = (note.userInfo?["split"] as? Bool) == true
+                let thisIsSplit = model.splitEntry?.relativePath == filePath
+                let thisIsMain = model.selected?.relativePath == filePath
+                guard (isSplitFind && thisIsSplit) || (!isSplitFind && thisIsMain) else { return }
+            } else if model.selected != nil {
+                guard (note.userInfo?["split"] as? Bool) != true else { return }
+            }
+            withAnimation(ACMotion.silk) { showFindBar = true }
+            DispatchQueue.main.async { findFocused = true }
+        }
         .onChange(of:initialColumns) { columnCount = nil }
         .onChange(of:initialSaved) { savedList = nil }
         .task(id:query) {

@@ -2,22 +2,8 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-private enum BookShelfSlot: Identifiable {
-    case importing
-    case book(BookItem)
-    case add
-    var id: String {
-        switch self {
-        case .importing: return "__importing__"
-        case .book(let item): return item.id
-        case .add: return "__add__"
-        }
-    }
-}
-
 struct IOSBookLibraryScreen: View {
     @ObservedObject var model: AppModel
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var books: [BookItem] = []
     @State private var progressByBookID: [String: Int] = [:]
@@ -41,138 +27,136 @@ struct IOSBookLibraryScreen: View {
         }
     }
 
-    private func chunkedRows(cols: Int) -> [[BookShelfSlot]] {
-        var slots: [BookShelfSlot] = []
-        if isImporting { slots.append(.importing) }
-        slots.append(contentsOf:filtered.map { .book($0) })
-        let isFiltering = !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
-        if !books.isEmpty && !isFiltering {
-            slots.append(.add)
+    private var gridColumns: [GridItem] {
+        if sizeClass == .compact {
+            return [
+                GridItem(.flexible(),spacing:18,alignment:.top),
+                GridItem(.flexible(),spacing:18,alignment:.top)
+            ]
         }
-        let step = max(1,cols)
-        var result: [[BookShelfSlot]] = []
-        var idx = 0
-        while idx < slots.count {
-            let end = min(slots.count,idx + step)
-            result.append(Array(slots[idx..<end]))
-            idx = end
-        }
-        return result
+        return [
+            GridItem(.adaptive(minimum:148,maximum:188),spacing:18,alignment:.top)
+        ]
     }
 
     var body: some View {
+        let isCompact = sizeClass == .compact
         ZStack(alignment:.top) {
             PaperSurface()
-            GeometryReader { viewport in
-                let availW = max(240,viewport.size.width - 40)
-                let cols = sizeClass == .compact ? 2 : max(3,min(6,Int((availW + 18) / 148)))
-                let rows = chunkedRows(cols:cols)
-
-                ScrollView {
-                    ZStack(alignment:.top) {
-                        if !books.isEmpty && !showingSearch {
-                            GeometryReader { geo in
-                                let y = max(0,geo.frame(in:.named("bookLibraryScroll")).minY)
-                                let p = min(1,max(0,(y - 6) / 48))
-                                let ready = p > 0.9
-                                VStack(spacing:6) {
-                                    Image(systemName:"magnifyingglass")
-                                        .font(.system(size:16,weight:.semibold))
-                                        .foregroundStyle(ready ? Color.acPink : Color.ink.opacity(0.68))
-                                        .scaleEffect(0.84 + p * 0.22)
-                                    ACBrushUnderlineView(height:5,animatedDraw:false,seed:0x3C71E2A9)
-                                        .frame(width:88)
-                                        .scaleEffect(x:max(0.08,p),y:1,anchor:.center)
-                                }
-                                .frame(maxWidth:.infinity)
-                                .opacity(Double(min(1,p * 1.4)))
-                                .offset(y:-32)
-                                .allowsHitTesting(false)
-                                .onChange(of:y > 54) { _, crossed in
-                                    if crossed && !pullTriggered {
-                                        pullTriggered = true
-                                        UIImpactFeedbackGenerator(style:.medium).impactOccurred()
-                                        openSearch()
-                                    } else if !crossed && y < 10 {
-                                        pullTriggered = false
-                                    }
-                                }
+            ScrollView {
+                ZStack(alignment:.top) {
+                    if !books.isEmpty && !showingSearch {
+                        GeometryReader { geo in
+                            let y = max(0,geo.frame(in:.named("bookLibraryScroll")).minY)
+                            let p = min(1,max(0,(y - 6) / 48))
+                            let ready = p > 0.9
+                            VStack(spacing:6) {
+                                Image(systemName:"magnifyingglass")
+                                    .font(.system(size:16,weight:.semibold))
+                                    .foregroundStyle(ready ? Color.acPink : Color.ink.opacity(0.68))
+                                    .scaleEffect(0.84 + p * 0.22)
+                                ACBrushUnderlineView(height:5,animatedDraw:false,seed:0x3C71E2A9)
+                                    .frame(width:88)
+                                    .scaleEffect(x:max(0.08,p),y:1,anchor:.center)
                             }
-                            .frame(height:0)
-                        }
-
-                        VStack(alignment:.leading,spacing:0) {
-                            if showingSearch && !books.isEmpty {
-                                librarySearchBar
-                                    .padding(.bottom,14)
-                                    .transition(.opacity.combined(with:.move(edge:.top)))
-                            }
-
-                            HStack(alignment:.center,spacing:14) {
-                                ACTotemPlaque(kind:.codex,size:46)
-                                ACPosterTitle(text:model.localized("书库"),size:sizeClass == .compact ? 34 : 38)
-                                Spacer(minLength:8)
-                            }
-                            .padding(.bottom,24)
-
-                            if loading && books.isEmpty && !isImporting {
-                                ACSpriteLoopView(kind:.pages,height:84,fps:5.5)
-                                    .frame(maxWidth:.infinity)
-                                    .padding(.top,72)
-                            } else if books.isEmpty && !isImporting {
-                                VStack(spacing:18) {
-                                    ACSpotIllustration(kind:.emptyLibrary,height:104)
-                                    Button { importing = true } label: {
-                                        Image(systemName:"plus")
-                                            .font(.system(size:18,weight:.semibold))
-                                            .foregroundStyle(ACPalette.onAccent)
-                                            .frame(width:48,height:42)
-                                            .background(
-                                                RoundedRectangle(cornerRadius:12,style:.continuous)
-                                                    .fill(ACPalette.accentFill)
-                                            )
-                                            .shadow(color:.black.opacity(0.10),radius:12,y:4)
-                                            .contentShape(RoundedRectangle(cornerRadius:12,style:.continuous))
-                                    }
-                                    .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
-                                    .disabled(isImporting)
-                                    .accessibilityLabel(model.localized("导入电子书"))
+                            .frame(maxWidth:.infinity)
+                            .opacity(Double(min(1,p * 1.4)))
+                            .offset(y:-32)
+                            .allowsHitTesting(false)
+                            .onChange(of:y > 54) { _, crossed in
+                                if crossed && !pullTriggered {
+                                    pullTriggered = true
+                                    UIImpactFeedbackGenerator(style:.medium).impactOccurred()
+                                    openSearch()
+                                } else if !crossed && y < 10 {
+                                    pullTriggered = false
                                 }
-                                .frame(maxWidth:.infinity)
-                                .padding(.top,44)
-                            } else if filtered.isEmpty && !isImporting {
-                                ACSignalArtwork(kind:.stack,height:94)
-                                    .frame(maxWidth:.infinity)
-                                    .padding(.top,52)
-                            } else {
-                                LazyVStack(alignment:.leading,spacing:28) {
-                                    ForEach(Array(rows.enumerated()),id:\.offset) { _, row in
-                                        IOSBookShelfRow(
-                                            slots:row,
-                                            cols:cols,
-                                            progressByBookID:progressByBookID,
-                                            accent:model.accentColor,
-                                            model:model,
-                                            onAdd:{ importing = true },
-                                            onRename:{ book in
-                                                renameDraft = book.title
-                                                renamingBook = book
-                                            }
-                                        )
-                                    }
-                                }
-                                .animation(.spring(response:0.36,dampingFraction:0.82),value:filtered.map(\.id))
-                                .animation(.spring(response:0.32,dampingFraction:0.84),value:isImporting)
                             }
                         }
-                        .padding(.horizontal,20)
-                        .padding(.top,12)
-                        .padding(.bottom,32)
+                        .frame(height:0)
                     }
+
+                    VStack(alignment:.leading,spacing:0) {
+                        if showingSearch {
+                            librarySearchBar
+                                .padding(.bottom,16)
+                                .transition(.opacity.combined(with:.move(edge:.top)))
+                        }
+
+                        HStack(alignment:.center,spacing:11) {
+                            Text(model.localized("书库"))
+                                .font(.editorial(isCompact ? 30 : 34,weight:.regular))
+                                .tracking(-0.6)
+                                .foregroundStyle(Color.ink)
+                            Spacer(minLength:8)
+                        }
+                        .padding(.bottom,24)
+
+                        if loading && books.isEmpty && !isImporting {
+                            ACSpriteLoopView(kind:.pages,height:84,fps:5.5)
+                                .frame(maxWidth:.infinity)
+                                .padding(.top,72)
+                        } else if books.isEmpty && !isImporting {
+                            VStack(spacing:18) {
+                                ACCutoutArtView(motif:.openSpread,polarity:.whiteOnRose,cornerRadius:18)
+                                    .frame(width:104,height:104)
+                                Button { importing = true } label: {
+                                    Image(systemName:"plus")
+                                        .font(.system(size:18,weight:.semibold))
+                                        .foregroundStyle(ACPalette.onAccent)
+                                        .frame(width:48,height:42)
+                                        .background(
+                                            RoundedRectangle(cornerRadius:12,style:.continuous)
+                                                .fill(ACPalette.accentFill)
+                                        )
+                                        .shadow(color:.black.opacity(0.10),radius:12,y:4)
+                                        .contentShape(RoundedRectangle(cornerRadius:12,style:.continuous))
+                                }
+                                .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
+                                .disabled(isImporting)
+                                .accessibilityLabel(model.localized("导入电子书"))
+                            }
+                            .frame(maxWidth:.infinity)
+                            .padding(.top,44)
+                        } else if filtered.isEmpty && !isImporting {
+                            ACCutoutArtView(motif:.specimenLoupe,polarity:.roseOnWhite,cornerRadius:18)
+                                .frame(width:92,height:92)
+                                .frame(maxWidth:.infinity)
+                                .padding(.top,52)
+                        } else {
+                            LazyVGrid(columns:gridColumns,alignment:.leading,spacing:24) {
+                                if isImporting {
+                                    IOSBookImportingCover()
+                                        .transition(.scale(scale:0.95).combined(with:.opacity))
+                                }
+                                ForEach(Array(filtered.enumerated()),id:\.element.id) { idx, book in
+                                    let pct = progressByBookID[book.bookID] ?? 0
+                                    IOSBookCoverTile(
+                                        book:book,
+                                        slotIndex:idx,
+                                        progressPercent:pct,
+                                        model:model,
+                                        onRename:{
+                                            renameDraft = book.title
+                                            renamingBook = book
+                                        }
+                                    )
+                                    .transition(.scale(scale:0.96).combined(with:.opacity))
+                                }
+                            }
+                            .animation(.spring(response:0.36,dampingFraction:0.82),value:filtered.map(\.id))
+                            .animation(.spring(response:0.32,dampingFraction:0.84),value:isImporting)
+                        }
+                    }
+                    .padding(.horizontal,isCompact ? 20 : 32)
+                    .padding(.top,isCompact ? 14 : 38)
+                    .padding(.bottom,48)
+                    .frame(maxWidth:860,alignment:.leading)
+                    .frame(maxWidth:.infinity)
                 }
-                .coordinateSpace(name:"bookLibraryScroll")
-                .scrollDismissesKeyboard(.interactively)
             }
+            .coordinateSpace(name:"bookLibraryScroll")
+            .scrollDismissesKeyboard(.interactively)
         }
         .overlay {
             if dropTargeted {
@@ -193,6 +177,10 @@ struct IOSBookLibraryScreen: View {
             handleDrop(providers)
         }
         .animation(.spring(response:0.32,dampingFraction:0.88),value:showingSearch)
+        .onReceive(NotificationCenter.default.publisher(for:Notification.Name("acdianFindInPage"))) { _ in
+            guard model.selected == nil, !model.showingTrash, model.activeModule?.kind == .books else { return }
+            openSearch()
+        }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -254,7 +242,7 @@ struct IOSBookLibraryScreen: View {
             HStack(spacing:8) {
                 Image(systemName:"magnifyingglass")
                     .font(.system(size:13.5,weight:.medium))
-                    .foregroundStyle(searchFocused ? ACPalette.mineralIndigo : Color.ink.opacity(0.50))
+                    .foregroundStyle(searchFocused ? Color.acPink : Color.ink.opacity(0.50))
                 TextField(model.localized("搜索书名或作者…"),text:$query)
                     .font(.editorial(15,weight:.regular))
                     .foregroundStyle(Color.ink)
@@ -279,7 +267,7 @@ struct IOSBookLibraryScreen: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius:12,style:.continuous)
-                    .strokeBorder(searchFocused ? ACPalette.mineralIndigo.opacity(0.45) : Color.ink.opacity(0.08),lineWidth:0.85)
+                    .strokeBorder(searchFocused ? Color.acPink.opacity(0.45) : Color.ink.opacity(0.08),lineWidth:0.85)
             )
 
             if showingSearch {
@@ -302,6 +290,7 @@ struct IOSBookLibraryScreen: View {
                 .padding(-3)
                 .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
                 .accessibilityLabel(model.localized("取消"))
+                .keyboardShortcut(.escape,modifiers:[])
             }
         }
     }
@@ -426,275 +415,20 @@ struct IOSBookLibraryScreen: View {
             loading = false
         }
     }
-
-}
-
-private struct IOSBookSpineGroove: View {
-    var width: CGFloat = 7
-
-    var body: some View {
-        HStack(spacing:0) {
-            LinearGradient(
-                colors:[Color.black.opacity(0.24),Color.black.opacity(0.04)],
-                startPoint:.leading,
-                endPoint:.trailing
-            )
-            .frame(width:max(3,width - 2))
-            Rectangle()
-                .fill(Color.black.opacity(0.32))
-                .frame(width:1.0)
-            Rectangle()
-                .fill(Color.white.opacity(0.20))
-                .frame(width:0.8)
-        }
-        .frame(width:width)
-        .allowsHitTesting(false)
-    }
-}
-
-private struct IOSBookPageBlockEdge: View {
-    var thickness: CGFloat = 5
-
-    var body: some View {
-        ZStack(alignment:.leading) {
-            Rectangle()
-                .fill(ACPalette.rawCotton)
-            LinearGradient(
-                colors:[Color.black.opacity(0.22),Color.clear],
-                startPoint:.leading,
-                endPoint:.trailing
-            )
-            .frame(width:2)
-            Canvas { ctx, size in
-                for x in stride(from:1.8,to:size.width - 0.6,by:1.5) {
-                    var p = Path()
-                    p.move(to:CGPoint(x:x,y:1))
-                    p.addLine(to:CGPoint(x:x,y:size.height - 1))
-                    ctx.stroke(p,with:.color(ACPalette.pureCarbon.opacity(0.18)),lineWidth:0.45)
-                }
-            }
-        }
-        .frame(width:thickness)
-        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.60),lineWidth:0.75))
-        .allowsHitTesting(false)
-    }
-}
-
-private struct IOSBookCoverPatina: View {
-    let seed: UInt32
-
-    var body: some View {
-        Canvas { ctx, size in
-            var s = seed == 0 ? 0x9E3779B9 : seed
-            for _ in 0..<24 {
-                s = s &* 1664525 &+ 1013904223
-                let rx = CGFloat(s & 0xFFFF) / 65535.0 * size.width
-                s = s &* 1664525 &+ 1013904223
-                let ry = CGFloat(s & 0xFFFF) / 65535.0 * size.height
-                s = s &* 1664525 &+ 1013904223
-                let rw = 0.6 + CGFloat(s & 0xFF) / 255.0 * 0.9
-                let lightSpeck = ((s >> 8) & 1) == 0
-                ctx.fill(
-                    Path(CGRect(x:rx,y:ry,width:rw,height:rw)),
-                    with:.color(lightSpeck ? ACPalette.rawCotton.opacity(0.13) : Color.black.opacity(0.08))
-                )
-            }
-        }
-        .allowsHitTesting(false)
-    }
-}
-
-private struct IOSBookSpinePressStyle: ButtonStyle {
-    var depth: CGFloat = 2
-    var haptic: UIImpactFeedbackGenerator.FeedbackStyle? = .rigid
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .offset(x:configuration.isPressed ? depth : 0,y:configuration.isPressed ? depth : 0)
-            .scaleEffect(configuration.isPressed ? 0.985 : 1)
-            .rotation3DEffect(
-                .degrees(configuration.isPressed ? -5.5 : 0),
-                axis:(x:0,y:1,z:0),
-                anchor:.leading,
-                perspective:0.42
-            )
-            .animation(ACPaperMotion.stampPress,value:configuration.isPressed)
-            .onChange(of:configuration.isPressed) { _, pressed in
-                if pressed, let style = haptic {
-                    UIImpactFeedbackGenerator(style:style).impactOccurred()
-                }
-            }
-    }
-}
-
-private struct IOSBookShelfLedge: View {
-    var body: some View {
-        Capsule(style:.continuous)
-            .fill(Color.ink.opacity(0.10))
-            .frame(height:3)
-            .shadow(color:.black.opacity(0.06),radius:4,x:0,y:2)
-            .padding(.top,2)
-            .allowsHitTesting(false)
-    }
-}
-
-private struct IOSBookShelfRow: View {
-    let slots: [BookShelfSlot]
-    let cols: Int
-    let progressByBookID: [String: Int]
-    let accent: Color
-    @ObservedObject var model: AppModel
-    let onAdd: () -> Void
-    let onRename: (BookItem) -> Void
-
-    var body: some View {
-        VStack(alignment:.leading,spacing:0) {
-            HStack(alignment:.bottom,spacing:18) {
-                ForEach(0..<cols,id:\.self) { idx in
-                    if idx < slots.count {
-                        switch slots[idx] {
-                        case .importing:
-                            IOSBookImportingCover()
-                                .frame(maxWidth:.infinity)
-                                .transition(.scale(scale:0.9).combined(with:.opacity))
-                                .id(slots[idx].id)
-                        case .book(let book):
-                            let pct = progressByBookID[book.bookID] ?? 0
-                            IOSBookCoverTile(
-                                book:book,
-                                progressPercent:pct,
-                                accent:accent,
-                                model:model,
-                                onRename:{ onRename(book) }
-                            )
-                            .frame(maxWidth:.infinity)
-                            .transition(.scale(scale:0.9).combined(with:.opacity))
-                            .id(slots[idx].id)
-                        case .add:
-                            IOSAddBookSlot(accessibilityLabel:model.localized("导入电子书"),action:onAdd)
-                                .frame(maxWidth:.infinity)
-                                .transition(.scale(scale:0.9).combined(with:.opacity))
-                                .id(slots[idx].id)
-                        }
-                    } else {
-                        Color.clear
-                            .frame(maxWidth:.infinity)
-                            .frame(height:1)
-                    }
-                }
-            }
-            .padding(.horizontal,6)
-            .zIndex(2)
-
-            IOSBookShelfLedge()
-                .padding(.bottom,12)
-                .zIndex(1)
-
-            HStack(alignment:.top,spacing:18) {
-                ForEach(0..<cols,id:\.self) { idx in
-                    if idx < slots.count {
-                        switch slots[idx] {
-                        case .importing:
-                            Color.clear
-                                .frame(maxWidth:.infinity)
-                                .frame(height:1)
-                        case .book(let book):
-                            let pct = progressByBookID[book.bookID] ?? 0
-                            VStack(alignment:.leading,spacing:4) {
-                                Text(book.title)
-                                    .font(.editorial(13.5,weight:.semibold))
-                                    .foregroundStyle(Color.ink)
-                                    .lineLimit(2)
-                                if !book.author.isEmpty || pct > 0 {
-                                    HStack(spacing:6) {
-                                        if !book.author.isEmpty {
-                                            Text(book.author)
-                                                .font(ACFont.tech(10))
-                                                .foregroundStyle(Color.ink.opacity(0.56))
-                                                .lineLimit(1)
-                                                .truncationMode(.tail)
-                                        }
-                                        if pct > 0 {
-                                            Text("\(pct)%")
-                                                .font(ACFont.tech(9.5,weight:.semibold))
-                                                .monospacedDigit()
-                                                .foregroundStyle(Color.ink.opacity(0.48))
-                                                .fixedSize()
-                                        }
-                                    }
-                                }
-                            }
-                            .frame(maxWidth:.infinity,alignment:.leading)
-                        case .add:
-                            Color.clear
-                                .frame(maxWidth:.infinity)
-                                .frame(height:1)
-                        }
-                    } else {
-                        Color.clear
-                            .frame(maxWidth:.infinity)
-                            .frame(height:1)
-                    }
-                }
-            }
-            .padding(.horizontal,6)
-        }
-    }
-}
-
-private struct IOSAddBookSlot: View {
-    let accessibilityLabel: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action:action) {
-            Color.clear
-                .aspectRatio(0.70,contentMode:.fit)
-                .overlay {
-                    GeometryReader { geo in
-                        let pageBlockW: CGFloat = 5
-                        let coverW = max(1,geo.size.width - pageBlockW)
-                        let coverH = geo.size.height
-                        HStack(alignment:.bottom,spacing:0) {
-                            ZStack(alignment:.leading) {
-                                RoundedRectangle(cornerRadius:6,style:.continuous)
-                                    .fill(Color.ink.opacity(0.02))
-                                Image(systemName:"plus")
-                                    .font(.system(size:19,weight:.medium))
-                                    .foregroundStyle(Color.ink.opacity(0.42))
-                                    .frame(maxWidth:.infinity,maxHeight:.infinity)
-                            }
-                            .frame(width:coverW,height:coverH)
-                            .overlay {
-                                RoundedRectangle(cornerRadius:6,style:.continuous)
-                                    .strokeBorder(Color.ink.opacity(0.18),style:StrokeStyle(lineWidth:1.0,dash:[5,5]))
-                            }
-                            Color.clear
-                                .frame(width:pageBlockW,height:max(1,coverH - 5))
-                                .padding(.bottom,1.5)
-                        }
-                        .frame(width:geo.size.width,height:coverH,alignment:.bottomLeading)
-                    }
-                }
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(IOSBookSpinePressStyle(depth:1.5,haptic:.light))
-        .accessibilityLabel(accessibilityLabel)
-    }
 }
 
 private struct IOSBookCoverTile: View {
     let book: BookItem
+    let slotIndex: Int
     let progressPercent: Int
-    let accent: Color
     @ObservedObject var model: AppModel
     let onRename: () -> Void
     @State private var cover: (bookID: String, image: UIImage)?
 
-    init(book: BookItem, progressPercent: Int, accent: Color, model: AppModel, onRename: @escaping () -> Void) {
+    init(book: BookItem, slotIndex: Int, progressPercent: Int, model: AppModel, onRename: @escaping () -> Void) {
         self.book = book
+        self.slotIndex = slotIndex
         self.progressPercent = progressPercent
-        self.accent = accent
         self.model = model
         self.onRename = onRename
         if let hit = BookCovers.cached(for:book.bookID,fallbackRelativePath:book.relativePath) {
@@ -704,92 +438,85 @@ private struct IOSBookCoverTile: View {
         }
     }
 
-    private var seed: UInt32 {
-        var h: UInt32 = 2166136261
-        for byte in book.bookID.utf8 {
-            h ^= UInt32(byte)
-            h = h &* 16777619
-        }
-        return h
-    }
-
     var body: some View {
         let displayedCover: UIImage? = (cover?.bookID == book.id ? cover?.image : nil)
             ?? BookCovers.cached(for:book.bookID,fallbackRelativePath:book.relativePath)
-        let ribbonH: CGFloat = 10 + CGFloat(min(100,max(0,progressPercent))) / 100.0 * 6
+        let coverShape = RoundedRectangle(cornerRadius:10,style:.continuous)
+
         Button {
             model.openBook(book.relativePath)
         } label: {
-            ZStack(alignment:.bottomTrailing) {
-                if progressPercent > 0 {
-                    ACBookmarkRibbonShape(notchDepth:4)
-                        .fill(Color.acPink)
-                        .overlay(ACBookmarkRibbonShape(notchDepth:4).stroke(ACPalette.pureCarbon.opacity(0.70),lineWidth:0.75))
-                        .frame(width:6,height:ribbonH)
-                        .shadow(color:.black.opacity(0.24),radius:1.5,x:1,y:1.5)
-                        .offset(x:-14,y:ribbonH - 5)
-                        .zIndex(0)
-                }
-
+            VStack(alignment:.leading,spacing:9) {
                 Color.clear
-                    .aspectRatio(0.70,contentMode:.fit)
+                    .aspectRatio(2.0 / 3.0,contentMode:.fit)
                     .overlay {
                         GeometryReader { geo in
-                            let pageBlockW: CGFloat = 5
-                            let coverW = max(1,geo.size.width - pageBlockW)
-                            let coverH = geo.size.height
-                            HStack(alignment:.bottom,spacing:0) {
-                                ZStack(alignment:.leading) {
-                                    Group {
-                                        if let displayedCover {
-                                            Image(uiImage:displayedCover)
-                                                .resizable()
-                                                .scaledToFill()
-                                                .frame(width:coverW,height:coverH)
-                                                .clipped()
-                                                .saturation(0.92)
-                                                .contrast(1.03)
-                                                .overlay {
-                                                    Rectangle()
-                                                        .fill(ACPalette.rawCotton.opacity(0.08))
-                                                        .blendMode(.multiply)
-                                                }
-                                        } else {
-                                            fallbackCover
-                                                .frame(width:coverW,height:coverH)
-                                        }
-                                    }
-                                    IOSBookSpineGroove(width:7)
-                                    IOSBookCoverPatina(seed:seed)
-                                    LinearGradient(
-                                        colors:[.clear,Color.black.opacity(0.14)],
-                                        startPoint:UnitPoint(x:0.5,y:0.82),
-                                        endPoint:.bottom
-                                    )
-                                    .allowsHitTesting(false)
-                                }
-                                .frame(width:coverW,height:coverH)
-                                .clipShape(RoundedRectangle(cornerRadius:4,style:.continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius:4,style:.continuous)
-                                        .strokeBorder(Color.ink.opacity(0.14),lineWidth:0.85)
-                                )
-                                .zIndex(2)
-
-                                IOSBookPageBlockEdge(thickness:pageBlockW)
-                                    .frame(height:max(1,coverH - 5))
-                                    .padding(.bottom,1.5)
-                                    .zIndex(1)
+                            if let displayedCover {
+                                Image(uiImage:displayedCover)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width:geo.size.width,height:geo.size.height)
+                                    .clipped()
+                            } else {
+                                fallbackCover(size:geo.size)
                             }
-                            .frame(width:geo.size.width,height:coverH,alignment:.bottomLeading)
                         }
                     }
-                    .shadow(color:.black.opacity(0.13),radius:10,x:0,y:4)
-                    .zIndex(2)
+                    .clipShape(coverShape)
+                    .overlay(
+                        coverShape
+                            .strokeBorder(Color.ink.opacity(0.09),lineWidth:0.85)
+                    )
+                    .shadow(color:.black.opacity(0.07),radius:8,x:0,y:3)
+
+                VStack(alignment:.leading,spacing:4) {
+                    Text(book.title)
+                        .font(.editorial(13.5,weight:.semibold))
+                        .foregroundStyle(Color.ink)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+
+                    if !book.author.isEmpty || progressPercent > 0 {
+                        HStack(alignment:.firstTextBaseline,spacing:6) {
+                            if !book.author.isEmpty {
+                                Text(book.author)
+                                    .font(.system(size:11.5,weight:.regular))
+                                    .foregroundStyle(Color.ink.opacity(0.50))
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                Spacer(minLength:2)
+                            }
+                            if progressPercent > 0 {
+                                Text("\(progressPercent)%")
+                                    .font(ACFont.tech(10.5,weight:.semibold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(Color.acPink)
+                                    .fixedSize()
+                            }
+                        }
+                    }
+
+                    if progressPercent > 0 {
+                        GeometryReader { barGeo in
+                            let frac = CGFloat(min(100,max(0,progressPercent))) / 100.0
+                            ZStack(alignment:.leading) {
+                                Capsule(style:.continuous)
+                                    .fill(Color.ink.opacity(0.08))
+                                    .frame(height:2)
+                                Capsule(style:.continuous)
+                                    .fill(Color.acPink)
+                                    .frame(width:max(4,barGeo.size.width * frac),height:2)
+                            }
+                        }
+                        .frame(height:2)
+                        .padding(.top,2)
+                    }
+                }
+                .frame(maxWidth:.infinity,alignment:.leading)
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(IOSBookSpinePressStyle(depth:2,haptic:.rigid))
+        .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.light))
         .contextMenu {
             Button { model.openBook(book.relativePath) } label: {
                 Label(model.localized("打开"),systemImage:"book")
@@ -824,45 +551,46 @@ private struct IOSBookCoverTile: View {
         }
     }
 
-    private var fallbackCover: some View {
-        ZStack(alignment:.topLeading) {
-            ACPalette.surfaceCard
-            HStack(spacing:0) {
-                Rectangle()
-                    .fill(ACPalette.mineralIndigoField)
-                    .frame(width:6)
-                VStack(alignment:.leading,spacing:6) {
-                    Text(book.title)
-                        .font(.editorial(13,weight:.semibold))
-                        .foregroundStyle(Color.ink)
-                        .lineLimit(4)
-                        .padding(.top,4)
-                    if !book.author.isEmpty {
-                        Text(book.author)
-                            .font(ACFont.tech(9))
-                            .foregroundStyle(Color.ink.opacity(0.52))
-                            .lineLimit(2)
-                    }
-                    Spacer(minLength:4)
-                    Rectangle()
-                        .fill(Color.ink.opacity(0.09))
-                        .frame(height:0.8)
-                    ACKnockoutStamp(text:book.ext.uppercased(),accent:false,size:8)
-                }
-                .padding(.horizontal,8)
-                .padding(.vertical,9)
+    private func fallbackCover(size: CGSize) -> some View {
+        let topH = (size.height * 0.56).rounded(.down)
+        let botH = max(0,size.height - topH)
+        let polarity: ACCutoutPolarity = slotIndex.isMultiple(of:2) ? .whiteOnRose : .roseOnWhite
+        return VStack(alignment:.leading,spacing:0) {
+            ACCutoutArtView(motif:.openSpread,polarity:polarity)
+                .frame(width:size.width,height:topH)
+
+            VStack(alignment:.leading,spacing:4) {
+                Text(book.ext.uppercased())
+                    .font(ACFont.tech(9.5,weight:.semibold))
+                    .tracking(0.5)
+                    .foregroundStyle(Color.ink.opacity(0.46))
+                    .lineLimit(1)
+                Text(book.title)
+                    .font(.editorial(13,weight:.semibold))
+                    .foregroundStyle(Color.ink)
+                    .lineSpacing(1.2)
+                    .lineLimit(3)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength:0)
             }
+            .padding(.horizontal,11)
+            .padding(.top,9)
+            .padding(.bottom,9)
+            .frame(width:size.width,height:botH,alignment:.topLeading)
+            .background(ACPalette.surfaceCard)
         }
     }
 }
 
 private struct IOSBookImportingCover: View {
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius:10,style:.continuous)
         Color.clear
-            .aspectRatio(0.70,contentMode:.fit)
-            .overlay(alignment:.bottom) {
-                ACSpriteLoopView(kind:.pages,height:68,fps:6.0)
-                    .padding(.bottom,6)
+            .aspectRatio(2.0 / 3.0,contentMode:.fit)
+            .background(ACPalette.surfaceCard,in:shape)
+            .overlay(shape.strokeBorder(Color.ink.opacity(0.09),lineWidth:0.85))
+            .overlay {
+                ACSpriteLoopView(kind:.pages,height:64,fps:6.0)
             }
     }
 }

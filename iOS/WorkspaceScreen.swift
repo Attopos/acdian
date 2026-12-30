@@ -39,8 +39,6 @@ private struct IOSWorkspaceContent: View {
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var query = ""
-    @State private var commandText = ""
-    @State private var clipConfirmed = false
     @State private var showFindBar = false
     @State private var selectedDomain: String?
     @FocusState private var findFocused: Bool
@@ -57,10 +55,7 @@ private struct IOSWorkspaceContent: View {
 
     var body: some View {
         if let doc = document {
-            let trimmedCmd = commandText.trimmingCharacters(in: .whitespacesAndNewlines)
-            let inlineNeedle = IOSInlineCommandBar.looksLikeClipPayload(trimmedCmd) ? "" : AppModel.searchFold(trimmedCmd)
-            let findNeedle = showFindBar ? AppModel.searchFold(query.trimmingCharacters(in: .whitespaces)) : ""
-            let needle = !inlineNeedle.isEmpty ? inlineNeedle : findNeedle
+            let needle = showFindBar ? AppModel.searchFold(query.trimmingCharacters(in: .whitespacesAndNewlines)) : ""
             let allItems = doc.unifiedItems(for: file, model: model, needle: needle)
             let domains = uniqueDomains(allItems)
             let hasRoot = allItems.contains { $0.domain.isEmpty }
@@ -80,20 +75,11 @@ private struct IOSWorkspaceContent: View {
                 let featuredItems: [EntryItem] = Array(writableItems.prefix(maxFeatured))
                 let featuredIDs = Set(featuredItems.map(\.id))
                 let remainingItems = items.filter { !featuredIDs.contains($0.id) }
-                let artSpecs = resolveWorkspaceSpecs(for: featuredItems)
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: compact ? 18 : 24) {
                         VStack(alignment: .leading, spacing: 14) {
                             header(doc, activeDomain: activeDomain, compact: compact)
-
-                            IOSInlineCommandBar(
-                                text: $commandText,
-                                placeholder: localized("搜索笔记，或粘贴链接剪藏…"),
-                                confirmed: clipConfirmed
-                            ) {
-                                submitWorkspaceCommand(items: items, folder: folder)
-                            }
 
                             if showFilterBar {
                                 filterBar(domains: domains, activeDomain: activeDomain)
@@ -108,7 +94,7 @@ private struct IOSWorkspaceContent: View {
                                     ScrollView(.horizontal, showsIndicators: false) {
                                         HStack(alignment: .top, spacing: 12) {
                                             ForEach(Array(featuredItems.enumerated()), id: \.element.id) { idx, item in
-                                                featuredCard(for: item, source: doc.source, artSpec: artSpecs[idx], compact: true)
+                                                featuredCard(for: item, slotIndex: idx, source: doc.source, compact: true)
                                                     .frame(width: min(242, max(204, colWidth * 0.72)), height: 196)
                                             }
                                         }
@@ -118,7 +104,7 @@ private struct IOSWorkspaceContent: View {
                                 } else {
                                     HStack(alignment: .top, spacing: 14) {
                                         ForEach(Array(featuredItems.enumerated()), id: \.element.id) { idx, item in
-                                            featuredCard(for: item, source: doc.source, artSpec: artSpecs[idx], compact: false)
+                                            featuredCard(for: item, slotIndex: idx, source: doc.source, compact: false)
                                         }
                                     }
                                     .fixedSize(horizontal: false, vertical: true)
@@ -149,7 +135,7 @@ private struct IOSWorkspaceContent: View {
                     }
                     .frame(width: colWidth, alignment: .leading)
                     .padding(.leading, textLeft)
-                    .padding(.top, (compact ? 18 : 38) + (showFindBar ? 56 : 0))
+                    .padding(.top, (compact ? 18 : 38) + (showFindBar ? 54 : 0))
                     .padding(.bottom, 96)
                     .frame(width: vw, alignment: .topLeading)
                     .frame(minHeight: vh, alignment: .topLeading)
@@ -169,10 +155,21 @@ private struct IOSWorkspaceContent: View {
                 }
                 .overlay(alignment: compact ? .top : .topTrailing) {
                     if showFindBar {
-                        findBar(matchCount: items.count, hasQuery: !needle.isEmpty, compact: compact)
-                            .padding(.top, compact ? 10 : 14)
-                            .padding(.horizontal, 20)
-                            .transition(.move(edge: .top).combined(with: .opacity))
+                        ACFloatingFindBar(
+                            query: $query,
+                            placeholder: localized("在页面中查找"),
+                            matchCount: items.count,
+                            isFocused: $findFocused,
+                            onSubmit: {
+                                if let first = items.first, let page = first.page, !page.isEmpty {
+                                    openPath(page)
+                                }
+                            },
+                            onClose: closeFindBar
+                        )
+                        .padding(.top, compact ? 10 : 14)
+                        .padding(.horizontal, 20)
+                        .transition(.move(edge: .top).combined(with: .opacity))
                     }
                 }
             }
@@ -182,18 +179,21 @@ private struct IOSWorkspaceContent: View {
                         if showFindBar { closeFindBar() } else { openFindBar() }
                     } label: {
                         Image(systemName: "magnifyingglass")
+                            .foregroundStyle(showFindBar ? Color.acPink : Color.primary)
                     }
                     .accessibilityLabel(localized("在页面中查找"))
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: Notification.Name("acdianFindInPage"))) { note in
-                if (note.userInfo?["split"] as? Bool) == true { return }
+                let isSplitFind = (note.userInfo?["split"] as? Bool) == true
+                let thisIsSplit = model.splitEntry?.relativePath == file.relativePath && model.selected != nil
+                guard isSplitFind == thisIsSplit else { return }
                 openFindBar()
             }
             .onChange(of: fileID) { _, _ in
                 showFindBar = false
                 query = ""
-                commandText = ""
+                findFocused = false
                 selectedDomain = nil
             }
         } else {
@@ -213,47 +213,30 @@ private struct IOSWorkspaceContent: View {
         }
     }
 
-    private func submitWorkspaceCommand(items: [EntryItem], folder: String) {
-        let trimmed = commandText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        if IOSInlineCommandBar.looksLikeClipPayload(trimmed) {
-            let target = (!folder.isEmpty && !model.isReadOnly(folder)) ? folder : ShareClipConstants.inboxFolder
-            model.clipInput(trimmed, folder: target)
-            commandText = ""
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            withAnimation(ACMotion.gentle) { clipConfirmed = true }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                withAnimation(ACMotion.gentle) { clipConfirmed = false }
-            }
-            return
-        }
-        if let first = items.first, let page = first.page, !page.isEmpty {
-            commandText = ""
-            openPath(page)
-        }
-    }
-
-    private func resolveWorkspaceSpecs(for items: [EntryItem]) -> [(motif: ACCutoutMotif, polarity: ACCutoutPolarity)] {
-        var used = Set<ACCutoutMotif>()
-        return items.enumerated().map { idx, item in
-            ACCutoutMotif.forFeaturedCard(path: item.page ?? item.id, tag: item.domain, slot: idx, used: &used)
-        }
-    }
-
-    private func featuredCard(for item: EntryItem, source: String, artSpec: (motif: ACCutoutMotif, polarity: ACCutoutPolarity), compact: Bool) -> some View {
+    private func featuredCard(for item: EntryItem, slotIndex: Int, source: String, compact: Bool) -> some View {
         let resolvedEntry = item.page.flatMap { WorkspaceDocument.resolveEntry($0, in: model.index?.files, source: source) }
-        let tag = item.domain.isEmpty ? nil : item.domain
+        let subtag: String? = item.domain.isEmpty ? nil : item.domain
+        let role = resolvedEntry.map { model.semanticRole(for: $0, subtag: subtag) }
+            ?? model.semanticRole(forPath: item.page ?? source, subtag: subtag)
+        let roleLabel = localized(role.labelKey)
+        let eyebrowTag: String = {
+            if let subtag {
+                return "\(subtag) · \(roleLabel)"
+            }
+            return roleLabel
+        }()
+        let polarity: ACCutoutPolarity = slotIndex.isMultiple(of: 2) ? .whiteOnRose : .roseOnWhite
         let dateText = item.date.isEmpty ? nil : item.date.uppercased()
         let author = (resolvedEntry?.ext == "md") ? resolvedEntry.flatMap { model.author(for: $0.relativePath) } : nil
         return IOSFeaturedExcerptCard(
             model: model,
             entry: resolvedEntry,
             title: item.title,
-            tag: tag,
+            tag: eyebrowTag,
             dateText: dateText,
             byline: author,
-            motif: artSpec.motif,
-            polarity: artSpec.polarity,
+            motif: role.motif,
+            polarity: polarity,
             isCompact: compact
         ) {
             if let page = item.page, !page.isEmpty { openPath(page) }
@@ -261,12 +244,12 @@ private struct IOSWorkspaceContent: View {
     }
 
     private func openFindBar() {
-        withAnimation(.easeOut(duration: 0.16)) { showFindBar = true }
+        withAnimation(ACMotion.silk) { showFindBar = true }
         DispatchQueue.main.async { findFocused = true }
     }
 
     private func closeFindBar() {
-        withAnimation(.easeOut(duration: 0.16)) {
+        withAnimation(ACMotion.silk) {
             showFindBar = false
             query = ""
         }
@@ -280,7 +263,6 @@ private struct IOSWorkspaceContent: View {
                 .tracking(-0.6)
                 .foregroundStyle(Color.ink)
                 .lineLimit(1)
-            ACMastheadMotif()
             Spacer(minLength: 8)
         }
     }
@@ -384,51 +366,6 @@ private struct IOSWorkspaceContent: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    private func findBar(matchCount: Int, hasQuery: Bool, compact: Bool) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(ACPalette.mineralIndigo)
-            TextField(localized("在页面中查找"), text: $query)
-                .textFieldStyle(.plain)
-                .font(.editorial(14.5, weight: .regular))
-                .foregroundStyle(Color.ink)
-                .focused($findFocused)
-                .frame(maxWidth: compact ? .infinity : 200)
-                .submitLabel(.search)
-            if hasQuery {
-                Text("\(matchCount)")
-                    .font(ACFont.tech(11, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(matchCount == 0 ? Color.acPink : Color.ink.opacity(0.60))
-            }
-            Button { closeFindBar() } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(Color.ink.opacity(0.68))
-                    .frame(width: 26, height: 26)
-                    .background(Circle().fill(Color.ink.opacity(0.06)))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(ACStampPressStyle(depth: 1.2, haptic: .light))
-            .accessibilityLabel(localized("收起"))
-            .keyboardShortcut(.escape, modifiers: [])
-        }
-        .padding(.leading, 14)
-        .padding(.trailing, 2)
-        .frame(height: 44)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(ACPalette.surfaceCard)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.ink.opacity(0.09), lineWidth: 0.85)
-        )
-        .shadow(color: .black.opacity(0.06), radius: 14, y: 4)
     }
 
     private var emptyState: some View {

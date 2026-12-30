@@ -475,6 +475,16 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         "搜索笔记，或粘贴链接剪藏…": ("Search notes, or paste URL to clip…", "Buscar notas o pegar enlace para recortar…"),
         "粘贴": ("Paste", "Pegar"),
         "剪藏": ("Clip", "Recortar"),
+        "交互": ("Interactive", "Interactivo"),
+        "对标": ("Arena", "Arena"),
+        "技术": ("Tech", "Técnico"),
+        "拆解": ("Case Study", "Caso"),
+        "语料": ("Language", "Idioma"),
+        "视觉": ("Visual", "Visual"),
+        "研判": ("Thesis", "Tesis"),
+        "观察": ("Society", "Sociedad"),
+        "速记": ("Voice", "Voz"),
+        "随笔": ("Essay", "Ensayo"),
         "已加入后台抓取": ("Queued for background clip", "En cola en segundo plano"),
         "剪藏完成": ("Clipped & summarized", "Recortado y resumido")
     ]

@@ -2,6 +2,7 @@
 import Foundation
 import SwiftUI
 import AppKit
+import PDFKit
 
 @MainActor func registerDefaultPlugins(in kernel: DocumentKernel) {
     kernel.register(MarkdownDocumentPlugin(), priority: 10)
@@ -261,7 +262,6 @@ private struct MarkdownReadingMarginOverlay: View {
     let role: DocumentRole = .reader
     let capabilities: DocumentCapabilities = [
         .findInPage,
-        .hidesTabStrip,
         .persistsReadingSession,
         .searchableContent
     ]
@@ -283,11 +283,11 @@ private struct MarkdownReadingMarginOverlay: View {
     }
 
     func makePrimaryView(context: DocumentRenderContext) -> AnyView? {
-        AnyView(EPUBPane(url: context.entry.url, relativePath: context.entry.relativePath, model: context.model).id(context.entry.id))
+        AnyView(EPUBPane(url: context.entry.url, relativePath: context.entry.relativePath, model: context.model, isSplit: false).id(context.entry.id))
     }
 
     func makeSplitView(context: DocumentRenderContext) -> AnyView? {
-        AnyView(EPUBPane(url: context.entry.url, relativePath: context.entry.relativePath, model: context.model).id(context.entry.id))
+        AnyView(EPUBPane(url: context.entry.url, relativePath: context.entry.relativePath, model: context.model, isSplit: true).id(context.entry.id))
     }
 }
 
@@ -308,18 +308,189 @@ private struct MarkdownReadingMarginOverlay: View {
 
     func makePrimaryView(context: DocumentRenderContext) -> AnyView? {
         AnyView(
-            PDFPane(url: context.entry.url, model: context.model)
+            PrimaryPDFContainerView(entry: context.entry, model: context.model)
                 .id(context.entry.id)
-                .overlay(alignment: .bottomTrailing) {
-                    if !context.model.focusMode {
-                        PDFControlsBar(model: context.model, chrome: context.model.chrome)
-                    }
-                }
         )
     }
 
     func makeSplitView(context: DocumentRenderContext) -> AnyView? {
         AnyView(SplitPDFView(url: context.entry.url).id(context.entry.id))
+    }
+}
+
+private struct PrimaryPDFContainerView: View {
+    let entry: VaultEntry
+    @ObservedObject var model: AppModel
+    @StateObject private var findController = PrimaryPDFFindController()
+    @State private var showFindBar = false
+    @State private var findQuery = ""
+    @FocusState private var findFocused: Bool
+
+    var body: some View {
+        PDFPane(url: entry.url, model: model)
+            .background(
+                PDFFindBridgeView(controller: findController)
+                    .allowsHitTesting(false)
+            )
+            .overlay(alignment: .bottomTrailing) {
+                if !model.focusMode {
+                    PDFControlsBar(model: model, chrome: model.chrome)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if showFindBar {
+                    ACFloatingFindBar(
+                        query: $findQuery,
+                        placeholder: model.localized("在页面中查找"),
+                        matchCount: findController.matches.count,
+                        currentMatch: findController.matches.isEmpty ? nil : (findController.matchIndex + 1),
+                        isFocused: $findFocused,
+                        onPrevious: { findController.previousMatch(expectedURL: entry.url) },
+                        onNext: { findController.nextMatch(expectedURL: entry.url) },
+                        onSubmit: { findController.nextMatch(expectedURL: entry.url) },
+                        onClose: { closeFind() }
+                    )
+                    .padding(.top, 12)
+                    .padding(.trailing, 16)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .onChange(of: findQuery) { _, next in
+                findController.find(next, expectedURL: entry.url)
+            }
+            .onChange(of: entry.url) { _, _ in
+                closeFind()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .PDFViewDocumentChanged)) { _ in
+                guard showFindBar && !findQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                findController.find(findQuery, expectedURL: entry.url)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: Notification.Name("acdianFindInPage"))) { note in
+                guard (note.userInfo?["split"] as? Bool) != true else { return }
+                withAnimation(ACMotion.silk) { showFindBar = true }
+                DispatchQueue.main.async { findFocused = true }
+            }
+            .onExitCommand {
+                if showFindBar { closeFind() }
+            }
+    }
+
+    private func closeFind() {
+        withAnimation(ACMotion.silk) {
+            showFindBar = false
+        }
+        findQuery = ""
+        findFocused = false
+        findController.clearFind(expectedURL: entry.url)
+    }
+}
+
+@MainActor private final class PrimaryPDFFindController: ObservableObject {
+    weak var anchorView: NSView?
+    weak var pdfView: PDFView?
+    @Published var matches: [PDFSelection] = []
+    @Published var matchIndex = 0
+
+    private func collectPDFViews(in root: NSView, into result: inout [PDFView]) {
+        if let pv = root as? PDFView {
+            result.append(pv)
+            return
+        }
+        for sub in root.subviews {
+            collectPDFViews(in: sub, into: &result)
+        }
+    }
+
+    func resolvePDFView(expectedURL: URL) -> PDFView? {
+        guard let anchor = anchorView, let window = anchor.window, let content = window.contentView else {
+            if let cached = pdfView, cached.window != nil { return cached }
+            return nil
+        }
+        let anchorRect = anchor.convert(anchor.bounds, to: nil)
+        let anchorCenter = CGPoint(x: anchorRect.midX, y: anchorRect.midY)
+        var candidates: [PDFView] = []
+        var scope: NSView? = anchor.superview
+        while let current = scope {
+            collectPDFViews(in: current, into: &candidates)
+            if !candidates.isEmpty { break }
+            scope = current.superview
+        }
+        if candidates.isEmpty {
+            collectPDFViews(in: content, into: &candidates)
+        }
+        guard !candidates.isEmpty else { return nil }
+        let urlMatched = candidates.filter { $0.document?.documentURL == expectedURL }
+        let pool = urlMatched.isEmpty ? candidates : urlMatched
+        let best = pool.min { a, b in
+            let ra = a.convert(a.bounds, to: nil)
+            let rb = b.convert(b.bounds, to: nil)
+            let da = hypot(ra.midX - anchorCenter.x, ra.midY - anchorCenter.y)
+            let db = hypot(rb.midX - anchorCenter.x, rb.midY - anchorCenter.y)
+            return da < db
+        }
+        pdfView = best
+        return best
+    }
+
+    func find(_ query: String, expectedURL: URL) {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            clearFind(expectedURL: expectedURL)
+            return
+        }
+        guard let view = resolvePDFView(expectedURL: expectedURL), let doc = view.document else {
+            matches = []
+            matchIndex = 0
+            return
+        }
+        let found = doc.findString(trimmed, withOptions: [.caseInsensitive, .diacriticInsensitive])
+        matches = found
+        matchIndex = 0
+        view.highlightedSelections = found
+        if let first = found.first {
+            view.go(to: first)
+            view.setCurrentSelection(first, animate: true)
+        } else {
+            view.clearSelection()
+        }
+    }
+
+    func nextMatch(expectedURL: URL) {
+        guard !matches.isEmpty, let view = resolvePDFView(expectedURL: expectedURL) else { return }
+        matchIndex = (matchIndex + 1) % matches.count
+        let target = matches[matchIndex]
+        view.go(to: target)
+        view.setCurrentSelection(target, animate: true)
+    }
+
+    func previousMatch(expectedURL: URL) {
+        guard !matches.isEmpty, let view = resolvePDFView(expectedURL: expectedURL) else { return }
+        matchIndex = (matchIndex - 1 + matches.count) % matches.count
+        let target = matches[matchIndex]
+        view.go(to: target)
+        view.setCurrentSelection(target, animate: true)
+    }
+
+    func clearFind(expectedURL: URL) {
+        matches = []
+        matchIndex = 0
+        let view = pdfView ?? resolvePDFView(expectedURL: expectedURL)
+        view?.highlightedSelections = nil
+        view?.clearSelection()
+    }
+}
+
+private struct PDFFindBridgeView: NSViewRepresentable {
+    let controller: PrimaryPDFFindController
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        controller.anchorView = view
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        controller.anchorView = nsView
     }
 }
 

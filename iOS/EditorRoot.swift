@@ -493,10 +493,13 @@ struct EditorWorkspace: View {
             Button(model.localized("关闭标签页")) { model.closeCurrentTab() }.keyboardShortcut("w")
             Button(model.localized("跳转到页面…")) { columns = .all; searching = true }.keyboardShortcut("o")
             Button(model.localized("在页面中查找")) {
-                if activeWorkspaceFile != nil { model.findInPage(replace:false) }
-                else if !model.showingTrash, model.selected?.ext == "md" { EditorHost.shared.presentFind(replace:false) }
-                else if !model.showingTrash, model.selected?.ext == "pdf" { pdfFindSignal += 1 }
-                else { columns = .all; searching = true }
+                if !model.showingTrash, model.selected?.ext == "md" {
+                    EditorHost.shared.presentFind(replace:false)
+                } else if !model.showingTrash, model.selected?.ext == "pdf" {
+                    pdfFindSignal += 1
+                } else {
+                    model.findInPage(replace:false)
+                }
             }.keyboardShortcut("f")
             Button(model.localized("搜索全部页面")) { columns = .all; searching = true }.keyboardShortcut("f",modifiers:[.command,.shift])
             Button(model.localized("插入附件…")) { model.importAttachment() }.keyboardShortcut("i",modifiers:[.command,.shift])
@@ -511,11 +514,6 @@ struct EditorWorkspace: View {
             Button(model.localized("评论")) { EditorHost.shared.format("comment") }.keyboardShortcut("m",modifiers:[.command,.shift])
             Button(model.localized("显示或隐藏评论")) { EditorHost.shared.toggleComments() }.keyboardShortcut("c",modifiers:[.command,.option])
         }.opacity(0).frame(width:0,height:0).accessibilityHidden(true)
-    }
-    private var activeWorkspaceFile: VaultEntry? {
-        if let file = model.selected, file.ext == ComponentStore.fileExtension, cachedComponentKind(for:file,model:model) == .workspace { return file }
-        if model.selected == nil, let module = model.activeModule, let home = module.home, let file = model.index?.files.first(where: { $0.relativePath == home }), cachedComponentKind(for:file,model:model) == .workspace { return file }
-        return nil
     }
     private func saveInBackground() {
         var task = UIBackgroundTaskIdentifier.invalid
@@ -644,6 +642,7 @@ struct SidebarList: View {
     @State private var searchScope: SearchScope = .all
     @State private var searchNames: [VaultEntry] = []
     @State private var searchHits: [AppModel.SearchHit] = []
+    @FocusState private var sidebarSearchFocused: Bool
 
     private var canCreatePage: Bool {
         if model.showingTrash { return false }
@@ -651,6 +650,24 @@ struct SidebarList: View {
             return module.kind == .pages && !module.readOnly
         }
         return true
+    }
+
+    private var isSearchBarVisible: Bool {
+        searching || !model.query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+    }
+
+    private func closeSidebarSearch() {
+        sidebarSearchFocused = false
+        model.query = ""
+        searching = false
+    }
+
+    private func scopeTitle(_ scope: SearchScope) -> String {
+        switch scope {
+        case .all: return model.localized("全部")
+        case .title: return model.localized("文件名")
+        case .body: return model.localized("正文提到")
+        }
     }
 
     var body: some View {
@@ -679,13 +696,23 @@ struct SidebarList: View {
                     Section(model.localized("模块")) {
                         let shown = model.presentModules.filter { !$0.hidden || showHidden }
                         ForEach(shown) { module in
+                            let kindString = module.kind == .books ? "books" : (module.kind == .attachments ? "attachments" : "pages")
+                            let spec = ACCutoutMotif.forModule(folder:module.folder,icon:module.icon,kindString:kindString)
                             Button { model.enterModule(module.id) } label: {
-                                Label {
-                                    Text(module.name).foregroundStyle(Color.ink)
-                                } icon: {
-                                    Image(systemName:ModuleStyle.symbol(module.icon))
-                                        .foregroundStyle(ModuleStyle.glyph(module.color))
+                                HStack(spacing:10) {
+                                    ACCutoutArtView(motif:spec.motif,polarity:spec.polarity,cornerRadius:5.5)
+                                        .frame(width:22,height:22)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius:5.5,style:.continuous)
+                                                .strokeBorder(Color.ink.opacity(0.09),lineWidth:0.65)
+                                        )
+                                    Text(module.name)
+                                        .foregroundStyle(Color.ink)
+                                        .lineLimit(1)
+                                    Spacer(minLength:0)
                                 }
+                                .padding(.vertical,1)
+                                .contentShape(Rectangle())
                             }
                             .opacity(module.hidden ? 0.45 : 1)
                             .contextMenu {
@@ -742,13 +769,91 @@ struct SidebarList: View {
         .scrollContentBackground(.hidden)
         .background(PaperSurface())
         .safeAreaInset(edge:.top,spacing:0) {
-            if sizeClass != .compact {
-                VStack(alignment:.leading,spacing:8) {
-                    Text(model.activeModule?.name ?? "ACdian")
-                        .font(.poster(20,weight:.bold))
-                        .tracking(-0.6)
-                        .foregroundStyle(Color.ink)
-                        .lineLimit(1)
+            if sizeClass != .compact || isSearchBarVisible {
+                VStack(alignment:.leading,spacing:10) {
+                    if sizeClass != .compact {
+                        Text(model.activeModule?.name ?? "ACdian")
+                            .font(.editorial(22,weight:.regular))
+                            .tracking(-0.5)
+                            .foregroundStyle(Color.ink)
+                            .lineLimit(1)
+                    }
+
+                    if isSearchBarVisible {
+                        VStack(alignment:.leading,spacing:8) {
+                            HStack(spacing:7) {
+                                Image(systemName:"magnifyingglass")
+                                    .font(.system(size:12.5,weight:.medium))
+                                    .foregroundStyle(sidebarSearchFocused ? Color.acPink : Color.ink.opacity(0.48))
+                                TextField(model.localized("搜索"),text:$model.query)
+                                    .textFieldStyle(.plain)
+                                    .font(.system(size:13.5,weight:.regular))
+                                    .foregroundStyle(Color.ink)
+                                    .focused($sidebarSearchFocused)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .submitLabel(.search)
+                                if !model.query.isEmpty {
+                                    Button { model.query = "" } label: {
+                                        Image(systemName:"xmark.circle.fill")
+                                            .font(.system(size:13))
+                                            .foregroundStyle(Color.ink.opacity(0.40))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                Button {
+                                    withAnimation(ACMotion.silk) { closeSidebarSearch() }
+                                } label: {
+                                    Image(systemName:"xmark")
+                                        .font(.system(size:10,weight:.semibold))
+                                        .foregroundStyle(Color.ink.opacity(0.62))
+                                        .frame(width:24,height:24)
+                                        .background(Circle().fill(Color.ink.opacity(0.06)))
+                                        .contentShape(Circle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(model.localized("取消"))
+                                .keyboardShortcut(.escape,modifiers:[])
+                            }
+                            .padding(.leading,11)
+                            .padding(.trailing,7)
+                            .frame(height:38)
+                            .background(
+                                RoundedRectangle(cornerRadius:10,style:.continuous)
+                                    .fill(ACPalette.surfaceCard)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius:10,style:.continuous)
+                                    .strokeBorder(sidebarSearchFocused ? Color.acPink.opacity(0.42) : Color.ink.opacity(0.09),lineWidth:0.85)
+                            )
+
+                            if !model.query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                                HStack(spacing:6) {
+                                    ForEach(SearchScope.allCases) { scope in
+                                        let active = searchScope == scope
+                                        Button {
+                                            searchScope = scope
+                                        } label: {
+                                            Text(scopeTitle(scope))
+                                                .font(.system(size:11.5,weight:active ? .semibold : .medium))
+                                                .foregroundStyle(active ? Color.canvas : Color.ink.opacity(0.70))
+                                                .padding(.horizontal,10)
+                                                .padding(.vertical,4.5)
+                                                .background(
+                                                    Capsule(style:.continuous)
+                                                        .fill(active ? Color.ink : ACPalette.surfaceCard)
+                                                )
+                                                .contentShape(Capsule(style:.continuous))
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                    Spacer(minLength:0)
+                                }
+                            }
+                        }
+                        .transition(.move(edge:.top).combined(with:.opacity))
+                    }
+
                     Rectangle()
                         .fill(Color.ink.opacity(0.08))
                         .frame(height:0.8)
@@ -761,13 +866,16 @@ struct SidebarList: View {
         }
         .refreshable { model.refresh() }
         .modifier(SidebarFooterModifier(enabled:sizeClass != .compact,model:model,sheet:$sheet,compactColumn:$compactColumn))
-        .searchable(text:$model.query,isPresented:$searching,prompt:model.localized("搜索"))
-        .searchScopes($searchScope) {
-            Text(model.localized("全部")).tag(SearchScope.all)
-            Text(model.localized("文件名")).tag(SearchScope.title)
-            Text(model.localized("正文提到")).tag(SearchScope.body)
-        }
         .navigationTitle(model.activeModule?.name ?? model.localized("模块"))
+        .onChange(of:searching,initial:true) { _, active in
+            if active {
+                DispatchQueue.main.asyncAfter(deadline:.now() + 0.06) {
+                    sidebarSearchFocused = true
+                }
+            } else {
+                sidebarSearchFocused = false
+            }
+        }
         .task(id:"\(model.query)|\(model.indexGeneration)|\(model.searchedPageCount)|\(model.activeModuleID ?? "")") {
             let trimmed = model.query.trimmingCharacters(in:.whitespacesAndNewlines)
             guard !trimmed.isEmpty else {
@@ -789,8 +897,23 @@ struct SidebarList: View {
                     Button { sheet = .module(nil) } label: { ACHandIcon(kind:.plus,size:17) }.accessibilityIdentifier("newModule")
                 }
             }
-            if canCreatePage {
-                ToolbarItem(placement:.topBarTrailing) {
+            ToolbarItemGroup(placement:.topBarTrailing) {
+                Button {
+                    withAnimation(ACMotion.silk) {
+                        if isSearchBarVisible {
+                            closeSidebarSearch()
+                        } else {
+                            searching = true
+                        }
+                    }
+                } label: {
+                    Image(systemName:"magnifyingglass")
+                        .foregroundStyle(isSearchBarVisible ? Color.acPink : Color.primary)
+                }
+                .accessibilityLabel(model.localized("搜索"))
+                .accessibilityIdentifier("sidebarSearch")
+
+                if canCreatePage {
                     Button { model.newPageFromEditor() } label: { Image(systemName:"square.and.pencil") }.accessibilityIdentifier("newPage")
                 }
             }
@@ -1023,7 +1146,7 @@ private func epubHexColor(_ hex: String) -> Color {
     var s = hex.trimmingCharacters(in:.whitespacesAndNewlines)
     if s.hasPrefix("#") { s.removeFirst() }
     guard s.count == 6, let val = UInt32(s,radix:16) else {
-        return Color(red:ACPalette.canvasLight.0,green:ACPalette.canvasLight.1,blue:ACPalette.canvasLight.2)
+        return Color(red:0.953,green:0.937,blue:0.910)
     }
     return Color(
         red:Double((val >> 16) & 0xFF) / 255.0,

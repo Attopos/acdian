@@ -184,7 +184,8 @@ struct BlindBoxCardView: View {
             RoundedRectangle(cornerRadius:11,style:.continuous)
                 .strokeBorder(Color.ink.opacity(0.08),lineWidth:0.8)
                 .padding(12)
-            ACSpriteLoopView(kind:.birds,height:142,fps:6.0,paused:!isFlipping)
+            ACCutoutArtView(motif:.mysteryCube,polarity:.whiteOnRose,cornerRadius:18)
+                .frame(width:116,height:116)
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity)
         .clipShape(cardShape)
@@ -269,8 +270,8 @@ struct BlindBoxCardView: View {
                                 .lineLimit(1)
                         }
                         Text(card.title)
-                            .font(.poster(20,weight:.bold))
-                            .tracking(-0.5)
+                            .font(.editorial(20,weight:.semibold))
+                            .tracking(-0.3)
                             .foregroundStyle(Color.ink)
                             .fixedSize(horizontal:false,vertical:true)
                         Rectangle()
@@ -783,14 +784,17 @@ struct BlindBoxButton: View {
         Button {
             withAnimation(ACPaperMotion.sheetTurn) { state.toggle() }
         } label: {
-            ACHandIcon(kind:.blindBox,size:17,active:state.isOpen,hovered:hovering,inverted:false)
+            Image(systemName:"cube")
+                .font(.system(size:13,weight:.medium))
+                .foregroundStyle(state.isOpen ? Color.acPink : (hovering ? Color.ink : Color.ink.opacity(0.66)))
                 .frame(width:28,height:28)
-                .background(btnShape.fill(state.isOpen ? Color.ink.opacity(0.09) : (hovering ? Color.ink.opacity(0.05) : .clear)))
+                .background(btnShape.fill(state.isOpen ? Color.ink.opacity(0.08) : (hovering ? Color.wash : .clear)))
                 .contentShape(btnShape)
         }
         .buttonStyle(ACStampPressStyle(depth:1.2))
         .onHover { hovering = $0 }
         .help(model.localized("旧笔记盲盒"))
+        .accessibilityLabel(model.localized("旧笔记盲盒"))
     }
 }
 #endif
