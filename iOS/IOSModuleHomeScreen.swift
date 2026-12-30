@@ -232,13 +232,16 @@ struct IOSLauncherView: View {
                 }
             }
 
-            frontispieceFooter(hiddenCount:hidden.count)
+            frontispieceFooter(hasHidden:!hidden.isEmpty)
         }
         .padding(.bottom,isCompact ? 72 : 0)
     }
 
-    private func frontispieceFooter(hiddenCount: Int) -> some View {
-        HStack(alignment:.center,spacing:20) {
+    private func frontispieceFooter(hasHidden: Bool) -> some View {
+        let hiddenLabel = showHidden
+            ? model.localized("收起已隐藏的模块")
+            : model.localized("显示已隐藏的模块 (%@)","").replacingOccurrences(of:" ()",with:"")
+        return HStack(alignment:.center,spacing:20) {
             Button { sheet = .module(nil) } label: {
                 HStack(spacing:6) {
                     ACCharcoalIcon(glyph:.plus,size:14)
@@ -254,22 +257,22 @@ struct IOSLauncherView: View {
             .accessibilityLabel(model.localized("新建模块"))
             .accessibilityIdentifier("newModule")
 
-            if hiddenCount > 0 {
+            if hasHidden {
                 Button {
                     withAnimation(.easeInOut(duration:0.16)) { showHidden.toggle() }
                 } label: {
-                    HStack(spacing:5) {
+                    HStack(spacing:6) {
                         ACCharcoalIcon(glyph:showHidden ? .eyeOff : .eye,size:14,tint:.muted)
-                        Text(model.language.number(hiddenCount))
-                            .font(ACFont.tech(11.5,weight:.medium))
-                            .monospacedDigit()
-                            .foregroundStyle(Color.ink.opacity(0.48))
+                        Text(hiddenLabel)
+                            .font(.editorial(14,weight:.regular))
+                            .foregroundStyle(Color.ink.opacity(0.56))
+                            .lineLimit(1)
                     }
                     .padding(.vertical,6)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(showHidden ? model.localized("收起已隐藏的模块") : model.localized("显示已隐藏的模块 (%@)",model.language.number(hiddenCount)))
+                .buttonStyle(ACStampPressStyle(depth:1.0,haptic:.light))
+                .accessibilityLabel(hiddenLabel)
             }
 
             Spacer(minLength:0)
@@ -723,10 +726,21 @@ struct IOSModuleHomeView: View {
             }
             return raw
         }()
-        let activeSectionTitle: String? = activeSection.map {
-            $0.split(separator:"/").map(String.init).joined(separator:" / ")
+        let sectionParts = activeSection?.split(separator:"/").map(String.init) ?? []
+        let mastheadTitle = sectionParts.last ?? module.name
+        let mastheadBreadcrumb: String? = sectionParts.isEmpty
+            ? nil
+            : ([module.name] + sectionParts.dropLast()).joined(separator:" / ")
+        let parentSectionPath: String? = sectionParts.count > 1
+            ? sectionParts.dropLast().joined(separator:"/")
+            : nil
+        let topSections = model.moduleFirstLevelSections(for:module)
+        let scopeFolder = activeSection.map { module.folder + "/" + $0 } ?? module.folder
+        let scopePrefix = scopeFolder + "/"
+        let explicitFolderOrder: [String]? = model.memo("ios.folderOrder:" + scopeFolder) {
+            guard let root = model.index?.root else { return nil }
+            return PageOrganizer.loadOrder(root:root)[scopeFolder]
         }
-        let scopePrefix = activeSection.map { prefix + $0 + "/" } ?? prefix
         let findNeedle = showFindBar ? AppModel.searchFold(findQuery.trimmingCharacters(in:.whitespacesAndNewlines)) : ""
         let scopedPages = sorted.filter { $0.relativePath.hasPrefix(scopePrefix) }
         let visible = findNeedle.isEmpty
@@ -735,7 +749,12 @@ struct IOSModuleHomeView: View {
                 AppModel.searchFold(AppModel.editableName($0)).contains(findNeedle)
                     || AppModel.searchFold($0.relativePath).contains(findNeedle)
             }
-        let grouped = groupVisiblePages(visible,scopePrefix:scopePrefix,activeSection:activeSection)
+        let grouped = groupVisiblePages(
+            visible,
+            scopePrefix:scopePrefix,
+            activeSection:activeSection,
+            explicitOrder:explicitFolderOrder
+        )
 
         return GeometryReader { viewport in
             let vw = viewport.size.width
@@ -750,12 +769,12 @@ struct IOSModuleHomeView: View {
                 ScrollView {
                     VStack(alignment:.leading,spacing:isCompact ? 20 : 26) {
                         ACEditorialMasthead(
-                            title:activeSectionTitle ?? module.name,
-                            breadcrumb:activeSection != nil ? module.name : nil,
+                            title:mastheadTitle,
+                            breadcrumb:mastheadBreadcrumb,
                             motif:moduleSpec.motif,
                             compact:isCompact,
                             onClearBreadcrumb:{
-                                withAnimation(ACMotion.silk) { model.activeSectionPath = nil }
+                                withAnimation(ACMotion.silk) { model.activeSectionPath = parentSectionPath }
                             }
                         )
 
@@ -834,7 +853,43 @@ struct IOSModuleHomeView: View {
             }
         }
         .toolbar {
-            ToolbarItem(placement:.topBarTrailing) {
+            ToolbarItemGroup(placement:.topBarTrailing) {
+                if !topSections.isEmpty {
+                    Menu {
+                        Button {
+                            withAnimation(ACMotion.silk) { model.activeSectionPath = nil }
+                        } label: {
+                            if activeSection == nil {
+                                Label(model.localized("全部"),systemImage:"checkmark")
+                            } else {
+                                Text(model.localized("全部"))
+                            }
+                        }
+                        Divider()
+                        ForEach(topSections) { sec in
+                            let isCurrent = activeSection == sec.key || activeSection?.hasPrefix(sec.key + "/") == true
+                            Button {
+                                withAnimation(ACMotion.silk) { model.activeSectionPath = sec.key }
+                            } label: {
+                                if isCurrent {
+                                    Label(sec.title,systemImage:"checkmark")
+                                } else {
+                                    Text(sec.title)
+                                }
+                            }
+                        }
+                    } label: {
+                        ACCharcoalIcon(
+                            glyph:.outline,
+                            size:16.5,
+                            active:activeSection != nil,
+                            tint:activeSection != nil ? .rose : .ink
+                        )
+                    }
+                    .accessibilityLabel(model.localized("筛选"))
+                    .accessibilityIdentifier("moduleSectionMenu")
+                }
+
                 Button {
                     if showFindBar { closeFindBar() } else { openFindBar() }
                 } label: {
@@ -906,7 +961,8 @@ struct IOSModuleHomeView: View {
     private func groupVisiblePages(
         _ pages: [VaultEntry],
         scopePrefix: String,
-        activeSection: String?
+        activeSection: String?,
+        explicitOrder: [String]?
     ) -> (direct: [VaultEntry], sections: [FolderSection]) {
         var direct: [VaultEntry] = []
         var order: [String] = []
@@ -927,7 +983,8 @@ struct IOSModuleHomeView: View {
             }
         }
 
-        let sections: [FolderSection] = order.compactMap { child in
+        let orderedFolders = PageOrganizer.arrange(order,names:explicitOrder,name:{ $0 })
+        let sections: [FolderSection] = orderedFolders.compactMap { child in
             guard let list = buckets[child], !list.isEmpty else { return nil }
             let nextPath = activeSection.map { $0 + "/" + child } ?? child
             return FolderSection(name:child,nextPath:nextPath,pages:list)

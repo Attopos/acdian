@@ -2687,8 +2687,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         if let missing = index.missingMarkdownPath(for:raw,from:sourcePath),
            !isReadOnly(missing), !isReadOnly(Self.parentPath(missing)) {
             let url = root.appendingPathComponent(missing)
-            let title = (missing as NSString).lastPathComponent.replacingOccurrences(of:#"\.(md|markdown)$"#,with:"",options:[.regularExpression,.caseInsensitive])
-            let content = "# \(title)\n\n"
+            let content = ""
             do {
                 let parent = url.deletingLastPathComponent()
                 if !FileManager.default.fileExists(atPath:parent.path) {
@@ -2894,18 +2893,11 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         for byte in text.utf8 { if byte == 10 && previous == 13 { pairs += 1 }; previous = byte }
         return text.utf16.count - pairs
     }
-    private static func draftFilenameBase(_ title: String) -> String {
-        let reserved = CharacterSet(charactersIn:"/\\:?*\"<>|").union(.controlCharacters)
-        var base = title.components(separatedBy:reserved).joined(separator:" ").split(whereSeparator: { $0.isWhitespace }).joined(separator:" ")
-        base = base.trimmingCharacters(in:CharacterSet(charactersIn:". "))
-        if base.lowercased().hasSuffix(".md") { base = String(base.dropLast(3)).trimmingCharacters(in:CharacterSet(charactersIn:". ")) }
-        while base.utf8.count > 220 { base.removeLast() }
-        base = base.trimmingCharacters(in:CharacterSet(charactersIn:". "))
-        return base.isEmpty ? "New Page" : base
+    nonisolated private static func draftFilenameBase(_ title: String) -> String {
+        MarkdownKnowledge.sanitizedHeadingBase(title)
     }
     private var draftContent: String {
-        let title = draftTitle.components(separatedBy:.controlCharacters).joined(separator:" ").trimmingCharacters(in:.whitespacesAndNewlines)
-        return "# \(title.isEmpty ? "New Page" : title)\n\n" + text
+        text
     }
     private func saveDraft(automatically: Bool) -> Bool {
         guard let root = index?.root, selected?.ext == "md" else { return false }
@@ -2973,7 +2965,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         let filename = clean + ".md"
         let url = root.appendingPathComponent(filename)
         do {
-            let content = "# \(String(filename.dropLast(3)))\n\n"
+            let content = ""
             try VaultFileIO.saveMarkdown(content,at:url,expectedContent:nil,allowedRoot:root)
             let file = Self.createdEntry(filename,at:url,root:root)
             index = index?.addingTopLevelFile(file); searchSaved(file.id,content)
@@ -4744,34 +4736,57 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             return true
         } catch { reportSaveFailure(error,automatically:automatically); return false }
     }
-    static func leadingTitle(_ text: String) -> String? {
+    nonisolated static func leadingTitle(_ text: String) -> String? {
         let line = text.prefix { !$0.isNewline }
         guard line.hasPrefix("#"), let space = line.dropFirst().first, space == " " || space == "\t" else { return nil }
         let title = line.dropFirst(2).trimmingCharacters(in:.whitespaces)
         return title.isEmpty ? nil : title
     }
-    static func withoutNameHeading(_ text: String, name: String) -> String {
-        guard let h1 = leadingTitle(text) else { return text }
-        let base = draftFilenameBase(h1)
-        let lowerName = name.lowercased()
-        let numberedPrefix = base.lowercased() + " "
-        let isNumberedDuplicate: Bool
-        if !base.isEmpty && lowerName.hasPrefix(numberedPrefix) {
-            let suffix = lowerName.dropFirst(numberedPrefix.count)
-            isNumberedDuplicate = !suffix.isEmpty && suffix.allSatisfy { $0.isASCII && $0.isNumber }
-        } else {
-            isNumberedDuplicate = false
+    nonisolated static func normalizeHeadingToken(_ raw: String, dropParenthetical: Bool) -> String {
+        MarkdownKnowledge.normalizeHeadingToken(raw,dropParenthetical:dropParenthetical)
+    }
+    nonisolated static func headingRepeatsFileName(h1: String, name: String) -> Bool {
+        MarkdownKnowledge.headingRepeatsName(h1:h1,name:name)
+    }
+    nonisolated static func withoutNameHeading(_ text: String, name: String) -> String {
+        let (frontmatterPrefix, remainder, hadFrontmatter) = MarkdownKnowledge.splitLeadingFrontmatter(text,maxChars:2400)
+        var scan = remainder
+        var blankSeparator = Substring()
+        while !scan.isEmpty {
+            let lineEnd = scan.firstIndex(where:\.isNewline) ?? scan.endIndex
+            guard scan[..<lineEnd].allSatisfy({ $0 == " " || $0 == "\t" }) else { break }
+            guard lineEnd < scan.endIndex else { return text }
+            let next = scan.index(after:lineEnd)
+            if blankSeparator.isEmpty {
+                blankSeparator = scan[lineEnd..<next]
+            }
+            scan = scan[next...]
         }
-        let matches = h1 == name
-            || h1.caseInsensitiveCompare(name) == .orderedSame
-            || base.caseInsensitiveCompare(name) == .orderedSame
-            || isNumberedDuplicate
-        guard matches else { return text }
-        var rest = Substring(text).drop { !$0.isNewline }
+        guard let h1 = leadingTitle(String(scan)), headingRepeatsFileName(h1:h1,name:name) else { return text }
+        var rest = scan.drop { !$0.isNewline }
         for _ in 0..<2 where rest.first?.isNewline == true { rest = rest.dropFirst() }
+        if hadFrontmatter {
+            let sep = (!rest.isEmpty && !blankSeparator.isEmpty) ? String(blankSeparator) : ""
+            return frontmatterPrefix + sep + String(rest)
+        }
         return String(rest)
     }
-    private static func body(_ text: String, _ entry: VaultEntry) -> String {
+    nonisolated static func strippingFrontmatterAndDuplicateHeading(_ text: String, name: String) -> String {
+        let (_, _, hadFrontmatter) = MarkdownKnowledge.splitLeadingFrontmatter(text,maxChars:max(2400,text.count))
+        var result = withoutNameHeading(text,name:name)
+        if hadFrontmatter {
+            result = withoutNameHeading(MarkdownKnowledge.stripFrontmatter(result),name:name)
+        }
+        var scan = Substring(result)
+        while !scan.isEmpty {
+            let lineEnd = scan.firstIndex(where:\.isNewline) ?? scan.endIndex
+            guard scan[..<lineEnd].allSatisfy({ $0 == " " || $0 == "\t" }) else { break }
+            guard lineEnd < scan.endIndex else { return "" }
+            scan = scan[scan.index(after:lineEnd)...]
+        }
+        return String(scan)
+    }
+    nonisolated private static func body(_ text: String, _ entry: VaultEntry) -> String {
         entry.ext == "md" ? withoutNameHeading(text,name:entry.url.deletingPathExtension().lastPathComponent) : text
     }
     func recordCommentsStamp(for path: String) {
@@ -4901,8 +4916,10 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
     }
     func draftTitleEnded() {
-        guard isDraft, let file = draftFile, save(), let renamed = renamePage(file,title:draftTitle,reporting:true) else { return }
-        draftFile = renamed
+        guard isDraft, (draftFile != nil || dirty), save(), let file = draftFile else { return }
+        if let renamed = renamePage(file,title:draftTitle,reporting:true) {
+            draftFile = renamed
+        }
     }
     @discardableResult func leavePage() -> Bool {
         guard saveBeforeLeaving() else { return false }

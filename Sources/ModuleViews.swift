@@ -278,20 +278,23 @@ struct LauncherView: View {
                         .accessibilityIdentifier("newModule")
 
                         if !hidden.isEmpty {
+                            let hiddenToggleLabel = showHidden
+                                ? model.localized("收起已隐藏的模块")
+                                : (model.language == .english ? "Show hidden modules" : model.language == .spanish ? "Mostrar módulos ocultos" : "显示已隐藏的模块")
                             Button {
                                 withAnimation(.easeInOut(duration: 0.15)) { showHidden.toggle() }
                             } label: {
-                                HStack(spacing: 5) {
+                                HStack(spacing: 6) {
                                     ACCharcoalIcon(
                                         glyph: showHidden ? .eyeOff : .eye,
                                         size: 14,
                                         hovered: hiddenHovering,
-                                        tint: .muted
+                                        tint: hiddenHovering ? .rose : .muted
                                     )
-                                    Text("\(hidden.count)")
-                                        .font(ACFont.tech(11.5, weight: .medium))
-                                        .monospacedDigit()
-                                        .foregroundStyle(Color.ink.opacity(hiddenHovering ? 0.78 : 0.46))
+                                    Text(hiddenToggleLabel)
+                                        .font(.editorial(13.5, weight: .regular))
+                                        .foregroundStyle(hiddenHovering ? Color.acPink : Color.ink.opacity(0.50))
+                                        .lineLimit(1)
                                 }
                                 .padding(.vertical, 4)
                                 .contentShape(Rectangle())
@@ -299,7 +302,8 @@ struct LauncherView: View {
                             .buttonStyle(.plain)
                             .onHover { hiddenHovering = $0 }
                             .animation(ACMotion.gentle, value: hiddenHovering)
-                            .help(showHidden ? model.localized("收起已隐藏的模块") : model.localized("显示已隐藏的模块 (%@)", model.language.number(hidden.count)))
+                            .help(hiddenToggleLabel)
+                            .accessibilityLabel(hiddenToggleLabel)
                         }
 
                         Spacer(minLength: 0)
@@ -820,7 +824,13 @@ struct ModuleHomeView: View {
             let subPrefix = folderPath + "/"
             return sorted.contains(where: { $0.relativePath.hasPrefix(subPrefix) }) ? sec : nil
         }()
-        let activeSectionDisplayTitle = activeSection?.replacingOccurrences(of: "/", with: " / ")
+        let sectionComponents = activeSection?.split(separator: "/").map(String.init).filter { !$0.isEmpty } ?? []
+        let parentComponents = Array(sectionComponents.dropLast())
+        let mastheadTitle = sectionComponents.last ?? module.name
+        let mastheadBreadcrumb: String? = sectionComponents.isEmpty
+            ? nil
+            : (parentComponents.isEmpty ? module.name : module.name + " / " + parentComponents.joined(separator: " / "))
+        let parentSectionPath: String? = parentComponents.isEmpty ? nil : parentComponents.joined(separator: "/")
         let scopeFolder = activeSection.map { module.folder + "/" + $0 } ?? module.folder
         let scopePrefix = scopeFolder + "/"
         let needle = showFindBar ? AppModel.searchFold(findQuery.trimmingCharacters(in: .whitespacesAndNewlines)) : ""
@@ -852,11 +862,11 @@ struct ModuleHomeView: View {
             TrackedBookScrollView(state: scroll, accent: accent, inset: 22, trailing: 6) {
                 VStack(alignment: .leading, spacing: 24) {
                     ACEditorialMasthead(
-                        title: activeSectionDisplayTitle ?? module.name,
-                        breadcrumb: activeSection != nil ? module.name : nil,
+                        title: mastheadTitle,
+                        breadcrumb: mastheadBreadcrumb,
                         motif: moduleSpec.motif,
                         onClearBreadcrumb: {
-                            withAnimation(ACMotion.silk) { model.activeSectionPath = nil }
+                            withAnimation(ACMotion.silk) { model.activeSectionPath = parentSectionPath }
                         }
                     )
 
@@ -1672,7 +1682,6 @@ struct ClaudeSidebarColumn: View {
     @State private var hoveredModuleID: String?
     @State private var hoveredChevronID: String?
     @State private var hoveredSectionID: String?
-    @State private var hoveredRecentPath: String?
     @State private var hoveredFooterKey: String?
 
     private func syncExpandedForActiveModule() {
@@ -1694,54 +1703,55 @@ struct ClaudeSidebarColumn: View {
 
     var body: some View {
         let modules = model.presentModules.filter { !$0.hidden }
-        let recents = model.recentSidebarPages(limit: 6)
-        let headerLeading: CGFloat = isDocked ? (model.fullScreen ? 14 : 78) : 14
+        let headerLeading: CGFloat = model.fullScreen ? 14 : 78
 
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 6) {
-                Button {
-                    model.splitFocused = false
-                    model.goHome()
-                    onNavigate?()
-                } label: {
-                    HStack(spacing: 8) {
-                        BrandMark(size: 22, style: model.iconStyle)
-                        Text("ACdian")
-                            .font(.editorial(15.5, weight: .semibold))
-                            .tracking(-0.3)
-                            .foregroundStyle(Color.ink)
-                            .lineLimit(1)
+            if isDocked {
+                HStack(alignment: .center, spacing: 6) {
+                    Button {
+                        model.splitFocused = false
+                        model.goHome()
+                        onNavigate?()
+                    } label: {
+                        HStack(spacing: 8) {
+                            BrandMark(size: 22, style: model.iconStyle)
+                            Text("ACdian")
+                                .font(.editorial(15.5, weight: .semibold))
+                                .tracking(-0.3)
+                                .foregroundStyle(Color.ink)
+                                .lineLimit(1)
+                        }
+                        .opacity(brandHovered ? 0.84 : 1.0)
+                        .contentShape(Rectangle())
                     }
-                    .opacity(brandHovered ? 0.84 : 1.0)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .onHover { brandHovered = $0 }
-                .animation(ACMotion.gentle, value: brandHovered)
+                    .buttonStyle(.plain)
+                    .onHover { brandHovered = $0 }
+                    .animation(ACMotion.gentle, value: brandHovered)
 
-                Spacer(minLength: 4)
+                    Spacer(minLength: 4)
 
-                Button {
-                    model.toggleSidebarPinned()
-                    onNavigate?()
-                } label: {
-                    ACCharcoalIcon(glyph: .sidebar, size: 15.5, hovered: toggleHovered)
-                        .frame(width: 28, height: 28)
-                        .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(Color.ink.opacity(toggleHovered ? 0.055 : 0))
-                        )
-                        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    Button {
+                        model.toggleSidebarPinned()
+                        onNavigate?()
+                    } label: {
+                        ACCharcoalIcon(glyph: .sidebar, size: 15.5, hovered: toggleHovered)
+                            .frame(width: 28, height: 28)
+                            .background(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(Color.ink.opacity(toggleHovered ? 0.055 : 0))
+                            )
+                            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { toggleHovered = $0 }
+                    .animation(ACMotion.gentle, value: toggleHovered)
+                    .help(model.localized("收起侧边栏") + " ⌘\\")
+                    .accessibilityLabel(model.localized("收起侧边栏"))
                 }
-                .buttonStyle(.plain)
-                .onHover { toggleHovered = $0 }
-                .animation(ACMotion.gentle, value: toggleHovered)
-                .help(model.localized(isDocked ? "收起侧边栏" : "固定侧边栏") + " ⌘\\")
-                .accessibilityLabel(model.localized(isDocked ? "收起侧边栏" : "固定侧边栏"))
+                .padding(.leading, headerLeading)
+                .padding(.trailing, 10)
+                .frame(height: TabStrip.height)
             }
-            .padding(.leading, headerLeading)
-            .padding(.trailing, 10)
-            .frame(height: TabStrip.height)
 
             VStack(alignment: .leading, spacing: 2) {
                 quickActionRow(
@@ -1753,7 +1763,7 @@ struct ClaudeSidebarColumn: View {
                 ) {
                     ZStack {
                         Circle()
-                            .fill(Color.acPink)
+                            .fill(ACPalette.accentFill)
                             .frame(width: 20, height: 20)
                         ACCharcoalIcon(glyph: .plus, size: 11.5, lineWidth: 1.9, tint: .onAccent)
                     }
@@ -1802,7 +1812,7 @@ struct ClaudeSidebarColumn: View {
                 }
             }
             .padding(.horizontal, 10)
-            .padding(.top, 6)
+            .padding(.top, isDocked ? 6 : 10)
             .padding(.bottom, 8)
 
             BookScrollView(accent: Color.acPink, inset: 8, trailing: 2) {
@@ -1837,21 +1847,6 @@ struct ClaudeSidebarColumn: View {
                     VStack(alignment: .leading, spacing: 1.5) {
                         ForEach(modules) { mod in
                             moduleRowBlock(for: mod)
-                        }
-                    }
-
-                    if !recents.isEmpty {
-                        Text(model.localized("最近"))
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Color.ink.opacity(0.44))
-                            .padding(.horizontal, 8)
-                            .padding(.top, 14)
-                            .padding(.bottom, 4)
-
-                        VStack(alignment: .leading, spacing: 1.5) {
-                            ForEach(recents) { entry in
-                                recentPageRow(for: entry)
-                            }
                         }
                     }
                 }
@@ -2174,46 +2169,6 @@ struct ClaudeSidebarColumn: View {
     }
 
     @ViewBuilder
-    private func recentPageRow(for entry: VaultEntry) -> some View {
-        let isPageActive = !model.showingTrash && !model.showingMarket && model.selected?.relativePath == entry.relativePath
-        let hovered = hoveredRecentPath == entry.relativePath
-        Button {
-            model.splitFocused = false
-            model.open(entry)
-            onNavigate?()
-        } label: {
-            HStack(spacing: 7) {
-                ACCharcoalIcon(
-                    glyph: .pageDoc,
-                    size: 13.5,
-                    active: isPageActive,
-                    hovered: hovered,
-                    tint: isPageActive ? .ink : .muted
-                )
-                .frame(width: 18)
-                Text(AppModel.editableName(entry))
-                    .font(.system(size: 13, weight: isPageActive ? .medium : .regular))
-                    .foregroundStyle(isPageActive ? Color.ink : (hovered ? Color.ink.opacity(0.90) : Color.ink.opacity(0.72)))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 8)
-            .frame(height: 28)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.ink.opacity(isPageActive ? 0.068 : (hovered ? 0.036 : 0)))
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .onHover { hoveredRecentPath = $0 ? entry.relativePath : (hoveredRecentPath == entry.relativePath ? nil : hoveredRecentPath) }
-        .animation(ACMotion.gentle, value: hovered)
-        .help(entry.relativePath)
-    }
-
-    @ViewBuilder
     private func footerUtilityButton(
         key: String,
         glyph: ACCharcoalGlyph,
@@ -2252,12 +2207,14 @@ struct ClaudeFloatingSidebarOverlay: View {
     var body: some View {
         let dark = colorScheme == .dark
         let cardShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let triggerTopPad: CGFloat = topInset > 0 ? topInset : (model.fullScreen ? 0 : 38)
+        let cardTopPad: CGFloat = topInset > 0 ? (topInset + 4) : (model.fullScreen ? 10 : 42)
 
         ZStack(alignment: .leading) {
             VStack(spacing: 0) {
-                if topInset > 0 {
+                if triggerTopPad > 0 {
                     Color.clear
-                        .frame(height: topInset)
+                        .frame(height: triggerTopPad)
                         .allowsHitTesting(false)
                 }
                 Color.clear
@@ -2298,7 +2255,7 @@ struct ClaudeFloatingSidebarOverlay: View {
                     y: 4
                 )
                 .padding(.leading, 8)
-                .padding(.top, max(8, topInset + 4))
+                .padding(.top, cardTopPad)
                 .padding(.bottom, 10)
                 .offset(x: open ? 0 : -(ACLayout.claudeSidebarWidth + 24))
                 .opacity(open ? 1 : 0)

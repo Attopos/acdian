@@ -45,8 +45,8 @@ h1, h2, h3 { font-family: var(--acd-serif); color: var(--acd-ink); letter-spacin
 button { font: 600 12px/1.4 var(--acd-mono); letter-spacing: .03em; color: var(--acd-ink); background: var(--acd-panel); border: 1px solid var(--acd-border); border-radius: 8px; box-shadow: 0 2px 8px var(--acd-shadow); padding: 5px 12px; cursor: pointer; transition: border-color .14s ease, transform .1s ease, background .14s ease; }
 button:hover { border-color: var(--acd-accent); }
 button:active { transform: scale(0.985); }
-button.primary, button[aria-pressed="true"] { background: var(--acd-accent); border-color: var(--acd-accent); color: #161415; font-weight: 700; }
-:root[data-theme="light"] button.primary, :root[data-theme="light"] button[aria-pressed="true"] { color: #faf8f4; }
+button.primary, button[aria-pressed="true"] { background: #be4065; border-color: #be4065; color: #faf8f4; font-weight: 600; }
+:root[data-theme="light"] button.primary, :root[data-theme="light"] button[aria-pressed="true"] { background: #c6496d; border-color: #c6496d; color: #faf8f4; }
 input[type="range"], input[type="checkbox"], input[type="radio"] { accent-color: var(--acd-accent); }
 input[type="number"], input[type="text"], select { font: inherit; color: var(--acd-ink); background: var(--acd-panel); border: 1px solid var(--acd-border); border-radius: 8px; padding: 4px 9px; }
 input[type="number"]:focus, input[type="text"]:focus, select:focus { outline: none; border-color: var(--acd-accent); }

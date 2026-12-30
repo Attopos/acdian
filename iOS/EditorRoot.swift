@@ -713,7 +713,7 @@ struct SidebarList: View {
                         HStack(spacing:10) {
                             ZStack {
                                 Circle()
-                                    .fill(Color.acPink)
+                                    .fill(ACPalette.accentFill)
                                     .frame(width:20,height:20)
                                 ACCharcoalIcon(glyph:.plus,size:11.5,lineWidth:1.9,tint:.onAccent)
                             }
@@ -845,14 +845,16 @@ struct SidebarList: View {
                     }
 
                     if model.presentModules.contains(where:\.hidden) {
-                        let hiddenCount = model.presentModules.filter(\.hidden).count
+                        let hiddenLabel = showHidden
+                            ? model.localized("收起已隐藏的模块")
+                            : model.localized("显示已隐藏的模块 (%@)","").replacingOccurrences(of:" ()",with:"")
                         Button {
                             withAnimation(.easeInOut(duration:0.16)) { showHidden.toggle() }
                         } label: {
                             HStack(spacing:10) {
                                 ACCharcoalIcon(glyph:showHidden ? .eyeOff : .eye,size:14,tint:.muted)
                                     .frame(width:20,alignment:.center)
-                                Text(showHidden ? model.localized("收起已隐藏的模块") : model.localized("显示已隐藏的模块 (%@)",model.language.number(hiddenCount)))
+                                Text(hiddenLabel)
                                     .font(.system(size:13,weight:.regular))
                                     .foregroundStyle(Color.ink.opacity(0.50))
                                     .lineLimit(1)
@@ -862,46 +864,6 @@ struct SidebarList: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                    }
-                }
-
-                let recents = model.recentSidebarPages(limit:6)
-                if !recents.isEmpty {
-                    Section(model.localized("最近")) {
-                        ForEach(recents) { entry in
-                            let isPageActive = !model.showingTrash && model.selected?.id == entry.id
-                            let readOnly = model.isReadOnly(entry.relativePath)
-                            Button {
-                                model.open(entry)
-                                compactColumn = .detail
-                            } label: {
-                                HStack(spacing:10) {
-                                    ACCharcoalIcon(glyph:.pageDoc,size:13.5,active:isPageActive,tint:isPageActive ? .rose : .muted)
-                                        .frame(width:20,alignment:.center)
-
-                                    Text(AppModel.editableName(entry))
-                                        .font(.system(size:14,weight:isPageActive ? .medium : .regular))
-                                        .foregroundStyle(isPageActive ? Color.acPink : Color.ink.opacity(0.82))
-                                        .lineLimit(1)
-                                    Spacer(minLength:0)
-                                }
-                                .frame(maxWidth:.infinity,alignment:.leading)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("row-" + entry.relativePath)
-                            .contextMenu {
-                                if sizeClass != .compact, entry.ext == "md" {
-                                    Button { model.openInSplit(entry) } label: { Label(model.localized("在分屏中打开"),systemImage:"rectangle.split.2x1") }
-                                }
-                                if !readOnly {
-                                    Button { sheet = .rename(entry) } label: { Label(model.localized("重命名"),systemImage:"pencil") }
-                                    Button { sheet = .move(entry) } label: { Label(model.localized("移动到"),systemImage:"folder") }
-                                    Divider()
-                                    Button(role:.destructive) { model.delete(entry) } label: { Label(model.localized("移到垃圾桶"),systemImage:"trash") }
-                                }
-                            }
-                        }
                     }
                 }
 
@@ -1699,6 +1661,7 @@ struct DetailBody: View {
     @State private var refDrawerKey = "JD"
     @State private var pencilActive = false
     @State private var pencilClearSignal = 0
+    @GestureState private var outlineDragOffset: CGFloat = 0
     private var isEPUBSelected: Bool {
         !model.showingTrash && model.selected?.ext == "epub"
     }
@@ -1718,6 +1681,20 @@ struct DetailBody: View {
         guard let index = model.index else { return false }
         return model.memo("roadmapPlace:\(selected.relativePath):\(model.indexGeneration)") {
             RoadmapPayload.place(of:selected,index:index) != nil
+        }
+    }
+    private func toggleRefDrawer(for selected: VaultEntry) {
+        if refs.isEmpty, let root = model.index?.root {
+            if RefDocItem.createJD(for:selected,root:root) {
+                model.refresh()
+                refDrawerKey = "JD"
+                if sizeClass == .compact { model.showBacklinks = false }
+                withAnimation(ACPaperMotion.sheetPull) { showRefDrawer = true }
+            }
+        } else {
+            if !refs.contains(where: { $0.key == refDrawerKey }), let first = refs.first { refDrawerKey = first.key }
+            if sizeClass == .compact && !showRefDrawer { model.showBacklinks = false }
+            withAnimation(ACPaperMotion.sheetPull) { showRefDrawer.toggle() }
         }
     }
     private var activeDetailSheet: Binding<DetailSheet?> {
@@ -1756,87 +1733,149 @@ struct DetailBody: View {
                 let caps = DocumentKernel.shared.capabilities(for: selected)
                 if caps.contains(.editableText) {
                     ToolbarItemGroup(placement:.topBarTrailing) {
-                        if isTeachingPad {
-                            if pencilActive {
-                                Button { pencilClearSignal += 1 } label: {
-                                    ACCharcoalIcon(glyph:.trash,size:16,tint:.muted)
-                                }
-                                .accessibilityLabel(model.localized("清空"))
-                            }
-                            Button {
-                                if !pencilActive { EditorHost.shared.dismissKeyboard() }
-                                pencilActive.toggle()
-                            } label: {
-                                ACCharcoalIcon(glyph:.pencil,size:16.5,active:pencilActive,tint:pencilActive ? .rose : .ink)
-                            }
-                            .accessibilityIdentifier("teachingPencil")
-                        }
                         let canAddJD = !model.selectedIsReadOnly && RefDocItem.canCreateJD(for:selected,existing:refs)
-                        if !refs.isEmpty || canAddJD {
+                        if sizeClass == .compact {
                             Button {
-                                if refs.isEmpty, let root = model.index?.root {
-                                    if RefDocItem.createJD(for:selected,root:root) {
-                                        model.refresh()
-                                        refDrawerKey = "JD"
-                                        if sizeClass == .compact { model.showBacklinks = false }
-                                        withAnimation(ACPaperMotion.sheetPull) { showRefDrawer = true }
-                                    }
-                                } else {
-                                    if !refs.contains(where: { $0.key == refDrawerKey }), let first = refs.first { refDrawerKey = first.key }
-                                    if sizeClass == .compact && !showRefDrawer { model.showBacklinks = false }
-                                    withAnimation(ACPaperMotion.sheetPull) { showRefDrawer.toggle() }
-                                }
+                                EditorHost.shared.presentFind(replace:false)
                             } label: {
-                                ACCharcoalIcon(glyph:.loupe,size:16.5,active:showRefDrawer,tint:showRefDrawer ? .rose : (refs.isEmpty ? .muted : .ink))
+                                ACCharcoalIcon(glyph:.search,size:16.5)
+                                    .frame(width:34,height:34)
+                                    .contentShape(Rectangle())
                             }
-                            .accessibilityIdentifier("refDrawer")
-                        }
-                        let blCount = model.linkedBacklinkCount(for:selected.relativePath)
-                        Button {
-                            if sizeClass == .compact && !model.showBacklinks { showRefDrawer = false }
-                            withAnimation(ACPaperMotion.sheetPull) { model.showBacklinks.toggle() }
-                        } label: {
-                            HStack(spacing:3) {
-                                ACCharcoalIcon(glyph:.link,size:16.5,active:model.showBacklinks,tint:model.showBacklinks ? .rose : .ink)
-                                if blCount > 0 {
-                                    Text("\(blCount)")
-                                        .font(ACFont.tech(10.5,weight:.semibold))
-                                        .foregroundStyle(model.showBacklinks ? Color.acPink : Color.ink.opacity(0.76))
-                                }
-                            }
-                        }
-                        .accessibilityIdentifier("backlinks")
-                        if model.aiKeyConfigured {
-                            Button {
-                                EditorHost.shared.dismissKeyboard()
-                                model.summarizeCurrentPage()
-                            } label: {
-                                ACCharcoalIcon(glyph:.sparkStar,size:16.5,active:model.activeOverlay == .ai,tint:model.activeOverlay == .ai ? .rose : .ink)
-                            }
-                            .accessibilityLabel(model.localized("AI 总结当前页"))
-                            .accessibilityIdentifier("aiSummarizePage")
-                        }
-                        Button { EditorHost.shared.presentFind(replace:false) } label: { ACCharcoalIcon(glyph:.search,size:16.5) }
+                            .accessibilityLabel(model.localized("在页面中查找"))
                             .accessibilityIdentifier("findInPage")
-                        Button {
-                            withAnimation(ACPaperMotion.sheetPull) { showingOutline.toggle() }
-                        } label: {
-                            ACCharcoalIcon(glyph:.outline,size:16.5,active:showingOutline,tint:showingOutline ? .rose : .ink)
-                        }
-                        .accessibilityIdentifier("outline")
-                        .popover(isPresented:Binding(get:{ sizeClass == .compact && showingOutline },set:{ showingOutline = $0 })) {
-                            OutlineList(model:model) { showingOutline = false }
-                                .frame(minWidth:296,minHeight:360)
-                        }
-                        if hasRoadmapPlace(for:selected) {
-                            Button { model.showInRoadmap(selected) } label: { ACCharcoalIcon(glyph:.constellation,size:16.5) }.accessibilityLabel(model.localized("在路线图中的位置"))
-                        }
-                        if !model.selectedIsReadOnly {
+
+                            if !model.headings.isEmpty {
+                                Button {
+                                    EditorHost.shared.dismissKeyboard()
+                                    withAnimation(ACPaperMotion.sheetPull) { showingOutline.toggle() }
+                                } label: {
+                                    ACCharcoalIcon(glyph:.outline,size:16.5,active:showingOutline,tint:showingOutline ? .rose : .ink)
+                                        .frame(width:34,height:34)
+                                        .contentShape(Rectangle())
+                                }
+                                .accessibilityLabel(model.localized("目录"))
+                                .accessibilityIdentifier("outline")
+                            }
+
                             Menu {
-                                Button { showingPhotos = true } label: { Label(model.localized("图片"),systemImage:"photo") }
-                                Button { showingFiles = true } label: { Label(model.localized("文件"),systemImage:"folder") }
-                            } label: { ACCharcoalIcon(glyph:.photo,size:16.5) }
-                            .accessibilityIdentifier("attach")
+                                if !model.selectedIsReadOnly {
+                                    Button { showingPhotos = true } label: {
+                                        Label(model.localized("图片"),systemImage:"photo")
+                                    }
+                                    Button { showingFiles = true } label: {
+                                        Label(model.localized("文件"),systemImage:"folder")
+                                    }
+                                    Divider()
+                                }
+                                if !refs.isEmpty || canAddJD {
+                                    Button {
+                                        toggleRefDrawer(for:selected)
+                                    } label: {
+                                        Label(model.localized("对照岗位 JD"),systemImage:"doc.text.magnifyingglass")
+                                    }
+                                }
+                                Button {
+                                    if !model.showBacklinks { showRefDrawer = false }
+                                    withAnimation(ACPaperMotion.sheetPull) { model.showBacklinks.toggle() }
+                                } label: {
+                                    Label(model.localized("反向链接"),systemImage:"link")
+                                }
+                                if hasRoadmapPlace(for:selected) {
+                                    Button {
+                                        model.showInRoadmap(selected)
+                                    } label: {
+                                        Label(model.localized("在路线图中的位置"),systemImage:"point.3.connected.trianglepath.dotted")
+                                    }
+                                }
+                                if model.aiKeyConfigured {
+                                    Button {
+                                        EditorHost.shared.dismissKeyboard()
+                                        model.summarizeCurrentPage()
+                                    } label: {
+                                        Label(model.localized("AI 总结当前页"),systemImage:"sparkles")
+                                    }
+                                }
+                                if !model.selectedIsReadOnly {
+                                    Divider()
+                                    Button { sheet = .rename(selected) } label: {
+                                        Label(model.localized("重命名"),systemImage:"pencil")
+                                    }
+                                    Button { sheet = .move(selected) } label: {
+                                        Label(model.localized("移动到"),systemImage:"folder")
+                                    }
+                                    Button(role:.destructive) {
+                                        model.delete(selected)
+                                    } label: {
+                                        Label(model.localized("移到垃圾桶"),systemImage:"trash")
+                                    }
+                                }
+                            } label: {
+                                Image(systemName:"ellipsis")
+                                    .font(.system(size:15.5,weight:.semibold))
+                                    .foregroundStyle(showRefDrawer || model.showBacklinks || model.activeOverlay == .ai ? Color.acPink : Color.ink.opacity(0.78))
+                                    .frame(width:36,height:36)
+                                    .contentShape(Rectangle())
+                            }
+                            .accessibilityIdentifier("pageMoreMenu")
+                        } else {
+                            if isTeachingPad {
+                                if pencilActive {
+                                    Button { pencilClearSignal += 1 } label: {
+                                        ACCharcoalIcon(glyph:.trash,size:16,tint:.muted)
+                                    }
+                                    .accessibilityLabel(model.localized("清空"))
+                                }
+                                Button {
+                                    if !pencilActive { EditorHost.shared.dismissKeyboard() }
+                                    pencilActive.toggle()
+                                } label: {
+                                    ACCharcoalIcon(glyph:.pencil,size:16.5,active:pencilActive,tint:pencilActive ? .rose : .ink)
+                                }
+                                .accessibilityIdentifier("teachingPencil")
+                            }
+                            if !refs.isEmpty || canAddJD {
+                                Button {
+                                    toggleRefDrawer(for:selected)
+                                } label: {
+                                    ACCharcoalIcon(glyph:.loupe,size:16.5,active:showRefDrawer,tint:showRefDrawer ? .rose : (refs.isEmpty ? .muted : .ink))
+                                }
+                                .accessibilityIdentifier("refDrawer")
+                            }
+                            Button {
+                                withAnimation(ACPaperMotion.sheetPull) { model.showBacklinks.toggle() }
+                            } label: {
+                                ACCharcoalIcon(glyph:.link,size:16.5,active:model.showBacklinks,tint:model.showBacklinks ? .rose : .ink)
+                            }
+                            .accessibilityIdentifier("backlinks")
+                            if model.aiKeyConfigured {
+                                Button {
+                                    EditorHost.shared.dismissKeyboard()
+                                    model.summarizeCurrentPage()
+                                } label: {
+                                    ACCharcoalIcon(glyph:.sparkStar,size:16.5,active:model.activeOverlay == .ai,tint:model.activeOverlay == .ai ? .rose : .ink)
+                                }
+                                .accessibilityLabel(model.localized("AI 总结当前页"))
+                                .accessibilityIdentifier("aiSummarizePage")
+                            }
+                            Button { EditorHost.shared.presentFind(replace:false) } label: { ACCharcoalIcon(glyph:.search,size:16.5) }
+                                .accessibilityIdentifier("findInPage")
+                            Button {
+                                withAnimation(ACPaperMotion.sheetPull) { showingOutline.toggle() }
+                            } label: {
+                                ACCharcoalIcon(glyph:.outline,size:16.5,active:showingOutline,tint:showingOutline ? .rose : .ink)
+                            }
+                            .accessibilityIdentifier("outline")
+                            if hasRoadmapPlace(for:selected) {
+                                Button { model.showInRoadmap(selected) } label: { ACCharcoalIcon(glyph:.constellation,size:16.5) }.accessibilityLabel(model.localized("在路线图中的位置"))
+                            }
+                            if !model.selectedIsReadOnly {
+                                Menu {
+                                    Button { showingPhotos = true } label: { Label(model.localized("图片"),systemImage:"photo") }
+                                    Button { showingFiles = true } label: { Label(model.localized("文件"),systemImage:"folder") }
+                                } label: { ACCharcoalIcon(glyph:.photo,size:16.5) }
+                                .accessibilityIdentifier("attach")
+                            }
                         }
                     }
                     if !model.selectedIsReadOnly {
@@ -1958,38 +1997,58 @@ struct DetailBody: View {
                 }
                 .animation(ACPaperMotion.sheetPull,value:showRefDrawer)
                 .animation(ACPaperMotion.sheetPull,value:model.showBacklinks)
-                .overlay(alignment:.trailing) {
-                    ZStack(alignment:.trailing) {
-                        if sizeClass != .compact, showingOutline {
-                            Color.black.opacity(colorScheme == .dark ? 0.34 : 0.12)
-                                .ignoresSafeArea()
-                                .onTapGesture {
+                .overlay {
+                    GeometryReader { geo in
+                        let drawerW: CGFloat = sizeClass == .compact ? min(264,round(geo.size.width * 0.76)) : 268
+                        ZStack(alignment:.trailing) {
+                            if showingOutline {
+                                Color.black.opacity(colorScheme == .dark ? 0.28 : 0.08)
+                                    .ignoresSafeArea()
+                                    .onTapGesture {
+                                        withAnimation(ACPaperMotion.sheetPull) { showingOutline = false }
+                                    }
+                                    .transition(.opacity)
+
+                                OutlineList(model:model,embedPaper:true) {
                                     withAnimation(ACPaperMotion.sheetPull) { showingOutline = false }
                                 }
-                                .transition(.opacity)
-
-                            OutlineList(model:model,embedPaper:true) {
-                                withAnimation(ACPaperMotion.sheetPull) { showingOutline = false }
-                            }
-                            .frame(width:280)
-                            .frame(maxHeight:.infinity)
-                            .overlay(alignment:.leading) {
-                                Rectangle().fill(Color.ink.opacity(0.09)).frame(width:0.8)
-                            }
-                            .shadow(color:.black.opacity(colorScheme == .dark ? 0.32 : 0.08),radius:16,x:-4,y:0)
-                            .ignoresSafeArea(edges:.bottom)
-                            .transition(.asymmetric(
-                                insertion:.modifier(
-                                    active:ACPaperGatefoldModifier(progress:0,edge:.trailing,slideWidth:280),
-                                    identity:ACPaperGatefoldModifier(progress:1,edge:.trailing,slideWidth:280)
-                                ),
-                                removal:.modifier(
-                                    active:ACPaperGatefoldModifier(progress:0,edge:.trailing,slideWidth:280),
-                                    identity:ACPaperGatefoldModifier(progress:1,edge:.trailing,slideWidth:280)
+                                .frame(width:drawerW)
+                                .frame(maxHeight:.infinity)
+                                .overlay(alignment:.leading) {
+                                    Rectangle().fill(Color.ink.opacity(0.09)).frame(width:0.8)
+                                }
+                                .shadow(color:.black.opacity(colorScheme == .dark ? 0.32 : 0.08),radius:16,x:-4,y:0)
+                                .offset(x:max(0,outlineDragOffset))
+                                .animation(.interactiveSpring(response:0.24,dampingFraction:0.86),value:outlineDragOffset)
+                                .gesture(
+                                    DragGesture(minimumDistance:8)
+                                        .updating($outlineDragOffset) { value, state, _ in
+                                            if value.translation.width > 0 {
+                                                state = value.translation.width
+                                            }
+                                        }
+                                        .onEnded { value in
+                                            if value.translation.width > 56 || value.predictedEndTranslation.width > 110 {
+                                                withAnimation(ACPaperMotion.sheetPull) { showingOutline = false }
+                                            }
+                                        }
                                 )
-                            ))
+                                .ignoresSafeArea(edges:.bottom)
+                                .transition(.asymmetric(
+                                    insertion:.modifier(
+                                        active:ACPaperGatefoldModifier(progress:0,edge:.trailing,slideWidth:drawerW),
+                                        identity:ACPaperGatefoldModifier(progress:1,edge:.trailing,slideWidth:drawerW)
+                                    ),
+                                    removal:.modifier(
+                                        active:ACPaperGatefoldModifier(progress:0,edge:.trailing,slideWidth:drawerW),
+                                        identity:ACPaperGatefoldModifier(progress:1,edge:.trailing,slideWidth:drawerW)
+                                    )
+                                ))
+                            }
                         }
+                        .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.trailing)
                     }
+                    .allowsHitTesting(showingOutline)
                 }
                 .animation(ACPaperMotion.sheetPull,value:showingOutline)
             } else {
@@ -2615,17 +2674,20 @@ struct MoveSheet: View {
 
 struct DraftTitleField: View {
     @ObservedObject var model: AppModel
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @FocusState private var focused: Bool
     var body: some View {
         TextField("",text:$model.draftTitle,prompt:Text(model.localized("新建页面")).foregroundColor(Color.primary.opacity(0.25)))
-            .font(.poster(model.fontSize * 2,weight:.heavy))
-            .tracking(-model.fontSize * 0.09)
+            .font(.editorial(sizeClass == .compact ? 26 : 34,weight:.medium))
+            .tracking(-0.4)
             .foregroundStyle(Color.ink)
             .focused($focused).submitLabel(.next)
             .accessibilityIdentifier("draftTitle")
             .onSubmit { focused = false; model.editorFocus?() }
             .onChange(of:focused) { _,isFocused in if !isFocused { model.draftTitleEnded() } }
-            .padding(.horizontal,36).padding(.top,24).padding(.bottom,4)
+            .padding(.horizontal,sizeClass == .compact ? 22 : 36)
+            .padding(.top,sizeClass == .compact ? 16 : 24)
+            .padding(.bottom,4)
             .frame(maxWidth:840,alignment:.leading).frame(maxWidth:.infinity)
             .onAppear { focused = true }
     }

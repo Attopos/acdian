@@ -693,8 +693,10 @@ private enum ShareImporter {
                 bodyParts.append(text)
             }
 
+            let leadingHeading = Self.leadingHeadingText(bodyParts.joined(separator: "\n\n"))
+            let titleSource: String? = (preferredTitle?.isEmpty == false || leadingHeading == nil) ? preferredTitle : leadingHeading
             let noteTitle = deriveTitle(
-                preferredTitle: preferredTitle,
+                preferredTitle: titleSource,
                 texts: collectedTexts,
                 urls: collectedURLs,
                 embeddedImages: embeddedImages
@@ -718,7 +720,7 @@ private enum ShareImporter {
                 enqueueBackgroundDownload(for: firstWebURL, relativePath: relativePath)
                 savedCount += 1
             } else {
-                let rawBody = bodyParts.joined(separator: "\n\n") + "\n"
+                let rawBody = Self.droppingLeadingTitleHeading(bodyParts.joined(separator: "\n\n") + "\n")
                 let finalBody = injectPendingTLDRIfEligible(rawBody)
                 guard let data = finalBody.data(using: .utf8) else {
                     throw ShareImportError.invalidPayload
@@ -1363,6 +1365,27 @@ private enum ShareImporter {
             }
         }
         return try coordinatedCopyUnique(from: sourceURL, toDirectory: directory, stem: stem, ext: "md")
+    }
+
+    private static func leadingHeadingText(_ text: String) -> String? {
+        for line in text.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty { continue }
+            guard trimmed.hasPrefix("# ") || trimmed.hasPrefix("#\t") else { return nil }
+            let title = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+            return title.isEmpty ? nil : title
+        }
+        return nil
+    }
+
+    private static func droppingLeadingTitleHeading(_ text: String) -> String {
+        guard leadingHeadingText(text) != nil else { return text }
+        var lines = text.components(separatedBy: "\n")
+        guard let idx = lines.firstIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) else { return text }
+        lines.removeSubrange(0...idx)
+        while let first = lines.first, first.trimmingCharacters(in: .whitespaces).isEmpty { lines.removeFirst() }
+        let joined = lines.joined(separator: "\n")
+        return joined.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? text : joined
     }
 
     private static func injectPendingTLDRIfEligible(_ rawText: String) -> String {

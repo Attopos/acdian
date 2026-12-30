@@ -841,8 +841,25 @@ struct ContentView: View {
             }
             else if let split {
                 if !model.focusMode {
-                    SplitTabBar(entry:split,atWindowEdge:atWindowEdge && !model.sidebarPinned).frame(height:TabStrip.height)
+                    if atWindowEdge && !model.sidebarPinned {
+                        HStack(spacing:0) {
+                            WindowEdgeBrandControls(showDivider:true,dividerTrailing:2)
+                                .padding(.leading,model.fullScreen ? 14 : 80)
+                                .frame(height:TabStrip.height)
+                                .background {
+                                    ZStack(alignment:.bottom) {
+                                        Color.canvas.opacity(0.65)
+                                        Rectangle().fill(Color.ink.opacity(0.075)).frame(height:0.75)
+                                    }
+                                }
+                            SplitTabBar(entry:split,atWindowEdge:false)
+                        }
+                        .frame(height:TabStrip.height)
                         .modifier(ChromeFadeModifier(chrome:model.chrome,slide:true))
+                    } else {
+                        SplitTabBar(entry:split,atWindowEdge:false).frame(height:TabStrip.height)
+                            .modifier(ChromeFadeModifier(chrome:model.chrome,slide:true))
+                    }
                 }
                 SplitPane(entry:split)
             }
@@ -868,12 +885,62 @@ struct ContentView: View {
     static func pageSide(_ width: CGFloat) -> CGFloat { width > 700 ? 58 : width > 450 ? 28 : 19 }
 }
 
+private struct WindowEdgeBrandControls: View {
+    @EnvironmentObject var model: AppModel
+    var showDivider: Bool = false
+    var dividerTrailing: CGFloat = 10
+    @State private var brandHovering = false
+    @State private var sidebarToggleHovering = false
+
+    var body: some View {
+        HStack(alignment:.center,spacing:0) {
+            Button {
+                model.splitFocused = false
+                model.goHome()
+            } label: {
+                BrandMark(size:23,style:model.iconStyle)
+                    .scaleEffect(brandHovering ? 1.05 : 1)
+                    .frame(width:28,height:28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { brandHovering = $0 }
+            .animation(ACMotion.gentle,value:brandHovering)
+            .help("ACdian")
+            .padding(.trailing,4)
+
+            Button {
+                model.toggleSidebarPinned()
+            } label: {
+                ACCharcoalIcon(glyph:.sidebar,size:15,hovered:sidebarToggleHovering)
+                    .frame(width:28,height:28)
+                    .background(
+                        RoundedRectangle(cornerRadius:7,style:.continuous)
+                            .fill(sidebarToggleHovering ? Color.wash : Color.clear)
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius:7,style:.continuous))
+            }
+            .buttonStyle(.plain)
+            .onHover { sidebarToggleHovering = $0 }
+            .animation(ACMotion.gentle,value:sidebarToggleHovering)
+            .help(model.localized("固定侧边栏") + " ⌘\\")
+            .accessibilityLabel(model.localized("固定侧边栏"))
+
+            if showDivider {
+                Rectangle()
+                    .fill(Color.ink.opacity(0.11))
+                    .frame(width:1,height:15)
+                    .padding(.leading,8)
+                    .padding(.trailing,dividerTrailing)
+            }
+        }
+    }
+}
+
 struct TabStrip: View {
     @EnvironmentObject var model: AppModel
     var atWindowEdge = true
     @State private var hoveredID: UUID?
-    @State private var brandHovering = false
-    @State private var sidebarToggleHovering = false
     @State private var outlineHovering = false
     @State private var scrolledPastTitle = false
     @State private var scrollListenerID: UUID? = nil
@@ -886,7 +953,7 @@ struct TabStrip: View {
         let singleDocActive = !multiTab && model.selected != nil && !model.showingTrash && !model.showingMarket
         let showRunningBreadcrumb = singleDocActive && scrolledPastTitle
         let showChromeBar = multiTab || showRunningBreadcrumb
-        let showLeftControls = !model.sidebarPinned
+        let showLeftControls = !model.sidebarPinned && atWindowEdge
         let showOutlineButton = model.selected?.ext == "md" && !model.headings.isEmpty && !model.showingTrash && !model.showingMarket
         GeometryReader { geometry in
             let leading: CGFloat = (model.sidebarPinned && atWindowEdge) ? 14 : (!atWindowEdge || model.fullScreen ? 14 : 80)
@@ -900,45 +967,7 @@ struct TabStrip: View {
             let activeID: UUID? = model.selected != nil && !model.showingTrash && !model.showingMarket ? model.activeTabID : nil
             HStack(alignment: .center, spacing: 0) {
                 if showLeftControls {
-                    Button {
-                        model.splitFocused = false
-                        model.goHome()
-                    } label: {
-                        BrandMark(size: 23, style: model.iconStyle)
-                            .scaleEffect(brandHovering ? 1.05 : 1)
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .onHover { brandHovering = $0 }
-                    .animation(ACMotion.gentle, value: brandHovering)
-                    .help("ACdian")
-                    .padding(.trailing, 4)
-
-                    Button {
-                        model.toggleSidebarPinned()
-                    } label: {
-                        ACCharcoalIcon(glyph: .sidebar, size: 15, hovered: sidebarToggleHovering)
-                            .frame(width: 28, height: 28)
-                            .background(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(sidebarToggleHovering ? Color.wash : Color.clear)
-                            )
-                            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .onHover { sidebarToggleHovering = $0 }
-                    .animation(ACMotion.gentle, value: sidebarToggleHovering)
-                    .help(model.localized("固定侧边栏") + " ⌘\\")
-                    .accessibilityLabel(model.localized("固定侧边栏"))
-
-                    if multiTab || showRunningBreadcrumb {
-                        Rectangle()
-                            .fill(Color.ink.opacity(0.11))
-                            .frame(width: 1, height: 15)
-                            .padding(.leading, 8)
-                            .padding(.trailing, 10)
-                    }
+                    WindowEdgeBrandControls(showDivider: multiTab || showRunningBreadcrumb)
                 }
 
                 if multiTab {

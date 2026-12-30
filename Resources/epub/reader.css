@@ -1,3 +1,17 @@
+@font-face {
+  font-family: "Newsreader";
+  src: url("/__acdian_font__/newsreader/regular") format("truetype");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Newsreader";
+  src: url("/__acdian_font__/newsreader/italic") format("truetype");
+  font-weight: 200 800;
+  font-style: italic;
+  font-display: swap;
+}
 html, body, #ac-epub-viewport, #ac-epub-frame, #ac-epub-frame * {
   -webkit-tap-highlight-color: transparent !important;
   -webkit-touch-callout: none;
@@ -366,7 +380,7 @@ html.ac-lang-latin .ac-flow blockquote p:last-child { margin-bottom: 0 !importan
   left: 0;
   right: 0;
   text-align: center;
-  font-family: ui-serif, "New York", "Noto Serif SC", "Source Han Serif SC", "Songti SC", Georgia, serif;
+  font-family: "Newsreader", ui-serif, "New York", "Noto Serif SC", "Source Han Serif SC", "Songti SC", Georgia, serif;
   font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.08em;
@@ -453,7 +467,7 @@ html.ac-mode-scroll .ac-page-num { display: none !important; }
 .ac-face-title {
   position: absolute;
   top: 16px;
-  font-family: ui-serif, "New York", "Noto Serif SC", "Source Han Serif SC", "Songti SC", Georgia, serif;
+  font-family: "Newsreader", ui-serif, "New York", "Noto Serif SC", "Source Han Serif SC", "Songti SC", Georgia, serif;
   font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.08em;

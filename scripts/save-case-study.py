@@ -56,7 +56,10 @@ def main():
     while target.exists():
         target, n = folder / f"{base} {n}.md", n + 1
     tmp = target.with_name(f".{target.name}.tmp")
-    tmp.write_text(text if text.endswith("\n") else text + "\n")
+    body = re.sub(r"\A\s*#[ \t]+[^\n]*\n+", "", text, count=1)
+    if not body.strip():
+        body = text
+    tmp.write_text(body if body.endswith("\n") else body + "\n")
     tmp.replace(target)
     print(target)
 

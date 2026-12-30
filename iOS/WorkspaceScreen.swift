@@ -164,7 +164,42 @@ private struct IOSWorkspaceContent: View {
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if groups.count > 1 {
+                        Menu {
+                            Button {
+                                withAnimation(ACMotion.silk) { model.activeSectionPath = nil }
+                            } label: {
+                                if activeDomain == nil {
+                                    Label(localized("全部"), systemImage: "checkmark")
+                                } else {
+                                    Text(localized("全部"))
+                                }
+                            }
+                            Divider()
+                            ForEach(groups) { group in
+                                Button {
+                                    withAnimation(ACMotion.silk) { model.activeSectionPath = group.name }
+                                } label: {
+                                    if activeDomain == group.name {
+                                        Label(group.name, systemImage: "checkmark")
+                                    } else {
+                                        Text(group.name)
+                                    }
+                                }
+                            }
+                        } label: {
+                            ACCharcoalIcon(
+                                glyph: .outline,
+                                size: 16.5,
+                                active: activeDomain != nil,
+                                tint: activeDomain != nil ? .rose : .ink
+                            )
+                        }
+                        .accessibilityLabel(localized("筛选"))
+                        .accessibilityIdentifier("workspaceSectionMenu")
+                    }
+
                     Button {
                         if showFindBar { closeFindBar() } else { openFindBar() }
                     } label: {

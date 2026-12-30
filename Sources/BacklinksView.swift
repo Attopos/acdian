@@ -55,10 +55,6 @@ struct BacklinksDrawer: View {
                                         .font(ACFont.tech(10.5,weight:.semibold))
                                         .tracking(0.6)
                                         .foregroundStyle(Color.ink.opacity(0.58))
-                                    Text("\(result.linked.count)")
-                                        .font(ACFont.tech(10,weight:.medium))
-                                        .monospacedDigit()
-                                        .foregroundStyle(Color.ink.opacity(0.42))
                                     Spacer()
                                 }
                                 .padding(.horizontal,2)
@@ -80,10 +76,6 @@ struct BacklinksDrawer: View {
                                             .font(ACFont.tech(10.5,weight:.semibold))
                                             .tracking(0.6)
                                             .foregroundStyle(Color.ink.opacity(0.58))
-                                        Text("\(result.unlinked.count)")
-                                            .font(ACFont.tech(10,weight:.medium))
-                                            .monospacedDigit()
-                                            .foregroundStyle(Color.ink.opacity(0.42))
                                         Spacer()
                                     }
                                     .padding(.horizontal,2)

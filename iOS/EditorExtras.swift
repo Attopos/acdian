@@ -424,12 +424,26 @@ struct AttachmentsGrid: View {
     @State private var counted = false
     @State private var confirmingClean = false
     @State private var renamingEntry: VaultEntry?
+    @State private var showFindBar = false
+    @State private var findQuery = ""
+    @FocusState private var findFocused: Bool
     nonisolated private static func addedDate(of url: URL, modified: Date?) -> Date {
         let vals = try? url.resourceValues(forKeys:[.addedToDirectoryDateKey,.creationDateKey,.contentModificationDateKey])
         return vals?.addedToDirectoryDate ?? vals?.creationDate ?? vals?.contentModificationDate ?? modified ?? .distantPast
     }
     private static func isProtectedSubfolder(_ relativePath: String) -> Bool {
         relativePath.hasPrefix(StickerStore.folderPath + "/") || relativePath.hasPrefix(BookStore.folderPath + "/")
+    }
+    private func openFindBar() {
+        withAnimation(ACMotion.silk) { showFindBar = true }
+        DispatchQueue.main.async { findFocused = true }
+    }
+    private func closeFindBar() {
+        withAnimation(ACMotion.silk) {
+            showFindBar = false
+            findQuery = ""
+        }
+        findFocused = false
     }
     private func scopeTitle(for filter: Filter) -> String? {
         switch filter {
@@ -456,9 +470,8 @@ struct AttachmentsGrid: View {
         let unusedFiles: [VaultEntry] = (counted && model.allPagesSearched)
             ? media.filter { usage[$0.relativePath] == nil && !Self.isProtectedSubfolder($0.relativePath) && !stickerFiles.contains($0.relativePath) }
             : []
-        let requestedFilter = Filter(rawValue:model.activeSectionPath ?? "") ?? .all
-        let activeFilter: Filter = (requestedFilter == .unused && unusedFiles.isEmpty) ? .all : requestedFilter
-        let shown: [VaultEntry] = {
+        let activeFilter = Filter(rawValue:model.activeSectionPath ?? "") ?? .all
+        let categoryShown: [VaultEntry] = {
             switch activeFilter {
             case .all: return media
             case .images: return media.filter { MediaKinds.images.contains($0.ext) }
@@ -466,6 +479,13 @@ struct AttachmentsGrid: View {
             case .unused: return unusedFiles
             }
         }()
+        let findNeedle = showFindBar ? AppModel.searchFold(findQuery.trimmingCharacters(in:.whitespacesAndNewlines)) : ""
+        let shown: [VaultEntry] = findNeedle.isEmpty
+            ? categoryShown
+            : categoryShown.filter { file in
+                AppModel.searchFold(file.name).contains(findNeedle)
+                    || (usage[file.relativePath] ?? []).contains { AppModel.searchFold($0).contains(findNeedle) }
+            }
         let activeScopeLabel = scopeTitle(for:activeFilter)
         return ZStack {
             PaperSurface()
@@ -491,12 +511,12 @@ struct AttachmentsGrid: View {
                             .fixedSize()
                         Spacer(minLength:4)
                         if !unusedFiles.isEmpty {
-                            cleanUnusedButton(count:unusedFiles.count)
+                            cleanUnusedButton
                         }
                     }
                 }
                 .padding(.horizontal,20)
-                .padding(.top,isCompact ? 14 : 28)
+                .padding(.top,(isCompact ? 14 : 28) + (showFindBar ? 54 : 0))
 
                 if shown.isEmpty {
                     VStack(spacing:12) {
@@ -557,8 +577,103 @@ struct AttachmentsGrid: View {
                         .padding(.top,4)
                         .padding(.bottom,28)
                     }
+                    .scrollDismissesKeyboard(.interactively)
                 }
             }
+        }
+        .overlay(alignment:isCompact ? .top : .topTrailing) {
+            if showFindBar {
+                ACFloatingFindBar(
+                    query:$findQuery,
+                    placeholder:model.localized("在页面中查找"),
+                    matchCount:shown.count,
+                    isFocused:$findFocused,
+                    onSubmit:{
+                        if let first = shown.first { model.open(first) }
+                    },
+                    onClose:closeFindBar
+                )
+                .padding(.top,isCompact ? 10 : 14)
+                .padding(.horizontal,20)
+                .transition(.move(edge:.top).combined(with:.opacity))
+            }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement:.topBarTrailing) {
+                Menu {
+                    Button {
+                        withAnimation(ACMotion.silk) { model.activeSectionPath = nil }
+                    } label: {
+                        if activeFilter == .all {
+                            Label(model.localized("全部"),systemImage:"checkmark")
+                        } else {
+                            Text(model.localized("全部"))
+                        }
+                    }
+                    Button {
+                        withAnimation(ACMotion.silk) { model.activeSectionPath = "images" }
+                    } label: {
+                        if activeFilter == .images {
+                            Label(model.localized("图片"),systemImage:"checkmark")
+                        } else {
+                            Text(model.localized("图片"))
+                        }
+                    }
+                    Button {
+                        withAnimation(ACMotion.silk) { model.activeSectionPath = "videos" }
+                    } label: {
+                        if activeFilter == .videos {
+                            Label(model.localized("视频"),systemImage:"checkmark")
+                        } else {
+                            Text(model.localized("视频"))
+                        }
+                    }
+                    if counted || !unusedFiles.isEmpty {
+                        Button {
+                            withAnimation(ACMotion.silk) { model.activeSectionPath = "unused" }
+                        } label: {
+                            if activeFilter == .unused {
+                                Label(model.localized("未被引用"),systemImage:"checkmark")
+                            } else {
+                                Text(model.localized("未被引用"))
+                            }
+                        }
+                    }
+                } label: {
+                    ACCharcoalIcon(
+                        glyph:.outline,
+                        size:17,
+                        active:activeFilter != .all,
+                        tint:activeFilter != .all ? .rose : .ink
+                    )
+                }
+                .accessibilityLabel(model.localized("筛选"))
+                .accessibilityIdentifier("attachmentsFilterMenu")
+
+                Button {
+                    if showFindBar { closeFindBar() } else { openFindBar() }
+                } label: {
+                    ACCharcoalIcon(
+                        glyph:.search,
+                        size:16.5,
+                        active:showFindBar,
+                        tint:showFindBar ? .rose : .ink
+                    )
+                }
+                .accessibilityLabel(model.localized("在页面中查找"))
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for:Notification.Name("acdianFindInPage"))) { _ in
+            guard model.selected == nil,
+                  !model.showingTrash,
+                  model.activeModule?.id == module.id,
+                  module.kind == .attachments else { return }
+            openFindBar()
+        }
+        .onChange(of:module.id) { _, _ in
+            showFindBar = false
+            findQuery = ""
+            findFocused = false
         }
         .sheet(item:$renamingEntry) { entry in RenameSheet(model:model,entry:entry) }
         .confirmationDialog(model.localized("清除未使用"),isPresented:$confirmingClean,titleVisibility:.visible) {
@@ -567,7 +682,7 @@ struct AttachmentsGrid: View {
             } label: {
                 let bytes = Int64(unusedFiles.reduce(0) { $0 + $1.size })
                 let sizeStr = ByteCountFormatter.string(fromByteCount:bytes,countStyle:.file)
-                Text("\(model.localized("移到垃圾桶")) (\(unusedFiles.count) · \(sizeStr))")
+                Text("\(model.localized("移到垃圾桶")) (\(sizeStr))")
             }
             Button(model.localized("取消"),role:.cancel) {}
         }
@@ -594,26 +709,28 @@ struct AttachmentsGrid: View {
         }
     }
 
-    private func cleanUnusedButton(count: Int) -> some View {
+    private var cleanUnusedButton: some View {
         Button { confirmingClean = true } label: {
             HStack(spacing:5) {
-                ACCharcoalIcon(glyph:.trash,size:13.5,tint:.onAccent)
-                Text("\(count)")
+                ACCharcoalIcon(glyph:.trash,size:13.5,tint:.rose)
+                Text(model.localized("清除未使用"))
                     .font(ACFont.tech(11.5,weight:.semibold))
-                    .monospacedDigit()
                     .lineLimit(1)
             }
-            .foregroundStyle(ACPalette.onAccent)
-            .padding(.horizontal,13)
-            .frame(minHeight:38)
+            .foregroundStyle(Color.acPink)
+            .padding(.horizontal,12)
+            .frame(minHeight:34)
             .background(
-                RoundedRectangle(cornerRadius:11,style:.continuous)
-                    .fill(ACPalette.accentFill)
+                Capsule(style:.continuous)
+                    .fill(Color.acPink.opacity(0.09))
             )
-            .shadow(color:.black.opacity(0.08),radius:10,y:3)
-            .contentShape(RoundedRectangle(cornerRadius:11,style:.continuous))
+            .overlay(
+                Capsule(style:.continuous)
+                    .strokeBorder(Color.acPink.opacity(0.22),lineWidth:0.8)
+            )
+            .contentShape(Capsule(style:.continuous))
         }
-        .buttonStyle(ACStampPressStyle(depth:1.5,haptic:.medium))
+        .buttonStyle(ACStampPressStyle(depth:1.2,haptic:.medium))
         .accessibilityLabel(model.localized("清除未使用"))
         .fixedSize()
     }
@@ -672,6 +789,7 @@ struct OutlineList: View {
     @ObservedObject var chrome: EditorChromeState
     let embedPaper: Bool
     let done: () -> Void
+    @Environment(\.horizontalSizeClass) private var sizeClass
     init(model: AppModel, embedPaper: Bool = true, done: @escaping () -> Void) {
         self.model = model
         self.chrome = model.chrome
@@ -690,15 +808,38 @@ struct OutlineList: View {
         let title = pageTitle
         if !title.isEmpty {
             return [Row(index:-1,title:title,level:1)]
-                + model.headings.enumerated().map { Row(index:$0.offset,title:$0.element.title,level:$0.element.level + 1) }
+                + model.headings.enumerated().map { Row(index:$0.offset,title:$0.element.title,level:$0.element.level) }
         }
         return model.headings.enumerated().map { Row(index:$0.offset,title:$0.element.title,level:$0.element.level) }
     }
     var body: some View {
         ZStack {
-            if embedPaper { PaperSurface() }
-            VStack(spacing:0) {
-                ACPrintSheetHeader(code:"",title:model.localized("文章目录"),collage:.tape,onClose:done)
+            if embedPaper {
+                PaperSurface()
+                    .overlay(Color.rail.opacity(0.45))
+            }
+            VStack(alignment:.leading,spacing:0) {
+                HStack(alignment:.center,spacing:8) {
+                    Text(model.localized("目录"))
+                        .font(ACFont.tech(11.5,weight:.medium))
+                        .tracking(0.3)
+                        .foregroundStyle(Color.ink.opacity(0.46))
+                    Spacer(minLength:4)
+                    Button(action:done) {
+                        ACCharcoalIcon(glyph:.close,size:12,tint:.muted)
+                            .frame(width:28,height:28)
+                            .background(Circle().fill(Color.ink.opacity(0.055)))
+                            .frame(width:40,height:40)
+                            .contentShape(Rectangle())
+                    }
+                    .padding(-6)
+                    .buttonStyle(ACStampPressStyle(depth:1.0,haptic:.light))
+                    .accessibilityLabel(model.localized("收起"))
+                    .accessibilityIdentifier("sheetClose")
+                }
+                .padding(.horizontal,18)
+                .padding(.top,14)
+                .padding(.bottom,8)
 
                 if rows.isEmpty {
                     VStack(spacing:12) {
@@ -709,41 +850,54 @@ struct OutlineList: View {
                     .frame(maxWidth:.infinity,maxHeight:.infinity)
                 } else {
                     ScrollView {
-                        VStack(alignment:.leading,spacing:4) {
+                        VStack(alignment:.leading,spacing:0) {
                             ForEach(rows) { row in
                                 let active = row.index == chrome.activeHeading
+                                let indent: CGFloat = row.level <= 2 ? 0 : 11
                                 Button {
+                                    UISelectionFeedbackGenerator().selectionChanged()
                                     model.anchor = row.index < 0 ? "#" : "#heading-index:\(row.index)"
                                     model.activeHeading = row.index
-                                    done()
+                                    if sizeClass == .compact {
+                                        done()
+                                    }
                                 } label: {
-                                    HStack(spacing:8) {
-                                        Capsule(style:.continuous)
-                                            .fill(active ? ACPalette.rawCotton : Color.ink.opacity(0.28))
-                                            .frame(width:row.level <= 2 ? 7 : 4,height:active ? 2 : 1.5)
+                                    HStack(spacing:0) {
                                         Text(row.title)
-                                            .font(.editorial(14,weight:active ? .semibold : .regular))
-                                            .foregroundStyle(active ? ACPalette.rawCotton : Color.ink.opacity(0.84))
+                                            .font(.editorial(13.5,weight:active ? .medium : .regular))
+                                            .foregroundStyle(active ? Color.ink : Color.ink.opacity(0.64))
                                             .lineLimit(2)
                                             .multilineTextAlignment(.leading)
                                         Spacer(minLength:4)
                                     }
-                                    .padding(.leading,CGFloat(max(0,row.level - 1)) * 12 + 10)
+                                    .padding(.leading,13 + indent)
                                     .padding(.trailing,10)
-                                    .frame(minHeight:40)
-                                    .background {
+                                    .padding(.vertical,7.5)
+                                    .frame(maxWidth:.infinity,minHeight:36,alignment:.leading)
+                                    .overlay(alignment:.leading) {
                                         if active {
-                                            RoundedRectangle(cornerRadius:10,style:.continuous)
-                                                .fill(ACPalette.mineralIndigoField)
+                                            Capsule(style:.continuous)
+                                                .fill(Color.acPink)
+                                                .frame(width:2)
+                                                .padding(.vertical,4)
+                                                .offset(x:-0.5)
                                         }
                                     }
-                                    .contentShape(RoundedRectangle(cornerRadius:10,style:.continuous))
+                                    .contentShape(Rectangle())
                                 }
-                                .buttonStyle(ACStampPressStyle(depth:1,haptic:.light))
+                                .buttonStyle(.plain)
                             }
                         }
-                        .padding(.horizontal,14)
-                        .padding(.vertical,12)
+                        .overlay(alignment:.leading) {
+                            Rectangle()
+                                .fill(Color.ink.opacity(0.09))
+                                .frame(width:1)
+                                .padding(.vertical,4)
+                        }
+                        .padding(.leading,18)
+                        .padding(.trailing,12)
+                        .padding(.top,4)
+                        .padding(.bottom,24)
                     }
                 }
             }

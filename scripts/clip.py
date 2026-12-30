@@ -205,6 +205,35 @@ def sanitize_filename(name: str, max_utf8: int = 180) -> str:
     return name
 
 
+
+def _heading_token(text: str) -> str:
+    t = text.replace("\\", "")
+    t = re.sub(r"^\s*(?:(?:【[^】]*】|\[[^\]]*\])\s*)+", "", t)
+    t = re.sub(r"（[^）]*）|\([^)]*\)", "", t)
+    return "".join(ch.lower() for ch in t if ch.isalnum())
+
+
+def drop_duplicate_title_heading(body_md: str, titles) -> str:
+    lines = body_md.split("\n")
+    idx = next((i for i, ln in enumerate(lines) if ln.strip()), None)
+    if idx is None:
+        return body_md
+    m = re.match(r"^#{1,2}\s+(.+)$", lines[idx].strip())
+    if not m:
+        return body_md
+    head = _heading_token(m.group(1))
+    if len(head) < 2:
+        return body_md
+    for t in titles:
+        tok = _heading_token(t or "")
+        if tok and (tok == head or (len(tok) >= 4 and (tok.startswith(head) or head.startswith(tok)))):
+            rest = lines[idx + 1:]
+            while rest and not rest[0].strip():
+                rest.pop(0)
+            joined = "\n".join(rest)
+            return joined if joined.strip() else body_md
+    return body_md
+
 def clean_title(title: str) -> str:
     t = html.unescape(title).strip()
     t = re.sub(r"\s+", " ", t)
@@ -896,6 +925,7 @@ def main():
         sys.exit(1)
 
     title = sanitize_filename(args.title or meta["title"] or "Clipped Article")
+    body_md = drop_duplicate_title_heading(body_md, [meta.get("title") or "", title])
     slug = "clip-" + hashlib.sha1(args.url.encode("utf-8")).hexdigest()[:8]
 
     all_imgs = list(renderer.images)

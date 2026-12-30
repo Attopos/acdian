@@ -621,7 +621,9 @@ final class EPUBFontLoader: ObservableObject {
         let onMain = Thread.isMainThread
         let ver = currentRevision()
         var seenFaces = Set<String>()
-        var rules: [String] = []
+        var rules: [String] = targets.contains(where: { $0 == .songti || $0 == .mincho || $0 == .kaiti })
+            ? EPUBSchemeHandler.newsreaderFontFaceRules
+            : []
         for fam in targets {
             guard let face = fam.customFaceName else { continue }
             guard seenFaces.insert(face).inserted else { continue }
@@ -1794,6 +1796,37 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         return cache
     }()
 
+    static func bundledNewsreaderData(italic: Bool) -> Data? {
+        let cacheKey = (italic ? "newsreader:italic" : "newsreader:regular") as NSString
+        if let hit = fontDataCache.object(forKey:cacheKey) {
+            return hit as Data
+        }
+        let resourceName = italic ? "Newsreader-Italic" : "Newsreader"
+        guard let url = Bundle.main.url(forResource:resourceName,withExtension:"ttf",subdirectory:"vendor/fonts")
+            ?? Bundle.main.url(forResource:resourceName,withExtension:"ttf"),
+              let data = try? Data(contentsOf:url,options:.mappedIfSafe),
+              !data.isEmpty else {
+            return nil
+        }
+        fontDataCache.setObject(data as NSData,forKey:cacheKey,cost:data.count)
+        return data
+    }
+
+    static var newsreaderFontFaceRules: [String] {
+        guard (Bundle.main.url(forResource:"Newsreader",withExtension:"ttf",subdirectory:"vendor/fonts")
+            ?? Bundle.main.url(forResource:"Newsreader",withExtension:"ttf")) != nil else {
+            return []
+        }
+        var list = [
+            "@font-face { font-family: \"Newsreader\"; src: url(\"acdian-epub://book/__acdian_font__/newsreader/regular\") format(\"truetype\"); font-weight: 200 800; font-style: normal; font-display: swap; }"
+        ]
+        if (Bundle.main.url(forResource:"Newsreader-Italic",withExtension:"ttf",subdirectory:"vendor/fonts")
+            ?? Bundle.main.url(forResource:"Newsreader-Italic",withExtension:"ttf")) != nil {
+            list.append("@font-face { font-family: \"Newsreader\"; src: url(\"acdian-epub://book/__acdian_font__/newsreader/italic\") format(\"truetype\"); font-weight: 200 800; font-style: italic; font-display: swap; }")
+        }
+        return list
+    }
+
     private func resolveBookAndArchive() -> (EPUBBook, EPUBArchiveIndex)? {
         if let book, let archive = try? EPUBArchiveIndex.cached(for:book.sourceURL) {
             return (book, archive)
@@ -1835,6 +1868,25 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         let taskID = ObjectIdentifier(urlSchemeTask as AnyObject)
         activeTasks.insert(taskID)
         let pending = PendingTask(task:urlSchemeTask)
+
+        if rel.hasPrefix("__acdian_font__/newsreader/") {
+            let stylePart = String(rel.dropFirst("__acdian_font__/newsreader/".count)).lowercased()
+            let isItalic = stylePart.hasPrefix("italic")
+            DispatchQueue.global(qos:.userInitiated).async {
+                let data = Self.bundledNewsreaderData(italic:isItalic)
+                DispatchQueue.main.async {
+                    guard self.activeTasks.remove(taskID) != nil else { return }
+                    guard let fontData = data else { pending.task.didFailWithError(URLError(.fileDoesNotExist)); return }
+                    let mime = "font/ttf"
+                    let headers = ["Content-Type":mime,"Cache-Control":"public, max-age=3600"]
+                    let response: URLResponse = HTTPURLResponse(url:reqURL,statusCode:200,httpVersion:"HTTP/1.1",headerFields:headers) ?? URLResponse(url:reqURL,mimeType:mime,expectedContentLength:fontData.count,textEncodingName:nil)
+                    pending.task.didReceive(response)
+                    pending.task.didReceive(fontData)
+                    pending.task.didFinish()
+                }
+            }
+            return
+        }
 
         #if os(iOS)
         if rel.hasPrefix("__acdian_font__/") {
@@ -2211,8 +2263,9 @@ final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler {
         let fontFaceRules = EPUBFontLoader.shared.fontFaceCSS(for:prefs.font)
         let htmlClasses = fontFaceRules.isEmpty ? "ac-ios" : "ac-ios ac-font-loading"
         #else
-        let fontFaceRules = ""
-        let htmlClasses = ""
+        let usesNewsreader = prefs.font == .songti || prefs.font == .mincho || prefs.font == .kaiti
+        let fontFaceRules = usesNewsreader ? Self.newsreaderFontFaceRules.joined(separator:"\n") : ""
+        let htmlClasses = fontFaceRules.isEmpty ? "" : "ac-font-loading"
         #endif
 
         let htmlClass = htmlClasses.isEmpty ? "" : " class=\"\(htmlClasses)\""
@@ -4338,25 +4391,24 @@ struct EPUBPane: View {
         let cardShape = RoundedRectangle(cornerRadius:10,style:.continuous)
         return VStack(alignment:.leading,spacing:0) {
             HStack(alignment:.center,spacing:8) {
-                Image(systemName:"text.badge.star")
-                    .font(.system(size:12.5,weight:.semibold))
-                    .foregroundStyle(Color.ink.opacity(0.68))
-                if !highlights.isEmpty {
-                    Text("\(highlights.count)")
-                        .font(ACFont.tech(10.5,weight:.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(Color.ink.opacity(0.52))
-                }
+                ACCharcoalIcon(glyph:.highlighter,size:14.5,active:true,tint:.rose)
+                Text(model.localized("高亮与笔记"))
+                    .font(.editorial(14.5,weight:.semibold))
+                    .foregroundStyle(Color.ink)
                 Spacer()
                 Button {
                     model.openBookNotes(bookTitle:book.title,bookRelativePath:relativePath,author:book.author,bookID:book.bookID)
                 } label: {
-                    Image(systemName:"doc.text")
-                        .font(.system(size:11.5,weight:.semibold))
-                        .foregroundStyle(Color.ink.opacity(0.76))
-                        .frame(width:28,height:28)
-                        .background(Color.ink.opacity(0.055),in:btnShape)
-                        .contentShape(btnShape)
+                    HStack(spacing:5) {
+                        ACCharcoalIcon(glyph:.pageDoc,size:13.5)
+                        Text(model.localized("书摘"))
+                            .font(ACFont.tech(11,weight:.medium))
+                    }
+                    .foregroundStyle(Color.ink.opacity(0.78))
+                    .padding(.horizontal,9)
+                    .frame(height:26)
+                    .background(Color.ink.opacity(0.055),in:btnShape)
+                    .contentShape(btnShape)
                 }
                 .buttonStyle(ACStampPressStyle(depth:1.5))
                 .help(model.localized("打开书摘笔记"))

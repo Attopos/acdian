@@ -231,8 +231,8 @@ svg text { font-family: var(--acd-font); }
 #app #popover .actions button { height: 28px; padding: 0 11px; border: 1px solid transparent; border-radius: 7px; font-family: var(--acd-mono); font-size: 11.5px; font-weight: 600; color: var(--rm-muted); }
 #app #popover .actions button:hover { background: var(--rm-faint); border-color: var(--rm-stroke); color: var(--rm-ink); }
 #app #popover .actions .danger:hover { color: var(--rm-accent); }
-#app #popover .actions .primary { color: #161415; background: var(--rm-accent); border-color: var(--rm-accent); font-weight: 700; }
-:root[data-theme="light"] #app #popover .actions .primary { color: #faf8f4; }
+#app #popover .actions .primary { color: #faf8f4; background: #be4065; border-color: #be4065; font-weight: 700; }
+:root[data-theme="light"] #app #popover .actions .primary { color: #faf8f4; background: #c6496d; border-color: #c6496d; }
 #popover label { display: block; margin: 0 0 6px; color: var(--rm-muted); font-family: var(--acd-mono); font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 #drawer { position: absolute; left: 16px; top: 64px; width: 240px; max-height: calc(100% - 140px); overflow-y: auto; padding: 10px 8px; z-index: 3; border-radius: 12px; }
 #drawer h5 { margin: 2px 8px 6px; color: var(--rm-muted); font-family: var(--acd-mono); font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }

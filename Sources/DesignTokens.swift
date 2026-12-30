@@ -2494,16 +2494,18 @@ struct ACBrushCheckView: View {
 
 struct ACPressSpinner: View {
     var size: CGFloat = 14
+    var onAccent: Bool = false
     @State private var phase = false
 
     var body: some View {
+        let ink: Color = onAccent ? ACPalette.onAccent : Color.acPink
         ZStack {
             Circle()
-                .fill(Color.acPink.opacity(0.22))
+                .fill(ink.opacity(onAccent ? 0.28 : 0.22))
                 .frame(width: size * 0.48, height: size * 0.48)
             Circle()
                 .trim(from: 0.14, to: 0.80)
-                .stroke(Color.acPink, style: StrokeStyle(lineWidth: max(1.6, size * 0.13), lineCap: .round))
+                .stroke(ink, style: StrokeStyle(lineWidth: max(1.6, size * 0.13), lineCap: .round))
                 .frame(width: size, height: size)
                 .rotationEffect(.degrees(phase ? 360 : 0))
         }

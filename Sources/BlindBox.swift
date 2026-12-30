@@ -83,8 +83,10 @@ enum BlindBoxPicker {
         return sorted.first { $0.relativePath != previousPath } ?? sorted.first
     }
 
-    static func readBody(from url: URL, root: URL?) -> String {
-        (try? VaultFileIO.readMarkdown(at:url,allowedRoot:root)) ?? ""
+    static func readBody(from url: URL, root: URL?, title: String? = nil) -> String {
+        let raw = (try? VaultFileIO.readMarkdown(at:url,allowedRoot:root)) ?? ""
+        let resolvedTitle = title ?? url.deletingPathExtension().lastPathComponent
+        return AppModel.strippingFrontmatterAndDuplicateHeading(raw,name:resolvedTitle)
     }
 
     static func ageText(for date: Date?) -> String {
@@ -195,6 +197,31 @@ struct BlindBoxCardView: View {
     }
 
     #if os(macOS)
+    private static func macInlinePreview(_ raw: String) -> String {
+        var fence = MarkdownKnowledge.FenceState()
+        var out: [String] = []
+        for line in raw.replacingOccurrences(of:"\r\n",with:"\n").components(separatedBy:"\n") {
+            if fence.step(line) { out.append(line); continue }
+            if !fence.isInside {
+                let trimmed = line.drop { $0 == " " }
+                let level = trimmed.prefix { $0 == "#" }.count
+                if (1...6).contains(level), trimmed.count > level {
+                    let after = trimmed[trimmed.index(trimmed.startIndex,offsetBy:level)]
+                    if after == " " || after == "\t" {
+                        var title = String(trimmed.dropFirst(level + 1)).trimmingCharacters(in:.whitespaces)
+                        if title.hasPrefix("**"), title.hasSuffix("**"), title.count > 4 {
+                            title = String(title.dropFirst(2).dropLast(2))
+                        }
+                        out.append(title.isEmpty ? "" : "**\(title)**")
+                        continue
+                    }
+                }
+            }
+            out.append(line)
+        }
+        return out.joined(separator:"\n")
+    }
+
     @ViewBuilder
     private var macBody: some View {
         let totalAngle = flipAngle
@@ -276,7 +303,8 @@ struct BlindBoxCardView: View {
                             .fill(Color.ink.opacity(0.07))
                             .frame(height:0.8)
                         if !card.rawText.isEmpty {
-                            if let attr = try? AttributedString(markdown:card.rawText,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) {
+                            let previewText = Self.macInlinePreview(card.rawText)
+                            if let attr = try? AttributedString(markdown:previewText,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) {
                                 Text(attr)
                                     .font(.editorial(13.5))
                                     .foregroundStyle(Color.ink.opacity(0.86))
@@ -284,7 +312,7 @@ struct BlindBoxCardView: View {
                                     .fixedSize(horizontal:false,vertical:true)
                                     .frame(maxWidth:.infinity,alignment:.leading)
                             } else {
-                                Text(card.rawText)
+                                Text(previewText)
                                     .font(.editorial(13.5))
                                     .foregroundStyle(Color.ink.opacity(0.86))
                                     .lineSpacing(6)
@@ -592,7 +620,8 @@ struct BlindBoxCardView: View {
                 }
                 return
             }
-            let rawText = BlindBoxPicker.readBody(from:entry.url,root:root)
+            let entryTitle = entry.url.deletingPathExtension().lastPathComponent
+            let rawText = BlindBoxPicker.readBody(from:entry.url,root:root,title:entryTitle)
             guard !Task.isCancelled else { return }
             if previousPath != nil {
                 let elapsed = Date().timeIntervalSince(startedAt)

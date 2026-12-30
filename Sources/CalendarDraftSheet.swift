@@ -158,9 +158,9 @@ struct CalendarDraftReviewSheet: View {
                     } label: {
                         HStack(spacing: 8) {
                             if saving {
-                                ACPressSpinner(size: 13)
+                                ACPressSpinner(size: 13, onAccent: true)
                             } else if savedSuccess {
-                                ACBrushCheckView(size: 15, animated: true)
+                                ACCharcoalIcon(glyph: .sparkStar, size: 14, lineWidth: 1.8, tint: .onAccent)
                             }
                             Text(includedCount > 1 ? "写入 \(includedCount) 条日程" : "确认写入日历")
                                 .font(.editorial(14.5, weight: .semibold))

@@ -1829,9 +1829,7 @@ struct IOSEPUBReaderScreen: View {
                                 copyCheckTask = work
                                 DispatchQueue.main.asyncAfter(deadline:.now() + 0.5,execute:work)
                             } label: {
-                                Image(systemName:"doc.on.doc")
-                                    .font(.system(size:15,weight:.bold))
-                                    .foregroundStyle(Color.ink)
+                                ACCharcoalIcon(glyph:.clipboard,size:16)
                                     .frame(width:52,height:48)
                                     .contentShape(Rectangle())
                             }
@@ -1850,9 +1848,7 @@ struct IOSEPUBReaderScreen: View {
                                 }
                                 tappedHighlight = nil
                             } label: {
-                                Image(systemName:"trash")
-                                    .font(.system(size:15,weight:.bold))
-                                    .foregroundStyle(Color.acPink)
+                                ACCharcoalIcon(glyph:.trash,size:16,tint:.rose)
                                     .frame(width:52,height:48)
                                     .contentShape(Rectangle())
                             }
@@ -2078,9 +2074,7 @@ struct IOSEPUBReaderScreen: View {
                 Button {
                     closeReader()
                 } label: {
-                    Image(systemName:"xmark")
-                        .font(.system(size:13,weight:.bold))
-                        .foregroundStyle(Color.ink)
+                    ACCharcoalIcon(glyph:.close,size:13.5)
                         .frame(width:44,height:44)
                         .background(ACPalette.surfaceCard,in:RoundedRectangle(cornerRadius:10,style:.continuous))
                         .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8))
@@ -2104,9 +2098,7 @@ struct IOSEPUBReaderScreen: View {
             Button {
                 closeReader()
             } label: {
-                Image(systemName:"xmark")
-                    .font(.system(size:13,weight:.bold))
-                    .foregroundStyle(Color.ink)
+                ACCharcoalIcon(glyph:.close,size:13.5)
                     .frame(width:44,height:44)
                     .contentShape(Rectangle())
             }
@@ -2149,9 +2141,7 @@ struct IOSEPUBReaderScreen: View {
                 Button {
                     showSearch = true
                 } label: {
-                    Image(systemName:"magnifyingglass")
-                        .font(.system(size:14,weight:.bold))
-                        .foregroundStyle(Color.ink)
+                    ACCharcoalIcon(glyph:.search,size:15)
                         .frame(width:44,height:44)
                         .contentShape(Rectangle())
                 }
@@ -2163,9 +2153,7 @@ struct IOSEPUBReaderScreen: View {
                 Button {
                     openHighlights()
                 } label: {
-                    Image(systemName:highlights.isEmpty ? "bookmark" : "bookmark.fill")
-                        .font(.system(size:14,weight:.bold))
-                        .foregroundStyle(highlights.isEmpty ? Color.ink : Color.acPink)
+                    ACCharcoalIcon(glyph:.highlighter,size:15.5,active:!highlights.isEmpty,tint:highlights.isEmpty ? .ink : .rose)
                         .frame(width:44,height:44)
                         .contentShape(Rectangle())
                 }
@@ -2273,9 +2261,7 @@ struct IOSEPUBReaderScreen: View {
                     withAnimation(.easeOut(duration:0.18)) { returnBookmark = nil }
                 } label: {
                     HStack(spacing:5) {
-                        Image(systemName:"arrow.uturn.backward")
-                            .font(.system(size:12,weight:.bold))
-                            .foregroundStyle(Color.acPink)
+                        ACCharcoalIcon(glyph:.restore,size:13.5,tint:.rose)
                         Text("\(page)")
                             .font(ACFont.tech(12,weight:.bold))
                             .monospacedDigit()
@@ -2291,9 +2277,7 @@ struct IOSEPUBReaderScreen: View {
                 Button {
                     withAnimation(.easeOut(duration:0.18)) { returnBookmark = nil }
                 } label: {
-                    Image(systemName:"xmark")
-                        .font(.system(size:11,weight:.bold))
-                        .foregroundStyle(Color.ink.opacity(0.62))
+                    ACCharcoalIcon(glyph:.close,size:11.5,tint:.muted)
                         .frame(width:44,height:44)
                         .contentShape(Rectangle())
                 }
@@ -2321,9 +2305,7 @@ struct IOSEPUBReaderScreen: View {
                 Spacer(minLength:4)
                 trailing()
                 Button(action:onClose) {
-                    Image(systemName:"xmark")
-                        .font(.system(size:12,weight:.bold))
-                        .foregroundStyle(Color.ink)
+                    ACCharcoalIcon(glyph:.close,size:12.5)
                         .frame(width:30,height:30)
                         .overlay(RoundedRectangle(cornerRadius:8,style:.continuous).strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8))
                         .frame(width:44,height:44)
@@ -2402,22 +2384,23 @@ struct IOSEPUBReaderScreen: View {
                                 }
                             } label: {
                                 HStack(spacing:8) {
-                                    Rectangle()
-                                        .fill(isCurrent ? ACPalette.onAccent : Color.ink.opacity(0.32))
-                                        .frame(width:item.depth == 0 ? 8 : 5,height:isCurrent ? 2 : 1.2)
+                                    Capsule(style:.continuous)
+                                        .fill(isCurrent ? Color.acPink : Color.clear)
+                                        .frame(width:2.5,height:16)
                                     Text(item.title)
-                                        .font(.editorial(item.depth == 0 ? 14.5 : 13.5,weight:isCurrent ? .bold : (item.depth == 0 ? .semibold : .regular)))
-                                        .foregroundStyle(isCurrent ? ACPalette.onAccent : Color.ink.opacity(0.88))
+                                        .font(.editorial(item.depth == 0 ? 14.5 : 13.5,weight:isCurrent ? .semibold : (item.depth == 0 ? .medium : .regular)))
+                                        .foregroundStyle(isCurrent ? Color.ink : Color.ink.opacity(0.80))
                                         .lineLimit(2)
                                         .multilineTextAlignment(.leading)
                                     Spacer(minLength:4)
                                 }
-                                .padding(.leading,CGFloat(min(3,item.depth)) * 16 + 10)
+                                .padding(.leading,CGFloat(min(3,item.depth)) * 14 + 8)
                                 .padding(.trailing,10)
                                 .padding(.vertical,8.5)
                                 .background {
                                     if isCurrent {
-                                        RoundedRectangle(cornerRadius:8,style:.continuous).fill(ACPalette.mineralIndigoField)
+                                        RoundedRectangle(cornerRadius:8,style:.continuous)
+                                            .fill(Color.ink.opacity(0.065))
                                     }
                                 }
                                 .contentShape(Rectangle())
@@ -2450,9 +2433,7 @@ struct IOSEPUBReaderScreen: View {
                     closeDrawers()
                     model.openBookNotes(bookTitle:book.title,bookRelativePath:relativePath,author:book.author,bookID:book.bookID)
                 } label: {
-                    Image(systemName:"doc.text")
-                        .font(.system(size:13,weight:.bold))
-                        .foregroundStyle(Color.ink)
+                    ACCharcoalIcon(glyph:.pageDoc,size:14.5)
                         .frame(width:30,height:30)
                         .overlay(RoundedRectangle(cornerRadius:8,style:.continuous).strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8))
                         .frame(width:44,height:44)
@@ -2575,9 +2556,7 @@ struct IOSEPUBReaderScreen: View {
                     }
 
                     HStack(spacing:8) {
-                        Image(systemName:"magnifyingglass")
-                            .font(.system(size:13,weight:.bold))
-                            .foregroundStyle(Color.acPink)
+                        ACCharcoalIcon(glyph:.search,size:14,active:true,tint:.rose)
                         TextField(model.localized("书内搜索…"),text:$searchQuery)
                             .font(.editorial(14))
                             .foregroundStyle(Color.ink)
@@ -2592,9 +2571,7 @@ struct IOSEPUBReaderScreen: View {
                             ACPressSpinner(size:14)
                         } else if !searchQuery.isEmpty {
                             Button { searchQuery = "" } label: {
-                                Image(systemName:"xmark")
-                                    .font(.system(size:12,weight:.bold))
-                                    .foregroundStyle(Color.ink.opacity(0.65))
+                                ACCharcoalIcon(glyph:.close,size:12,tint:.muted)
                                     .frame(width:44,height:44)
                                     .contentShape(Rectangle())
                             }
@@ -2823,9 +2800,7 @@ struct IOSEPUBReaderScreen: View {
                                             Text(model.localized(prefs.font.label))
                                                 .font(ACFont.tech(11,weight:.medium))
                                                 .foregroundStyle(Color.ink.opacity(0.62))
-                                            Image(systemName:"chevron.right")
-                                                .font(.system(size:11,weight:.bold))
-                                                .foregroundStyle(Color.acPink)
+                                            ACCharcoalIcon(glyph:.chevronRight,size:11.5,tint:.rose)
                                         }
                                         .padding(.horizontal,14)
                                         .padding(.vertical,12)
@@ -2916,9 +2891,7 @@ struct IOSEPUBReaderScreen: View {
                                 Button {
                                     prefs = EPUBPreferences()
                                 } label: {
-                                    Image(systemName:"arrow.counterclockwise")
-                                        .font(.system(size:14,weight:.bold))
-                                        .foregroundStyle(Color.acPink)
+                                    ACCharcoalIcon(glyph:.refresh,size:15.5,tint:.rose)
                                         .frame(width:44,height:44)
                                         .background(ACPalette.surfaceCard,in:RoundedRectangle(cornerRadius:10,style:.continuous))
                                         .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(Color.acPink.opacity(0.45),lineWidth:0.8))
@@ -3013,9 +2986,7 @@ private struct IOSEPUBFontPickerView: View {
                 VStack(spacing:10) {
                     HStack(alignment:.center,spacing:10) {
                         Button { dismiss() } label: {
-                            Image(systemName:"chevron.left")
-                                .font(.system(size:12,weight:.bold))
-                                .foregroundStyle(Color.ink)
+                            ACCharcoalIcon(glyph:.chevronLeft,size:13)
                                 .frame(width:28,height:28)
                                 .overlay(RoundedRectangle(cornerRadius:8,style:.continuous).strokeBorder(Color.ink.opacity(0.10),lineWidth:0.8))
                                 .frame(width:44,height:44)
@@ -3088,6 +3059,25 @@ private final class IOSEPUBPreviewSchemeHandler: NSObject, WKURLSchemeHandler {
         }
         var rel = reqURL.path
         if rel.hasPrefix("/") { rel.removeFirst() }
+        if rel.hasPrefix("vendor/fonts/") {
+            let fileName = (rel as NSString).lastPathComponent
+            let stem = (fileName as NSString).deletingPathExtension
+            let ext = (fileName as NSString).pathExtension
+            guard (stem == "Newsreader" || stem == "Newsreader-Italic"), ext.lowercased() == "ttf",
+                  let fontURL = Bundle.main.url(forResource:stem,withExtension:"ttf",subdirectory:"vendor/fonts")
+                    ?? Bundle.main.url(forResource:stem,withExtension:"ttf"),
+                  let fontData = try? Data(contentsOf:fontURL) else {
+                urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
+                return
+            }
+            let mime = "font/ttf"
+            let headers = ["Content-Type":mime,"Cache-Control":"public, max-age=3600"]
+            let resp: URLResponse = HTTPURLResponse(url:reqURL,statusCode:200,httpVersion:"HTTP/1.1",headerFields:headers) ?? URLResponse(url:reqURL,mimeType:mime,expectedContentLength:fontData.count,textEncodingName:nil)
+            urlSchemeTask.didReceive(resp)
+            urlSchemeTask.didReceive(fontData)
+            urlSchemeTask.didFinish()
+            return
+        }
         if rel.hasPrefix("__acdian_font__/") {
             let rest = String(rel.dropFirst("__acdian_font__/".count))
             let parts = rest.split(separator:"/")
@@ -3184,6 +3174,20 @@ private struct IOSEPUBPreviewWebView: UIViewRepresentable {
         <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
         <style id="pv-fonts"></style>
         <style>
+        @font-face {
+          font-family: "Newsreader";
+          src: url("vendor/fonts/Newsreader.ttf") format("truetype");
+          font-weight: 200 800;
+          font-style: normal;
+          font-display: block;
+        }
+        @font-face {
+          font-family: "Newsreader";
+          src: url("vendor/fonts/Newsreader-Italic.ttf") format("truetype");
+          font-weight: 200 800;
+          font-style: italic;
+          font-display: block;
+        }
         html, body {
           margin: 0;
           padding: 0;

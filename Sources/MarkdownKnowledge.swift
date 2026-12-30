@@ -69,38 +69,136 @@ enum MarkdownKnowledge {
         return nil
     }
 
-    static func stripFrontmatter(_ text: String) -> String {
+    static func splitLeadingFrontmatter(_ text: String, maxChars: Int = 2400) -> (prefix: String, remainder: Substring, hadFrontmatter: Bool) {
         let start = text.hasPrefix("\u{FEFF}") ? text.index(after: text.startIndex) : text.startIndex
-        guard text[start...].hasPrefix("---") else { return text }
-        var idx = text.index(start, offsetBy: 3)
-        while idx < text.endIndex, text[idx] == " " || text[idx] == "\t" { idx = text.index(after: idx) }
-        if idx < text.endIndex, text[idx] == "\r" { idx = text.index(after: idx) }
-        guard idx < text.endIndex, text[idx] == "\n" else { return text }
-        idx = text.index(after: idx)
-        while idx < text.endIndex {
-            let lineStart = idx
-            while idx < text.endIndex, text[idx] != "\n" { idx = text.index(after: idx) }
-            var lineEnd = idx
-            if lineEnd > lineStart, text[text.index(before: lineEnd)] == "\r" { lineEnd = text.index(before: lineEnd) }
-            let trimmed = text[lineStart..<lineEnd].trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
-            if idx < text.endIndex { idx = text.index(after: idx) }
-            if trimmed == "---" || trimmed == "..." {
-                var rest = idx
-                while rest < text.endIndex {
-                    var scan = rest
-                    while scan < text.endIndex, text[scan] == " " || text[scan] == "\t" || text[scan] == "\r" { scan = text.index(after: scan) }
-                    if scan < text.endIndex, text[scan] == "\n" {
-                        rest = text.index(after: scan)
-                    } else if scan == text.endIndex {
-                        return ""
-                    } else {
-                        break
+        let sub = text[start...]
+        if sub.hasPrefix("---") {
+            var cursor = sub.index(sub.startIndex, offsetBy: 3)
+            while cursor < sub.endIndex, sub[cursor] == " " || sub[cursor] == "\t" {
+                cursor = sub.index(after: cursor)
+            }
+            if cursor < sub.endIndex, sub[cursor].isNewline {
+                cursor = sub.index(after: cursor)
+                let limit = sub.index(sub.startIndex, offsetBy: min(maxChars, sub.count))
+                while cursor < limit {
+                    let lineStart = cursor
+                    while cursor < sub.endIndex, !sub[cursor].isNewline {
+                        cursor = sub.index(after: cursor)
                     }
+                    let trimmed = sub[lineStart..<cursor].trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
+                    var afterLine = cursor
+                    if afterLine < sub.endIndex, sub[afterLine].isNewline {
+                        afterLine = sub.index(after: afterLine)
+                    }
+                    if trimmed == "---" || trimmed == "..." {
+                        return (String(text[..<afterLine]), text[afterLine...], true)
+                    }
+                    cursor = afterLine
                 }
-                return String(text[rest...])
             }
         }
-        return text
+        return ("", sub, false)
+    }
+
+    static func stripFrontmatter(_ text: String) -> String {
+        let (_, remainder, hadFrontmatter) = splitLeadingFrontmatter(text, maxChars: max(2400, text.count))
+        guard hadFrontmatter else { return text }
+        var scan = remainder
+        while !scan.isEmpty {
+            let lineEnd = scan.firstIndex(where: \.isNewline) ?? scan.endIndex
+            guard scan[..<lineEnd].allSatisfy({ $0 == " " || $0 == "\t" }) else { break }
+            guard lineEnd < scan.endIndex else { return "" }
+            scan = scan[scan.index(after: lineEnd)...]
+        }
+        return String(scan)
+    }
+
+    static func normalizeHeadingToken(_ raw: String, dropParenthetical: Bool) -> String {
+        var s = raw.replacingOccurrences(of: "\\", with: "")
+            .replacingOccurrences(of: "*", with: "")
+            .replacingOccurrences(of: "`", with: "")
+        s = s.replacingOccurrences(of: #"^\s*(?:(?:【[^】]*】|\[[^\]]*\])\s*)+"#, with: "", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"^\s*(?:ref\s*(?:[:：\-—–]\s*)|岗位\s*)+"#, with: "", options: [.regularExpression, .caseInsensitive])
+        if dropParenthetical {
+            while let range = s.range(of: #"（[^）]*）|\([^)]*\)"#, options: .regularExpression) {
+                s.removeSubrange(range)
+            }
+        }
+        s = s.replacingOccurrences(of: #"(?:19|20)\d{2}[-./年](?:1[0-2]|0?[1-9])(?:[-./月](?:3[01]|[12]\d|0?[1-9])日?)?"#, with: "", options: .regularExpression)
+        return s.lowercased().filter { $0.isLetter || $0.isNumber }
+    }
+
+    static func sanitizedHeadingBase(_ title: String) -> String {
+        let reserved = CharacterSet(charactersIn: "/\\:?*\"<>|").union(.controlCharacters)
+        var base = title.components(separatedBy: reserved).joined(separator: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        base = base.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        if base.lowercased().hasSuffix(".md") {
+            base = String(base.dropLast(3)).trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        }
+        while base.utf8.count > 220 { base.removeLast() }
+        base = base.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        return base.isEmpty ? "New Page" : base
+    }
+
+    static func headingRepeatsName(h1: String, name: String) -> Bool {
+        let cleanH1 = h1.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanH1.isEmpty, !cleanName.isEmpty else { return false }
+        if cleanH1 == cleanName || cleanH1.caseInsensitiveCompare(cleanName) == .orderedSame {
+            return true
+        }
+        let base = sanitizedHeadingBase(cleanH1)
+        if base.caseInsensitiveCompare(cleanName) == .orderedSame {
+            return true
+        }
+        let lowerName = cleanName.lowercased()
+        let numberedPrefix = base.lowercased() + " "
+        if !base.isEmpty, lowerName.hasPrefix(numberedPrefix) {
+            let suffix = lowerName.dropFirst(numberedPrefix.count)
+            if !suffix.isEmpty, suffix.allSatisfy({ $0.isASCII && $0.isNumber }) {
+                return true
+            }
+        }
+        let hc = normalizeHeadingToken(cleanH1, dropParenthetical: false)
+        let nc = normalizeHeadingToken(cleanName, dropParenthetical: false)
+        let hs = normalizeHeadingToken(cleanH1, dropParenthetical: true)
+        let ns = normalizeHeadingToken(cleanName, dropParenthetical: true)
+        if !nc.isEmpty && hc == nc { return true }
+        if nc.count >= 4 && hc.count >= 4 && (hc.hasPrefix(nc) || nc.hasPrefix(hc)) { return true }
+        if ns.count >= 4 && hs.count >= 4 && (hs == ns || hs.hasPrefix(ns) || ns.hasPrefix(hs)) { return true }
+        if hs.count >= 5 && ns.count >= 5 && (ns.contains(hs) || hs.contains(ns)) { return true }
+        if hc.commonPrefix(with: nc).count >= 6 { return true }
+        if (nc == "jd" || nc == "hrcall") && hc.contains(nc) { return true }
+        return false
+    }
+
+    static func leadingHeadingTitle(_ text: String, allowSecondLevel: Bool = false) -> String? {
+        let body = stripFrontmatter(text)
+        for line in body.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty { continue }
+            if trimmed.hasPrefix("# ") || trimmed.hasPrefix("#\t") {
+                let title = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+                return title.isEmpty ? nil : title
+            }
+            if allowSecondLevel, trimmed.hasPrefix("## ") {
+                let title = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+                return title.isEmpty ? nil : title
+            }
+            return nil
+        }
+        return nil
+    }
+
+    static func droppingLeadingHeading(_ text: String) -> String {
+        let (prefix, remainder, _) = splitLeadingFrontmatter(text, maxChars: max(2400, text.count))
+        var lines = String(remainder).components(separatedBy: "\n")
+        guard let idx = lines.firstIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }),
+              lines[idx].trimmingCharacters(in: .whitespaces).hasPrefix("#") else { return text }
+        lines.removeSubrange(0...idx)
+        while let first = lines.first, first.trimmingCharacters(in: .whitespaces).isEmpty { lines.removeFirst() }
+        let rest = lines.joined(separator: "\n")
+        return prefix.isEmpty ? rest : prefix + (rest.isEmpty ? "" : "\n" + rest)
     }
 
     struct FenceToken {
@@ -186,14 +284,19 @@ enum MarkdownKnowledge {
         var body = stripFrontmatter(text)
         let clean = (fragment.removingPercentEncoding ?? fragment).trimmingCharacters(in: .whitespacesAndNewlines)
         if clean.isEmpty {
-            let firstLine = body.prefix { !$0.isNewline }
-            if firstLine.hasPrefix("# ") || firstLine.hasPrefix("#\t") {
-                let headingTitle = firstLine.dropFirst(2).trimmingCharacters(in: .whitespaces)
-                if headingTitle.compare(pageName, options: .caseInsensitive) == .orderedSame {
-                    var rest = Substring(body).drop { !$0.isNewline }
+            let trimmedBody = body.trimmingCharacters(in: .whitespacesAndNewlines)
+            let firstLine = trimmedBody.prefix { !$0.isNewline }
+            if firstLine.hasPrefix("#"), let space = firstLine.dropFirst().first, space == " " || space == "\t" {
+                let headingTitle = String(firstLine.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+                if headingRepeatsName(h1: headingTitle, name: pageName) {
+                    var rest = Substring(trimmedBody).drop { !$0.isNewline }
                     while rest.first?.isNewline == true { rest = rest.dropFirst() }
                     body = String(rest)
+                } else {
+                    body = trimmedBody
                 }
+            } else {
+                body = trimmedBody
             }
             return body.trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -835,12 +938,34 @@ enum MarkdownKnowledge {
     }
 
     private static func stripLeadingMatchingHeading(_ text: String, fallbackTitle: String) -> String {
-        let firstLine = text.prefix { !$0.isNewline }
-        guard firstLine.hasPrefix("# ") || firstLine.hasPrefix("#\t") else { return text }
-        let heading = firstLine.dropFirst(2).trimmingCharacters(in: .whitespaces)
-        if heading == "{{title}}" || heading == "{{TITLE}}" || heading.compare(fallbackTitle, options: .caseInsensitive) == .orderedSame {
-            var rest = Substring(text).drop { !$0.isNewline }
+        let (fmPrefix, remainder, hadFM) = splitLeadingFrontmatter(text)
+        var scan = remainder
+        var blankSeparator = Substring()
+        while !scan.isEmpty {
+            let lineEnd = scan.firstIndex(where: \.isNewline) ?? scan.endIndex
+            guard scan[..<lineEnd].allSatisfy({ $0 == " " || $0 == "\t" }) else { break }
+            guard lineEnd < scan.endIndex else { return text }
+            let next = scan.index(after: lineEnd)
+            if blankSeparator.isEmpty {
+                blankSeparator = scan[lineEnd..<next]
+            }
+            scan = scan[next...]
+        }
+        let firstLine = scan.prefix { !$0.isNewline }
+        guard firstLine.hasPrefix("#"), let space = firstLine.dropFirst().first, space == " " || space == "\t" else { return text }
+        let heading = String(firstLine.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+        let expandedHeading = heading
+            .replacingOccurrences(of: "{{title}}", with: fallbackTitle)
+            .replacingOccurrences(of: "{{TITLE}}", with: fallbackTitle)
+        if heading == "{{title}}" || heading == "{{TITLE}}"
+            || headingRepeatsName(h1: heading, name: fallbackTitle)
+            || headingRepeatsName(h1: expandedHeading, name: fallbackTitle) {
+            var rest = scan.drop { !$0.isNewline }
             for _ in 0..<2 where rest.first?.isNewline == true { rest = rest.dropFirst() }
+            if hadFM {
+                let sep = (!rest.isEmpty && !blankSeparator.isEmpty) ? String(blankSeparator) : ""
+                return fmPrefix + sep + String(rest)
+            }
             return String(rest)
         }
         return text

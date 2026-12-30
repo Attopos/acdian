@@ -330,6 +330,11 @@ enum WebArticleClipper {
         let downloaded = await downloadImages(urls: orderedImageURLs, referer: url.absoluteString, attachmentsDir: attachmentsDir)
         var markdown = renderMarkdown(node: mainNode, baseURL: url, imageMap: downloaded, isWeChat: isWeChat)
         markdown = cleanMarkdown(markdown, isWeChat: isWeChat)
+        if let lead = MarkdownKnowledge.leadingHeadingTitle(markdown, allowSecondLevel: true),
+           !meta.title.isEmpty,
+           MarkdownKnowledge.headingRepeatsName(h1: lead, name: meta.title) {
+            markdown = MarkdownKnowledge.droppingLeadingHeading(markdown)
+        }
 
         if !meta.cover.isEmpty,
            let coverURL = URL(string: meta.cover),
@@ -1186,6 +1191,16 @@ actor ShareClipQueue {
         if front.values["date"] == nil {
             front.set("date", Self.todayString())
         }
+        let leadingHeading = MarkdownKnowledge.leadingHeadingTitle(front.body)
+        if let leadingHeading {
+            let providedTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if providedTitle.isEmpty || MarkdownKnowledge.headingRepeatsName(h1: leadingHeading, name: providedTitle) {
+                let stripped = MarkdownKnowledge.droppingLeadingHeading(front.body)
+                if !stripped.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    front.body = stripped
+                }
+            }
+        }
         let cleanBody = front.body.trimmingCharacters(in: .whitespacesAndNewlines)
         if !cleanBody.lowercased().contains("> [!tldr]") && AIService.compactTextForTLDR(cleanBody).count >= 40 {
             front.set("tldr_status", "pending")
@@ -1193,6 +1208,9 @@ actor ShareClipQueue {
         let derivedTitle: String = {
             if let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 return Self.sanitizedTitle(title)
+            }
+            if let leadingHeading, !Self.sanitizedTitle(String(leadingHeading.prefix(80))).isEmpty {
+                return Self.sanitizedTitle(String(leadingHeading.prefix(80)))
             }
             let first = cleanBody.components(separatedBy: .newlines)
                 .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "#>* -").union(.whitespaces)) }

@@ -870,7 +870,7 @@ struct AISummaryOverlay: View {
                             .padding(.vertical,11)
                             .background(Color.acPink.opacity(0.07),in:errShape)
                             .overlay(errShape.strokeBorder(Color.acPink.opacity(0.18),lineWidth:0.8))
-                    } else if let attributed = try? AttributedString(markdown:model.aiSummaryBody,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) {
+                    } else if let attributed = try? AttributedString(markdown:ACSummaryMarkdown.sanitize(model.aiSummaryBody),options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) {
                         Text(attributed)
                             .font(.editorial(14.5))
                             .lineSpacing(6.5)
@@ -999,7 +999,7 @@ struct AISummaryOverlay: View {
                     .padding(.vertical,11)
                     .background(Color.acPink.opacity(0.07),in:errShape)
                     .overlay(errShape.strokeBorder(Color.acPink.opacity(0.18),lineWidth:0.8))
-            } else if let attributed = try? AttributedString(markdown:model.aiSummaryBody,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) {
+            } else if let attributed = try? AttributedString(markdown:ACSummaryMarkdown.sanitize(model.aiSummaryBody),options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) {
                 Text(attributed)
                     .font(.editorial(15))
                     .lineSpacing(6.5)
@@ -1018,4 +1018,17 @@ struct AISummaryOverlay: View {
         .padding(20)
     }
     #endif
+}
+
+enum ACSummaryMarkdown {
+    static func sanitize(_ raw: String) -> String {
+        raw.components(separatedBy: "\n").map { line -> String in
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard trimmed.hasPrefix("#") else { return line }
+            let stripped = trimmed.drop { $0 == "#" }
+            guard let first = stripped.first, first == " " || first == "\t" else { return line }
+            let text = stripped.trimmingCharacters(in: .whitespaces)
+            return text.isEmpty ? "" : "**\(text)**"
+        }.joined(separator: "\n")
+    }
 }

@@ -754,9 +754,7 @@ struct VoiceCaptureOverlay: View {
 
     private var cancelButton: some View {
         Button { vc.cancel() } label: {
-            Image(systemName:"xmark")
-                .font(.system(size:16,weight:.semibold))
-                .foregroundStyle(Color.ink.opacity(0.76))
+            ACCharcoalIcon(glyph:.close,size:15)
                 .frame(width:50,height:50)
                 .background(
                     Circle()
@@ -785,9 +783,7 @@ struct VoiceCaptureOverlay: View {
                 if busy {
                     ACPressSpinner(size:18)
                 } else {
-                    Image(systemName:"sparkles")
-                        .font(.system(size:18,weight:.medium))
-                        .foregroundStyle(ACPalette.mineralIndigo)
+                    ACCharcoalIcon(glyph:.sparkStar,size:18,active:true,tint:.rose)
                 }
             }
             .frame(width:50,height:50)
@@ -823,32 +819,32 @@ struct VoiceCaptureOverlay: View {
             }
         } label: {
             ZStack {
-                if active {
-                    shape.fill(ACPalette.accentFill)
-                } else if isDone || isBusy || isError {
+                if isDone || isBusy || isError {
                     shape.fill(ACPalette.surfaceCard)
                 } else {
-                    shape.fill(ACPalette.mineralIndigoField)
+                    shape.fill(ACPalette.accentFill)
                 }
 
                 if active {
-                    Image(systemName:"stop.fill")
-                        .font(.system(size:21,weight:.bold))
-                        .foregroundStyle(ACPalette.onAccent)
+                    RoundedRectangle(cornerRadius:5,style:.continuous)
+                        .fill(ACPalette.onAccent)
+                        .frame(width:19,height:19)
                 } else if isBusy {
                     ACPressSpinner(size:20)
                 } else if isDone {
-                    Image(systemName:"arrow.up.right")
-                        .font(.system(size:21,weight:.semibold))
-                        .foregroundStyle(Color.acPink)
+                    ACCharcoalIcon(glyph:.arrowUpRight,size:20,tint:.rose)
                 } else if isError {
-                    Image(systemName:vc.feedback == .denied ? "mic.slash.fill" : "exclamationmark")
-                        .font(.system(size:22,weight:.semibold))
-                        .foregroundStyle(Color.acPink)
+                    if vc.feedback == .denied {
+                        Image(systemName:"mic.slash.fill")
+                            .font(.system(size:21,weight:.semibold))
+                            .foregroundStyle(Color.acPink)
+                    } else {
+                        ACCharcoalIcon(glyph:.refresh,size:19.5,tint:.rose)
+                    }
                 } else {
                     Image(systemName:"mic.fill")
                         .font(.system(size:22,weight:.medium))
-                        .foregroundStyle(ACPalette.rawCotton)
+                        .foregroundStyle(ACPalette.onAccent)
                 }
             }
             .frame(width:side,height:side)

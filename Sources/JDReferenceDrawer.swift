@@ -85,7 +85,13 @@ struct JDReferenceDrawer: View {
     }
 
     private var lines: [String] {
-        draftText.components(separatedBy:.newlines)
+        guard let item = activeItem else { return draftText.components(separatedBy:.newlines) }
+        let fileStem = item.file.url.deletingPathExtension().lastPathComponent
+        var cleaned = AppModel.strippingFrontmatterAndDuplicateHeading(draftText,name:item.title)
+        cleaned = AppModel.strippingFrontmatterAndDuplicateHeading(cleaned,name:model.localized(item.title))
+        cleaned = AppModel.strippingFrontmatterAndDuplicateHeading(cleaned,name:fileStem)
+        cleaned = AppModel.strippingFrontmatterAndDuplicateHeading(cleaned,name:item.key)
+        return cleaned.components(separatedBy:.newlines)
     }
 
     private func flushPendingSave() {
@@ -310,7 +316,7 @@ struct JDReferenceDrawer: View {
                 .padding(.top,4)
         } else if line.hasPrefix("## ") {
             HStack(spacing:7) {
-                Circle().fill(Color.acPink).frame(width:5,height:5)
+                Circle().fill(Color.ink.opacity(0.36)).frame(width:5,height:5)
                 inlineText(String(line.dropFirst(3)))
                     .font(.editorial(14,weight:.semibold))
                     .foregroundStyle(Color.ink)
@@ -324,7 +330,7 @@ struct JDReferenceDrawer: View {
                 .padding(.top,4)
         } else if line.hasPrefix("- ") {
             HStack(alignment:.top,spacing:8) {
-                Circle().fill(Color.acPink.opacity(0.75)).frame(width:4.5,height:4.5).padding(.top,6.5)
+                Circle().fill(Color.ink.opacity(0.36)).frame(width:4.5,height:4.5).padding(.top,6.5)
                 inlineText(String(line.dropFirst(2)))
                     .font(.system(size:12.5))
                     .foregroundStyle(Color.ink.opacity(0.86))
@@ -335,7 +341,7 @@ struct JDReferenceDrawer: View {
                 .font(.system(size:12))
                 .foregroundStyle(Color.ink.opacity(0.68))
                 .padding(.leading,11)
-                .overlay(alignment:.leading) { Capsule(style:.continuous).fill(Color.acPink.opacity(0.70)).frame(width:2.5) }
+                .overlay(alignment:.leading) { Capsule(style:.continuous).fill(Color.ink.opacity(0.36)).frame(width:2.5) }
         } else {
             inlineText(line)
                 .font(.system(size:12.5))
@@ -514,7 +520,7 @@ struct JDReferenceDrawer: View {
                 .padding(.top,4)
         } else if line.hasPrefix("## ") {
             HStack(spacing:7) {
-                Circle().fill(Color.acPink).frame(width:5,height:5)
+                Circle().fill(Color.ink.opacity(0.36)).frame(width:5,height:5)
                 inlineText(String(line.dropFirst(3)))
                     .font(.editorial(14,weight:.semibold))
                     .foregroundStyle(Color.ink)
@@ -528,7 +534,7 @@ struct JDReferenceDrawer: View {
                 .padding(.top,4)
         } else if line.hasPrefix("- ") {
             HStack(alignment:.top,spacing:8) {
-                Circle().fill(Color.acPink.opacity(0.75)).frame(width:5,height:5).padding(.top,6.5)
+                Circle().fill(Color.ink.opacity(0.36)).frame(width:5,height:5).padding(.top,6.5)
                 inlineText(String(line.dropFirst(2)))
                     .font(.system(size:13))
                     .foregroundStyle(Color.ink.opacity(0.86))
@@ -539,7 +545,7 @@ struct JDReferenceDrawer: View {
                 .font(.system(size:12.5))
                 .foregroundStyle(Color.ink.opacity(0.68))
                 .padding(.leading,11)
-                .overlay(alignment:.leading) { Capsule(style:.continuous).fill(Color.acPink.opacity(0.70)).frame(width:2.5) }
+                .overlay(alignment:.leading) { Capsule(style:.continuous).fill(Color.ink.opacity(0.36)).frame(width:2.5) }
         } else {
             inlineText(line)
                 .font(.system(size:13))
