@@ -457,13 +457,7 @@ struct ModuleHomeView: View {
             TrackedBookScrollView(state:scroll,accent:accent,inset:22,trailing:6) {
                 VStack(alignment:.leading,spacing:24) {
                     VStack(alignment:.leading,spacing:14) {
-                        HStack(alignment:.bottom,spacing:16) {
-                            ACPosterTitle(text:activeSub ?? activeTop ?? module.name,size:44)
-                            Spacer(minLength:12)
-                            if activeTop == nil, let resume = model.lastReadPage(in:module) {
-                                ContinueReadingRow(title:AppModel.editableName(resume)) { model.open(resume) }
-                            }
-                        }
+                        ACPosterTitle(text:activeSub ?? activeTop ?? module.name,size:44)
                         ACDoubleRule()
                     }
                     if visible.isEmpty {
@@ -898,66 +892,6 @@ private struct SubtagRailRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hovered = $0 }
-    }
-}
-
-struct ContinueReadingRow: View {
-    let title: String
-    let action: () -> Void
-    @State private var hovered = false
-
-    var body: some View {
-        let ticketWidth: CGFloat = 240
-        let ticketHeight: CGFloat = 38
-        let splitRatio: CGFloat = 0.78
-        let splitX = (ticketWidth * splitRatio).rounded()
-        let resolvedRatio = splitX / ticketWidth
-        let ticketShape = ACScallopedTicketShape(cornerNotch:4,splitNotch:4.5,splitRatio:resolvedRatio)
-        Button(action:action) {
-            ZStack(alignment:.leading) {
-                ticketShape
-                    .fill(Color.ink)
-                    .offset(x:hovered ? 3 : 2,y:hovered ? 3 : 2)
-                ticketShape
-                    .fill(Color.canvas)
-                ticketShape
-                    .fill(ACPalette.accentFill)
-                    .mask {
-                        Path(CGRect(x:splitX,y:0,width:ticketWidth - splitX,height:ticketHeight))
-                    }
-                ACWornInkOverlay(seed:0x62E91C45,opacity:0.13)
-                    .clipShape(ticketShape)
-                    .mask {
-                        Path(CGRect(x:splitX,y:0,width:ticketWidth - splitX,height:ticketHeight))
-                    }
-                ticketShape
-                    .stroke(Color.ink,lineWidth:1.2)
-
-                Text(title)
-                    .font(.editorial(13,weight:.bold))
-                    .foregroundStyle(Color.ink)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .padding(.leading,13)
-                    .padding(.trailing,10)
-                    .frame(width:splitX,height:ticketHeight,alignment:.leading)
-
-                Text("↗")
-                    .font(ACFont.tech(12,weight:.bold))
-                    .foregroundStyle(ACPalette.onAccent)
-                    .frame(width:ticketWidth - splitX,height:ticketHeight)
-                    .offset(x:splitX)
-
-                ACPerforation(axis:.vertical,color:Color.ink,opacity:0.46)
-                    .frame(width:2,height:ticketHeight - 10)
-                    .offset(x:splitX - 1)
-            }
-            .frame(width:ticketWidth,height:ticketHeight,alignment:.leading)
-            .animation(ACMotion.gentle,value:hovered)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(ACStampPressStyle(depth:2))
         .onHover { hovered = $0 }
     }
 }

@@ -540,39 +540,6 @@ struct ACChamferedShape: Shape {
     }
 }
 
-struct ACScallopedTicketShape: Shape {
-    var cornerNotch: CGFloat = 5
-    var splitNotch: CGFloat = 5
-    var splitRatio: CGFloat? = nil
-
-    func path(in rect: CGRect) -> Path {
-        let c = min(cornerNotch, min(rect.width, rect.height) * 0.22)
-        let s = min(splitNotch, rect.height * 0.22)
-        var p = Path()
-        p.move(to: CGPoint(x: rect.minX + c, y: rect.minY))
-        if let ratio = splitRatio {
-            let sx = rect.minX + rect.width * ratio
-            p.addLine(to: CGPoint(x: sx - s, y: rect.minY))
-            p.addArc(center: CGPoint(x: sx, y: rect.minY), radius: s, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: true)
-        }
-        p.addLine(to: CGPoint(x: rect.maxX - c, y: rect.minY))
-        p.addArc(center: CGPoint(x: rect.maxX, y: rect.minY), radius: c, startAngle: .degrees(180), endAngle: .degrees(90), clockwise: true)
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - c))
-        p.addArc(center: CGPoint(x: rect.maxX, y: rect.maxY), radius: c, startAngle: .degrees(270), endAngle: .degrees(180), clockwise: true)
-        if let ratio = splitRatio {
-            let sx = rect.minX + rect.width * ratio
-            p.addLine(to: CGPoint(x: sx + s, y: rect.maxY))
-            p.addArc(center: CGPoint(x: sx, y: rect.maxY), radius: s, startAngle: .degrees(0), endAngle: .degrees(180), clockwise: true)
-        }
-        p.addLine(to: CGPoint(x: rect.minX + c, y: rect.maxY))
-        p.addArc(center: CGPoint(x: rect.minX, y: rect.maxY), radius: c, startAngle: .degrees(0), endAngle: .degrees(270), clockwise: true)
-        p.addLine(to: CGPoint(x: rect.minX, y: rect.minY + c))
-        p.addArc(center: CGPoint(x: rect.minX, y: rect.minY), radius: c, startAngle: .degrees(90), endAngle: .degrees(0), clockwise: true)
-        p.closeSubpath()
-        return p
-    }
-}
-
 struct ACBookmarkRibbonShape: Shape {
     var notchDepth: CGFloat = 10
     func path(in rect: CGRect) -> Path {

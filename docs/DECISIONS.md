@@ -498,3 +498,8 @@ iPad 首屏不再缩到整张图（约 25%，字看不清），而是铺满第�
 
 - 采用 `ForegroundContinuableIntent` 折中“零打断”与“可修改”：默认不切离当前 App，顶部直接分字段预览并给「直接写入日历 / 打开 ACdian 修改字段」选择；仅需修改时按需拉起 `CalendarDraftReviewSheet` 手改各拆分字段后落盘。
 - 保留轻量 DeepSeek 负责复杂对话/海报语义拆解，同时用确定性规则覆盖 OCR 顶部状态栏坐标去噪、URL 补全、`EventKit` 真实日历去重、MapKit 定位及无网时的 `NSDataDetector` 离线兜底。
+
+## 2026-12-30 移除全端 Last Read 续读票根及对应图形原语
+
+- 模块首页与启动页原本通过目录排序与打开标签即可直达，额外在右上角/顶部悬挂上次阅读票根既制造冗余视觉干扰，也不提供新信息。
+- 推翻此前保留续读票根的做法，彻底删除 macOS/iOS 全部 `ContinueReadingRow`、启动页 `compactResumeStrip`、`ACScallopedTicketShape` 票根模具及 `AppModel` / `BookStore` 对应最近阅读追踪代码。

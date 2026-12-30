@@ -38,13 +38,7 @@ struct WorkspaceView: View {
                 TrackedBookScrollView(state:scroll,accent:accent,inset:22,trailing:6) {
                     VStack(alignment:.leading,spacing:24) {
                         VStack(alignment:.leading,spacing:14) {
-                            HStack(alignment:.bottom,spacing:16) {
-                                ACPosterTitle(text:activeDomain ?? doc.title,size:44)
-                                Spacer(minLength:12)
-                                if activeDomain == nil, let mod = model.activeModule, let resume = model.lastReadPage(in:mod) {
-                                    ContinueReadingRow(title:AppModel.editableName(resume)) { model.open(resume) }
-                                }
-                            }
+                            ACPosterTitle(text:activeDomain ?? doc.title,size:44)
                             ACDoubleRule()
                         }
                         if items.isEmpty {

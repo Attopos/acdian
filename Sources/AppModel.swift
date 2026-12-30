@@ -146,7 +146,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         didSet {
             if oldValue?.relativePath != selected?.relativePath { cancelAutosave() }
             if let path = selected?.relativePath { recordVisit(path) }
-            if let entry = selected, entry.ext == "md", !isDraft { recordModuleLastPage(entry) }
             saveAppStage()
         }
     }
@@ -786,17 +785,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         }
         bookLibraryRevision += 1
         refresh()
-    }
-    @Published private(set) var lastPageByModule: [String:String] = UserDefaults.standard.dictionary(forKey:"lastPageByModule") as? [String:String] ?? [:]
-    func recordModuleLastPage(_ entry: VaultEntry) {
-        guard let mod = module(containing:entry.relativePath),
-              lastPageByModule[mod.id] != entry.relativePath else { return }
-        lastPageByModule[mod.id] = entry.relativePath
-        UserDefaults.standard.set(lastPageByModule,forKey:"lastPageByModule")
-    }
-    func lastReadPage(in module: PageModule) -> VaultEntry? {
-        guard let path = lastPageByModule[module.id] else { return nil }
-        return index?.files.first(where: { $0.relativePath == path && $0.ext == "md" })
     }
     static let sidebarWidths: ClosedRange<Double> = 200...420
     static let defaultSidebarWidth: Double = 256
@@ -2390,7 +2378,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         selected = entry; text = stripped; setOriginalBaseline(stripped:stripped,raw:content); typedTitle = nil; clearDraftState(); anchor = fragment
         if entry.ext == "md" {
             rememberBase(content,of:entry)
-            if !restoringSession { recordOpenedMarkdown(entry.relativePath) }
         }
         pdfPage = fragment.hasPrefix("page=") ? (Int(fragment.dropFirst(5)) ?? 1) : (activeTabID.flatMap { tabMemory[$0]?.pdfPage } ?? 1)
         pdfPageCount = 0; pdfZoomAction = 0; imageViewerOpen = false; activeHeading = -1; commentTextLeft = nil
@@ -2445,23 +2432,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     private var tabViewsKey: String { "tabViews:" + (index?.root.path ?? "") }
     private var appStageKey: String { "appStage:" + ((index?.root ?? pageStorageRoot)?.path ?? "") }
     private var lastBookKey: String { "lastOpenBook:" + ((index?.root ?? pageStorageRoot)?.path ?? "") }
-    private var lastMarkdownPathKey: String { "lastOpenedMarkdownPath:" + ((index?.root ?? pageStorageRoot)?.path ?? "") }
-    private var lastMarkdownDateKey: String { "lastOpenedMarkdownAt:" + ((index?.root ?? pageStorageRoot)?.path ?? "") }
     private var splitStateKey: String { "splitState:" + (index?.root.path ?? "") }
     private var restoringSession = false
-
-    var lastOpenedMarkdown: (path: String, date: Date)? {
-        guard let path = preferences.string(forKey:lastMarkdownPathKey), !path.isEmpty else { return nil }
-        let ts = preferences.double(forKey:lastMarkdownDateKey)
-        guard ts > 0 else { return nil }
-        return (path,Date(timeIntervalSince1970:ts))
-    }
-
-    private func recordOpenedMarkdown(_ path: String, at date: Date = Date()) {
-        guard index != nil || pageStorageRoot != nil else { return }
-        preferences.set(path,forKey:lastMarkdownPathKey)
-        preferences.set(date.timeIntervalSince1970,forKey:lastMarkdownDateKey)
-    }
 
     private func saveAppStage() {
         guard index != nil || pageStorageRoot != nil, !loading, !restoringSession else { return }
@@ -2553,16 +2525,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                 if next != key, let value = pendingCommentWrites.removeValue(forKey:key) {
                     pendingCommentWrites[next] = value
                 }
-            }
-            var updatedLast = lastPageByModule
-            var changedLast = false
-            for (mod, path) in updatedLast {
-                let next = move(path)
-                if next != path { updatedLast[mod] = next; changedLast = true }
-            }
-            if changedLast {
-                lastPageByModule = updatedLast
-                UserDefaults.standard.set(updatedLast,forKey:"lastPageByModule")
             }
         }
         if let path = splitPath, path == old || path.hasPrefix(old + "/") { splitPath = new + path.dropFirst(old.count) }
@@ -2666,7 +2628,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             keepFrontText(savedDisk,stamp:stamp)
             statusValue = .saved(Date()); lastAutosaveError = nil
             rememberBase(savedDisk,of:selected)
-            recordOpenedMarkdown(selected.relativePath)
             return true
         } catch { reportSaveFailure(error,automatically:automatically); return false }
     }
@@ -2987,7 +2948,6 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             if let i = tabs.firstIndex(where: { $0.id == activeTabID }), tabs[i].path != file.relativePath { tabs[i].path = file.relativePath }
             if wasUnmaterialized, let draftPath = selected?.relativePath {
                 remapTabs(from:draftPath,to:file.relativePath)
-                recordModuleLastPage(file)
             }
             let stamp = FileStamp(of:file.url)
             searchSaved(file.id,savedContent,stamp:stamp)

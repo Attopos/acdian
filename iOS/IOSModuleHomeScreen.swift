@@ -11,61 +11,15 @@ private func iosStableSeed(_ text: String) -> UInt32 {
 }
 
 struct IOSLauncherView: View {
-    private static let resumeCacheKey = "acdian.ios.lastResumeTarget.v1"
-
-    private struct ResumeSnapshot: Codable {
-        let kind: String
-        let relativePath: String
-        let title: String
-        let subtitle: String
-        let percent: Int
-    }
-
-    private enum ResumeTarget: Equatable, Sendable {
-        case book(relativePath: String, title: String, percent: Int)
-        case page(relativePath: String, title: String, moduleName: String)
-    }
-
     @ObservedObject var model: AppModel
     @Binding var sheet: EditorSheet?
     var searching: Binding<Bool>? = nil
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var showHidden = false
     @State private var pullTriggered = false
-    @State private var resumeTarget: ResumeTarget? = Self.loadCachedResumeTarget()
     @State private var searchNames: [VaultEntry] = []
     @State private var searchHits: [AppModel.SearchHit] = []
     @FocusState private var searchFocused: Bool
-
-    private static func loadCachedResumeTarget() -> ResumeTarget? {
-        guard let data = UserDefaults.standard.data(forKey:resumeCacheKey),
-              let snap = try? JSONDecoder().decode(ResumeSnapshot.self,from:data),
-              !snap.relativePath.isEmpty, !snap.title.isEmpty else { return nil }
-        if snap.kind == "book" {
-            return .book(relativePath:snap.relativePath,title:snap.title,percent:snap.percent)
-        }
-        if snap.kind == "page" {
-            return .page(relativePath:snap.relativePath,title:snap.title,moduleName:snap.subtitle)
-        }
-        return nil
-    }
-
-    private static func saveCachedResumeTarget(_ target: ResumeTarget?) {
-        guard let target else {
-            UserDefaults.standard.removeObject(forKey:resumeCacheKey)
-            return
-        }
-        let snap: ResumeSnapshot
-        switch target {
-        case .book(let path, let title, let percent):
-            snap = ResumeSnapshot(kind:"book",relativePath:path,title:title,subtitle:percent > 0 ? "\(percent)%" : "",percent:percent)
-        case .page(let path, let title, let moduleName):
-            snap = ResumeSnapshot(kind:"page",relativePath:path,title:title,subtitle:moduleName,percent:0)
-        }
-        if let data = try? JSONEncoder().encode(snap) {
-            UserDefaults.standard.set(data,forKey:resumeCacheKey)
-        }
-    }
 
     private var isSearching: Bool {
         searching?.wrappedValue ?? false
@@ -128,13 +82,6 @@ struct IOSLauncherView: View {
                         } else {
                             launcherMasthead(count:shown.count,isCompact:false)
 
-                            if let target = resumeTarget {
-                                compactResumeStrip(target)
-                                    .frame(maxWidth:400,alignment:.leading)
-                                    .padding(.trailing,3)
-                                    .padding(.bottom,3)
-                            }
-
                             LazyVGrid(columns:columns,alignment:.leading,spacing:14) {
                                 ForEach(shown) { module in
                                     regularModuleCard(module:module)
@@ -184,10 +131,6 @@ struct IOSLauncherView: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .animation(.spring(response:0.32,dampingFraction:0.88),value:isSearching)
-        .task(id:"\(model.bookLibraryRevision)|\(model.indexGeneration)|\(model.selected?.id ?? "")") {
-            guard model.selected == nil else { return }
-            await refreshResumeTarget()
-        }
         .task(id:"\(isSearching)|\(model.query)|\(model.indexGeneration)|\(model.searchedPageCount)") {
             let trimmed = model.query.trimmingCharacters(in:.whitespacesAndNewlines)
             guard isSearching, !trimmed.isEmpty else {
@@ -289,12 +232,6 @@ struct IOSLauncherView: View {
         VStack(alignment:.leading,spacing:16) {
             launcherMasthead(count:visible.count,isCompact:true)
 
-            if let target = resumeTarget {
-                compactResumeStrip(target)
-                    .padding(.trailing,3)
-                    .padding(.bottom,3)
-            }
-
             if !featured.isEmpty {
                 HStack(spacing:10) {
                     ForEach(featured) { module in
@@ -345,70 +282,6 @@ struct IOSLauncherView: View {
             result.append(second)
         }
         return result
-    }
-
-    private func compactResumeStrip(_ target: ResumeTarget) -> some View {
-        let title: String
-        switch target {
-        case .book(_, let t, _):
-            title = t
-        case .page(_, let t, _):
-            title = t
-        }
-
-        return Button {
-            switch target {
-            case .book(let path, _, _):
-                model.openBook(path)
-            case .page(let path, _, _):
-                if let entry = model.index?.files.first(where: { $0.relativePath == path }) {
-                    model.open(entry)
-                } else if let root = model.vaultRoot {
-                    let url = root.appendingPathComponent(path)
-                    if FileManager.default.fileExists(atPath:url.path) {
-                        model.open(VaultEntry(relativePath:path,url:url,name:url.lastPathComponent,isDirectory:false,children:nil,modified:nil,size:0))
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing:0) {
-                Text(title)
-                    .font(.editorial(14.5,weight:.bold))
-                    .foregroundStyle(ACPalette.onAccent)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .padding(.leading,14)
-                    .padding(.trailing,10)
-                Spacer(minLength:4)
-                ACPerforation(axis:.vertical,color:ACPalette.onAccent,opacity:0.48)
-                    .padding(.vertical,7)
-                Image(systemName:"arrow.up.right")
-                    .font(.system(size:11,weight:.bold))
-                    .foregroundStyle(ACPalette.onAccent)
-                    .padding(.horizontal,13)
-            }
-            .frame(height:44)
-            .background {
-                ZStack {
-                    ACChamferedShape(chamfer:9).fill(ACPalette.accentFill)
-                    ACWornInkOverlay(seed:0x4D82C911,opacity:0.10)
-                        .clipShape(ACChamferedShape(chamfer:9))
-                }
-            }
-            .background {
-                ACChamferedShape(chamfer:9)
-                    .fill(Color.ink)
-                    .offset(x:3,y:3)
-            }
-            .overlay(alignment:.topLeading) {
-                ACCollageCutout(kind:.tape,height:13,shadow:false)
-                    .rotationEffect(.degrees(-6))
-                    .offset(x:12,y:-7)
-                    .allowsHitTesting(false)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(ACStampPressStyle(depth:2))
     }
 
     private func compactFeaturedCard(_ module: PageModule) -> some View {
@@ -532,83 +405,6 @@ struct IOSLauncherView: View {
         if module.kind == .pages && !module.readOnly {
             Button(role:.destructive) { model.confirmDeleteModule(module.id) } label: {
                 Label(model.localized("删除模块…"),systemImage:"trash")
-            }
-        }
-    }
-
-    private func refreshResumeTarget() async {
-        guard let index = model.index else { return }
-        let root = index.root
-        let files = index.files
-        let modules = model.modules
-        let homes = model.moduleHomes
-        let lastOpened = model.lastOpenedMarkdown
-        let activeTabPath = (model.tabs.first(where: { $0.id == model.activeTabID }) ?? model.tabs.last)?.path
-
-        let nextTarget: ResumeTarget? = await Task.detached(priority:.utility) {
-            let bookCandidate: (target: ResumeTarget, date: Date)? = {
-                guard let latest = BookStore.latestProgressRecord(root:root) else { return nil }
-                let pct = Int((latest.progress.overallFraction * 100).rounded())
-                return (.book(relativePath:latest.relativePath,title:latest.title,percent:pct),latest.progress.lastReadAt)
-            }()
-
-            func moduleName(for path: String) -> String {
-                modules.filter { $0.contains(path) }.max { $0.folder.count < $1.folder.count }?.name ?? ""
-            }
-            func isReadOnlyPath(_ path: String) -> Bool {
-                modules.contains { $0.readOnly && ($0.contains(path) || $0.folder == path) }
-            }
-            func editableName(_ entry: VaultEntry) -> String {
-                entry.ext == "md" ? String(entry.name.dropLast(3)) : entry.name
-            }
-
-            var pageCandidate: (target: ResumeTarget, date: Date)?
-            func considerPage(_ entry: VaultEntry, date: Date) {
-                guard entry.ext == "md", date > .distantPast else { return }
-                if pageCandidate == nil || date > pageCandidate!.date {
-                    pageCandidate = (.page(relativePath:entry.relativePath,title:editableName(entry),moduleName:moduleName(for:entry.relativePath)),date)
-                }
-            }
-
-            var newest: VaultEntry?
-            var newestDate = Date.distantPast
-            for entry in files {
-                guard entry.ext == "md" else { continue }
-                if let opened = lastOpened, entry.relativePath == opened.path {
-                    considerPage(entry,date:max(opened.date,entry.modified ?? .distantPast))
-                }
-                if let tabPath = activeTabPath, entry.relativePath == tabPath {
-                    considerPage(entry,date:entry.modified ?? .distantPast)
-                }
-                if !entry.relativePath.hasPrefix("Attachments/"), !homes.contains(entry.relativePath), !isReadOnlyPath(entry.relativePath) {
-                    let mod = entry.modified ?? .distantPast
-                    if newest == nil || mod > newestDate {
-                        newest = entry
-                        newestDate = mod
-                    }
-                }
-            }
-            if let newest {
-                considerPage(newest,date:newest.modified ?? .distantPast)
-            }
-
-            switch (bookCandidate, pageCandidate) {
-            case (let b?, let p?):
-                return b.date >= p.date ? b.target : p.target
-            case (let b?, nil):
-                return b.target
-            case (nil, let p?):
-                return p.target
-            case (nil, nil):
-                return nil
-            }
-        }.value
-
-        guard !Task.isCancelled else { return }
-        Self.saveCachedResumeTarget(nextTarget)
-        if nextTarget != resumeTarget {
-            withAnimation(.easeOut(duration:0.18)) {
-                resumeTarget = nextTarget
             }
         }
     }
@@ -864,68 +660,6 @@ struct IOSModuleHomeView: View {
                         VStack(alignment:.leading,spacing:11) {
                             ACPosterTitle(text:activeSub ?? activeTop ?? module.name,size:36)
                             ACDoubleRule()
-                            if activeTop == nil, let resume = model.lastReadPage(in:module) {
-                                let ticketW = min(colWidth,320)
-                                let ticketH: CGFloat = 46
-                                let splitX = (ticketW * 0.80).rounded()
-                                let ticketShape = ACScallopedTicketShape(cornerNotch:4,splitNotch:4,splitRatio:splitX / ticketW)
-                                Button {
-                                    model.open(resume)
-                                } label: {
-                                    ZStack(alignment:.leading) {
-                                        HStack(spacing:0) {
-                                            Color.canvas
-                                                .frame(width:splitX,height:ticketH)
-                                            ZStack {
-                                                ACPalette.accentFill
-                                                ACWornInkOverlay(seed:0x29A7C15E,opacity:0.10)
-                                            }
-                                            .frame(width:ticketW - splitX,height:ticketH)
-                                        }
-                                        .clipShape(ticketShape)
-                                        .overlay(ticketShape.stroke(Color.ink,lineWidth:1.2))
-                                        .background {
-                                            ticketShape
-                                                .fill(Color.ink)
-                                                .offset(x:2.5,y:2.5)
-                                        }
-
-                                        HStack(spacing:0) {
-                                            HStack(spacing:8) {
-                                                ACHandIcon(kind:.pageDoc,size:15,active:true)
-                                                Text(AppModel.editableName(resume))
-                                                    .font(.editorial(13.5,weight:.bold))
-                                                    .foregroundStyle(Color.ink)
-                                                    .lineLimit(1)
-                                                    .truncationMode(.tail)
-                                            }
-                                            .padding(.leading,13)
-                                            .padding(.trailing,8)
-                                            .frame(width:splitX,height:ticketH,alignment:.leading)
-
-                                            Text("↗")
-                                                .font(ACFont.tech(13,weight:.bold))
-                                                .foregroundStyle(ACPalette.onAccent)
-                                                .frame(width:ticketW - splitX,height:ticketH)
-                                        }
-
-                                        ACPerforation(axis:.vertical,color:Color.ink,opacity:0.42)
-                                            .frame(height:ticketH - 12)
-                                            .offset(x:splitX - 1)
-                                    }
-                                    .frame(width:ticketW,height:ticketH,alignment:.leading)
-                                    .overlay(alignment:.topLeading) {
-                                        ACCollageCutout(kind:.tape,height:12,shadow:false)
-                                            .rotationEffect(.degrees(-6))
-                                            .offset(x:10,y:-6)
-                                            .allowsHitTesting(false)
-                                    }
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(ACStampPressStyle(depth:2,haptic:.rigid))
-                                .padding(.top,8)
-                                .padding(.bottom,4)
-                            }
                         }
 
                         if hasFilter && !showRail {
