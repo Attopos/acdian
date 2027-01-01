@@ -2196,6 +2196,7 @@ struct AttachmentPreview: View {
     let file: VaultEntry
     @ObservedObject var model: AppModel
     var pdfFindSignal = 0
+    var isSplit = false
     @State private var data: Data?
     @State private var materialized = false
     @State private var loadFailed = false
@@ -2203,7 +2204,7 @@ struct AttachmentPreview: View {
     @State private var quickLookURL: URL?
     var body: some View {
         Group {
-            if materialized, file.ext == "pdf" { PDFScreen(url:file.url,fragment:model.anchor,findSignal:pdfFindSignal,relativePath:file.relativePath,vaultRoot:model.vaultRoot).ignoresSafeArea(edges:.bottom) }
+            if materialized, file.ext == "pdf" { PDFScreen(url:file.url,fragment:isSplit ? "" : model.anchor,findSignal:pdfFindSignal,relativePath:file.relativePath,vaultRoot:model.vaultRoot).ignoresSafeArea(edges:.bottom) }
             else if let data, file.ext == "svg" { SVGScreen(data:data) }
             else if let data, MediaKinds.images.contains(file.ext) {
                 ImageScreen(data:data)

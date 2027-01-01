@@ -11,6 +11,10 @@ typealias PlatformBookImage = UIImage
 import PDFKit
 import UniformTypeIdentifiers
 
+extension Notification.Name {
+    static let acdianBookProgressDidChange = Notification.Name("acdianBookProgressDidChange")
+}
+
 enum BookIdentity {
     private static let chunkBytes = 256 * 1024
     private static let fullHashThreshold: UInt64 = 768 * 1024
@@ -260,6 +264,17 @@ struct BookReadingProgress: Codable, Equatable {
         let clampedScroll = clamp(scrollFraction)
         return clamp((clampedChapter + clampedScroll) / Double(chapterCount))
     }
+
+    var displayPercent: Int {
+        let f = overallFraction
+        let rounded = Int((f * 100).rounded())
+        if rounded > 0 { return min(100,rounded) }
+        let hasStarted = f > 0.0001
+            || chapterIndex > 0
+            || (semanticAnchor?.textOffset ?? 0) > 0
+            || (semanticAnchor?.chapterFraction ?? 0) > 0.0001
+        return hasStarted ? 1 : 0
+    }
 }
 
 enum BookStore {
@@ -286,6 +301,55 @@ enum BookStore {
     private static var lastSyncedVaultStamp: (rootPath: String, stamp: String)?
     private static var cachedVaultProgress: (rootPath: String, stamp: String, map: [String:BookReadingProgress])?
     private static var progressPendingDownloadRoots = Set<String>()
+    private static var progressDownloadInFlightRoots = Set<String>()
+
+    static func isLibraryBookPath(_ relativePath: String) -> Bool {
+        let ext = (relativePath as NSString).pathExtension.lowercased()
+        guard bookExtensions.contains(ext) else { return false }
+        let prefix = (folderPath + "/").precomposedStringWithCanonicalMapping.lowercased()
+        return relativePath.precomposedStringWithCanonicalMapping.lowercased().hasPrefix(prefix)
+    }
+
+    static func progressFileStamp(root: URL) -> String {
+        let url = progressFileURL(root:root)
+        if CloudFiles.isNotDownloaded(url) {
+            return "icloud:" + fileStamp(for:CloudFiles.placeholder(of:url))
+        }
+        return fileStamp(for:url)
+    }
+
+    private static func notifyProgressDidChange(bookIDs: Set<String>, source: String) {
+        guard !bookIDs.isEmpty else { return }
+        let payload: [String:Any] = ["bookIDs":bookIDs,"source":source]
+        if Thread.isMainThread {
+            NotificationCenter.default.post(name:.acdianBookProgressDidChange,object:nil,userInfo:payload)
+        } else {
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name:.acdianBookProgressDidChange,object:nil,userInfo:payload)
+            }
+        }
+    }
+
+    private static func withBackgroundWriteProtection(_ body: () -> Void) {
+        #if os(iOS)
+        var bgTask: UIBackgroundTaskIdentifier = .invalid
+        bgTask = UIApplication.shared.beginBackgroundTask(withName:"acdian.bookProgress.write") {
+            if bgTask != .invalid {
+                UIApplication.shared.endBackgroundTask(bgTask)
+                bgTask = .invalid
+            }
+        }
+        defer {
+            if bgTask != .invalid {
+                UIApplication.shared.endBackgroundTask(bgTask)
+                bgTask = .invalid
+            }
+        }
+        body()
+        #else
+        body()
+        #endif
+    }
 
     static func isProgressPendingDownload(root: URL) -> Bool {
         metaLock.lock()
@@ -470,7 +534,19 @@ enum BookStore {
             if CloudFiles.isNotDownloaded(url) {
                 metaLock.lock()
                 progressPendingDownloadRoots.insert(root.path)
+                let shouldRetry = progressDownloadInFlightRoots.insert(root.path).inserted
                 metaLock.unlock()
+                if shouldRetry {
+                    DispatchQueue.global(qos:.utility).async {
+                        _ = try? CloudFiles.coordinatedRead(url,timeout:20) { _ in !CloudFiles.isNotDownloaded(url) }
+                        metaLock.lock()
+                        progressDownloadInFlightRoots.remove(root.path)
+                        metaLock.unlock()
+                        if !CloudFiles.isNotDownloaded(url) {
+                            syncProgressFromVault(root:root,force:true)
+                        }
+                    }
+                }
                 return
             }
         }
@@ -538,6 +614,7 @@ enum BookStore {
             return merged
         }
         guard let syncedMap else { return }
+        var updatedBookIDs = Set<String>()
         for (key, remote) in syncedMap {
             let resolvedKey = key.hasPrefix("b1:") ? key : resolvedBookID(for:key,root:root)
             var local = decodeUserDefaultsProgress(forKey:resolvedKey)
@@ -548,7 +625,11 @@ enum BookStore {
                 var normalized = remote
                 if resolvedKey.hasPrefix("b1:") { normalized.bookID = resolvedKey }
                 saveUserDefaultsProgress(normalized,forKey:resolvedKey)
+                updatedBookIDs.insert(resolvedKey)
             }
+        }
+        if !updatedBookIDs.isEmpty {
+            notifyProgressDidChange(bookIDs:updatedBookIDs,source:"vault")
         }
     }
 
@@ -710,6 +791,7 @@ enum BookStore {
         }
 
         saveUserDefaultsProgress(incoming,forKey:resolvedID)
+        notifyProgressDidChange(bookIDs:[resolvedID],source:"local")
 
         guard let targetRoot else { return }
 
@@ -762,7 +844,7 @@ enum BookStore {
         }
         pendingWrites[resolvedID] = (token,work,incoming,effectiveLegacy,targetRoot)
         metaLock.unlock()
-        DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now() + 0.8,execute:work)
+        DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now() + 0.30,execute:work)
     }
 
     static func flushPendingProgress(sync: Bool = true) {
@@ -839,6 +921,12 @@ enum BookStore {
     }
 
     private static func writeProgressBatch(_ batch: [(bookID: String, progress: BookReadingProgress, relativePath: String?)], root: URL) {
+        withBackgroundWriteProtection {
+            writeProgressBatchBody(batch,root:root)
+        }
+    }
+
+    private static func writeProgressBatchBody(_ batch: [(bookID: String, progress: BookReadingProgress, relativePath: String?)], root: URL) {
         let dir = root.appendingPathComponent(folderPath,isDirectory:true)
         let url = progressFileURL(root:root)
         if CloudFiles.isNotDownloaded(url) {
@@ -939,10 +1027,15 @@ enum BookStore {
                     }
                 }
             }
+            var remoteWinningIDs = Set<String>()
             for (k, newer) in newerLocalUpdates {
                 var normalized = newer
                 if k.hasPrefix("b1:") { normalized.bookID = k }
                 saveUserDefaultsProgress(normalized,forKey:k)
+                remoteWinningIDs.insert(k)
+            }
+            if !remoteWinningIDs.isEmpty {
+                notifyProgressDidChange(bookIDs:remoteWinningIDs,source:"vault")
             }
         }
     }
@@ -1691,24 +1784,31 @@ struct BookLibraryPage: View {
             findFocused = false
         }
         .task(id:model.bookLibraryRevision) {
-            guard let root = model.index?.root else {
-                books = []
-                progressByBookID = [:]
-                return
-            }
-            let (found, progressMap) = await Task.detached(priority:.userInitiated) {
-                let list = BookStore.libraryBooks(root:root)
-                var map: [String:BookReadingProgress] = [:]
-                for item in list {
-                    if let prog = BookStore.progress(for:item.bookID,legacyRelativePath:item.relativePath,root:root) {
-                        map[item.bookID] = prog
-                    }
-                }
-                return (list, map)
-            }.value
-            books = found
-            progressByBookID = progressMap
+            await reloadBooksAndProgress()
         }
+        .onReceive(NotificationCenter.default.publisher(for:.acdianBookProgressDidChange)) { _ in
+            Task { await reloadBooksAndProgress() }
+        }
+    }
+
+    private func reloadBooksAndProgress() async {
+        guard let root = model.index?.root else {
+            books = []
+            progressByBookID = [:]
+            return
+        }
+        let (found, progressMap) = await Task.detached(priority:.userInitiated) {
+            let list = BookStore.libraryBooks(root:root)
+            var map: [String:BookReadingProgress] = [:]
+            for item in list {
+                if let prog = BookStore.progress(for:item.bookID,legacyRelativePath:item.relativePath,root:root) {
+                    map[item.bookID] = prog
+                }
+            }
+            return (list, map)
+        }.value
+        books = found
+        progressByBookID = progressMap
     }
 
     private var masthead: some View {
@@ -1854,7 +1954,7 @@ private struct EditorialBookCard: View {
 
     var body: some View {
         let frac = min(1,max(0,progress?.overallFraction ?? 0))
-        let pct = Int((frac * 100).rounded())
+        let pct = progress?.displayPercent ?? 0
         let coverShape = RoundedRectangle(cornerRadius:10,style:.continuous)
 
         VStack(alignment:.leading,spacing:10) {

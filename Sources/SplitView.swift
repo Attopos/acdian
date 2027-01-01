@@ -166,7 +166,12 @@ struct SplitPDFView: View {
     @FocusState private var findFocused: Bool
     var body: some View {
         ZStack(alignment:.topTrailing) {
-            SplitPDFCanvas(url:url,controller:controller)
+            SplitPDFCanvas(
+                url:url,
+                relativePath:model.splitEntry?.url == url ? model.splitEntry?.relativePath : nil,
+                vaultRoot:model.index?.root,
+                controller:controller
+            )
             if showFind {
                 HStack(spacing:6) {
                     Image(systemName:"magnifyingglass")
@@ -294,6 +299,8 @@ struct SplitPDFView: View {
 
 private struct SplitPDFCanvas: NSViewRepresentable {
     let url: URL
+    let relativePath: String?
+    let vaultRoot: URL?
     let controller: SplitPDFController
     @Environment(\.colorScheme) private var colorScheme
     private static func pdfBackgroundColor(for scheme: ColorScheme) -> NSColor {
@@ -307,6 +314,8 @@ private struct SplitPDFCanvas: NSViewRepresentable {
         view.displayDirection = .vertical; view.backgroundColor = Self.pdfBackgroundColor(for:context.environment.colorScheme)
         context.coordinator.view = view
         controller.view = view
+        NotificationCenter.default.addObserver(context.coordinator,selector:#selector(Coordinator.pageChanged),name:.PDFViewPageChanged,object:view)
+        NotificationCenter.default.addObserver(context.coordinator,selector:#selector(Coordinator.remoteProgressChanged(_:)),name:.acdianBookProgressDidChange,object:nil)
         return view
     }
     func updateNSView(_ view: PDFView, context: Context) {
@@ -314,21 +323,122 @@ private struct SplitPDFCanvas: NSViewRepresentable {
         controller.view = view
         let c = context.coordinator
         guard c.url != url else { return }
+        c.flush()
         c.url = url
         c.generation &+= 1
         let gen = c.generation, targetURL = url
+        let rel = relativePath, root = vaultRoot
+        let isLibraryBook = rel.map(BookStore.isLibraryBookPath) == true && root != nil
+        c.restoring = true
+        c.bookID = nil
+        c.relativePath = rel
+        c.vaultRoot = root
+        c.lastSavedPage = nil
+        c.lastPersistedAt = .distantPast
         view.document = nil
         DispatchQueue.global(qos:.userInitiated).async {
             let doc = PDFDocument(url:targetURL)
+            var resolvedBookID: String?
+            var savedProgress: BookReadingProgress?
+            if isLibraryBook, let rel, let root {
+                BookStore.syncProgressFromVault(root:root)
+                let bid = BookStore.resolvedBookID(for:rel,root:root)
+                resolvedBookID = bid
+                savedProgress = BookStore.progress(for:bid,legacyRelativePath:rel,root:root)
+            }
             DispatchQueue.main.async {
                 guard c.generation == gen, c.url == targetURL, let pdfView = c.view else { return }
+                c.bookID = resolvedBookID
+                c.lastPersistedAt = savedProgress?.lastReadAt ?? .distantPast
+                c.restoring = true
                 pdfView.document = doc
                 pdfView.autoScales = true
+                if let saved = savedProgress, let doc, doc.pageCount > 0 {
+                    let rawIdx = saved.chapterIndex > 0
+                        ? saved.chapterIndex
+                        : (saved.overallFraction > 0 && doc.pageCount > 1 ? Int((saved.overallFraction * Double(doc.pageCount - 1)).rounded()) : 0)
+                    let idx = min(max(0,rawIdx),doc.pageCount - 1)
+                    if idx > 0, let page = doc.page(at:idx) {
+                        pdfView.go(to:page)
+                        DispatchQueue.main.async {
+                            guard c.generation == gen, let pdfView = c.view, let page = pdfView.document?.page(at:idx) else { return }
+                            if pdfView.currentPage.flatMap({ pdfView.document?.index(for:$0) }) != idx {
+                                pdfView.go(to:page)
+                            }
+                            c.lastSavedPage = idx
+                            c.restoring = false
+                        }
+                        return
+                    }
+                }
+                DispatchQueue.main.async {
+                    guard c.generation == gen else { return }
+                    c.restoring = false
+                }
             }
         }
     }
-    final class Coordinator {
+    static func dismantleNSView(_ view: PDFView, coordinator: Coordinator) {
+        coordinator.flush()
+    }
+    final class Coordinator: NSObject {
         var url: URL?; weak var view: PDFView?; var generation = 0
+        var bookID: String?; var relativePath: String?; var vaultRoot: URL?
+        var restoring = false; var lastSavedPage: Int?; var lastPersistedAt: Date = .distantPast
+        func flush() {
+            if let bid = bookID {
+                BookStore.flushPendingProgress(for:bid,sync:false)
+            }
+        }
+        @objc func remoteProgressChanged(_ note: Notification) {
+            guard !restoring,
+                  let bookID,
+                  let pdfView = view,
+                  let doc = pdfView.document,
+                  doc.pageCount > 0 else { return }
+            if let source = note.userInfo?["source"] as? String, source == "local" { return }
+            guard let latest = BookStore.progress(for:bookID,legacyRelativePath:relativePath,root:vaultRoot),
+                  latest.lastReadAt > lastPersistedAt.addingTimeInterval(1.0) else { return }
+            lastPersistedAt = latest.lastReadAt
+            let rawIdx = latest.chapterIndex > 0
+                ? latest.chapterIndex
+                : (latest.overallFraction > 0 && doc.pageCount > 1 ? Int((latest.overallFraction * Double(doc.pageCount - 1)).rounded()) : 0)
+            let clamped = min(max(0,rawIdx),doc.pageCount - 1)
+            guard clamped != lastSavedPage, let page = doc.page(at:clamped) else { return }
+            restoring = true
+            lastSavedPage = clamped
+            pdfView.go(to:page)
+            DispatchQueue.main.async { [weak self] in
+                self?.restoring = false
+            }
+        }
+        @objc func pageChanged() {
+            guard !restoring,
+                  let view,
+                  let page = view.currentPage,
+                  let doc = view.document,
+                  doc.pageCount > 0,
+                  let bookID,
+                  let relativePath,
+                  let vaultRoot else { return }
+            let idx = doc.index(for:page)
+            guard idx != NSNotFound, idx != lastSavedPage else { return }
+            lastSavedPage = idx
+            let total = doc.pageCount
+            let fraction = Double(idx) / Double(max(1,total - 1))
+            let now = Date()
+            lastPersistedAt = now
+            let prog = BookReadingProgress(
+                bookID:bookID,
+                chapterIndex:idx,
+                scrollFraction:0,
+                chapterCount:total,
+                lastReadAt:now,
+                fractionFallback:fraction
+            )
+            BookStore.saveProgress(prog,for:bookID,legacyRelativePath:relativePath,root:vaultRoot)
+        }
+        deinit { NotificationCenter.default.removeObserver(self); flush() }
     }
 }
 

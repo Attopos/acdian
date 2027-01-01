@@ -443,6 +443,7 @@ struct PDFPane: NSViewRepresentable {
         view.displayDirection = .vertical; view.backgroundColor = Self.pdfBackgroundColor(for:context.environment.colorScheme)
         context.coordinator.view = view; context.coordinator.model = model; context.coordinator.lastZoom = model.pdfZoomAction
         NotificationCenter.default.addObserver(context.coordinator,selector:#selector(Coordinator.pageChanged),name: .PDFViewPageChanged,object:view)
+        NotificationCenter.default.addObserver(context.coordinator,selector:#selector(Coordinator.remoteProgressChanged(_:)),name: .acdianBookProgressDidChange,object:nil)
         return view
     }
     func updateNSView(_ view: PDFView,context: Context) {
@@ -456,7 +457,7 @@ struct PDFPane: NSViewRepresentable {
             let rel = model.selected?.url == url ? model.selected?.relativePath : nil
             let root = model.index?.root
             let hasExplicitPage = model.anchor.hasPrefix("page=") || model.pdfPage > 1
-            let isLibraryBook = rel?.hasPrefix(BookStore.folderPath + "/") == true && root != nil
+            let isLibraryBook = rel.map(BookStore.isLibraryBookPath) == true && root != nil
             c.loadGeneration &+= 1
             let gen = c.loadGeneration
             c.restoring = true
@@ -464,6 +465,7 @@ struct PDFPane: NSViewRepresentable {
             c.relativePath = rel
             c.vaultRoot = root
             c.lastSavedPage = nil
+            c.lastPersistedAt = .distantPast
             view.document = nil
             DispatchQueue.global(qos:.userInitiated).async {
                 let doc = PDFDocument(url:targetURL)
@@ -478,6 +480,7 @@ struct PDFPane: NSViewRepresentable {
                 DispatchQueue.main.async {
                     guard c.loadGeneration == gen, c.url == targetURL, let pdfView = c.view else { return }
                     c.bookID = resolvedBookID
+                    c.lastPersistedAt = savedProgress?.lastReadAt ?? .distantPast
                     c.restoring = true
                     pdfView.document = doc
                     pdfView.autoScales = true
@@ -533,9 +536,36 @@ struct PDFPane: NSViewRepresentable {
     final class Coordinator: NSObject {
         var url: URL?; weak var view: PDFView?; weak var model: AppModel?; var lastZoom = 0; var loadGeneration = 0
         var bookID: String?; var relativePath: String?; var vaultRoot: URL?; var restoring = false; var lastSavedPage: Int?
+        var lastPersistedAt: Date = .distantPast
         func flush() {
             if let bid = bookID {
                 BookStore.flushPendingProgress(for:bid,sync:false)
+            }
+        }
+        @objc func remoteProgressChanged(_ note: Notification) {
+            if let source = note.userInfo?["source"] as? String, source == "local" { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self,
+                      !self.restoring,
+                      let bookID = self.bookID,
+                      let pdfView = self.view,
+                      let doc = pdfView.document,
+                      doc.pageCount > 0 else { return }
+                guard let latest = BookStore.progress(for:bookID,legacyRelativePath:self.relativePath,root:self.vaultRoot),
+                      latest.lastReadAt > self.lastPersistedAt.addingTimeInterval(1.0) else { return }
+                self.lastPersistedAt = latest.lastReadAt
+                let rawIdx = latest.chapterIndex > 0
+                    ? latest.chapterIndex
+                    : (latest.overallFraction > 0 && doc.pageCount > 1 ? Int((latest.overallFraction * Double(doc.pageCount - 1)).rounded()) : 0)
+                let clamped = min(max(0,rawIdx),doc.pageCount - 1)
+                guard clamped != self.lastSavedPage, let page = doc.page(at:clamped) else { return }
+                self.restoring = true
+                self.lastSavedPage = clamped
+                pdfView.go(to:page)
+                self.model?.pdfPage = clamped + 1
+                DispatchQueue.main.async { [weak self] in
+                    self?.restoring = false
+                }
             }
         }
         @objc func pageChanged() {
@@ -555,12 +585,14 @@ struct PDFPane: NSViewRepresentable {
                 self.lastSavedPage = idx
                 let total = doc.pageCount
                 let fraction = Double(idx) / Double(max(1,total - 1))
+                let now = Date()
+                self.lastPersistedAt = now
                 let prog = BookReadingProgress(
                     bookID:bookID,
                     chapterIndex:idx,
                     scrollFraction:0,
                     chapterCount:total,
-                    lastReadAt:Date(),
+                    lastReadAt:now,
                     fractionFallback:fraction
                 )
                 BookStore.saveProgress(prog,for:bookID,legacyRelativePath:relativePath,root:vaultRoot)

@@ -2568,7 +2568,10 @@ struct EPUBWebView: NSViewRepresentable {
     let book: EPUBBook
     let initialAnchor: SemanticAnchor?
     let initialFraction: Double
+    let initialHighlights: [EPUBHighlight]
+    let initialHighlightID: String?
     let jumpSignal: (id: Int, elementID: String?, fraction: Double?, highlightID: String?)
+    let remoteAnchorJumpSignal: (id: Int, anchor: SemanticAnchor?, fraction: Double?)
     let searchJumpSignal: (id: Int, chapterIndex: Int, matchQuote: String, matchPrefix: String, textOffset: Int)
     let turnSignal: (id: Int, delta: Int)
     let highlightsJSON: String
@@ -2600,6 +2603,8 @@ struct EPUBWebView: NSViewRepresentable {
         handler.uiLabels = uiLabels
         handler.initialAnchor = initialAnchor
         handler.initialFraction = initialFraction
+        handler.initialHighlights = initialHighlights
+        handler.initialHighlightID = initialHighlightID
         context.coordinator.schemeHandler = handler
         config.setURLSchemeHandler(handler,forURLScheme:"acdian-epub")
         config.userContentController.add(WeakScriptMessageHandler(context.coordinator),name:"acdianEpub")
@@ -2659,6 +2664,15 @@ struct EPUBWebView: NSViewRepresentable {
                     c.pendingJumpAfterReady = jumpSignal
                 }
             }
+            if c.lastRemoteAnchorJumpID != remoteAnchorJumpSignal.id {
+                c.lastRemoteAnchorJumpID = remoteAnchorJumpSignal.id
+                c.invalidatePrecache()
+                if c.isReady {
+                    c.applyRemoteAnchorJump(remoteAnchorJumpSignal)
+                } else {
+                    c.pendingRemoteAnchorJumpAfterReady = remoteAnchorJumpSignal
+                }
+            }
             if c.lastSearchJumpID != searchJumpSignal.id {
                 c.lastSearchJumpID = searchJumpSignal.id
                 if c.isReady {
@@ -2677,6 +2691,7 @@ struct EPUBWebView: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ host: EPUBHostView, coordinator: Coordinator) {
+        BookStore.flushPendingProgress(for:coordinator.parent.book.bookID,sync:false)
         coordinator.cancelActiveCurl()
         coordinator.removeObservers()
         host.curlView.hideAndRelease()
@@ -2691,6 +2706,7 @@ struct EPUBWebView: NSViewRepresentable {
         var schemeHandler: EPUBSchemeHandler?
         var loadedBookKey: String?
         var pendingJumpAfterReady: (id: Int, elementID: String?, fraction: Double?, highlightID: String?)?
+        var pendingRemoteAnchorJumpAfterReady: (id: Int, anchor: SemanticAnchor?, fraction: Double?)?
         var pendingSearchJumpAfterReady: (id: Int, chapterIndex: Int, matchQuote: String, matchPrefix: String, textOffset: Int)?
         var lastPrefs: EPUBPreferences
         var lastSystemDark: Bool
@@ -2699,6 +2715,7 @@ struct EPUBWebView: NSViewRepresentable {
         var lastHighlightsJSON: String
         var lastTitleCenterY: CGFloat
         var lastJumpID: Int
+        var lastRemoteAnchorJumpID: Int
         var lastSearchJumpID: Int
         var lastTurnID: Int
 
@@ -2729,6 +2746,7 @@ struct EPUBWebView: NSViewRepresentable {
             self.lastHighlightsJSON = parent.highlightsJSON
             self.lastTitleCenterY = parent.titleCenterY
             self.lastJumpID = parent.jumpSignal.id
+            self.lastRemoteAnchorJumpID = parent.remoteAnchorJumpSignal.id
             self.lastSearchJumpID = parent.searchJumpSignal.id
             self.lastTurnID = parent.turnSignal.id
             super.init()
@@ -2737,7 +2755,10 @@ struct EPUBWebView: NSViewRepresentable {
                 object:nil,
                 queue:.main
             ) { [weak self] _ in
-                self?.cancelActiveCurl()
+                guard let self else { return }
+                self.webView?.evaluateJavaScript("window.acdianEpubFlushMetrics && window.acdianEpubFlushMetrics()")
+                BookStore.flushPendingProgress(for:self.parent.book.bookID,sync:false)
+                self.cancelActiveCurl()
             }
         }
 
@@ -2842,9 +2863,12 @@ struct EPUBWebView: NSViewRepresentable {
             latestFraction = nil
             invalidatePrecache()
             pendingJumpAfterReady = (initialJump.elementID != nil || initialJump.highlightID != nil) ? initialJump : nil
+            pendingRemoteAnchorJumpAfterReady = nil
             pendingSearchJumpAfterReady = nil
             schemeHandler?.initialAnchor = parent.initialAnchor
             schemeHandler?.initialFraction = parent.initialFraction
+            schemeHandler?.initialHighlights = parent.initialHighlights
+            schemeHandler?.initialHighlightID = parent.initialHighlightID
             lastPrefs = parent.prefs
             lastSystemDark = parent.systemDark
             lastAccent = parent.accentHex
@@ -2852,6 +2876,7 @@ struct EPUBWebView: NSViewRepresentable {
             lastHighlightsJSON = parent.highlightsJSON
             lastTitleCenterY = parent.titleCenterY
             lastJumpID = initialJump.id
+            lastRemoteAnchorJumpID = parent.remoteAnchorJumpSignal.id
             lastSearchJumpID = parent.searchJumpSignal.id
             lastTurnID = parent.turnSignal.id
             curlView?.hideAndRelease()
@@ -2877,6 +2902,28 @@ struct EPUBWebView: NSViewRepresentable {
                 let escaped = Self.jsEscape(elID)
                 webView?.evaluateJavaScript("window.acdianEpubJumpElement && window.acdianEpubJumpElement('\(escaped)')")
             } else if let frac = jump.fraction {
+                webView?.evaluateJavaScript("window.acdianEpubJumpFraction && window.acdianEpubJumpFraction(\(frac))")
+            }
+        }
+
+        func applyRemoteAnchorJump(_ sig: (id: Int, anchor: SemanticAnchor?, fraction: Double?)) {
+            if let anchor = sig.anchor {
+                let obj: [String:Any] = [
+                    "chapterHref": anchor.chapterHref,
+                    "chapterIndex": anchor.chapterIndex,
+                    "cfi": anchor.cfi,
+                    "textOffset": anchor.textOffset,
+                    "quotePrefix": anchor.quotePrefix,
+                    "quoteExact": anchor.quoteExact,
+                    "chapterFraction": anchor.chapterFraction
+                ]
+                if let data = try? JSONSerialization.data(withJSONObject:obj),
+                   let json = String(data:data,encoding:.utf8) {
+                    webView?.evaluateJavaScript("window.acdianEpubJumpSemanticAnchor && window.acdianEpubJumpSemanticAnchor(\(json))")
+                    return
+                }
+            }
+            if let frac = sig.fraction {
                 webView?.evaluateJavaScript("window.acdianEpubJumpFraction && window.acdianEpubJumpFraction(\(frac))")
             }
         }
@@ -3207,6 +3254,8 @@ struct EPUBWebView: NSViewRepresentable {
             let saved = BookStore.progress(for:parent.book.bookID)
             schemeHandler?.initialAnchor = saved?.semanticAnchor ?? latestAnchor ?? parent.initialAnchor
             schemeHandler?.initialFraction = saved?.overallFraction ?? latestFraction ?? parent.initialFraction
+            schemeHandler?.initialHighlights = parent.initialHighlights
+            schemeHandler?.initialHighlightID = nil
             if let url = URL(string:"acdian-epub://book/\(EPUBBook.readerEntryPath)") {
                 webView.load(URLRequest(url:url))
             }
@@ -3222,6 +3271,10 @@ struct EPUBWebView: NSViewRepresentable {
                 if let jump = pendingJumpAfterReady {
                     pendingJumpAfterReady = nil
                     applyJump(jump)
+                }
+                if let remoteJump = pendingRemoteAnchorJumpAfterReady {
+                    pendingRemoteAnchorJumpAfterReady = nil
+                    applyRemoteAnchorJump(remoteJump)
                 }
                 if let searchJump = pendingSearchJumpAfterReady {
                     pendingSearchJumpAfterReady = nil
@@ -3356,7 +3409,10 @@ struct EPUBPane: View {
     @State private var chapterIndex = 0
     @State private var overallFraction: Double = 0
     @State private var initialAnchor: SemanticAnchor?
+    @State private var initialHighlightID: String? = nil
     @State private var jumpSignal: (id: Int, elementID: String?, fraction: Double?, highlightID: String?) = (0, nil, nil, nil)
+    @State private var remoteAnchorJumpSignal: (id: Int, anchor: SemanticAnchor?, fraction: Double?) = (0, nil, nil)
+    @State private var lastPersistedAt: Date = .distantPast
     @State private var searchJumpSignal: (id: Int, chapterIndex: Int, matchQuote: String, matchPrefix: String, textOffset: Int) = (0, 0, "", "", 0)
     @State private var turnSignal: (id: Int, delta: Int) = (0, 0)
     @State private var highlights: [EPUBHighlight] = []
@@ -3423,7 +3479,10 @@ struct EPUBPane: View {
                         book:book,
                         initialAnchor:initialAnchor,
                         initialFraction:overallFraction,
+                        initialHighlights:highlights,
+                        initialHighlightID:initialHighlightID,
                         jumpSignal:jumpSignal,
+                        remoteAnchorJumpSignal:remoteAnchorJumpSignal,
                         searchJumpSignal:searchJumpSignal,
                         turnSignal:turnSignal,
                         highlightsJSON:EPUBHighlightStore.jsonString(for:highlights),
@@ -3642,6 +3701,7 @@ struct EPUBPane: View {
             }
         }
         .onChange(of:model.anchor) { _, next in
+            guard !isSplit else { return }
             if next.hasPrefix("hl=") {
                 let hlID = String(next.dropFirst(3))
                 jumpSignal = (jumpSignal.id + 1, nil, nil, hlID)
@@ -3652,9 +3712,22 @@ struct EPUBPane: View {
                 model.anchor = ""
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for:.acdianBookProgressDidChange)) { _ in
+            guard let book else { return }
+            if let latest = BookStore.progress(for:book.bookID,legacyRelativePath:relativePath,root:model.index?.root),
+               latest.lastReadAt > lastPersistedAt.addingTimeInterval(1.0) {
+                lastPersistedAt = latest.lastReadAt
+                overallFraction = latest.overallFraction
+                chapterIndex = latest.chapterIndex
+                if latest.semanticAnchor != nil || latest.overallFraction > 0.0001 {
+                    remoteAnchorJumpSignal = (remoteAnchorJumpSignal.id + 1, latest.semanticAnchor, latest.overallFraction)
+                }
+            }
+        }
         .task(id:url) {
             loadError = nil
             highlights = []
+            initialHighlightID = nil
             do {
                 let root = model.index?.root
                 let relPath = relativePath
@@ -3671,7 +3744,7 @@ struct EPUBPane: View {
                 if let loadedHighlights {
                     highlights = loadedHighlights
                 }
-                let rawAnchor = model.anchor
+                let rawAnchor = isSplit ? "" : model.anchor
                 let anchorHL: String?
                 if rawAnchor.hasPrefix("hl=") {
                     anchorHL = String(rawAnchor.dropFirst(3))
@@ -3681,14 +3754,11 @@ struct EPUBPane: View {
                     anchorHL = nil
                 }
                 if anchorHL != nil { model.anchor = "" }
+                initialHighlightID = anchorHL
+                lastPersistedAt = saved?.lastReadAt ?? .distantPast
                 let startFrac = saved?.overallFraction ?? 0
                 overallFraction = startFrac
                 initialAnchor = saved?.semanticAnchor
-                if let anchorHL {
-                    jumpSignal = (jumpSignal.id + 1, nil, nil, anchorHL)
-                } else if startFrac > 0.001 || saved?.semanticAnchor != nil {
-                    jumpSignal = (jumpSignal.id + 1, nil, startFrac > 0.001 ? startFrac : nil, nil)
-                }
                 book = loaded
                 let searchInput = loaded.tieredSearchInput()
                 DispatchQueue.global(qos:.utility).async {
@@ -4557,6 +4627,7 @@ struct EPUBPane: View {
             semanticAnchor:resolvedAnchor,
             fractionFallback:fraction
         )
+        lastPersistedAt = progress.lastReadAt
         BookStore.saveProgress(
             progress,
             for:book.bookID,

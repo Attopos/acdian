@@ -317,7 +317,7 @@ struct BookPersistenceTests {
 
         let libraryAfterMove = BookStore.libraryBooks(root: root)
         let movedItemA = libraryAfterMove.first { $0.relativePath == movedRelA }
-        try check(movedItemA?.bookID == idA && movedItemA?.id == idA, "Moving/renaming EPUB preserves stable bookID and BookItem.id")
+        try check(movedItemA?.bookID == idA && movedItemA?.id == movedRelA, "Moving/renaming EPUB preserves stable bookID and unique BookItem.id")
         try check(movedItemA?.title == "Alpha Renamed Title", "Moving/renaming EPUB preserves custom title")
         let movedProgressA = BookStore.progress(for: idA, legacyRelativePath: movedRelA, root: root)
         try check(movedProgressA?.lastReadAt == tLocalNewer && movedProgressA?.semanticAnchor == anchor, "Moving/renaming EPUB preserves reading progress and semantic anchor")
@@ -435,6 +435,52 @@ struct BookPersistenceTests {
 
         let shelfWithPlaceholder = BookStore.libraryBooks(root: root)
         try check(!shelfWithPlaceholder.contains { $0.relativePath == logicalCloudRel && $0.bookID.hasPrefix("b1:") }, "libraryBooks never assigns a b1: bookID to an unmaterialized iCloud placeholder")
+
+        let unreadProg = BookReadingProgress(chapterIndex: 0, scrollFraction: 0, chapterCount: 20, lastReadAt: Date(timeIntervalSince1970: 1_700_009_000))
+        try check(unreadProg.displayPercent == 0, "Unread book at chapter 0 fraction 0 displays 0%")
+        let tinyStartedProg = BookReadingProgress(chapterIndex: 0, scrollFraction: 0.0034, chapterCount: 1000, lastReadAt: Date(timeIntervalSince1970: 1_700_009_010), fractionFallback: 0.0034)
+        try check(tinyStartedProg.displayPercent == 1, "Started book below 0.5% rounds up to 1% so shelf never hides started progress")
+        let normalStartedProg = BookReadingProgress(chapterIndex: 0, scrollFraction: 0.7834, chapterCount: 1, lastReadAt: Date(timeIntervalSince1970: 1_700_009_020), fractionFallback: 0.7834)
+        try check(normalStartedProg.displayPercent == 78, "78.34% book displays 78%")
+
+        try check(BookStore.isLibraryBookPath("Attachments/books/Sample.epub"), "isLibraryBookPath recognizes library EPUB")
+        try check(BookStore.isLibraryBookPath("Attachments/books/Paper.PDF"), "isLibraryBookPath recognizes library PDF case-insensitively")
+        try check(!BookStore.isLibraryBookPath("Attachments/diagram.pdf"), "isLibraryBookPath excludes non-library attachments")
+
+        let stampBeforeRemote = BookStore.progressFileStamp(root: root)
+        var observedVaultSyncIDs: Set<String> = []
+        let obs = NotificationCenter.default.addObserver(forName: .acdianBookProgressDidChange, object: nil, queue: nil) { note in
+            if (note.userInfo?["source"] as? String) == "vault",
+               let ids = note.userInfo?["bookIDs"] as? Set<String> {
+                observedVaultSyncIDs.formUnion(ids)
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(obs) }
+
+        await pause(0.05)
+        var remoteDiskMap = readProgressJSON()
+        let newerRemoteDate = Date(timeIntervalSince1970: 1_800_000_000)
+        remoteDiskMap[idB] = BookReadingProgress(
+            bookID: idB,
+            chapterIndex: 0,
+            scrollFraction: 0.94,
+            chapterCount: 1,
+            lastReadAt: newerRemoteDate,
+            chapterHref: "OEBPS/ch1.xhtml",
+            semanticAnchor: SemanticAnchor(chapterHref: "OEBPS/ch1.xhtml", chapterIndex: 0, cfi: "/2/2/0:4", textOffset: 12, quotePrefix: "Beta ", quoteExact: "distinct text", chapterFraction: 0.94),
+            fractionFallback: 0.94
+        )
+        try writeProgressJSON(remoteDiskMap)
+        let stampAfterRemote = BookStore.progressFileStamp(root: root)
+        try check(stampAfterRemote != stampBeforeRemote, "progressFileStamp detects external/iCloud update to .acdian-reading-progress.json")
+
+        BookStore.syncProgressFromVault(root: root)
+        try await eventually("syncProgressFromVault adopts newer remote progress into UserDefaults and posts vault change notification") {
+            let synced = BookStore.progress(for: idB, root: root)
+            return observedVaultSyncIDs.contains(idB)
+                && abs((synced?.overallFraction ?? 0) - 0.94) < 0.0001
+                && synced?.semanticAnchor?.quoteExact == "distinct text"
+        }
 
         print("BookPersistence: \(checks) checks passed")
     }

@@ -48,13 +48,14 @@ struct PDFScreen: UIViewRepresentable {
         c.generation &+= 1
         let gen = c.generation, fileURL = url, raw = data, frag = fragment
         let rel = relativePath, root = vaultRoot
-        let isLibraryBook = rel?.hasPrefix(BookStore.folderPath + "/") == true && root != nil
+        let isLibraryBook = rel.map(BookStore.isLibraryBookPath) == true && root != nil
         c.view = view
         c.restoring = true
         c.bookID = nil
         c.relativePath = rel
         c.vaultRoot = root
         c.lastSavedPage = nil
+        c.lastPersistedAt = .distantPast
         DispatchQueue.global(qos:.userInitiated).async {
             let doc: PDFDocument?
             if let fileURL {
@@ -75,6 +76,7 @@ struct PDFScreen: UIViewRepresentable {
             DispatchQueue.main.async {
                 guard c.generation == gen, let pdfView = c.view else { return }
                 c.bookID = resolvedBookID
+                c.lastPersistedAt = savedProgress?.lastReadAt ?? .distantPast
                 c.restoring = true
                 pdfView.document = doc
                 var targetPageIndex: Int?
@@ -133,6 +135,7 @@ struct PDFScreen: UIViewRepresentable {
         var vaultRoot: URL?
         var restoring = false
         var lastSavedPage: Int?
+        var lastPersistedAt: Date = .distantPast
         init(findSignal: Int) {
             self.lastFindSignal = findSignal
         }
@@ -147,10 +150,38 @@ struct PDFScreen: UIViewRepresentable {
                 name:.PDFViewPageChanged,
                 object:pdfView
             )
+            NotificationCenter.default.addObserver(
+                self,
+                selector:#selector(remoteProgressChanged(_:)),
+                name:.acdianBookProgressDidChange,
+                object:nil
+            )
         }
         func flush() {
             if let bid = bookID {
                 BookStore.flushPendingProgress(for:bid,sync:false)
+            }
+        }
+        @objc func remoteProgressChanged(_ notification: Notification) {
+            guard !restoring,
+                  let bookID,
+                  let pdfView = view,
+                  let doc = pdfView.document,
+                  doc.pageCount > 0 else { return }
+            if let source = notification.userInfo?["source"] as? String, source == "local" { return }
+            guard let latest = BookStore.progress(for:bookID,legacyRelativePath:relativePath,root:vaultRoot),
+                  latest.lastReadAt > lastPersistedAt.addingTimeInterval(1.0) else { return }
+            lastPersistedAt = latest.lastReadAt
+            let rawIdx = latest.chapterIndex > 0
+                ? latest.chapterIndex
+                : (latest.overallFraction > 0 && doc.pageCount > 1 ? Int((latest.overallFraction * Double(doc.pageCount - 1)).rounded()) : 0)
+            let clamped = min(max(0,rawIdx),doc.pageCount - 1)
+            guard clamped != lastSavedPage, let page = doc.page(at:clamped) else { return }
+            restoring = true
+            lastSavedPage = clamped
+            pdfView.go(to:page)
+            DispatchQueue.main.async { [weak self] in
+                self?.restoring = false
             }
         }
         @objc func pageChanged(_ notification: Notification) {
@@ -167,12 +198,14 @@ struct PDFScreen: UIViewRepresentable {
             lastSavedPage = pageIdx
             let total = doc.pageCount
             let fraction = Double(pageIdx) / Double(max(1,total - 1))
+            let now = Date()
+            lastPersistedAt = now
             let prog = BookReadingProgress(
                 bookID:bookID,
                 chapterIndex:pageIdx,
                 scrollFraction:0,
                 chapterCount:total,
-                lastReadAt:Date(),
+                lastReadAt:now,
                 fractionFallback:fraction
             )
             BookStore.saveProgress(prog,for:bookID,legacyRelativePath:relativePath,root:vaultRoot)

@@ -1,17 +1,3 @@
-@font-face {
-  font-family: "Newsreader";
-  src: url("/__acdian_font__/newsreader/regular") format("truetype");
-  font-weight: 200 800;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Newsreader";
-  src: url("/__acdian_font__/newsreader/italic") format("truetype");
-  font-weight: 200 800;
-  font-style: italic;
-  font-display: swap;
-}
 html, body, #ac-epub-viewport, #ac-epub-frame, #ac-epub-frame * {
   -webkit-tap-highlight-color: transparent !important;
   -webkit-touch-callout: none;

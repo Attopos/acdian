@@ -521,7 +521,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
             registerBookNotes(relativePath:relPath,content:md)
         }
         let entry = index?.files.first(where: { $0.relativePath == relPath }) ?? Self.createdEntry(relPath,at:url,root:root)
-        open(entry)
+        let keepOpenBook = selected?.relativePath == bookRelativePath
+        open(entry,inPlace:!keepOpenBook)
     }
     func importBooksToLibrary(urls: [URL]) {
         guard let root = index?.root else { return }
@@ -1395,6 +1396,8 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         DispatchQueue.global(qos:.userInitiated).async {
             do {
                 Self.foldMetadataConflicts(url)
+                BookStore.syncProgressFromVault(root:url)
+                let initialProgressStamp = BookStore.progressFileStamp(root:url)
                 let newIndex = try VaultIndex(root:url)
                 DispatchQueue.main.async {
                     guard self.loadID == request else { return }
@@ -1411,6 +1414,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                     }
                     self.restoringSession = true
                     self.index = newIndex
+                    self.lastProgressFileStamp = initialProgressStamp
                     self.drainShareClipsIfNeeded(root: url)
                     if preservedEntry == nil {
                         self.selected = nil; self.text = ""; self.setOriginalBaseline(stripped:"",raw:""); self.clearDraftState(); self.editorDocumentID = UUID()
@@ -1422,15 +1426,13 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
                         if self.selected?.id != preservedEntry.id {
                             self.selected = preservedEntry
                         }
-                        #if os(macOS)
                         if self.activeModuleID == nil {
-                            if preservedEntry.ext == "epub" || preservedEntry.ext == "pdf" {
+                            if BookStore.isLibraryBookPath(preservedEntry.relativePath) || preservedEntry.ext == "epub" {
                                 self.activeModuleID = self.booksModule?.id
-                            } else if preservedEntry.ext == "md" {
+                            } else if preservedEntry.ext == "md" || preservedEntry.ext == "pdf" {
                                 self.activeModuleID = self.module(containing:preservedEntry.relativePath)?.id
                             }
                         }
-                        #endif
                         if !self.tabs.contains(where: { $0.path == preservedEntry.relativePath }) {
                             let tab = PageTab(path:preservedEntry.relativePath)
                             self.tabs.append(tab)
@@ -1497,16 +1499,50 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
     @Published var commentsRefreshGeneration = 0
     private var diskTimer: Timer?
     private var diskCheckRunning = false
+    private var lastProgressFileStamp = ""
+    private var progressSyncRunning = false
     private var activationObserver: NSObjectProtocol?
     private func watchOpenPage() {
         diskTimer = Timer.scheduledTimer(withTimeInterval:5.0,repeats:true) { [weak self] _ in
-            MainActor.assumeIsolated { if self?.services.isActive == true { self?.checkOpenPageOnDisk() } }
+            MainActor.assumeIsolated {
+                if self?.services.isActive == true {
+                    self?.checkOpenPageOnDisk()
+                    self?.syncLibraryProgressIfNeeded()
+                }
+            }
         }
         diskTimer?.tolerance = 1.5
         activationObserver = NotificationCenter.default.addObserver(forName:services.becameActive,object:nil,queue:.main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.checkOpenPageOnDisk()
+                self?.syncLibraryProgressIfNeeded()
                 self?.refreshSilently()
+            }
+        }
+    }
+    func syncLibraryProgressIfNeeded() {
+        guard !progressSyncRunning, let root = index?.root else { return }
+        let knownStamp = lastProgressFileStamp
+        progressSyncRunning = true
+        DispatchQueue.global(qos:.utility).async { [weak self] in
+            let stamp = BookStore.progressFileStamp(root:root)
+            let pending = BookStore.isProgressPendingDownload(root:root)
+            let changed = stamp != knownStamp || pending
+            if changed {
+                BookStore.syncProgressFromVault(root:root)
+            }
+            let postStamp = changed ? BookStore.progressFileStamp(root:root) : stamp
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.progressSyncRunning = false
+                guard self.index?.root == root else { return }
+                if postStamp != self.lastProgressFileStamp {
+                    let hadKnown = !self.lastProgressFileStamp.isEmpty
+                    self.lastProgressFileStamp = postStamp
+                    if hadKnown {
+                        self.bookLibraryRevision += 1
+                    }
+                }
             }
         }
     }
@@ -2191,6 +2227,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         if !force, now.timeIntervalSince(lastSilentRefresh) < 2.0 { return }
         silentRefreshRunning = true
         lastSilentRefresh = now
+        syncLibraryProgressIfNeeded()
         let root = current.root
         let oldStamps = Dictionary(current.files.map { ($0.relativePath, FileStamp($0)) }, uniquingKeysWith: { first, _ in first })
         DispatchQueue.global(qos:.utility).async { [weak self] in
@@ -2450,7 +2487,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         else if selected != nil { stage = "page" }
         else { stage = "home" }
         preferences.set(stage,forKey:appStageKey)
-        if let sel = selected, sel.ext == "epub" {
+        if let sel = selected, (sel.ext == "epub" || BookStore.isLibraryBookPath(sel.relativePath)) {
             preferences.set(sel.relativePath,forKey:lastBookKey)
         } else {
             preferences.removeObject(forKey:lastBookKey)
@@ -2486,7 +2523,7 @@ struct PageTab: Identifiable { let id = UUID(); var path: String? }
         var seen = Set<String>()
         let homes = moduleHomes
         let restored = (preferences.stringArray(forKey:tabsKey) ?? []).filter { path in
-            (files.contains(path) || (path.lowercased().hasSuffix(".epub") && FileManager.default.fileExists(atPath:index.root.appendingPathComponent(path).path))) && !homes.contains(path) && seen.insert(path).inserted
+            (files.contains(path) || ((path.lowercased().hasSuffix(".epub") || BookStore.isLibraryBookPath(path)) && FileManager.default.fileExists(atPath:index.root.appendingPathComponent(path).path))) && !homes.contains(path) && seen.insert(path).inserted
         }
         tabs = restored.map { PageTab(path:$0) }
         for tab in tabs {

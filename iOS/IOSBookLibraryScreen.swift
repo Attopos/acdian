@@ -229,6 +229,9 @@ struct IOSBookLibraryScreen: View {
             .ignoresSafeArea()
         }
         .task(id:model.bookLibraryRevision) { await reload() }
+        .onReceive(NotificationCenter.default.publisher(for:.acdianBookProgressDidChange)) { _ in
+            Task { await reload() }
+        }
     }
 
     private var librarySearchBar: some View {
@@ -393,7 +396,7 @@ struct IOSBookLibraryScreen: View {
             var map: [String: Int] = [:]
             for item in list {
                 if let prog = BookStore.progress(for:item.bookID,legacyRelativePath:item.relativePath,root:root) {
-                    let pct = Int((prog.overallFraction * 100).rounded())
+                    let pct = prog.displayPercent
                     if pct > 0 { map[item.bookID] = pct }
                 }
             }

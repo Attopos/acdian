@@ -37,6 +37,8 @@
     chStartCol: [],
     renderedLeftCol: 0,
     lastAnchor: null,
+    userHasNavigated: false,
+    pinnedRestoreTarget: null,
     animFrame: 0,
     flipping: false,
     flipSessionId: 0,
@@ -80,6 +82,90 @@
   };
 
   var els = {};
+  var resizeTimer = null;
+  var scrollTimer = null;
+
+  function markUserNavigated() {
+    state.userHasNavigated = true;
+    state.pinnedRestoreTarget = null;
+  }
+
+  function stableAnchorForRelayout() {
+    if (!state.userHasNavigated && state.pinnedRestoreTarget) {
+      return state.pinnedRestoreTarget;
+    }
+    if (state.lastAnchor && (state.lastAnchor.cfi || state.lastAnchor.quoteExact || state.lastAnchor.textOffset > 0 || state.lastAnchor.chapterFraction > 0 || state.lastAnchor.chapterIndex > 0)) {
+      return state.lastAnchor;
+    }
+    return captureSemanticAnchor();
+  }
+
+  function scrollTopReadOffset() {
+    return Math.max(24, (state.safeTop || 0) + 48);
+  }
+
+  function firstVisibleRectForRange(range) {
+    if (!range) return null;
+    var rects = range.getClientRects ? range.getClientRects() : [];
+    for (var i = 0; i < rects.length; i++) {
+      var r = rects[i];
+      if (r && r.width > 0.5 && r.height > 0.5) return r;
+    }
+    for (var j = 0; j < rects.length; j++) {
+      var r2 = rects[j];
+      if (r2 && (r2.width > 0 || r2.height > 0)) return r2;
+    }
+    var br = range.getBoundingClientRect ? range.getBoundingClientRect() : null;
+    if (br && (br.width > 0 || br.height > 0)) return br;
+    return null;
+  }
+
+  function nonWhitespaceRangeFromNodeOffset(sec, node, offset) {
+    if (!node || node.nodeType !== 3) return null;
+    var val = node.nodeValue || '';
+    var clamped = Math.max(0, Math.min(val.length, typeof offset === 'number' ? offset : 0));
+    var targetNode = null;
+    var targetOff = 0;
+    var tail = val.slice(clamped);
+    var m = /\S/.exec(tail);
+    if (m) {
+      targetNode = node;
+      targetOff = clamped + m.index;
+    } else if (sec && sec.contains(node)) {
+      var walker = document.createTreeWalker(sec, NodeFilter.SHOW_TEXT, null);
+      walker.currentNode = node;
+      var nxt;
+      while ((nxt = walker.nextNode())) {
+        var nVal = nxt.nodeValue || '';
+        var nm = /\S/.exec(nVal);
+        if (nm) {
+          targetNode = nxt;
+          targetOff = nm.index;
+          break;
+        }
+      }
+    }
+    try {
+      var r = document.createRange();
+      if (targetNode) {
+        var tLen = (targetNode.nodeValue || '').length;
+        r.setStart(targetNode, targetOff);
+        r.setEnd(targetNode, Math.min(tLen, targetOff + 6));
+        return r;
+      }
+      if (val.length === 0) {
+        r.setStart(node, 0);
+        r.setEnd(node, 0);
+        return r;
+      }
+      var fbStart = Math.min(val.length - 1, clamped);
+      r.setStart(node, fbStart);
+      r.setEnd(node, Math.min(val.length, fbStart + 1));
+      return r;
+    } catch (e) {
+      return null;
+    }
+  }
 
   function cacheSetChapter(payload) {
     if (!payload || typeof payload.chapterIndex !== 'number') return;
@@ -637,7 +723,7 @@
     }
   }
 
-  function findQuoteRangeInSection(sec, quotePrefix, quoteExact) {
+  function findQuoteRangeInSection(sec, quotePrefix, quoteExact, hintOffset) {
     if (!sec || !quoteExact) return null;
     var walker = document.createTreeWalker(sec, NodeFilter.SHOW_TEXT, null);
     var chunks = [];
@@ -650,15 +736,111 @@
       full += txt;
     }
     if (!full) return null;
-    var hitIdx = -1;
-    if (quotePrefix) {
-      var combined = quotePrefix + quoteExact;
-      var cIdx = full.indexOf(combined);
-      if (cIdx >= 0) hitIdx = cIdx + quotePrefix.length;
+
+    var norm = '';
+    var normToRawStart = [];
+    var normToRawEnd = [];
+    var ri = 0;
+    while (ri < full.length) {
+      var ch = full.charAt(ri);
+      if (/\s/.test(ch)) {
+        var runEnd = ri + 1;
+        while (runEnd < full.length && /\s/.test(full.charAt(runEnd))) {
+          runEnd += 1;
+        }
+        norm += ' ';
+        normToRawStart.push(ri);
+        normToRawEnd.push(runEnd);
+        ri = runEnd;
+      } else {
+        norm += ch;
+        normToRawStart.push(ri);
+        normToRawEnd.push(ri + 1);
+        ri += 1;
+      }
     }
-    if (hitIdx < 0) hitIdx = full.indexOf(quoteExact);
-    if (hitIdx < 0) return null;
-    var endIdx = Math.min(full.length, hitIdx + quoteExact.length);
+
+    var rawExactNorm = String(quoteExact || '').replace(/\s+/g, ' ');
+    var hadLeadingSpace = /^\s/.test(rawExactNorm);
+    var normExact = rawExactNorm.trim();
+    var normPrefix = String(quotePrefix || '').replace(/\s+/g, ' ');
+    var candidates = [];
+
+    if (normExact.length > 0 && norm.length >= normExact.length) {
+      if (normPrefix.length > 0) {
+        var prefixCore = normPrefix.replace(/\s+$/, '');
+        var sep = (/\s$/.test(normPrefix) || hadLeadingSpace) ? ' ' : '';
+        var combinedNorm = prefixCore + sep + normExact;
+        var exactShift = prefixCore.length + sep.length;
+        var posC = 0;
+        while (combinedNorm.length > 0 && posC <= norm.length - combinedNorm.length) {
+          var idxC = norm.indexOf(combinedNorm, posC);
+          if (idxC < 0) break;
+          var eStartC = idxC + exactShift;
+          var eEndC = eStartC + normExact.length;
+          candidates.push({
+            start: normToRawStart[eStartC],
+            end: normToRawEnd[eEndC - 1]
+          });
+          posC = idxC + 1;
+        }
+      }
+      if (!candidates.length) {
+        var posE = 0;
+        while (posE <= norm.length - normExact.length) {
+          var idxE = norm.indexOf(normExact, posE);
+          if (idxE < 0) break;
+          candidates.push({
+            start: normToRawStart[idxE],
+            end: normToRawEnd[idxE + normExact.length - 1]
+          });
+          posE = idxE + 1;
+        }
+      }
+    }
+
+    if (!candidates.length) {
+      var rawExact = String(quoteExact || '');
+      if (rawExact.length > 0) {
+        var rawPre = String(quotePrefix || '');
+        if (rawPre.length > 0) {
+          var rawComb = rawPre + rawExact;
+          var rPosC = 0;
+          while (rPosC <= full.length - rawComb.length) {
+            var rIdxC = full.indexOf(rawComb, rPosC);
+            if (rIdxC < 0) break;
+            var rs = rIdxC + rawPre.length;
+            candidates.push({ start: rs, end: Math.min(full.length, rs + rawExact.length) });
+            rPosC = rIdxC + 1;
+          }
+        }
+        if (!candidates.length) {
+          var rPosE = 0;
+          while (rPosE <= full.length - rawExact.length) {
+            var rIdxE = full.indexOf(rawExact, rPosE);
+            if (rIdxE < 0) break;
+            candidates.push({ start: rIdxE, end: Math.min(full.length, rIdxE + rawExact.length) });
+            rPosE = rIdxE + 1;
+          }
+        }
+      }
+    }
+
+    if (!candidates.length) return null;
+
+    var targetHint = (typeof hintOffset === 'number' && !isNaN(hintOffset) && hintOffset >= 0) ? hintOffset : 0;
+    var best = candidates[0];
+    var bestDist = Math.abs(best.start - targetHint);
+    for (var ci = 1; ci < candidates.length; ci++) {
+      var dist = Math.abs(candidates[ci].start - targetHint);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = candidates[ci];
+      }
+    }
+
+    var hitIdx = best.start;
+    var endIdx = Math.max(hitIdx + 1, Math.min(full.length, best.end));
     var sNode = null, sOff = 0, eNode = null, eOff = 0;
     for (var i = 0; i < chunks.length; i++) {
       var c = chunks[i];
@@ -690,9 +872,62 @@
       var secScroll = mountedSection(chScroll);
       var spScroll = spineEntryForChapter(chScroll);
       var hrefScroll = spScroll ? spScroll.href : (secScroll ? (secScroll.getAttribute('data-href') || '') : '');
+      var readY = scrollTopReadOffset();
       var chFracScroll = 0;
       if (secScroll && secScroll.offsetHeight > 0) {
-        chFracScroll = Math.min(1, Math.max(0, (window.scrollY - secScroll.offsetTop) / Math.max(1, secScroll.offsetHeight)));
+        var denomS = Math.max(1, secScroll.offsetHeight - state.vh * 0.5);
+        chFracScroll = Math.min(1, Math.max(0, ((window.scrollY || 0) - secScroll.offsetTop) / denomS));
+      }
+      if (secScroll) {
+        var sFoundNode = null;
+        var sFoundOff = 0;
+        if (document.caretRangeFromPoint) {
+          var sProbeYs = [readY, readY + 28, readY + 64];
+          var sProbeX = Math.max(32, state.vw * 0.25);
+          for (var spy = 0; spy < sProbeYs.length; spy++) {
+            var sCaret = document.caretRangeFromPoint(sProbeX, sProbeYs[spy]);
+            if (sCaret && sCaret.startContainer && sCaret.startContainer.nodeType === 3 && secScroll.contains(sCaret.startContainer)) {
+              if ((sCaret.startContainer.nodeValue || '').trim().length > 0) {
+                sFoundNode = sCaret.startContainer;
+                sFoundOff = sCaret.startOffset;
+                break;
+              }
+            }
+          }
+        }
+        if (!sFoundNode) {
+          var sWalker = document.createTreeWalker(secScroll, NodeFilter.SHOW_TEXT, null);
+          var stNode;
+          while ((stNode = sWalker.nextNode())) {
+            var sVal = stNode.nodeValue || '';
+            if (!sVal.trim()) continue;
+            var sr = document.createRange();
+            sr.selectNodeContents(stNode);
+            var sRect = firstVisibleRectForRange(sr);
+            if (sRect && sRect.bottom > readY && sRect.top < state.vh) {
+              sFoundNode = stNode;
+              sFoundOff = 0;
+              break;
+            }
+          }
+        }
+        if (sFoundNode) {
+          var sLead = /\S/.exec((sFoundNode.nodeValue || '').slice(sFoundOff));
+          if (sLead) sFoundOff += sLead.index;
+          var sOff = textOffsetInSection(secScroll, sFoundNode, sFoundOff);
+          var sFull = secScroll.textContent || '';
+          var sPreStart = Math.max(0, sOff - 24);
+          return {
+            kind: 'text',
+            chapterHref: hrefScroll,
+            chapterIndex: chScroll,
+            cfi: cfiPathForNode(secScroll, sFoundNode, sFoundOff),
+            textOffset: sOff,
+            quotePrefix: sFull.slice(sPreStart, sOff).replace(/\s+/g, ' '),
+            quoteExact: sFull.slice(sOff, sOff + 32).replace(/\s+/g, ' '),
+            chapterFraction: chFracScroll
+          };
+        }
       }
       return {
         kind: 'text',
@@ -778,6 +1013,8 @@
     }
 
     if (foundTextNode && matchedSec) {
+      var pLead = /\S/.exec((foundTextNode.nodeValue || '').slice(foundOffset));
+      if (pLead) foundOffset += pLead.index;
       var mChIdx = chapterIndexForSection(matchedSec);
       var mSp = spineEntryForChapter(mChIdx);
       var mHref = mSp ? mSp.href : (matchedSec.getAttribute('data-href') || href);
@@ -873,58 +1110,55 @@
       if (res && res.node && res.node.nodeType === 3) {
         var cfiValid = true;
         if (anchor.quoteExact) {
-          var needle = String(anchor.quoteExact).slice(0, 24).replace(/\s+/g, ' ').trim();
+          var needle = String(anchor.quoteExact).replace(/\s+/g, ' ').trim().slice(0, 24).trim();
           if (needle) {
             var rawVal = res.node.nodeValue || '';
             var clampedOff = Math.max(0, Math.min(rawVal.length, res.offset));
             var startSlice = Math.max(0, clampedOff - 8);
             var snippet = rawVal.slice(startSlice);
-            if (snippet.length < needle.length + 16) {
-              var blockEl = res.node.parentElement && res.node.parentElement.closest
-                ? res.node.parentElement.closest('p, li, blockquote, h1, h2, h3, h4, h5, h6, td, th, dd, dt')
-                : null;
-              var walkRoot = (blockEl && sec.contains(blockEl)) ? blockEl : sec;
-              var tw = document.createTreeWalker(walkRoot, NodeFilter.SHOW_TEXT, null);
-              tw.currentNode = res.node;
-              var nxt;
-              while (snippet.length < needle.length + 32 && (nxt = tw.nextNode())) {
-                snippet += (nxt.nodeValue || '');
+            if (snippet.length < needle.length + 32) {
+              if (sec.contains(res.node)) {
+                var tw = document.createTreeWalker(sec, NodeFilter.SHOW_TEXT, null);
+                tw.currentNode = res.node;
+                var nxt;
+                while (snippet.length < needle.length + 64 && (nxt = tw.nextNode())) {
+                  snippet += (nxt.nodeValue || '');
+                }
               }
             }
             var normSnippet = snippet.replace(/\s+/g, ' ').replace(/^\s+/, '');
             var matchIdx = normSnippet.indexOf(needle);
-            if (matchIdx === -1 || matchIdx > 12) {
+            if (matchIdx === -1 || matchIdx > 16) {
               cfiValid = false;
             }
           }
         }
         if (cfiValid) {
-          try {
-            var r = document.createRange();
-            var maxOff = res.node.nodeValue ? res.node.nodeValue.length : 0;
-            var startO = Math.max(0, Math.min(maxOff, res.offset));
-            r.setStart(res.node, startO);
-            r.setEnd(res.node, Math.min(maxOff, startO + 1));
-            var br = r.getBoundingClientRect();
-            if (br && (br.width > 0 || br.height > 0)) return br;
-          } catch (e) {}
+          var maxOff = res.node.nodeValue ? res.node.nodeValue.length : 0;
+          var startO = Math.max(0, Math.min(maxOff, res.offset));
+          var r = nonWhitespaceRangeFromNodeOffset(sec, res.node, startO);
+          var br = firstVisibleRectForRange(r);
+          if (br) return br;
         }
       }
     }
 
     if (anchor.quoteExact) {
-      var qRange = findQuoteRangeInSection(sec, anchor.quotePrefix || '', anchor.quoteExact);
-      if (qRange) {
-        var qr = qRange.getBoundingClientRect();
-        if (qr && (qr.width > 0 || qr.height > 0)) return qr;
-      }
+      var qRange = findQuoteRangeInSection(sec, anchor.quotePrefix || '', anchor.quoteExact, anchor.textOffset);
+      var qr = firstVisibleRectForRange(qRange);
+      if (qr) return qr;
     }
 
-    if (typeof anchor.textOffset === 'number' && anchor.textOffset > 0) {
-      var oRange = rangeFromTextOffsetInSection(sec, anchor.textOffset, 1);
+    if (typeof anchor.textOffset === 'number' && anchor.textOffset >= 0 && (anchor.textOffset > 0 || anchor.cfi || anchor.quoteExact)) {
+      var oRange = rangeFromTextOffsetInSection(sec, anchor.textOffset, Math.max(1, (anchor.quoteExact || '').length || 6));
       if (oRange) {
-        var or = oRange.getBoundingClientRect();
-        if (or && (or.width > 0 || or.height > 0)) return or;
+        if (oRange.startContainer && oRange.startContainer.nodeType === 3) {
+          var nwRange = nonWhitespaceRangeFromNodeOffset(sec, oRange.startContainer, oRange.startOffset);
+          var nwr = firstVisibleRectForRange(nwRange);
+          if (nwr) return nwr;
+        }
+        var or = firstVisibleRectForRange(oRange);
+        if (or) return or;
       }
     }
     return null;
@@ -990,19 +1224,19 @@
     if (target.type === 'searchHit') {
       var secSH = mountedSection(target.chapterIndex);
       if (!secSH) return false;
-      var sRange = findQuoteRangeInSection(secSH, target.matchPrefix || '', target.matchQuote || '')
+      var sRange = findQuoteRangeInSection(secSH, target.matchPrefix || '', target.matchQuote || '', target.textOffset)
         || rangeFromTextOffsetInSection(secSH, target.textOffset || 0, (target.matchQuote || '').length || 1);
       if (sRange) {
         if (state.prefs.layout === 'scroll') {
           var sEl = sRange.startContainer.nodeType === 1 ? sRange.startContainer : sRange.startContainer.parentElement;
           if (sEl && sEl.scrollIntoView) {
-            state.ignoreScrollUntil = performance.now() + 180;
+            state.ignoreScrollUntil = performance.now() + 240;
             sEl.scrollIntoView({ behavior: 'auto', block: 'center' });
             state.lastScrollY = window.scrollY || 0;
           }
         } else {
           var frameLeftS = els.frame.getBoundingClientRect().left;
-          var sr = sRange.getBoundingClientRect();
+          var sr = firstVisibleRectForRange(sRange);
           if (sr && (sr.width > 0 || sr.height > 0)) {
             var colS = Math.max(0, Math.min(state.totalCols - 1, state.renderedLeftCol + Math.floor((sr.left - frameLeftS + 6) / state.colStep)));
             state.spreadIndex = state.isSpread ? Math.floor(colS / 2) : colS;
@@ -1025,14 +1259,24 @@
 
     if (state.prefs.layout === 'scroll') {
       if (target.type === 'scrollOffset' && typeof target.offsetFromTop === 'number') {
-        state.ignoreScrollUntil = performance.now() + 180;
+        state.ignoreScrollUntil = performance.now() + 240;
         window.scrollTo(0, Math.max(0, Math.round(sec.offsetTop + target.offsetFromTop)));
         state.lastScrollY = window.scrollY || 0;
         return true;
       }
+      if (target.type !== 'chapterFraction' && (target.cfi || target.quoteExact || (typeof target.textOffset === 'number' && target.textOffset > 0))) {
+        var rectS = resolveRectForSemanticAnchor(sec, target);
+        if (rectS) {
+          var targetY = Math.max(0, Math.round((window.scrollY || 0) + rectS.top - scrollTopReadOffset()));
+          state.ignoreScrollUntil = performance.now() + 240;
+          window.scrollTo(0, targetY);
+          state.lastScrollY = window.scrollY || 0;
+          return true;
+        }
+      }
       var fracScroll = typeof target.chapterFraction === 'number' ? target.chapterFraction : 0;
-      var y = sec.offsetTop + Math.round(Math.max(0, sec.offsetHeight - state.vh * 0.4) * fracScroll);
-      state.ignoreScrollUntil = performance.now() + 180;
+      var y = sec.offsetTop + Math.round(Math.max(0, sec.offsetHeight - state.vh * 0.5) * fracScroll);
+      state.ignoreScrollUntil = performance.now() + 240;
       window.scrollTo(0, Math.max(0, y));
       state.lastScrollY = window.scrollY || 0;
       return true;
@@ -1161,11 +1405,11 @@
       });
       if (restoreTarget && typeof restoreTarget.legacyFraction === 'number') {
         var maxY = Math.max(0, document.documentElement.scrollHeight - vh);
-        state.ignoreScrollUntil = performance.now() + 180;
+        state.ignoreScrollUntil = performance.now() + 240;
         window.scrollTo(0, Math.round(maxY * restoreTarget.legacyFraction));
         state.lastScrollY = window.scrollY || 0;
       } else if (restoreTarget) {
-        state.ignoreScrollUntil = performance.now() + 180;
+        state.ignoreScrollUntil = performance.now() + 240;
         restoreTargetPosition(restoreTarget);
         state.lastScrollY = window.scrollY || 0;
       }
@@ -1346,18 +1590,16 @@
 
   function relayoutPreservingAnchor(capturedAnchor) {
     if (state.flipping) {
-      state.pendingRelayoutAnchor = capturedAnchor || state.pendingRelayoutAnchor || captureSemanticAnchor();
+      state.pendingRelayoutAnchor = capturedAnchor || state.pendingRelayoutAnchor || stableAnchorForRelayout();
       return;
     }
-    var anchor = capturedAnchor || captureSemanticAnchor();
+    var anchor = capturedAnchor || stableAnchorForRelayout();
     layoutContentWithAnchor(anchor);
   }
 
   function scheduleReflowPreservingAnchor(delayMs) {
     if (!state.pendingReflowAnchor) {
-      var curCh = currentChapterIndex();
-      var cap = (state.lastAnchor && state.lastAnchor.chapterIndex === curCh) ? state.lastAnchor : captureSemanticAnchor();
-      state.pendingReflowAnchor = cap;
+      state.pendingReflowAnchor = stableAnchorForRelayout();
     }
     if (state.flipping) {
       state.pendingRelayoutAnchor = state.pendingRelayoutAnchor || state.pendingReflowAnchor;
@@ -1774,6 +2016,7 @@
 
   function turnPage(delta, instant) {
     if (state.prefs.layout === 'scroll') {
+      markUserNavigated();
       window.scrollBy({ top: Math.round(state.vh * 0.86) * (delta > 0 ? 1 : -1), behavior: instant ? 'auto' : 'smooth' });
       return;
     }
@@ -1783,6 +2026,7 @@
 
     if (target < 0) {
       if (state.windowRange[0] > 0) {
+        markUserNavigated();
         var prevCh = state.windowRange[0] - 1;
         cancelFlip();
         state.pendingWindowTarget = null;
@@ -1792,6 +2036,7 @@
     }
     if (target >= state.spreadCount) {
       if (state.windowRange[1] + 1 < state.spine.length) {
+        markUserNavigated();
         var nextCh = state.windowRange[1] + 1;
         cancelFlip();
         state.pendingWindowTarget = null;
@@ -1800,6 +2045,7 @@
       return;
     }
 
+    markUserNavigated();
     var now = performance.now();
     var isRapid = state.lastTurnAt > 0 && (now - state.lastTurnAt) < 260;
     state.lastTurnAt = now;
@@ -1869,12 +2115,16 @@
   window.acdianEpubPreviewSpread = function(target) {
     state.spreadIndex = Math.max(0, Math.min(state.spreadCount - 1, target));
     syncStaticSpread();
+    if (state.userHasNavigated) {
+      reportMetrics();
+    }
   };
 
   window.acdianEpubSlideDrag = function(dx) {
     if (state.prefs.layout === 'scroll' || !els.content) return;
     var numDx = Number(dx) || 0;
     if (!state.slideDragging) {
+      markUserNavigated();
       clearPendingSlide();
       hideHighlightPopover();
       clearSelOverlay();
@@ -1907,6 +2157,7 @@
       var cand = state.spreadIndex + dir;
       if (cand < 0) {
         if (state.windowRange[0] > 0) {
+          markUserNavigated();
           var prevCh = state.windowRange[0] - 1;
           state.pendingWindowTarget = null;
           ensureWindow(prevCh, { chapterIndex: prevCh, edge: 'end' });
@@ -1915,6 +2166,7 @@
         shouldCommit = false;
       } else if (cand >= state.spreadCount) {
         if (state.windowRange[1] + 1 < state.spine.length) {
+          markUserNavigated();
           var nextCh = state.windowRange[1] + 1;
           state.pendingWindowTarget = null;
           ensureWindow(nextCh, { chapterIndex: nextCh, edge: 'start' });
@@ -1922,6 +2174,7 @@
         }
         shouldCommit = false;
       } else {
+        markUserNavigated();
         target = cand;
       }
     }
@@ -1965,6 +2218,7 @@
     state.spreadIndex = clampedTarget;
     syncStaticSpread();
     if (commit) {
+      markUserNavigated();
       reportMetrics();
       maybeSlideWindowAfterTurn();
       if (state.pendingRelayoutAnchor) {
@@ -2002,7 +2256,10 @@
     var clampedTarget = Math.max(0, Math.min(state.spreadCount - 1, target));
     state.spreadIndex = clampedTarget;
     syncStaticSpread();
-    if (report) reportMetrics();
+    if (report) {
+      markUserNavigated();
+      reportMetrics();
+    }
     maybeSlideWindowAfterTurn();
     if (state.pendingRelayoutAnchor) {
       var a = state.pendingRelayoutAnchor;
@@ -2548,13 +2805,30 @@
 
   window.acdianEpubSetHighlights = function(list) {
     ensureShell();
+    var hasContent = state.chapters.length > 0 && state.initialReadyPosted;
+    var anchor = hasContent ? stableAnchorForRelayout() : null;
     state.highlights = Array.isArray(list) ? list : [];
     renderAllHighlights();
+    if (hasContent && anchor) {
+      if (els.content && state.prefs.layout !== 'scroll' && Math.abs(els.content.scrollWidth - (state.lastScrollW || 0)) >= 2) {
+        relayoutPreservingAnchor(anchor);
+      } else if (!state.userHasNavigated && state.pinnedRestoreTarget && state.pinnedRestoreTarget.type === 'highlight') {
+        relayoutPreservingAnchor(anchor);
+      }
+      if (state.userHasNavigated) {
+        var refreshed = captureSemanticAnchor();
+        if (refreshed && (refreshed.cfi || refreshed.quoteExact || refreshed.chapterFraction > 0 || refreshed.chapterIndex > 0)) {
+          state.lastAnchor = refreshed;
+        }
+      }
+    }
   };
 
   window.acdianEpubJumpHighlight = function(hlId, optChapterIndex) {
     ensureShell();
     cancelFlip();
+    if (!hlId) return;
+    markUserNavigated();
     var targetCh = typeof optChapterIndex === 'number' ? optChapterIndex : null;
     if (targetCh === null) {
       for (var i = 0; i < state.highlights.length; i++) {
@@ -2573,9 +2847,10 @@
     var mark = els.content && els.content.querySelector('mark.ac-hl[data-hl-id="' + hlId + '"]');
     if (!mark) return;
     if (state.prefs.layout === 'scroll') {
-      state.ignoreScrollUntil = performance.now() + 180;
+      state.ignoreScrollUntil = performance.now() + 240;
       mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
       state.lastScrollY = window.scrollY || 0;
+      reportMetrics();
     } else {
       els.content.style.transition = 'none';
       els.content.style.transform = 'translate3d(0, 0, 0)';
@@ -2593,6 +2868,7 @@
   window.acdianEpubJumpSearchHit = function(chapterIndex, matchQuote, matchPrefix, textOffset) {
     ensureShell();
     cancelFlip();
+    markUserNavigated();
     var targetCh = Math.max(0, Math.min(Math.max(0, state.spine.length - 1), Number(chapterIndex) || 0));
     var target = {
       type: 'searchHit',
@@ -2806,8 +3082,9 @@
 
   function reportMetrics(isInitial) {
     if (typeof document === 'undefined' || !document || !els.content) return;
+    var effectiveInitial = !!isInitial || !state.userHasNavigated;
     var anchor = captureSemanticAnchor();
-    if (anchor && anchor.cfi) {
+    if ((state.userHasNavigated || !state.pinnedRestoreTarget) && anchor && (anchor.cfi || anchor.quoteExact || anchor.chapterFraction > 0 || anchor.chapterIndex > 0)) {
       state.lastAnchor = anchor;
     }
     if (!state.initialReadyPosted) return;
@@ -2819,9 +3096,23 @@
       chapterIndex: m.chapterIndex,
       fraction: m.overallFraction,
       semanticAnchor: anchor,
-      isInitial: !!isInitial
+      isInitial: effectiveInitial
     });
   }
+
+  function flushPendingMetrics() {
+    if (scrollTimer) {
+      clearTimeout(scrollTimer);
+      scrollTimer = null;
+      if (state.userHasNavigated) {
+        reportMetrics();
+      }
+    } else if (state.userHasNavigated && state.initialReadyPosted) {
+      reportMetrics();
+    }
+  }
+
+  window.acdianEpubFlushMetrics = flushPendingMetrics;
 
   window.acdianEpubTurn = function(delta, instant) { turnPage(delta, !!instant); };
 
@@ -2837,7 +3128,7 @@
     var nr = Math.round(rightPx || 0);
     if (nt === state.safeTop && nb === state.safeBot && nl === state.safeLeft && nr === state.safeRight) return;
     if (!state.pendingResizeAnchor) {
-      state.pendingResizeAnchor = captureSemanticAnchor();
+      state.pendingResizeAnchor = stableAnchorForRelayout();
     }
     state.safeTop = nt;
     state.safeBot = nb;
@@ -2910,6 +3201,7 @@
     var hasPrevChapter = state.windowRange[0] > 0;
     if (target < 0 && !hasPrevChapter) return null;
     if (target >= state.spreadCount && !hasNextChapter) return null;
+    markUserNavigated();
     var now = performance.now();
     var rapid = state.lastTurnAt > 0 && (now - state.lastTurnAt) < 260;
     state.lastTurnAt = now;
@@ -2929,7 +3221,7 @@
 
   window.acdianEpubApplyPrefs = function(nextPrefs) {
     if (!state.pendingPrefsAnchor) {
-      state.pendingPrefsAnchor = captureSemanticAnchor();
+      state.pendingPrefsAnchor = stableAnchorForRelayout();
     }
     var updatedFontCSS = false;
     if (nextPrefs && typeof nextPrefs.fontCSS === 'string') {
@@ -2956,9 +3248,9 @@
   };
 
   window.acdianEpubRefreshFonts = function(fontCSS) {
+    var anchor = stableAnchorForRelayout();
     var styleEl = document.getElementById('acdian-epub-fonts');
     if (styleEl && typeof fontCSS === 'string') styleEl.textContent = fontCSS;
-    var anchor = captureSemanticAnchor();
     applyCSSVars();
     resetUnmountedEstimates();
     if (els.content) {
@@ -2980,6 +3272,8 @@
   window.acdianEpubJumpElement = function(elId) {
     ensureShell();
     cancelFlip();
+    if (!elId) return Promise.resolve();
+    markUserNavigated();
     var parsed = parseElementTarget(elId);
     if (parsed.chapterIndex !== null && !state.mountedChapters.has(parsed.chapterIndex)) {
       return ensureWindow(parsed.chapterIndex, { type: 'element', elementId: elId });
@@ -2987,7 +3281,7 @@
     var el = document.getElementById(elId);
     if (!el) return Promise.resolve();
     if (state.prefs.layout === 'scroll') {
-      state.ignoreScrollUntil = performance.now() + 180;
+      state.ignoreScrollUntil = performance.now() + 240;
       el.scrollIntoView({ behavior: 'auto', block: 'start' });
       state.lastScrollY = window.scrollY || 0;
       reportMetrics();
@@ -3029,6 +3323,7 @@
   window.acdianEpubJumpFraction = function(fraction) {
     ensureShell();
     cancelFlip();
+    markUserNavigated();
     var f = Math.min(1, Math.max(0, Number(fraction) || 0));
     if (!state.spine.length) {
       layoutContent(f);
@@ -3046,6 +3341,7 @@
     ensureShell();
     cancelFlip();
     if (!anchor) return;
+    markUserNavigated();
     var chIdx = resolveChapterIndexForTarget(anchor);
     ensureWindow(chIdx, anchor);
   };
@@ -3135,6 +3431,7 @@
 
     var hasInitialHighlightID = typeof p.initialHighlightID === 'string' && p.initialHighlightID.length > 0;
     var initialRestoreTarget = null;
+    state.userHasNavigated = false;
 
     if (p.initialWindow && Array.isArray(p.initialWindow.chapters) && p.initialWindow.chapters.length) {
       initEstimatesFromSpine();
@@ -3161,6 +3458,7 @@
       initialRestoreTarget = hasInitialHighlightID
         ? { type: 'highlight', highlightId: p.initialHighlightID, fallback: baseTarget }
         : baseTarget;
+      state.pinnedRestoreTarget = initialRestoreTarget;
       applyWindow(minIdx, maxIdx, center, payloadsByIdx, initialRestoreTarget);
     } else {
       bootstrapFromExistingDOM();
@@ -3172,6 +3470,7 @@
       initialRestoreTarget = hasInitialHighlightID
         ? { type: 'highlight', highlightId: p.initialHighlightID, fallback: domBaseTarget }
         : domBaseTarget;
+      state.pinnedRestoreTarget = initialRestoreTarget;
       layoutContentWithAnchor(initialRestoreTarget);
     }
 
@@ -3183,7 +3482,7 @@
       document.documentElement.classList.remove('ac-font-loading');
       var scrollChanged = els.content && Math.abs(els.content.scrollWidth - (state.lastScrollW || 0)) >= 2;
       if (wasLoading || scrollChanged) {
-        layoutContentWithAnchor(initialRestoreTarget || captureSemanticAnchor());
+        layoutContentWithAnchor(state.pinnedRestoreTarget || (!state.userHasNavigated && initialRestoreTarget) || stableAnchorForRelayout());
       }
       renderHighlightOverlay();
       requestAnimationFrame(function(){
@@ -3235,10 +3534,9 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 
-  var resizeTimer = null;
   window.addEventListener('resize', function(){
     if (!state.pendingResizeAnchor) {
-      state.pendingResizeAnchor = captureSemanticAnchor();
+      state.pendingResizeAnchor = stableAnchorForRelayout();
     }
     cancelFlip();
     resetUnmountedEstimates();
@@ -3252,27 +3550,38 @@
     }, 90);
   });
 
-  window.addEventListener('blur', cancelFlip);
-  document.addEventListener('visibilitychange', function(){
-    if (document.hidden) cancelFlip();
+  window.addEventListener('blur', function(){
+    cancelFlip();
+    flushPendingMetrics();
   });
-  window.addEventListener('pagehide', cancelFlip);
+  document.addEventListener('visibilitychange', function(){
+    if (document.hidden) {
+      cancelFlip();
+      flushPendingMetrics();
+    }
+  });
+  window.addEventListener('pagehide', function(){
+    cancelFlip();
+    flushPendingMetrics();
+  });
   window.addEventListener('orientationchange', cancelFlip);
   window.addEventListener('touchcancel', cancelFlip);
   window.addEventListener('pointercancel', cancelFlip);
 
-  var scrollTimer = null;
   window.addEventListener('scroll', function(){
     if (state.prefs.layout !== 'scroll') return;
     renderSelOverlay();
     renderHighlightOverlay();
-    if (scrollTimer) clearTimeout(scrollTimer);
-    scrollTimer = setTimeout(reportMetrics, 160);
     var scrollY = window.scrollY || 0;
     if (performance.now() < state.ignoreScrollUntil) {
       state.lastScrollY = scrollY;
       return;
     }
+    if (state.initialReadyPosted) {
+      markUserNavigated();
+    }
+    if (scrollTimer) clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(reportMetrics, 160);
     var prevScrollY = state.lastScrollY;
     state.lastScrollY = scrollY;
     if (!state.windowLoading && state.spine.length > 0) {
@@ -3488,6 +3797,9 @@
     },
     computeTotalCols: computeTotalCols,
     clampWideElements: clampWideElements,
+    findQuoteRangeInSection: findQuoteRangeInSection,
+    flushPendingMetrics: flushPendingMetrics,
+    stableAnchorForRelayout: stableAnchorForRelayout,
     turnPage: turnPage,
     cancelFlip: cancelFlip,
     layoutContent: layoutContent,

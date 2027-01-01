@@ -111,7 +111,7 @@ import SwiftUI
     }
 
     func makeSplitView(context: DocumentRenderContext) -> AnyView? {
-        AnyView(AttachmentPreview(file: context.entry, model: context.model))
+        AnyView(AttachmentPreview(file: context.entry, model: context.model, isSplit: true))
     }
 }
 

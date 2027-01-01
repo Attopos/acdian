@@ -571,3 +571,71 @@ test('acdianEpubJumpSearchHit renders visible search highlight rect after column
   assert.ok(ctx.w.document.querySelectorAll('#ac-sel-layer .ac-search-rect').length > 0);
   ctx.close();
 });
+
+test('findQuoteRangeInSection matches across paragraph newlines and disambiguates by hintOffset', async () => {
+  const chapters = {
+    0: makeChapterPayload(0, 'Ch 0', '<p id="p1">Repeated phrase here.\n   Second line.</p><p id="p2">Middle filler content.</p><p id="p3">Repeated phrase here.\n\tSecond line.</p>')
+  };
+  const ctx = setupReader({ chapterCount: 1, centerIndex: 0, chapters, colsPerChapter: 2 });
+  await flushMicrotasks();
+  const hook = ctx.w.__ACDIAN_EPUB_TEST__;
+  const sec = ctx.w.document.getElementById('ac-ch-0');
+  const full = sec.textContent || '';
+  const secondIdx = full.lastIndexOf('Repeated phrase here.');
+  const range = hook.findQuoteRangeInSection(sec, 'filler content. ', 'Repeated phrase here. Second line.', secondIdx);
+  assert.ok(range);
+  assert.equal(range.startContainer.parentElement.id, 'p3');
+  ctx.close();
+});
+
+test('startup reflows preserve pinnedRestoreTarget with isInitial=true until user navigates', async () => {
+  const chapters = {
+    0: makeChapterPayload(0, 'Ch 0', '<p id="ac-c0-p1">Start paragraph.</p><p id="ac-c0-p2">Saved anchor paragraph.</p>')
+  };
+  const ctx = setupReader({
+    chapterCount: 1,
+    centerIndex: 0,
+    chapters,
+    colsPerChapter: 4,
+    initialAnchor: {
+      chapterHref: 'ch0.xhtml',
+      chapterIndex: 0,
+      cfi: '',
+      textOffset: 17,
+      quotePrefix: 'Start paragraph.',
+      quoteExact: 'Saved anchor paragraph.',
+      chapterFraction: 0.5
+    }
+  });
+  await flushMicrotasks();
+  const hook = ctx.w.__ACDIAN_EPUB_TEST__;
+  const p2 = ctx.w.document.getElementById('ac-c0-p2');
+  ctx.w.Range.prototype.getBoundingClientRect = function () {
+    const cur = hook.getState();
+    const baseLeft = cur.padX - cur.renderedLeftCol * cur.colStep;
+    const el = this.startContainer.nodeType === 1 ? this.startContainer : this.startContainer.parentElement;
+    if (el === p2) {
+      return { left: baseLeft + 2 * cur.colStep + 10, top: cur.topY + 20, right: baseLeft + 2 * cur.colStep + 200, bottom: cur.topY + 50, width: 190, height: 30 };
+    }
+    return { left: baseLeft + 10, top: cur.topY + 20, right: baseLeft + 200, bottom: cur.topY + 50, width: 190, height: 30 };
+  };
+  ctx.w.Range.prototype.getClientRects = function () { return [this.getBoundingClientRect()]; };
+
+  ctx.w.acdianEpubRefreshFonts('');
+  await flushMicrotasks();
+  const beforeTurnMetrics = ctx.messages.filter((m) => m.type === 'metrics');
+  assert.ok(beforeTurnMetrics.length > 0);
+  assert.equal(beforeTurnMetrics[beforeTurnMetrics.length - 1].isInitial, true);
+  assert.equal(hook.getState().spreadIndex, 1);
+
+  ctx.w.acdianEpubTurn(-1, true);
+  await flushMicrotasks();
+  const afterTurnMetrics = ctx.messages.filter((m) => m.type === 'metrics');
+  assert.equal(afterTurnMetrics[afterTurnMetrics.length - 1].isInitial, false);
+  assert.equal(hook.getState().spreadIndex, 0);
+
+  const countBeforeFlush = ctx.messages.filter((m) => m.type === 'metrics').length;
+  ctx.w.acdianEpubFlushMetrics();
+  assert.equal(ctx.messages.filter((m) => m.type === 'metrics').length, countBeforeFlush + 1);
+  ctx.close();
+});
