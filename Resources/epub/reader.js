@@ -2932,12 +2932,25 @@
     positionPopover(rect);
   }
 
+  var lastPopoverDismissedAt = 0;
+
+  function isHighlightPopoverVisible() {
+    return !!(els.hlPop && (els.hlPop.style.display === 'flex' || els.hlPop.style.display === 'block'));
+  }
+
+  function hasActiveHighlightSelection() {
+    if (isHighlightPopoverVisible()) return true;
+    var sel = window.getSelection && window.getSelection();
+    return !!(sel && !sel.isCollapsed && sel.rangeCount > 0);
+  }
+
   function dismissPopoverOutside(e) {
     if (els.hlPop && els.hlPop.contains(e.target)) {
       e.stopPropagation();
       return;
     }
-    if (els.hlPop && els.hlPop.style.display !== 'none') {
+    if (isHighlightPopoverVisible()) {
+      lastPopoverDismissedAt = performance.now();
       hideHighlightPopover();
     }
   }
@@ -3114,7 +3127,10 @@
 
   window.acdianEpubFlushMetrics = flushPendingMetrics;
 
-  window.acdianEpubTurn = function(delta, instant) { turnPage(delta, !!instant); };
+  window.acdianEpubTurn = function(delta, instant, fromKey) {
+    if (fromKey && hasActiveHighlightSelection()) return;
+    turnPage(delta, !!instant);
+  };
 
   window.acdianEpubSetTitleCenterY = function(centerY) {
     if (!els.topTitle || typeof centerY !== 'number' || centerY <= 0) return;
@@ -3622,6 +3638,7 @@
 
   window.addEventListener('wheel', function(e){
     if (state.prefs.layout === 'scroll') return;
+    if (hasActiveHighlightSelection()) return;
     e.preventDefault();
     var now = performance.now();
     var lockWindow = state.flipping ? 180 : 260;
@@ -3642,13 +3659,28 @@
 
   var drag = null;
   document.addEventListener('mousedown', function(e){
-    if (performance.now() - lastTouchAt < 900) return;
+    if (lastTouchAt > 0 && performance.now() - lastTouchAt < 900) return;
     if (els.hlPop && els.hlPop.contains(e.target)) return;
     if (e.button !== 0 || state.prefs.layout === 'scroll') return;
+    if (e.detail && e.detail > 1) return;
+    if (hasActiveHighlightSelection()) return;
+    var nowDown = performance.now();
+    if (lastSelectionClearedAt && (nowDown - lastSelectionClearedAt) < 350) return;
+    if (lastPopoverDismissedAt && (nowDown - lastPopoverDismissedAt) < 250) return;
     if (e.target && e.target.closest && e.target.closest('a[href], mark.ac-hl')) return;
-    var ratio = e.clientX / Math.max(1, state.vw);
-    if (ratio < 0.78 && ratio > 0.22) return;
-    var forward = ratio >= 0.78;
+    var frameRect = els.frame ? els.frame.getBoundingClientRect() : null;
+    var inLeftMargin = false;
+    var inRightMargin = false;
+    if (frameRect && frameRect.width > 0) {
+      inLeftMargin = e.clientX < frameRect.left - 4;
+      inRightMargin = e.clientX > frameRect.right + 4;
+    } else {
+      var ratio = e.clientX / Math.max(1, state.vw);
+      inLeftMargin = ratio <= 0.10;
+      inRightMargin = ratio >= 0.90;
+    }
+    if (!inLeftMargin && !inRightMargin) return;
+    var forward = inRightMargin;
     var baseSpread = (state.flipTargetSpread !== null) ? state.flipTargetSpread : state.spreadIndex;
     var target = baseSpread + (forward ? 1 : -1);
     var canCrossPrev = state.windowRange[0] > 0;
@@ -3675,8 +3707,16 @@
   window.addEventListener('mousemove', function(e){
     if (!drag) return;
     var dx = e.clientX - drag.startX;
+    var dy = e.clientY - drag.startY;
     if (!drag.startedRig) {
-      if (Math.hypot(dx, e.clientY - drag.startY) < 6) return;
+      var curSel = window.getSelection && window.getSelection();
+      if (curSel && !curSel.isCollapsed) {
+        drag = null;
+        return;
+      }
+      if (Math.hypot(dx, dy) < 8) return;
+      var correctDir = drag.forward ? (dx < -8) : (dx > 8);
+      if (!correctDir || Math.abs(dx) < Math.abs(dy) * 1.25) return;
       if (state.prefs.animation !== 'curl') return;
       if (drag.target < 0 || drag.target >= state.spreadCount) return;
       drag.startedRig = true;
@@ -3702,7 +3742,7 @@
   });
 
   window.addEventListener('mouseup', function(e){
-    if (performance.now() - lastTouchAt < 900) { drag = null; return; }
+    if (lastTouchAt > 0 && performance.now() - lastTouchAt < 900) { drag = null; return; }
     if (drag) {
       var d = drag;
       drag = null;

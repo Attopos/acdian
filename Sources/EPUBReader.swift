@@ -2532,11 +2532,11 @@ final class EPUBHostView: NSView {
             }
             if win.firstResponder is NSTextView { return event }
             let shift = event.modifierFlags.contains(.shift)
-            if code == 124 || code == 121 || (code == 49 && !shift) {
+            if (!shift && (code == 124 || code == 121)) || (code == 49 && !shift) {
                 self.onKeyTurn?(1,event.isARepeat)
                 return nil
             }
-            if code == 123 || code == 116 || (code == 49 && shift) {
+            if (!shift && (code == 123 || code == 116)) || (code == 49 && shift) {
                 self.onKeyTurn?(-1,event.isARepeat)
                 return nil
             }
@@ -2977,7 +2977,7 @@ struct EPUBWebView: NSViewRepresentable {
                 curlSessionID += 1
                 curlView?.hideAndRelease()
             }
-            webView?.evaluateJavaScript("window.acdianEpubTurn && window.acdianEpubTurn(\(delta), \(instant ? "true" : "false"))")
+            webView?.evaluateJavaScript("window.acdianEpubTurn && window.acdianEpubTurn(\(delta), \(instant ? "true" : "false"), true)")
         }
 
         private static func paperRGB(hex: String) -> SIMD3<Float> {

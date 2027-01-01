@@ -639,3 +639,47 @@ test('startup reflows preserve pinnedRestoreTarget with isInitial=true until use
   assert.equal(ctx.messages.filter((m) => m.type === 'metrics').length, countBeforeFlush + 1);
   ctx.close();
 });
+
+test('macOS mouse drag inside text frame never triggers curl page turn and active selection blocks wheel/key turns', async () => {
+  const ctx = setupReader({ chapterCount: 1, centerIndex: 0, colsPerChapter: 4 });
+  await flushMicrotasks();
+  const hook = ctx.w.__ACDIAN_EPUB_TEST__;
+  const st = hook.getState();
+  assert.equal(st.spreadIndex, 0);
+
+  const insideRightTextX = st.padX + st.frameW - 40;
+  ctx.w.document.dispatchEvent(new ctx.w.MouseEvent('mousedown', { button: 0, clientX: insideRightTextX, clientY: 200, detail: 1, bubbles: true }));
+  ctx.w.dispatchEvent(new ctx.w.MouseEvent('mousemove', { clientX: insideRightTextX - 40, clientY: 200, bubbles: true }));
+  ctx.w.dispatchEvent(new ctx.w.MouseEvent('mouseup', { clientX: insideRightTextX - 40, clientY: 200, bubbles: true }));
+  assert.equal(ctx.messages.filter((m) => m.type === 'curlDragStart').length, 0);
+  assert.equal(st.spreadIndex, 0);
+
+  const p1 = ctx.w.document.querySelector('#ac-ch-0 p');
+  const range = ctx.w.document.createRange();
+  range.selectNodeContents(p1);
+  const sel = ctx.w.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+  ctx.w.document.dispatchEvent(new ctx.w.Event('selectionchange'));
+
+  ctx.w.dispatchEvent(new ctx.w.WheelEvent('wheel', { deltaX: 80, bubbles: true, cancelable: true }));
+  ctx.w.acdianEpubTurn(1, true, true);
+  assert.equal(st.spreadIndex, 0);
+
+  const outerRightMarginX = st.padX + st.frameW + 20;
+  ctx.w.document.dispatchEvent(new ctx.w.MouseEvent('mousedown', { button: 0, clientX: outerRightMarginX, clientY: 200, detail: 1, bubbles: true }));
+  ctx.w.dispatchEvent(new ctx.w.MouseEvent('mouseup', { clientX: outerRightMarginX, clientY: 200, bubbles: true }));
+  assert.equal(st.spreadIndex, 0);
+
+  sel.removeAllRanges();
+  ctx.w.document.dispatchEvent(new ctx.w.Event('selectionchange'));
+  ctx.w.document.dispatchEvent(new ctx.w.MouseEvent('mousedown', { button: 0, clientX: outerRightMarginX, clientY: 200, detail: 1, bubbles: true }));
+  ctx.w.dispatchEvent(new ctx.w.MouseEvent('mouseup', { clientX: outerRightMarginX, clientY: 200, bubbles: true }));
+  assert.equal(ctx.messages.filter((m) => m.type === 'curlTurn').length, 0);
+
+  await new Promise((resolve) => setTimeout(resolve, 380));
+  ctx.w.document.dispatchEvent(new ctx.w.MouseEvent('mousedown', { button: 0, clientX: outerRightMarginX, clientY: 200, detail: 1, bubbles: true }));
+  ctx.w.dispatchEvent(new ctx.w.MouseEvent('mouseup', { clientX: outerRightMarginX, clientY: 200, bubbles: true }));
+  assert.equal(ctx.messages.filter((m) => m.type === 'curlTurn').length, 1);
+  ctx.close();
+});
